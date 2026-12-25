@@ -16,12 +16,10 @@ agent for each phase that is neither closed nor delegated, plus a final agent to
 the work (the land agent). If all authored phases are closed, a retry launches only the
 land agent. A [task](#task-launches) launches one worker or a group of agents.
 
-Multiple targets use shell-`&&` style sequencing: SASE finishes each target before
-starting the next, stops at the first error, and does not validate or launch later
-targets after that error. Successful earlier targets keep their output and side effects;
-there is no batch rollback. A declined launch confirmation still counts the same way it
-does for a one-target command: the current target returns success after printing
-`Aborted.`, so the next target may run.
+With multiple targets, SASE processes each launch in order. Agents from earlier launches
+can keep working while SASE processes the next target. The first error stops the command
+before it validates or launches later targets. Earlier launches stand. Declining a
+launch prompt prints `Aborted.` and counts as success, so the next target can run.
 
 Flags are command-wide and are applied independently to every processed target.
 Target-local validation is unchanged, so plan-only flags such as `--parent`,
@@ -123,9 +121,11 @@ and `xlarge` single-worker tasks add `#plan` unless planning is already requeste
 launch checks which agents it can preserve and which names need cleanup. Destructive
 cleanup needs confirmation unless `--yes-to-all` is in effect. Before starting those
 agents, SASE saves `status=in_progress` and assigns the task to the worker or swarm
-owner. It publishes that checkpoint unless `--no-push` is set.
+owner. It publishes that checkpoint before dispatch. `--no-push` skips publication for a
+local store. A detached bead store with a remote requires publication, so `--no-push`
+stops the launch before any agent starts.
 
-If dispatch fails before any agent starts, SASE restores the previous status and
+If dispatch fails before any agent starts, SASE tries to restore the previous status and
 assignee. After a partial launch it stops the agents it started and keeps the assignment
 for recovery.
 
@@ -191,11 +191,11 @@ cannot be closed until that child epic closes. `--parent <bead-id>` overrides th
 authored association, while `--parent top-level` explicitly creates an unparented epic.
 The override applies only to plan-file targets.
 
-`--dry-run` plan-file mode validates and resolves the stores, previews the archive
-destination, parented epic ID, authored beads, routed models, and dependency waves, and
-does not write files, create beads, reserve names, or launch agents. `--json` prints one
-stable object for scripting; successful human output always ends with a grep-friendly
-`Epic: <id>` line used by approval hosts.
+For a plan file, `--dry-run` validates the plan and previews the archive destination,
+phases, models, and dependency waves. It creates no beads, reserves no names, and starts
+no agents. A new top-level epic shows `Epic: dry-run`. The actual launch prints
+`Epic: <id>` on its last line. That ID identifies the epic in `sase bead show` and on
+retries. With `--json`, the command emits one result object per target.
 
 Scheduler recovery procs run this same `sase bead work <epic_id> --yes-to-all` path with
 an execution-time guard carried in an environment variable. Inside the epic launch lock,
@@ -332,12 +332,13 @@ Once an epic bead exists, the shared launch path:
    before relaunch. The schedule is status-blind and uses agent liveness, which makes
    the checkpoint safe to retry.
 
-When a phase delegates work to a child epic, the phase stays open and retries of the
-parent epic skip it. A planner inheriting unfinished work from an earlier agent breaks
-the remaining work into phases that each fit one coding agent. Landing the child epic
-closes the parent phase and releases its dependents. The land agent waits for every
-phase bead to close. A phase that crashes before closure needs a retry or an explicit
-close.
+The default phase prompt asks a planner to split work left unfinished by an earlier
+agent into a child epic. While that child is open, retries of the parent epic skip the
+delegated phase. Finishing the last child as `done` can
+[close the phase automatically](bead-cli-records.md#sase-bead-close-id-id2). Canceling
+or removing the child leaves the phase open. A retry can then schedule it again. Closing
+the phase satisfies the bead wait. Dependents and the land agent also wait for the phase
+agents named in their prompts.
 
 When assigned work is finished, record a return before closing. See
 [`sase bead return`](bead-cli-records.md#sase-bead-return-id). A later return on the
@@ -365,8 +366,9 @@ agent launches). Durable stage and summary events also append to
 `~/.sase/logs/tui_launch_timing.jsonl` (overridable with `SASE_TUI_LAUNCH_TIMING_PATH`).
 `--dry-run` does not create reservations or mutate agent/bead state.
 
-SASE looks up work macros by tag. A project-local or user-defined `work_phase_bead`,
-`work_task_bead`, or `land_epic` macro overrides the built-in. Dependency waves proceed
+SASE selects the highest-priority macro tagged `work_phase_bead`, `work_task_bead`, or
+`land_epic` for each role. Project and user macros can override the built-ins. Two
+matches at the highest priority for one role cause an error. Dependency waves proceed
 without a separate human approval between waves.
 
 When the epic plan bead is attached to Patch metadata (`--patch`, `--changespec`, or

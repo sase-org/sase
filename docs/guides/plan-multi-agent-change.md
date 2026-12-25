@@ -37,27 +37,27 @@ Preview the launch without creating beads or starting agents.
 sase bead work sase_plan_feature.md --dry-run
 ```
 
-Review the plan and the preview together. Check that phases in the same wave can run
-independently. If a phase needs another phase's output, add that dependency to
-`depends_on` and repeat the preview. Once the reviewer approves the plan, launch it.
+Review the plan and preview together. Check that phases in the same wave can run
+independently. Add missing dependencies to `depends_on` and preview again. Launch after
+approval. `--yes` skips the launch prompt.
 
 ```bash
 sase bead work sase_plan_feature.md --yes
 ```
 
-Save the ID on the final `Epic:` line.
+Copy the ID from the final `Epic:` line of the launch output.
 
 ## 3. Follow the phases through
 
-Find the epic in the bead list. Expand its details with `sase bead show`, replacing
-`<epic-id>` with the ID you saved.
+Find the epic in the list. Replace `<epic-id>` with its ID and keep both dots to show
+its phases.
 
 ```bash
 sase bead list
-sase bead show <epic-id>
+sase bead show "<epic-id>.."
 ```
 
-When all phases close, the land agent finishes the epic.
+The land agent finishes the epic once phase agents succeed and phase beads close.
 
 ## If it goes wrong
 

@@ -65,9 +65,10 @@ The preview shows the task title, description, and notes. When the task type dec
 under its own heading above the description. Snooze previews do the same.
 
 - **Launch** (default) reuses an active launch for this task. Otherwise it checks for
-  blockers and submits a [proc](../glossary.md#proc) running
-  `sase bead work <task-id> --yes-to-all` with any feedback you supplied. It keeps
-  running after you exit the client and appears in `sase proc list` and the Procs tab.
+  blockers and submits a background [proc](../glossary.md#proc) running
+  `sase bead work <task-id> --yes-to-all`. Only a new launch receives your feedback. The
+  proc continues after you exit the client and appears in `sase proc list` and the
+  [Admin Center's Procs tab](../tui/procs-tab.md).
 - **Close** requires feedback and records it as the reason for
   [canceling the task](bead-lifecycles.md#canceling-a-bead).
 - **Snooze** requires a [wake time](#snoozing-a-task-bead) and accepts an optional `+N`
@@ -101,14 +102,14 @@ is stale, SASE requests cleanup confirmation before reusing the task's agent nam
 
 The default worker takes the task ID as its name. Its model comes from the task's
 explicit `model` or its size, with `@small` as the fallback. The `large` and `xlarge`
-sizes add `#plan`. A [task with a launch block](bead-work.md#task-launches) can select a
-different model or launch a swarm. One swarm member owns the task. In a planning swarm,
-the planner can be that owner.
+sizes add `#plan`. A [`bob` task with a `sase_block` field](bead-work.md#task-launches)
+can select a different model or launch a group of agents (a swarm). The swarm macro
+assigns the task to one member, which can be the planner.
 
-Before dispatch, SASE commits the `in_progress` status and assignee. If the checkpoint
-fails or no agent starts because dispatch fails, SASE restores the prior status and
-assignee. After a partial launch, SASE stops the agents it started and keeps the
-assignment for recovery.
+Before starting any agents, SASE commits the `in_progress` status and assignee. If that
+checkpoint or the launch fails before any agent starts, SASE tries to restore the prior
+status and assignee. After a partial launch, SASE stops the agents it started and keeps
+the assignment for recovery.
 
 ### Completion
 
@@ -116,7 +117,7 @@ The default `#bd/work_task` macro receives the task ID and asks the worker to re
 bead, do the work, and close it with a verification note. The worker must read
 [changes to the bead](bead-changes.md) and record any required
 [return](bead-cli-records.md#sase-bead-return-id) or [answer](beads.md#required-answers)
-before requesting closure as `done`. The
+before requesting closure as `done`. With `bead_action` set to `close`, the
 [commit finalizer](../config/finalizers.md#assigned-beads) can also close the task after
 a successful primary repository commit or PR.
 

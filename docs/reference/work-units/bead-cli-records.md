@@ -107,14 +107,16 @@ start. Other active statuses are preserved, and plan or phase beads are rejected
 
 ## `sase bead close <id> [<id2> ...]`
 
-Close one or more issues. A successful commit or pull request can also close an
-[assigned in-progress bead](../config/finalizers.md#assigned-beads). Every requested
-bead is checked before the first write, so a batch either closes completely or leaves
-the store untouched. Inside a SASE agent run, a target that differs from the assigned
-bead by one interior segment is refused. The command names both IDs, exits non-zero, and
-writes nothing. By default, unfinished descendants prevent the close and appear in the
-error. Phase agents close only their assigned phase. SASE adds the close to
-[close history](bead-triage.md#close-history) the next time the bead reopens.
+Close one or more beads. SASE validates the whole batch before writing. By default,
+unfinished descendants block the close and the error lists up to eight of them. In an
+agent run, inserting or dropping one interior segment of the assigned ID also blocks the
+close. The command names both IDs and writes nothing.
+
+Phase agents close only their assigned phase. An agent can also request
+[`bead_action: close`](../config/finalizers.md#assigned-beads) to close its assigned
+`in_progress` bead after a successful commit or pull request in the primary repository.
+SASE adds the close to [close history](bead-triage.md#close-history) when the bead
+reopens.
 
 Closing a bead that is already closed exits successfully and reports `Already closed`
 without appending another close event, changing `issues.jsonl`, or creating a store
@@ -169,12 +171,12 @@ change, delete the flag's Off branch, make its On branch unconditional, and remo
 registry entry, or keep the bead open. A tree with no registry file skips the check. The
 flag-triage gate's deliberate Close action is unaffected.
 
-Closing a delegated child plan/epic also closes its parent phase automatically once
-every child of that phase is closed. This upward cascade continues only through phase
-parents and never auto-closes a parent plan/epic; the parent land agent retains that
-responsibility. Removing a child epic does not trigger the cascade, so its phase stays
-open and can be scheduled again on retry. A stamped parent whose auto-close is withheld
-for a missing return or answer stays open with an explanatory note instead.
+When a child plan closes as `done` and all its siblings are closed, SASE also closes its
+parent phase as `done`. A parent task gets the same behavior if its
+[task type enabled it at creation](beads.md#per-type-triage-bar). A missing required
+return or answer leaves the parent open with an explanatory note. Canceling,
+superseding, or removing the last child leaves the parent open. A parent epic stays open
+for its land agent to close.
 
 A stamped bead refuses a `done` close without a stored return: `sase bead close` and
 `sase bead update --status closed` (including `apply-status` and atomic batches) exit 2

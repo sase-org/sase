@@ -63,15 +63,16 @@ $ sase bead close <id> -R canceled -r "Not needed"
   Stopped 7 agents. <id>--code was already finishing, so it was left to finish.
 ```
 
-SASE records which bead each agent was launched for. That association follows
-[automatic follow-ups](../agents/agent-sessions.md#sequential-agent-sessions), monitors,
-and gates. If an agent takes on a different bead during its run, the new bead becomes
-the one that can stop it. Reading or mentioning a bead does not create this association.
-
-In a [task swarm](bead-work.md#task-launches), only the assigned member receives
-[change notices](bead-changes.md). Cancellation reaches every member launched for the
-task, including those waiting to start. A canceled queue entry shows `STOPPED` and
+SASE records which bead each agent was launched for. Cancellation follows that link
+through [automatic follow-ups](../agents/agent-sessions.md#sequential-agent-sessions),
+monitors, and gates. In a [task swarm](bead-work.md#task-launches), only the assigned
+member receives [change notices](bead-changes.md), but cancellation covers the whole
+swarm, including members waiting to start. A canceled queue entry shows `STOPPED` and
 triggers no retry or escalation.
+
+An agent with no bead assignment can acquire one during its run. That bead then
+determines which cancellation can stop it. An existing assignment cannot be replaced
+this way. Reading or mentioning a bead leaves the assignment unchanged.
 
 SASE saves a snapshot of unfinished work before releasing a stopped agent's workspace.
 The CLI lists the snapshot files. If saving fails, SASE keeps the workspace.
@@ -86,17 +87,20 @@ The CLI lists the snapshot files. If saving fails, SASE keeps the workspace.
 
 Some agents are left alone, and the reply says why:
 
-- An agent that is already finishing completes its commit. Nothing starts after it.
+- An agent that is already finishing can finish its current turn. No automatic follow-up
+  starts.
 - An agent that a person [hijacked](../agents/agent-sessions.md#hijack-recovery) belongs
   to that person.
-- An agent that a person launched after the cancel keeps running.
+- An agent deliberately launched by a person with the cancellation already recorded
+  keeps running.
 
-The close takes effect before SASE starts stopping agents. The command waits up to 15
-seconds for them. The
+The close takes effect first. The CLI then waits up to 15 seconds for agents to stop and
+checks once more. The
 [`bead_cancel_checks` job](../automation/scheduler-default-routines.md#waits-10-second-interval)
-finishes the rest. It also handles cancels made through a gate or on another machine,
-once this machine has synced its beads. An epic that was being created during the cancel
-is completed first. Then its agents are stopped and its beads are closed.
+continues unfinished stops. Its first pass records the current state of each store.
+Later passes catch new cancellations, including those made through a gate or synced from
+another machine. If an epic is being created during cancellation, SASE lets creation
+finish, then stops its agents and closes its beads.
 
 Reopening the bead ends the stop: agents that still run are left alone, and agents that
 were stopped stay stopped. Turn the whole behavior off with
@@ -239,8 +243,11 @@ duplicate name.
 
 For a [task launch](bead-work.md#task-launches), the assignee is the worker named
 `<task-id>` or the member the swarm macro designates as owner. Before starting any
-agent, SASE sets the task to `in_progress`, commits the assignment, and synchronizes it
-unless `--no-push` was requested. This path skips `claimed`.
+agent, SASE sets the task to `in_progress`, commits the assignment, and synchronizes it.
+This path skips `claimed`. With `--no-push`, a launch can proceed from a local
+checkpoint only if the workers have access to it. A
+[detached store with a remote](bead-work.md#task-launches) requires publication before
+launch.
 
 ## Stranded beads
 

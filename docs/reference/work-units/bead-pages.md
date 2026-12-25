@@ -15,11 +15,15 @@ before the first dot. The root bead renders as `pages/<root>/README.md`; descend
 render as `pages/<root>/<bead-id>.md`.
 
 An [artifact reference](../artifact-references.md#project-context) such as
-`@bead:<bead-id>` addresses the generated page. A full ID determines the path without a
-store lookup. In prompts and `sase artifact show`, a short ID first has to match one
-bead in the available stores. Bead references reject `#L`, `#page=`, and `#t=`
-fragments. [Links tables](../artifact-links.md#rendering) can also point to a bead in
-another project's hosted repository when its prefix identifies a single owner.
+`@bead:<bead-id>` addresses the generated page. In prompts and `sase artifact show`, a
+full ID determines the path in the selected project's beads sidecar. A short ID first
+has to identify one bead in that project's store. Both forms need the page to exist
+locally and reject `#L`, `#page=`, and `#t=` fragments.
+
+Hosted links use a different lookup. [Links tables](../artifact-links.md#rendering) and
+[evidence lookup](../artifact-references.md#evidence-lookup) can point to another
+project's hosted page when the full ID's prefix identifies a single owner. A hosted URL
+can exist before the page has been published.
 
 A new bead's first page is part of the commit that creates it. The hosted page becomes
 available after that commit is pushed. `sase bead pages refresh --write` can backfill or

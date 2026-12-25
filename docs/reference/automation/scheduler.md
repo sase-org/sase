@@ -458,19 +458,22 @@ checks launch conditions, if one was recorded. A live process marked `stale` sta
 before SASE began tracking updates or is still running older code after the two-minute
 update grace period.
 
-[`sase axe batch cancel`](../cli/axe.md#sase-axe-batch-cancel) requires a reason. It
-records the cancellation before attempting to stop the coordinator. The reply lists the
-canceled batches and reports whether the coordinator exited.
+[`sase axe batch cancel`](../cli/axe.md#sase-axe-batch-cancel) requires a reason. **A
+batch ID can cancel more than one batch.** The command uses the selected batch's clans
+to find all affected batches in that job. A batch without a clan cannot be canceled
+through this command.
 
-| Selection                  | Scope                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Routine and job            | Requires exactly one pending batch. If several match, SASE lists their IDs and exits with code 2.                         |
-| Routine, job, and batch ID | Uses the selected batch's clans within that job. Other pending batches in the job that share a clan can also be canceled. |
-| Clan name                  | Matches pending batches across jobs and routines. It cannot be combined with the positional arguments.                    |
+| Selection                  | Scope                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Routine and job            | Requires exactly one pending batch. If several match, SASE lists their IDs and exits with code 2.         |
+| Routine, job, and batch ID | Cancels the selected batch and any other pending batch in that job that shares at least one of its clans. |
+| `--clan` and a clan name   | Matches pending batches across jobs and routines. It cannot be combined with the positional arguments.    |
 
-A batch without a clan cannot be canceled through this command. Canceling a batch
-discards all remaining proposals, including those for other clans in the same batch. A
-dispatch already underway can finish. Agents already launched keep running.
+SASE records each cancellation before attempting to stop the coordinator. It discards
+all remaining proposals in each affected batch, including proposals for other clans. A
+dispatch already underway can finish. Agents already launched keep running. The reply
+lists canceled batches. A coordinator reported as still running can outlive a successful
+cancel command.
 
 ## `sase axe job`
 

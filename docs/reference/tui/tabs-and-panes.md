@@ -278,11 +278,13 @@ The pane supports the full bead workflow:
 | `$`                 | Arm the [link rail](artifacts-tab.md#contextual-artifact-links), e.g. to follow the linked plan |
 | `R`                 | Open the [Refresh panel](agents-tab.md#refresh-panel)             |
 
-**Add note** shows who will see the note and when, if known. `Ctrl+S` saves it.
-`Esc` keeps a draft for this bead until SASE restarts. When the assigned agent is
-waiting on an eligible monitor, the dialog offers to
-[stop the monitor and restart the agent](../work-units/bead-changes.md#interrupting-a-monitor).
-On the Agents tab, [`,n`](agents-tab-modes.md#bead-note) targets the highlighted row's bead.
+**Add note** shows who will see the note and when, if known. `Ctrl+S` saves the note.
+If the assigned agent is waiting on an eligible local monitor, `Ctrl+R` toggles the
+option to [interrupt it](../work-units/bead-changes.md#interrupting-a-monitor).
+SASE publishes the note before requesting the stop. `Esc` keeps the draft for this
+bead until the TUI exits. Reopening the draft leaves the stop option unchecked.
+On the Agents tab, [`,n`](agents-tab-modes.md#bead-note) targets the highlighted row's
+bead.
 
 In the editor, `@<path>` attaches a file snapshot and `Ctrl+T` cycles the audience
 through automatic, private, and public. Public attachments require confirmation.
@@ -300,11 +302,11 @@ author, update/comment metadata, and cached body. The info line reports linked,
 remote-only, stale, and drifted counts, plus provider unavailability and per-project
 errors, so tracker health remains visible without a separate Bugs pane.
 
-Closing offers `done`, `canceled`, and `superseded` resolutions. For
-[`canceled`](../work-units/bead-lifecycles.md#canceling-a-bead), the dialog previews
-the agents that would stop and offers **Keep its agents running**. To close a bead with
-unfinished descendants, the dialog requires a forced close, a reason, and a resolution
-of `canceled` or `superseded`. It previews the affected descendants. Closing or launching
+The close dialog requires a reason for `done`, `canceled`, and `superseded`. With the default
+[cancellation settings](../work-units/bead-lifecycles.md#canceling-a-bead), choosing
+`canceled` previews the agents that would stop and offers **Keep its agents running**.
+The dialog lists unfinished descendants. Closing them with their parent requires a
+forced close and a resolution of `canceled` or `superseded`. Closing or launching
 a task with a pending TaskTriage request settles that gate so the notification does not
 outlive the decision. Mutation work runs as tracked procs and refreshes the pane after
 completion.

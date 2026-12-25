@@ -55,10 +55,10 @@ rendered log drops it, but `sase bead history` still replays the original. `--ed
 reject an out-of-range ordinal without writing, and are mutually exclusive; `--edit`
 requires `text`, `--remove` forbids it.
 
-After a person adds a note, SASE reports when the assigned agent will see it. An
-ordinary note leaves a running monitor alone. With a new note, a person on the monitor's
-machine can [interrupt it](bead-changes.md#interrupting-a-monitor) to start the agent
-again with the note.
+When a person adds a note in a separate bead store, SASE reports when the assigned agent
+can see it. Stores inside the project repository omit this message. An ordinary note
+leaves the agent's monitor running. With `-i`, a person on the monitor's machine can
+[interrupt it](bead-changes.md#interrupting-a-monitor) after saving the new note.
 
 For the flattened text projection used by search indexes, bead pages, and
 `--field notes`, see `notes_text` under [`sase bead show`](#sase-bead-show-id-id2).
@@ -70,11 +70,9 @@ command's options.
 
 ## `sase bead read <id> [<id2> ...]`
 
-Read one or more beads with the same output as
-[`sase bead show`](#sase-bead-show-id-id2), except that
-[task-type sections](#task-type-sections) marked as quoted data are fenced. Agents
-consulting beads to do work must use this command; `show` is the unaudited human
-command.
+Read one or more beads and record why. Agents use `read` to consult a bead. Compared
+with [`sase bead show`](#sase-bead-show-id-id2), `read` omits note delivery status and
+fences [task-type sections](#task-type-sections) marked as quoted data.
 
 ```bash
 sase bead read <bead-id> -r "Need the epic scope"

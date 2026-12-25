@@ -98,15 +98,16 @@ not proof that an ID exists. Shorthand suffixes remain local-only unless `show` 
 `search`, `ready`, `blocked`, and `stats`, keep their current-project scope, as do the
 store-wide forms of `dep list`, `dep tree`, and `ref list`.
 
-A routed command settles on one owning store before it does any work. Reads, writes, the
-store commit, publication, and refresh all use that store, and project-specific context
-follows the owner: `close` settles the owner's triage gates and checks the owner's
-Justfile for `--epic-symbol` entries, `epic-symbols <id>` lists the owner's Justfile,
-`ref list --resolve` resolves from the owner's workspace, `create` records the plan
-reference relative to the owner's SDD store, and `work` launches in the owner's project
-context. Free-form inputs stay relative to you: `@<path>` values and relative plan paths
-resolve from the directory where you ran the command. A routed command never creates a
-bead store in your current directory.
+Each routed target uses its owning store for reads, writes, commits, publication, and
+refresh. A single `show` or `read` can display beads from different projects.
+`--project` limits the whole request to one project. The `close` command settles the
+owner's triage gates and checks the owner's Justfile for `--epic-symbol` entries,
+`epic-symbols <id>` lists the owner's Justfile, `ref list --resolve` resolves from the
+owner's workspace, `create` records the plan reference relative to the owner's SDD
+store, and `work` launches in the owner's project context. Free-form inputs stay
+relative to you: `@<path>` values and relative plan paths resolve from the directory
+where you ran the command. A routed command never creates a bead store in your current
+directory.
 
 Batch mutations such as `update` and `close` resolve all IDs before writing.
 [`work`](bead-work.md#sase-bead-work-target) processes one target at a time. A batch
@@ -156,10 +157,10 @@ the task. If that agent proposes an epic, the approved epic can become a child o
 task.
 
 New tasks require a [task type](#task-types) from the project's catalog and the fields
-that type requires. Bare `-T task` lists the available types and exits with an error.
-Tasks cannot carry Patch metadata. A task's optional `design` field displays a plan
-reference in the Beads pane without loading the document or changing how the task
-launches.
+that type requires. `sase bead task-type` lists the types available to agents. Creation
+requires `-T 'task(<slug>)'` and a size. Tasks cannot carry Patch metadata. A task's
+optional `design` field displays a plan reference in the Beads pane without loading the
+document or changing how the task launches.
 
 Plan beads carry a tier. The paths below are relative to the effective plans root. Use
 `sase repo path plans` or `SASE_SDD_PLANS_DIR` to locate it without depending on the
@@ -260,10 +261,10 @@ return (exit 2 with the `sase bead return` remedy); `canceled` and `superseded`
 resolutions, non-done force sweeps, and already-closed no-ops stay exempt, and a
 delegated parent whose auto-close is withheld stays open with an explanatory note. A
 type can also opt into delegated rollup with `close: {delegated_parent_close: true}`,
-which stamps `close_on_delegated_child` at create time so closing its last open `plan`
-descendant as `done` rolls up and closes the task parent automatically (unless withheld
-for a missing return). When assigned work is finished, record a return before closing —
-see the worker example in [`sase bead return`](bead-cli-records.md#sase-bead-return-id).
+which sets `close_on_delegated_child` at creation. If the task's last open direct child
+is a plan and closes as `done`, SASE also closes the task provided its return and answer
+requirements are met. See the worker example in
+[`sase bead return`](bead-cli-records.md#sase-bead-return-id).
 
 <a id="required-answers"></a>
 

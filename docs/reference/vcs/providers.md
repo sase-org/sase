@@ -195,8 +195,9 @@ or `YYYY-MM-DDTHH:MM`. Dates are resolved in the configured SASE timezone and pu
 into the provider query before the limit is applied, so filtered top-N results do not
 silently miss matching commits.
 
-SASE determines the origin from the commit footer and filters by origin before applying
-the visible limit. The first matching row wins.
+SASE reads the structured tags at the end of the commit message and filters by origin
+before applying the visible limit. If several type tags appear, the last one wins. The
+value `stitch` is case-insensitive.
 
 | Footer                                                  | Origin     |
 | ------------------------------------------------------- | ---------- |

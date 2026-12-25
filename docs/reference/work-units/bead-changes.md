@@ -54,9 +54,10 @@ agent sees only when it reads the bead.
   of a cancel only if it was allowed to carry on, because
   [a person's cancel stops the bead's agents](bead-lifecycles.md#canceling-a-bead).
 
-Only a full or JSON [`sase bead read`](bead-cli-inspection.md#sase-bead-read-id-id2) on
-the assigned bead clears pending changes. The read covers the changes available when it
-began. A change that arrives while the output is being prepared stays unread.
+Only a full or JSON [`sase bead read`](bead-cli-inspection.md#sase-bead-read-id-id2)
+that includes the assigned bead clears pending changes. SASE takes a snapshot before
+rendering and marks those changes read after writing the output. A change that arrives
+during rendering stays unread, even if it appears in the text.
 
 ## Delivery steps
 
@@ -112,8 +113,9 @@ or fails a run.
 
 ## Interrupting a monitor
 
-An ordinary note waits for the agent's monitor to finish. To stop the monitor and start
-the agent again with the note, add `-i`:
+SASE saves an ordinary note immediately. The agent sees it when its monitor finishes.
+With `-i`, SASE saves the note first, then asks the monitor to stop and starts a
+follow-up with the note.
 
 ```text
 $ sase bead note -i <id> "Stop. Use tests/fixtures/new."

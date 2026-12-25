@@ -82,8 +82,8 @@ Context affects ambiguity:
 - `@stitch:<sha>` searches the selected project's primary repo; qualify with
   `@stitch:<repo>@<sha>` when needed.
 - `@patch:<name>` searches the selected project's active Patch store, then its archive.
-- A short `@bead:<suffix>` must identify one bead in the stores available to the prompt.
-  The selected project's store is checked first. Multiple matches are ambiguous.
+- A short `@bead:<suffix>` must identify one bead in the selected project's store. A
+  full ID supplies the prefix and the path to the [bead page](work-units/bead-pages.md).
 - `@agent:<local-name>` canonicalizes to the durable global agent identity.
 - `@goal:<id>` cites the segment project's goal ledger; qualify with
   `@goal:<project>@<id>` when needed. A citation never binds (binding is a later epic's
@@ -424,13 +424,14 @@ including `sha256`, `size_bytes`, and `mime_type` — plus the rendered `ref`.
 `designs:`). Historical `commit:`, `chat:`, `bug:`, and `plans:` aliases remain readable
 for compatibility. Document kinds and `file:` preserve supported `#L`, `#page=`, and
 `#t=` fragments; `bead:` and `agent:` reject fragments because they resolve to
-regenerated pages whose anchors can drift. `bead:` resolves to the generated bead page
-in the current project's beads sidecar, and `agent:` resolves to the generated
-`agents/<global-name>/README.md` page in the current project's agents sidecar, so `path`
-and `open` work for both after `sase bead pages refresh --write` or `sase agent sync`
-has published the page. Bead and agent resolution is intentionally scoped to the
-reference context's single project; foreign bead prefixes report `unknown_project`
-instead of scanning every enabled project.
+regenerated pages whose anchors can drift.
+
+For `bead:` and `agent:`, `path` and `open` need a local copy of the generated page in
+the selected project's beads or agents sidecar. With a local bead store, a foreign
+prefix returns `unknown_project`. The [bead CLI](work-units/beads.md#bead-id-arguments)
+can look up a full ID across projects. To regenerate pages, `sase bead pages refresh`
+previews changes and `sase bead pages refresh --write` applies them. `sase agent sync`
+publishes eligible agent pages.
 
 A bare `default:<hash>` or `explicit:<hash>` index id is accepted as sugar for
 `file:<id>`. `path` exits 0 on success, 1 when the reference is malformed, missing, or
@@ -456,21 +457,26 @@ for evidence such as the references in a
 clones and may fetch from `origin`. It never creates a clone, reads an artifact's body,
 or adds a relationship.
 
-Each argument produces one result, in order. An item can be a reference such as
-`plan:202612/example.md`, text containing an `@...` citation, or a commit ID. An enabled
-project's name or alias immediately before a reference selects that project for the
-item. Otherwise the command uses the project given with `-p`. Items containing an HTTPS
-URL pass through as text.
+Each argument produces one result, in order. An HTTPS URL anywhere in an argument makes
+the whole item `text`. Otherwise SASE checks the first `@...` citation, then tries the
+whole argument as a reference, then looks for a bare commit ID (7–40 lowercase hex
+digits). To resolve several citations, pass each as a separate argument.
 
-| Status         | Meaning                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `linked`       | A document or commit URL includes a verified revision. A bead or agent URL points to a generated page that can change. |
-| `linked_other` | A unique match in another enabled project after a miss in the selected one.                                            |
-| `unverified`   | SASE could not confirm a remote revision or page. A suggested URL may still be present.                                |
-| `missing`      | No match, or multiple possible matches in other projects. The reason distinguishes `absent` from `ambiguous`.          |
-| `ambiguous`    | The commit matched multiple repositories in the selected project.                                                      |
-| `local_only`   | The reference has no hosted lookup here, for example an indexed `file:` snapshot.                                      |
-| `text`         | Plain text, an existing HTTPS URL, an invalid reference, or an unmatched abbreviated commit ID.                        |
+`-p` sets the starting project. An enabled project's name or alias immediately before a
+reference selects that project for the item, as in `"demo plan:202612/example.md"`. Bare
+commit IDs always start in the project given with `-p`. Commit lookup checks primary and
+linked repositories. Documents and commits can match in another enabled project after a
+confirmed miss.
+
+| Status         | Meaning                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `linked`       | A document or commit URL includes a verified revision. For beads and agents, SASE can construct a page URL without checking that the page exists. |
+| `linked_other` | A unique match in another enabled project after a miss in the selected one.                                                                       |
+| `unverified`   | SASE could not confirm a remote revision or page. A suggested URL may still be present.                                                           |
+| `missing`      | No match, or multiple possible matches in other projects. The reason distinguishes `absent` from `ambiguous`.                                     |
+| `ambiguous`    | The commit matched multiple repositories in the selected project.                                                                                 |
+| `local_only`   | The reference has no hosted lookup here, for example an indexed `file:` snapshot.                                                                 |
+| `text`         | Plain text, an existing HTTPS URL, an invalid reference, or a bare abbreviated commit ID that would otherwise be `missing`.                       |
 
 The command can exit successfully with missing or unverified items. In JSON, each entry
 in `items` includes `status`, `reason`, `url`, `pinned`, and `revision`. For a link to
