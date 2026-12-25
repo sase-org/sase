@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime
+from functools import partial
 
 import pytest
 from textual.widgets import Input, OptionList, Static
@@ -13,9 +15,10 @@ from sase.ace.testing import AcePage
 from sase.ace.tui.modals.config_center_modal import ConfigCenterModal
 from sase.ace.tui.modals.statistics_pane import StatisticsPane
 from sase.ace.tui.modals.statistics_pane_data import StatisticsView
-from sase.stats.ranges import StatsRange
+from sase.stats.ranges import StatsRange, resolve_preset
 
 from tests.ace.tui._statistics_pane_helpers import (
+    NOW,
     open_statistics as _open_statistics,
     patch_center as _patch_center,
     result as _result,
@@ -23,6 +26,20 @@ from tests.ace.tui._statistics_pane_helpers import (
     wait_statistics_settled as _wait_statistics_settled,
 )
 from tests.ace.tui._terminal_input_helpers import press_terminal_sequence
+
+
+@pytest.fixture(autouse=True)
+def _pin_range_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve every range at one fixed time.
+
+    Each load resolves the preset again, and the range text shows the time to the
+    minute. With the real clock, that text changes when a test crosses a minute.
+    """
+    monkeypatch.setattr(
+        statistics_pane_module,
+        "resolve_preset",
+        partial(resolve_preset, now=datetime.fromtimestamp(NOW, UTC)),
+    )
 
 
 async def test_picker_cancel_and_commit_do_not_apply_late_projects_code(
