@@ -38,7 +38,9 @@ from tests.finalizers_live_e2e_test_helpers import (
     use_config,
     use_real_git_stitch,
 )
-from tests.test_run_agent_runner_bootstrap_baseline import _agent_session_attach_plan
+from tests._test_run_agent_runner_bootstrap_baseline_capture import (
+    agent_session_attach_plan,
+)
 
 
 @pytest.mark.parametrize("kind", ["linked", "external"])
@@ -65,7 +67,7 @@ def test_bootstrap_inherits_starter_across_multiple_root_attached_continuations(
         lambda _project: tmp_path / "opens.jsonl",
     )
     plan = replace(
-        _agent_session_attach_plan(parent_artifacts_dir=str(root)),
+        agent_session_attach_plan(parent_artifacts_dir=str(root)),
         parent_workspace_dir=str(workspace),
         parent_workspace_num=3,
         predecessor_artifacts_dir=str(starter),
@@ -93,7 +95,7 @@ def test_attach_env_round_trip_optional_predecessor(
     tmp_path: Path, legacy: bool
 ) -> None:
     plan = replace(
-        _agent_session_attach_plan(parent_artifacts_dir=str(tmp_path / "root")),
+        agent_session_attach_plan(parent_artifacts_dir=str(tmp_path / "root")),
         predecessor_artifacts_dir=str(tmp_path / "starter"),
         predecessor_name="session--code",
     )
@@ -116,7 +118,7 @@ def test_missing_starter_falls_back_with_diagnostic(
     root = tmp_path / "root"
     capture_dirty_baseline(str(workspace), str(root))
     plan = replace(
-        _agent_session_attach_plan(parent_artifacts_dir=str(root)),
+        agent_session_attach_plan(parent_artifacts_dir=str(root)),
         predecessor_artifacts_dir=None if missing_timestamp else str(tmp_path / "gone"),
         predecessor_name="missing starter",
     )
