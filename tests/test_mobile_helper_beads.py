@@ -89,7 +89,7 @@ def test_beads_list_bridge_uses_only_first_canonical_project_store(
     alpha_dir, alpha_epic, _, _ = seed_bead_project(tmp_path / "alpha")
     sibling_dir, sibling_epic, _, _ = seed_bead_project(tmp_path / "alpha_101")
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.get_project_beads_dirs_for_project",
+        "sase.bead.store_locator.get_project_beads_dirs_for_project",
         lambda project: [alpha_dir, sibling_dir],
     )
 
@@ -116,7 +116,7 @@ def test_beads_list_bridge_all_known_projects_ignores_orphan_bead_dirs(
     seed_known_projects(tmp_path, {"alpha": alpha_dir})
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.get_all_project_beads_dirs",
+        "sase.bead.workspace.get_all_project_beads_dirs",
         lambda: [sibling_dir],
     )
 
@@ -465,7 +465,7 @@ def test_beads_show_bridge_does_not_search_extra_project_stores(
     alpha_dir, _, _, _ = seed_bead_project(tmp_path / "alpha")
     sibling_dir, sibling_epic, _, _ = seed_bead_project(tmp_path / "alpha_101")
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.get_project_beads_dirs_for_project",
+        "sase.bead.store_locator.get_project_beads_dirs_for_project",
         lambda project: [alpha_dir, sibling_dir],
     )
 
@@ -612,7 +612,7 @@ def test_beads_list_bridge_reports_partial_project_read_failure(
 ) -> None:
     missing_dir = tmp_path / "missing/sdd/beads"
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.get_project_beads_dirs_for_project",
+        "sase.bead.store_locator.get_project_beads_dirs_for_project",
         lambda project: [missing_dir],
     )
 

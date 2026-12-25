@@ -13,7 +13,7 @@ def test_update_start_bridge_returns_running_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.start_chat_install_worker",
+        "sase.integrations._mobile_helper_updates.start_chat_install_worker",
         lambda: ChatInstallLaunchResult(
             status="launched",
             message="Update worker started.",
@@ -52,7 +52,7 @@ def test_update_start_bridge_rejects_mobile_command_injection(
         )
 
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.start_chat_install_worker", start
+        "sase.integrations._mobile_helper_updates.start_chat_install_worker", start
     )
 
     code, data, stderr = run_bridge(
@@ -70,7 +70,7 @@ def test_update_start_bridge_maps_already_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.start_chat_install_worker",
+        "sase.integrations._mobile_helper_updates.start_chat_install_worker",
         lambda: ChatInstallLaunchResult(
             status="already_running",
             message="A chat update worker is already running.",
@@ -88,7 +88,7 @@ def test_update_status_bridge_returns_completion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.read_chat_install_status",
+        "sase.integrations._mobile_helper_updates.read_chat_install_status",
         lambda job_id: ChatInstallStatusResult(
             status="succeeded",
             message="Update completed successfully.",
@@ -113,7 +113,7 @@ def test_update_status_bridge_maps_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.read_chat_install_status",
+        "sase.integrations._mobile_helper_updates.read_chat_install_status",
         lambda job_id: ChatInstallStatusResult(
             status="not_found",
             message="Update job was not found.",

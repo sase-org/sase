@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from sase.ace.patch import Patch
+from sase.bead import store_locator
+from sase.integrations import mobile_helpers
 from sase.integrations.chat_install import (
     ChatInstallLaunchResult,
     ChatInstallStatusResult,
@@ -49,7 +51,7 @@ def test_mobile_helper_bridge_smoke_all_helpers_with_temp_project_and_update(
         lambda _project_file: "gh",
     )
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.build_structured_macros_catalog",
+        "sase.integrations._mobile_helper_catalog.build_structured_macros_catalog",
         lambda **_kwargs: StructuredCatalogProjection(
             entries=[
                 StructuredCatalogEntry(
@@ -83,7 +85,7 @@ def test_mobile_helper_bridge_smoke_all_helpers_with_temp_project_and_update(
         ),
     )
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.start_chat_install_worker",
+        "sase.integrations._mobile_helper_updates.start_chat_install_worker",
         lambda: ChatInstallLaunchResult(
             status="launched",
             message="Update worker started.",
@@ -93,7 +95,7 @@ def test_mobile_helper_bridge_smoke_all_helpers_with_temp_project_and_update(
         ),
     )
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.read_chat_install_status",
+        "sase.integrations._mobile_helper_updates.read_chat_install_status",
         lambda job_id: ChatInstallStatusResult(
             status="succeeded",
             message="Update completed successfully.",
@@ -150,3 +152,20 @@ def test_mobile_helper_bridge_smoke_all_helpers_with_temp_project_and_update(
         assert data["result"]["status"] == "success"  # type: ignore[index]
         for key in required_keys:
             assert key in data
+
+
+def test_mobile_helper_bridge_leaves_the_shared_store_locator_alone(
+    tmp_path: Path,
+) -> None:
+    """A name patched on the facade must not outlive its test in other modules."""
+    locate = store_locator.get_project_beads_dirs_for_project
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            mobile_helpers,
+            "get_project_beads_dirs_for_project",
+            lambda _project: [tmp_path / "missing"],
+            raising=False,
+        )
+        run_bridge({"schema_version": 1, "project": "alpha"}, "beads-list")
+
+    assert store_locator.get_project_beads_dirs_for_project is locate

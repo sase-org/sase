@@ -83,7 +83,7 @@ def test_macro_catalog_bridge_returns_structured_projection(
         )
 
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.build_structured_macros_catalog",
+        "sase.integrations._mobile_helper_catalog.build_structured_macros_catalog",
         fake_catalog,
     )
 
@@ -159,7 +159,7 @@ def test_macro_catalog_bridge_returns_attachment_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.build_structured_macros_catalog",
+        "sase.integrations._mobile_helper_catalog.build_structured_macros_catalog",
         lambda **_kwargs: StructuredCatalogProjection(
             entries=[],
             stats=StructuredCatalogStats(

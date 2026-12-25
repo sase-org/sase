@@ -37,7 +37,7 @@ def test_editor_helper_bridge_aliases_macro_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.build_structured_macros_catalog",
+        "sase.integrations._mobile_helper_catalog.build_structured_macros_catalog",
         lambda **_kwargs: StructuredCatalogProjection(
             entries=[
                 StructuredCatalogEntry(
@@ -93,7 +93,7 @@ def test_editor_helper_bridge_carries_the_provider_skill_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.integrations.mobile_helpers.build_structured_macros_catalog",
+        "sase.integrations._mobile_helper_catalog.build_structured_macros_catalog",
         lambda **_kwargs: StructuredCatalogProjection(
             entries=[
                 StructuredCatalogEntry(
