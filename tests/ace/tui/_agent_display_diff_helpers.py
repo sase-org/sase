@@ -206,6 +206,17 @@ class _DisplayDiffApp(AgentDisplayMixin):
         self.full_rebuilds += 1
 
 
+def by_status_app(agents: list[Agent], monkeypatch: Any) -> _DisplayDiffApp:
+    """Build a single-panel app rendered under the BY_STATUS bucket tree."""
+    app = _DisplayDiffApp(agents, monkeypatch)
+    app._grouping_mode = GroupingMode.BY_STATUS
+    # Re-render so the widgets carry the BY_STATUS status-bucket tree (and the
+    # per-row patch context the row-patch path reads).
+    app._refresh_panel_widgets(jump_hints=None)
+    app._agents_refresh_trace_records.clear()
+    return app
+
+
 def _agent(
     name: str,
     *,
