@@ -55,9 +55,10 @@ rendered log drops it, but `sase bead history` still replays the original. `--ed
 reject an out-of-range ordinal without writing, and are mutually exclusive; `--edit`
 requires `text`, `--remove` forbids it.
 
-After a person's note, a line says when the agent on the bead will see it. `-i` also
-stops the monitor that agent is waiting on and starts it again with the note. See
-[Bead changes](bead-changes.md).
+After a person adds a note, SASE reports when the assigned agent will see it. An
+ordinary note leaves a running monitor alone. With a new note, a person on the monitor's
+machine can [interrupt it](bead-changes.md#interrupting-a-monitor) to start the agent
+again with the note.
 
 For the flattened text projection used by search indexes, bead pages, and
 `--field notes`, see `notes_text` under [`sase bead show`](#sase-bead-show-id-id2).
@@ -94,8 +95,11 @@ banner at the top and bottom of text output (or on stderr for `--format json`) n
 both IDs. A missing ID that is the same kind of near-miss appends
 `did you mean '<assigned>'?` to the not-found error.
 
-When an agent reads its own assigned bead, the output starts with what changed since its
-last read, and SASE records those changes as [read](bead-changes.md#delivery-steps).
+For the assigned agent, full output lists changes since the last read. JSON includes
+`changes_since_last_read` and also lists the changes on stderr. Either format marks the
+changes as [read](bead-changes.md#delivery-steps) once SASE writes the output. Compact
+output records the audit entry but leaves changes unread. If a published change could
+not be fetched, SASE names it on stderr and leaves it unread too.
 
 Inside a SASE agent run with an identity, the command also queues one
 `agent:<name> -read-> bead:<id>` graph-edge row per bead; outside an agent run it prints

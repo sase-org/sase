@@ -129,11 +129,10 @@ position and `N` is the number of matched entries currently displayed. Day headi
 not count as entries. A `+` on the denominator, as in `[1/40+]`, means the displayed
 total is only a lower bound. The persistent filter row reports the corresponding
 coverage state (`exact`, `preview`, or `capped`) without repeating the match count. Each
-timeline row also has a fixed origin glyph immediately before the subject: `✦ stitch`
-for commits created through `sase stitch create`, `↻ auto` for other SASE-created
-commits, and `✎ manual` when the commit has no SASE provenance footer. The legend lists
-only the origins present in the displayed commits, so a result containing only tracked
-work shows only `✦ stitch`.
+timeline row shows its [commit origin](../vcs/providers.md#sase-stitch-list) before the
+subject. The legend lists only the origins present in the results (`✦ stitch`,
+`↻ auto`, and `✎ manual`). Both `origin:stitch` and `type:stitch` include agent
+stitches whose footer carries `SASE_AGENT` without a `SASE_TYPE` tag.
 
 Every Artifacts pane accepts a host-owned `limit:N` token that caps how many matched
 rows the list shows. It is not a row property: sase's TUI extracts it before dialect

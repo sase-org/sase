@@ -107,18 +107,14 @@ start. Other active statuses are preserved, and plan or phase beads are rejected
 
 ## `sase bead close <id> [<id2> ...]`
 
-Close one or more issues. (A worker's final `sase stitch create -B close` commit or PR
-also closes its assigned in-progress bead — see
-[Standalone Task Workflow](bead-triage.md#standalone-task-workflow) — so an explicit
-close is usually only needed for canceling, superseding, or a non-commit resolution.)
-Every requested bead is checked before the first write, so a batch either closes
-completely or leaves the store untouched. Inside a SASE agent run, a target that differs
-from the assigned bead by one interior segment is refused: the command names both IDs,
-exits non-zero, and writes nothing. A bead with any non-closed descendant is rejected
-and names the unfinished work; phase agents should continue to close only their assigned
-phase bead, not the parent epic. Closing does not touch a bead's existing
-[close history](bead-triage.md#close-history); a new record is only archived there the
-next time the bead reopens.
+Close one or more issues. A successful commit or pull request can also close an
+[assigned in-progress bead](../config/finalizers.md#assigned-beads). Every requested
+bead is checked before the first write, so a batch either closes completely or leaves
+the store untouched. Inside a SASE agent run, a target that differs from the assigned
+bead by one interior segment is refused. The command names both IDs, exits non-zero, and
+writes nothing. By default, unfinished descendants prevent the close and appear in the
+error. Phase agents close only their assigned phase. SASE adds the close to
+[close history](bead-triage.md#close-history) the next time the bead reopens.
 
 Closing a bead that is already closed exits successfully and reports `Already closed`
 without appending another close event, changing `issues.jsonl`, or creating a store
@@ -191,9 +187,9 @@ answered, and the refusal points to the answer command in its description.
 When a close changes the store, SASE commits it and then publishes it according to
 `sdd.push_after_commit` (default: `async`), followed by the
 [publication check](bead-storage.md#publication-verification) that turns an unpublished
-mutation into a failure instead of a false success. Use `--no-push` to keep the commit
-local while batching bead mutations, then publish the batch with a later
-`sase bead sync`.
+mutation into a failure. With `--no-push`, the commit stays local until the owning
+repository pushes it. Agents on other machines can act on a cancellation only after the
+close reaches their stores.
 
 See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-close) for this
 command's options.
@@ -242,9 +238,7 @@ scoped read, such as `sase bead dep list beads-001.2`, includes every bead statu
 default because closed dependencies are usually what you need to see when explaining
 readiness. A store-wide read defaults to `open`, `claimed`, `ready`, `snoozed`, and
 `in_progress`, matching `sase bead list`. The `-s/--status` filter currently accepts
-only `open`, `claimed`, `in_progress`, and `closed`. The current `dep list --help` and
-`dep tree --help` descriptions still omit `ready` and `snoozed` from their stated
-store-wide defaults; the five-status list here reflects the runtime behavior.
+only `open`, `claimed`, `in_progress`, and `closed`.
 
 `dep tree` walks the dependency graph as a deterministic tree. `--direction out` follows
 what the root waits on, `--direction in` follows what is waiting on the root, and
@@ -361,6 +355,9 @@ return. On a task that [requires a return](beads.md#per-type-triage-bar), closin
 This includes [closure through a commit](../config/finalizers.md#assigned-beads).
 Closing as `canceled` or `superseded` does not require a return.
 
+[`sase artifact resolve`](../artifact-references.md#evidence-lookup) can check which
+evidence references have links to a specific revision.
+
 `--answer-digest` adds the receipt that a bead which
 [requires an answer](beads.md#required-answers) needs. The answer command in the bead's
 description normally records it for you. A later return without a receipt keeps the
@@ -378,7 +375,7 @@ irreversible.
 
 ## `sase bead snooze <id> [<id2> ...]`
 
-Defer one or more `open` or `ready` task beads. See
+Defer one or more `open` or `ready` task beads, or change an existing snooze. See
 [Snoozing a Task Bead](bead-triage.md#snoozing-a-task-bead) for the full workflow.
 Multiple IDs apply the same wake time, `+1` target, and reason atomically, matching
 `sase bead update`'s batch semantics.
@@ -388,9 +385,11 @@ command's options.
 
 ## `sase bead sync`
 
-Regenerate the compatibility projection from the canonical event store and stage bead
-state in git. It does not create a commit; the staged event/projection files are
-included in the next normal project or SDD commit.
+Stage bead state in the owning Git repository without committing or pushing. In an
+[event store](bead-storage.md#event-log-compatibility-projections), Git tracks the
+events and ignores `issues.jsonl`. [`sase bead export`](../cli/bead.md#sase-bead-export)
+regenerates that file on demand. Only stores without `events/` regenerate their tracked
+copy during sync.
 
 See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-sync) for this
 command's options.

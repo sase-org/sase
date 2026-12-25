@@ -332,20 +332,12 @@ Once an epic bead exists, the shared launch path:
    before relaunch. The schedule is status-blind and uses agent liveness, which makes
    the checkpoint safe to retry.
 
-When a phase agent authors an epic-tier implementation plan, every phase and land
-segment carries the `%auto` line for its `autonomy.roles` profile (see
-[configuration.md#autonomy](../config/agents-and-runners.md#autonomy)). The default is
-`standard`: submitted tale plans are approved and archived, and submitted epic plans are
-approved and launched as child epics beneath the phase or land bead. Setting the role to
-`tale` makes nested epic plans park for human review. Once approved, the child epic is
-created beneath the phase and the phase remains open while delegated work runs. A
-planner whose phase already holds an earlier agent's unfinished increment authors a
-child epic whose phases each fit one coding agent instead of another single-agent tale.
-Landing the child epic triggers the upward close cascade described above, which closes
-the phase and lets its bead-gated dependents proceed. Until then, parent-epic retries
-skip that delegated phase. The land agent now genuinely requires every phase bead to
-close; if a phase crashes before closure, retry or close that phase explicitly rather
-than expecting landing to sweep it up.
+When a phase delegates work to a child epic, the phase stays open and retries of the
+parent epic skip it. A planner inheriting unfinished work from an earlier agent breaks
+the remaining work into phases that each fit one coding agent. Landing the child epic
+closes the parent phase and releases its dependents. The land agent waits for every
+phase bead to close. A phase that crashes before closure needs a retry or an explicit
+close.
 
 When assigned work is finished, record a return before closing. See
 [`sase bead return`](bead-cli-records.md#sase-bead-return-id). A later return on the
@@ -373,15 +365,9 @@ agent launches). Durable stage and summary events also append to
 `~/.sase/logs/tui_launch_timing.jsonl` (overridable with `SASE_TUI_LAUNCH_TIMING_PATH`).
 `--dry-run` does not create reservations or mutate agent/bead state.
 
-The work macros are resolved by `MacroTag` (tag-based lookup), so a project-local or
-user-defined `work_phase_bead`, `work_task_bead`, or `land_epic` macro overrides the
-built-in. For epic-tier work, every phase and land segment carries the `%auto` line for
-its `autonomy.roles` profile (see
-[configuration.md#autonomy](../config/agents-and-runners.md#autonomy)). The default is
-`standard`: submitted tale plans are approved and archived, and submitted epic plans are
-approved and launched as child epics beneath the phase or land bead. Setting the role to
-`tale` makes nested epic plans park for human review, without a human-in-the-loop
-checkpoint between dependency waves.
+SASE looks up work macros by tag. A project-local or user-defined `work_phase_bead`,
+`work_task_bead`, or `land_epic` macro overrides the built-in. Dependency waves proceed
+without a separate human approval between waves.
 
 When the epic plan bead is attached to Patch metadata (`--patch`, `--changespec`, or
 `--bug-id`), `sase bead work` preserves the current project's VCS context in the

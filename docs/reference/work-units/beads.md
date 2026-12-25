@@ -5,27 +5,17 @@ description: Bead identities, types, and the data model for work in SASE.
 
 # Beads
 
-Beads are git-portable records that track work and dependencies across SASE projects.
+A bead tracks a unit of work, its status, and its dependencies in a project's
+[Git-backed store](bead-storage.md).
 
-Bead is a lightweight, git-native issue tracking system built into sase. It uses
-Rust-backed event storage, query/reduction, and mutation logic through the required
-`sase_core_rs` extension, with generated JSONL compatibility projections for older
-tooling (inspired by [Fossil](https://fossil-scm.org/)). Issues are organized into
-plan-like containers, executable child phases, and standalone task beads for discovered
-follow-up work. Plan beads can represent ordinary plans or executable epics through
-their `tier` metadata; task beads capture independent work that does not need an epic
-DAG.
-
-Bead is a lightweight, git-native issue tracking system built into sase. It uses
-Rust-backed event storage, query/reduction, and mutation logic through the required
-`sase_core_rs` extension, with generated JSONL compatibility projections for older
-tooling (inspired by [Fossil](https://fossil-scm.org/)). Issues are organized into
-plan-like containers, executable child phases, and standalone task beads for discovered
-follow-up work. Plan beads can represent ordinary plans or executable epics through
-their `tier` metadata; task beads capture independent work that does not need an epic
-DAG.
+A **task** tracks independent work, a **plan** groups work, and a **phase** tracks one
+part of a plan. [Bead CLI](bead-cli.md) lists commands by purpose.
+[Bead lifecycles](bead-lifecycles.md) covers assignment, cancellation, and recovery.
 
 ## Quick Start
+
+These are independent examples. The IDs and plan paths stand for records and files in
+your project. A command with `--yes` can launch agents.
 
 ```bash
 PLANS_ROOT=$(sase repo path plans)
@@ -61,7 +51,8 @@ sase bead dep list beads-001.2 --format full            # Inspect dependency pro
 sase bead dep tree beads-001.2                          # Follow the blocking chain
 sase bead dep rm beads-001.2 beads-001.1                # Remove a wrong dependency
 sase bead blocked                                       # Show blocked issues
-sase bead sync                                          # Export and stage JSONL in git
+sase bead sync                                          # Stage bead state in Git
+sase bead export                                        # Write a fresh issues.jsonl snapshot
 sase bead pages refresh                                # Preview regenerated bead pages
 sase bead pages refresh --write                        # Regenerate, commit, and push bead pages
 sase bead pages url beads-001.1                        # Print the hosted page URL when available
@@ -76,8 +67,8 @@ sase bead work "$PLANS_ROOT/202605/epic.md" --wait 'bead=<phase-id>,bead=<bead-i
 sase bead work epic-a epic-b -c 3 --yes                 # Capacity 3 for every new phase and land agent
 sase bead work "$PLANS_ROOT/202605/epic.md" -C feature_epic --yes
 sase bead work beads-001                                # Launch agents for an epic plan bead
-sase bead work beads-002 --dry-run                      # Preview one standalone task worker
-sase bead work beads-002 --yes                          # Launch one standalone task worker
+sase bead work beads-002 --dry-run                      # Preview a task launch
+sase bead work beads-002 --yes                          # Launch a task
 sase bead work "$PLANS_ROOT/202605/epic.md" beads-002 --yes # Run targets in order, stopping at first error
 ```
 
@@ -98,11 +89,11 @@ When a full ID is not present in the current store, existing-bead operands fall 
 enabled SASE projects. SASE checks the current store first, and a local hit never reads
 the project registry. After a local miss it looks for the exact full ID in each enabled
 project's canonical bead store; project names, aliases, and stored prefixes are hints,
-not proof that an ID exists. Shorthand suffixes remain local-only unless
-`sase bead show -P/--project` pins a project. Every command that takes an existing bead
-ID routes this way: `+1`, `apply-status`, `close` (including `--phases`), `create` (the
-parent in `phase(<parent>)` or `plan(<file>,<parent>)`), `dep`, `epic-symbols`,
-`history`, `note`, `open`, `pages refresh --bead`, `pages url`, `ref`, `rm`, `show`,
+not proof that an ID exists. Shorthand suffixes remain local-only unless `show` or
+`read` pins a project with `-P/--project`. Commands that route by ID include `+1`,
+`apply-status`, `close` (including `--phases`), `create` (the parent in
+`phase(<parent>)` or `plan(<file>,<parent>)`), `dep`, `epic-symbols`, `history`, `note`,
+`open`, `pages refresh --bead`, `pages url`, `read`, `ref`, `return`, `rm`, `show`,
 `snooze`, `update`, and `work`. Commands with no bead selector, such as `list`,
 `search`, `ready`, `blocked`, and `stats`, keep their current-project scope, as do the
 store-wide forms of `dep list`, `dep tree`, and `ref list`.
@@ -117,8 +108,9 @@ context. Free-form inputs stay relative to you: `@<path>` values and relative pl
 resolve from the directory where you ran the command. A routed command never creates a
 bead store in your current directory.
 
-Every bead operand is resolved before anything is written. A batch that spans more than
-one store, including a local shorthand next to another project's full ID, fails with
+Batch mutations such as `update` and `close` resolve all IDs before writing.
+[`work`](bead-work.md#sase-bead-work-target) processes one target at a time. A batch
+mutation that spans more than one store fails with
 `multiple stores match the requested bead targets` before any event is recorded. For
 example, `sase bead close bob-cli-1e --note done` can be run from another enabled
 project, while `sase bead update project-a-1 project-b-2 -s ready` is refused if those
@@ -158,29 +150,25 @@ beneath the bead responsible for that agent. For example, phase `beads-001.2` ca
 child epic `beads-001.2.1`; an epic proposed by the land agent can become the next
 direct child such as `beads-001.3`.
 
-Task beads are deliberately flat: the task creation form takes no plan path or parent
-ID, and a task cannot carry a plan tier or Patch metadata. Use a task for independent
-follow-up work that one worker can own. Use an epic and phase beads when the work needs
-a validated plan, dependency waves, or a final land agent.
+A task can own a child epic even though the task itself has no parent. A
+[task launch](bead-work.md#task-launches) assigns one worker or one member of a swarm to
+the task. If that agent proposes an epic, the approved epic can become a child of the
+task.
 
-New task beads also require a [task type](#task-types) from the project's catalog:
-`-T 'task(<slug>)'` plus any required `-f/--field` values. Bare `-T task` is an error
-that lists the agent-creatable slugs.
-
-The generic `sase bead update <task-id> --design <path>` command currently accepts
-design metadata on a task, even though task creation does not. That metadata does not
-give the task a parent or make task launch plan-backed: `sase bead work` still sends the
-task description and notes to one worker. sase's TUI Plans pane shows the stored
-reference but does not load its document into the task detail.
+New tasks require a [task type](#task-types) from the project's catalog and the fields
+that type requires. Bare `-T task` lists the available types and exits with an error.
+Tasks cannot carry Patch metadata. A task's optional `design` field displays a plan
+reference in the Beads pane without loading the document or changing how the task
+launches.
 
 Plan beads carry a tier. The paths below are relative to the effective plans root. Use
 `sase repo path plans` or `SASE_SDD_PLANS_DIR` to locate it without depending on the
 storage layout.
 
-| Tier   | Plans-root path | Behavior                                           |
-| ------ | --------------- | -------------------------------------------------- |
-| `plan` | `{YYYYMM}/*.md` | Normal non-epic implementation plan (`tier: tale`) |
-| `epic` | `{YYYYMM}/*.md` | Executable multi-phase plan (`tier: epic`)         |
+| Tier   | Plans-root path | Behavior                                             |
+| ------ | --------------- | ---------------------------------------------------- |
+| `plan` | `{YYYYMM}/*.md` | Normal non-epic implementation plan (`tier: tale`)   |
+| `epic` | `{YYYYMM}/*.md` | Multi-phase plan with `tier: epic` or `tier: legend` |
 
 Epics use the plan syntax:
 
@@ -191,11 +179,9 @@ sase bead create --title "Epic" --type "plan(${SASE_SDD_PLANS_DIR}/202605/epic.m
 
 ### Task Types
 
-`task_type` is an orthogonal flavor of discovered work. It is valid only on a task bead
-and is distinct from the bead's issue type (`plan`, `phase`, `task`). New tasks require
-a catalog slug; existing untyped tasks stay readable and render as a dim `untyped` chip.
-Feature-flag removal beads are task beads of type `flag`; list them with `-T flag`, not
-`--type flag`.
+The issue type is `plan`, `phase`, or `task`. Only a task has a `task_type`, such as
+`flake` for a flaky test or `flag` for feature flag removal. Older tasks without a type
+stay readable and display a dim `untyped` chip.
 
 ```bash
 sase bead create -T 'task(flake)' -t "Fix flaky retry" -z medium \
@@ -268,8 +254,8 @@ A type can also opt into return enforcement with `close: {require_evidence: true
 Every typed create stamps the resolved policy into `close_requires_return`; a
 programmatic `project.create(..., task_type=...)` receives the same stamp even when the
 type is not agent-creatable, and an omitted or false key keeps the legacy default. The
-stamp is immutable after create and closing reads only the stamp, so beads filed before
-to the opt-in stay unstamped. A stamped bead refuses a `done` close without a stored
+stamp is immutable after create and closing reads only the stamp, so earlier beads keep
+their original requirements. A stamped bead refuses a `done` close without a stored
 return (exit 2 with the `sase bead return` remedy); `canceled` and `superseded`
 resolutions, non-done force sweeps, and already-closed no-ops stay exempt, and a
 delegated parent whose auto-close is withheld stays open with an explanatory note. A

@@ -64,10 +64,11 @@ requires the Patch association. The multi-phase `parent_bead` associates an appr
 plan with the bead under which SASE creates its child epic. Each phase requires a unique
 slug `id`, a non-empty `title`, a `depends_on` list, and
 `size: xsmall | small | medium | large | xlarge`. Dependencies may only name earlier
-phases, cannot repeat, and cannot refer to the phase itself. Optional phase fields are
-`description` and `model`. Only set a phase model when the user's prompt requested one;
-for a phase that only exercises or observes a SASE agent feature and does no
-consequential work, use `size: xsmall` instead of a cheap model override.
+phases, cannot repeat, and cannot refer to the phase itself. An epic phase without a
+`description` passes validation with a warning. The description names the corresponding
+section in the plan body and summarizes the work. The optional `model` field is for an
+explicit model request. A phase that only exercises or observes a SASE agent feature and
+does no consequential work takes `size: xsmall`.
 
 Legends (`tier: legend`) coordinate multi-epic programs backed by pre-existing research
 and execute on the same `IssueType.PLAN` + `BeadTier.EPIC` bead engine and
@@ -102,6 +103,10 @@ expectation: a commit still settles as met, and finishing without one settles qu
 optional instead of asking for a reason. The field is copied from the approved plan onto
 the phase bead and the coder launch, and the agent cannot change it.
 
+<a id="epic-example"></a>
+
+In this epic, the command depends on the planner, so the phases run in separate waves.
+
 ```yaml
 ---
 tier: epic
@@ -110,16 +115,24 @@ goal: Stale workspaces are collected safely
 phases:
   - id: core
     title: GC planner and safety checks
+    description: See "Planner" for the rules that protect active workspaces.
     depends_on: []
     size: medium
   - id: cli
     title: Workspace GC command
+    description: See "Command" for the cleanup preview and confirmation.
     depends_on: [core]
     size: small
 ---
 # Plan
 
-Implement the validated workflow.
+## Planner
+
+Exclude active workspaces from the cleanup list.
+
+## Command
+
+Show the proposed cleanup list and ask for confirmation before deleting anything.
 ```
 
 Epic-only fields on a tale produce warnings because they are inert when a human

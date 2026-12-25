@@ -195,14 +195,23 @@ or `YYYY-MM-DDTHH:MM`. Dates are resolved in the configured SASE timezone and pu
 into the provider query before the limit is applied, so filtered top-N results do not
 silently miss matching commits.
 
-Origin filtering is applied after commit collection and before the final visible cap,
-because commit origin is classified from the parsed SASE footer instead of pushed down
-to the VCS provider. `stitch` means the commit was created through `sase stitch create`,
-`auto` means another SASE command created it, and `manual` means the commit has no SASE
-provenance footer. Pretty output shows the fixed origin glyph column (`✦`, `↻`, or `✎`)
-and an adaptive legend; `--format full` includes the marker in each commit header,
-`--format oneline` includes a compact origin token, and `--format json` includes an
-`"origin"` string on every commit.
+SASE determines the origin from the commit footer and filters by origin before applying
+the visible limit. The first matching row wins.
+
+| Footer                                                  | Origin     |
+| ------------------------------------------------------- | ---------- |
+| `SASE_TYPE=stitch`                                      | `✦ stitch` |
+| Any other `SASE_TYPE` value                             | `↻ auto`   |
+| No type, with `SASE_AGENT`, `SASE_BEAD`, or `SASE_PLAN` | `✦ stitch` |
+| None of these tags                                      | `✎ manual` |
+
+Agent stitches carry `SASE_AGENT` and omit the type. A stitch created without an agent
+identity carries `SASE_TYPE=stitch`. SASE also recognizes older tags without the `SASE_`
+prefix. The [Commits pane](../tui/filtering.md) uses the same origins.
+
+Pretty output shows the origin glyph and a legend. Full output includes the marker in
+each commit header, oneline output includes a compact token, and JSON includes an
+`origin` string on every commit.
 
 ### `sase stitch create`
 

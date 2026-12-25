@@ -77,6 +77,11 @@ The positional suffix is a bare token: write `%i(reviewer, session=foo)`, not
 `%i(--reviewer, session=foo)`. `%i(@, session=foo)` allocates the next free numeric
 suffix.
 
+When SASE starts a follow-up, an explicit bead assignment takes precedence. Otherwise
+the follow-up inherits the preceding member's bead, phase, and epic IDs. If that member
+has no recorded association, SASE checks the session parent. A member you attach
+manually with `%i(suffix, session=parent)` gets no automatic bead assignment.
+
 Every session member has an `agent_session_role` derived from its suffix:
 
 | Suffix                                          | Role                           | Display behavior                 |

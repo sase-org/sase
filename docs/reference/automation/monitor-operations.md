@@ -391,8 +391,8 @@ an editable-source update is swapping that checkout when approval arrives, a min
 pre-import bootstrap prints
 `sase: waiting for the source-tree swap to finish before launching`, waits for the
 shared lock, and only then starts `sase bead work` against one consistent source tree.
-This waiting exception is specific to host-owned approved-epic launches; running
-`sase bead work` directly remains fail-fast during a swap.
+Direct `sase bead work` invocations also wait for a swap and can
+[restart once in a fresh process](../integrations/plugins-update.md#launches-across-a-swap).
 
 ## Pipe vs. monitor
 

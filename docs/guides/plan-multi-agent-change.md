@@ -16,56 +16,53 @@ running agent is required.
 
 ## 1. Write the plan file and validate it
 
-Write a Markdown plan with frontmatter naming its tier: `tale` for work one agent
-implements directly, `epic` for work split into `phases` with `id`, `title`,
-`depends_on`, and `size` entries. Keep the body to the outcome, the phases, and the
-decisions the reviewer must make.
+Save the plan as `sase_plan_feature.md`. Follow the
+[epic example](../reference/work-units/plan-format.md#epic-example) for the frontmatter.
+Set `tier: epic`, give the plan a title and goal, and list the phases in dependency
+order. Describe the work for each phase in the body.
 
-Check the schema before proposing anything:
+Check the file before review.
 
 ```bash
 sase plan validate sase_plan_feature.md
 ```
 
-The validator reports every problem in one pass with the field at fault. Fix those lines
-and re-run until it passes.
+Fix any errors the validator reports and run it again until validation passes.
 
-## 2. Propose the plan and get it approved
+## 2. Review and launch the plan {#2-propose-the-plan-and-get-it-approved}
 
-Submit the file for review:
-
-```bash
-sase plan propose sase_plan_feature.md
-```
-
-Approve it from the TUI or the CLI. An epic needs its kind stated explicitly so it is
-never launched as a single agent by accident:
-
-```bash
-sase plan approve sase_plan_feature --kind epic
-```
-
-Approval archives the plan and starts the work: a tale launches its coder, while an epic
-hands its phases to the bead tracker. Answer any plan decision at approval time with a
-repeated `-D id=value` flag.
-
-## 3. Follow the phases through
-
-Preview what an epic will launch before it starts, then launch it:
+Preview the launch without creating beads or starting agents.
 
 ```bash
 sase bead work sase_plan_feature.md --dry-run
+```
+
+Review the plan and the preview together. Check that phases in the same wave can run
+independently. If a phase needs another phase's output, add that dependency to
+`depends_on` and repeat the preview. Once the reviewer approves the plan, launch it.
+
+```bash
 sase bead work sase_plan_feature.md --yes
 ```
 
-Track progress with the bead list and the plan list. Each phase runs its own agent, so a
-stuck phase can be retried without redoing the phases that already landed.
+Save the ID on the final `Epic:` line.
+
+## 3. Follow the phases through
+
+Find the epic in the bead list. Expand its details with `sase bead show`, replacing
+`<epic-id>` with the ID you saved.
+
+```bash
+sase bead list
+sase bead show <epic-id>
+```
+
+When all phases close, the land agent finishes the epic.
 
 ## If it goes wrong
 
-A plan that never leaves review usually failed validation or is waiting on a decision:
-re-run the validator and check the pending approvals with `sase plan`. For a phase that
-fails or never starts, see [Unstick a queued agent](unstick-queued-agent.md).
+If the launch fails, use the resume command in the error output when available. For a
+phase that never starts, see [Unstick a queued agent](unstick-queued-agent.md).
 
 ## Related
 

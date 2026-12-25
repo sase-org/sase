@@ -73,6 +73,11 @@ the global spelling. Agent references do not accept `#L`, `#page=`, or `#t=` fra
 If the page has not been published yet, run `sase agent sync` for the project before
 sharing the `@agent:` reference.
 
+When a single agent becomes a [session](agent-sessions.md#sequential-agent-sessions),
+older commit footers can still point to its original agent page. On publication, SASE
+leaves a **Moved to** page at that address with links to the session and, when known,
+its first turn. A page owned by an unrelated run stays intact.
+
 Owner manifests map each hood to its snapshot digest plus run and session counts. The
 snapshot itself lists every referenced file with its size and SHA-256 digest, so the
 manifest does not need to repeat that file set. Every manifest write (a fresh

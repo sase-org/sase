@@ -68,8 +68,8 @@ under its own heading above the description. Snooze previews do the same.
   blockers and submits a [proc](../glossary.md#proc) running
   `sase bead work <task-id> --yes-to-all` with any feedback you supplied. It keeps
   running after you exit the client and appears in `sase proc list` and the Procs tab.
-- **Close** requires feedback and records it as the reason for closing the task with
-  `resolution=canceled`.
+- **Close** requires feedback and records it as the reason for
+  [canceling the task](bead-lifecycles.md#canceling-a-bead).
 - **Snooze** requires a [wake time](#snoozing-a-task-bead) and accepts an optional `+N`
   threshold and reason.
 
@@ -99,23 +99,24 @@ assigned to a live agent, the command succeeds without a second launch. If the a
 is stale, SASE requests cleanup confirmation before reusing the task's agent name.
 `--yes` skips the launch prompt. `--yes-to-all` also skips the cleanup prompt.
 
-SASE selects the worker model before launch. An explicit `model` takes precedence.
-Otherwise, the task's size selects the matching model alias, with `@small` as the
-fallback for tasks without a size. The `large` and `xlarge` sizes add `#plan` to the
-worker prompt.
+The default worker takes the task ID as its name. Its model comes from the task's
+explicit `model` or its size, with `@small` as the fallback. The `large` and `xlarge`
+sizes add `#plan`. A [task with a launch block](bead-work.md#task-launches) can select a
+different model or launch a swarm. One swarm member owns the task. In a planning swarm,
+the planner can be that owner.
 
-Before spawning, SASE commits the `in_progress` status and `<task-id>` assignee and
-applies the same target synchronization safety as bead-ID epic launches. A checkpoint
-failure, or a dispatch failure before any worker is spawned, restores the task's prior
-status and assignee. A partial dispatch failure terminates the partial launch but
-preserves the `in_progress` assignment for recovery.
+Before dispatch, SASE commits the `in_progress` status and assignee. If the checkpoint
+fails or no agent starts because dispatch fails, SASE restores the prior status and
+assignee. After a partial launch, SASE stops the agents it started and keeps the
+assignment for recovery.
 
 ### Completion
 
 The default `#bd/work_task` macro receives the task ID and asks the worker to read the
-bead, do the work, and close it with a verification note. If the task requires a
-[return](bead-cli-records.md#sase-bead-return-id), the worker must record it before
-requesting closure as `done`. The
+bead, do the work, and close it with a verification note. The worker must read
+[changes to the bead](bead-changes.md) and record any required
+[return](bead-cli-records.md#sase-bead-return-id) or [answer](beads.md#required-answers)
+before requesting closure as `done`. The
 [commit finalizer](../config/finalizers.md#assigned-beads) can also close the task after
 a successful primary repository commit or PR.
 

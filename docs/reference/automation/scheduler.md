@@ -35,8 +35,9 @@ Two commands own two different layers:
   the `scheduler` service proc on the service host; `sase scheduler run` execs the
   foreground orchestrator that the service host itself runs.
 
-The `sase axe` surface remains for the routine/job tree (`sase axe job`,
-`sase axe routine`, `sase axe maintenance`) alongside the four lifecycle aliases.
+The `sase axe` commands manage jobs, routines,
+[pending launch batches](#sase-axe-batch), and maintenance alongside the four lifecycle
+aliases.
 
 ## Architecture
 
@@ -46,7 +47,7 @@ set of **jobs**. The default configuration groups jobs by responsibility:
 | Routine                                                                               | Main responsibilities                                                                      |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [`hooks`](scheduler-default-routines.md#hooks-5-second-interval)                      | Hook and workflow completion, mentors, and dead-process cleanup                            |
-| [`waits`](scheduler-default-routines.md#waits-10-second-interval)                     | Bead claims, epic-launch completion and recovery, and agent recovery after code updates    |
+| [`waits`](scheduler-default-routines.md#waits-10-second-interval)                     | Bead claims and cancellations, epic launch recovery, and agent recovery after updates      |
 | [`agent_waits`](scheduler-default-routines.md#agentwaits-2-second-interval)           | Agent and bead dependency resolution through `wait_checks`                                 |
 | [`sidecar_sync`](scheduler-default-routines.md#sidecarsync-30-second-interval)        | Fetch and fast-forward eligible primary sidecar clones; connect enabled projects' sidecars |
 | [`publication`](scheduler-housekeeping.md#publication-15-second-interval)             | Queued agent and artifact-link publication                                                 |
@@ -82,10 +83,11 @@ See [Scheduler jobs](scheduler-jobs.md).
 
 ## CLI Commands
 
-`sase axe job` and `sase axe routine` default to their `list` views when invoked without
-a nested subcommand. See the generated [`sase scheduler`](../cli/scheduler.md) and
-[`sase axe`](../cli/axe.md) pages for flags and subcommands. To put a repeated check on
-a schedule, follow [Schedule recurring work](../../guides/schedule-recurring-work.md).
+`sase axe batch`, `sase axe job`, and `sase axe routine` default to their `list` views
+when invoked without a nested subcommand. See the generated
+[`sase scheduler`](../cli/scheduler.md) and [`sase axe`](../cli/axe.md) pages for flags
+and subcommands. To put a repeated check on a schedule, follow
+[Schedule recurring work](../../guides/schedule-recurring-work.md).
 
 ### Compatibility aliases {#compatibility-aliases}
 
@@ -442,6 +444,33 @@ Maintenance mode pauses scheduled routine ticks without stopping the orchestrato
 ## Command behavior {#command-behavior-2}
 
 See [axe.md — Maintenance Mode](#maintenance-mode) for the runtime behavior.
+
+## `sase axe batch`
+
+A batch contains the launches accepted from one job run. While a batch is pending, the
+scheduler can [resume that run](scheduler-jobs.md#interrupted-launch-batches) before
+starting new work for the job.
+
+[`sase axe batch list`](../cli/axe.md#sase-axe-batch-list) shows pending batches on this
+machine. **Launched** counts members already dispatched. **Remaining** includes members
+waiting to start and those being dispatched. **Coordinator** shows the process that
+checks launch conditions, if one was recorded. A live process marked `stale` started
+before SASE began tracking updates or is still running older code after the two-minute
+update grace period.
+
+[`sase axe batch cancel`](../cli/axe.md#sase-axe-batch-cancel) requires a reason. It
+records the cancellation before attempting to stop the coordinator. The reply lists the
+canceled batches and reports whether the coordinator exited.
+
+| Selection                  | Scope                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Routine and job            | Requires exactly one pending batch. If several match, SASE lists their IDs and exits with code 2.                         |
+| Routine, job, and batch ID | Uses the selected batch's clans within that job. Other pending batches in the job that share a clan can also be canceled. |
+| Clan name                  | Matches pending batches across jobs and routines. It cannot be combined with the positional arguments.                    |
+
+A batch without a clan cannot be canceled through this command. Canceling a batch
+discards all remaining proposals, including those for other clans in the same batch. A
+dispatch already underway can finish. Agents already launched keep running.
 
 ## `sase axe job`
 

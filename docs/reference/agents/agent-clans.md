@@ -359,9 +359,10 @@ Generated phase and land waits use `for_epic=false` on their agent dependency an
 require phase-bead closure. A user-authored `%wait:worker` normally follows any epics
 that worker launches, but this generated schedule already uses its phase beads as the
 completion condition. The clan container itself is not a land agent or other executable
-process. The `bead=` association lets each runner claim its phase or epic only after
-those waits and workspace preparation. If the epic clan already exists during a re-work,
-every phase and land segment uses the `clan=` join form. The built-in
+process. Before any runner starts waiting, `sase bead work`
+[assigns the scheduled phases and epic](../work-units/bead-lifecycles.md#bead-claim-lifecycle)
+to their workers and marks them `in_progress`. If the epic clan already exists during a
+re-work, every phase and land segment uses the `clan=` join form. The built-in
 `sase_clan_summary_epic` script renders the epic's
 [launch-time clan summary](#launch-time-clan-summaries).
 

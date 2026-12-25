@@ -11,8 +11,9 @@ command substitution, using the project context for that prompt segment. Each su
 reference expands to prompt text, records a per-agent use row, and can publish as a
 numbered Markdown reference link.
 
-Prompt references record consumed artifacts; [Artifact Links](artifact-links.md) record
-relationships. For a follow-up workflow, see
+Prompt references record consumed artifacts. [Artifact Links](artifact-links.md) record
+relationships. [Evidence lookup](#evidence-lookup) checks which references have hosted
+URLs. For a follow-up workflow, see
 [Hand a result to another agent](../guides/hand-a-result-to-another-agent.md).
 
 ## Prompt Grammar
@@ -81,8 +82,8 @@ Context affects ambiguity:
 - `@stitch:<sha>` searches the selected project's primary repo; qualify with
   `@stitch:<repo>@<sha>` when needed.
 - `@patch:<name>` searches the selected project's active Patch store, then its archive.
-- A short `@bead:<suffix>` searches the selected project first, then rejects
-  cross-project collisions instead of guessing.
+- A short `@bead:<suffix>` must identify one bead in the stores available to the prompt.
+  The selected project's store is checked first. Multiple matches are ambiguous.
 - `@agent:<local-name>` canonicalizes to the durable global agent identity.
 - `@goal:<id>` cites the segment project's goal ledger; qualify with
   `@goal:<project>@<id>` when needed. A citation never binds (binding is a later epic's
@@ -367,13 +368,6 @@ Deliberate relationships render separately as a top `Links` table, while
 prompt-reference and read rows use the unified link graph behind the same Referenced By
 projection. See [Artifact Links](artifact-links.md) for the relation registry and CLI.
 
-## Related
-
-- [Artifact links](artifact-links.md) — typed relationships between records.
-- [Prompt history](prompt-history.md) — replaying prompts that cited artifacts.
-- [Hand a result to another agent](../guides/hand-a-result-to-another-agent.md) —
-  follow-up workflow.
-
 ## `sase file`
 
 With no subcommand, `sase file` defaults to `sase file list`.
@@ -389,8 +383,8 @@ With no subcommand, `sase file-history` defaults to `sase file-history list`.
 
 ## `sase artifact`
 
-`sase artifact` creates, discovers, inspects, resolves, opens, and repairs indexed
-artifacts. Bare `sase artifact` delegates to `sase artifact list`, and
+Bare `sase artifact` runs `sase artifact list`, an inventory of indexed files. Other
+commands also accept references to records such as plans, beads, and agents.
 `sase artifact-file` remains a compatibility alias for the whole group.
 
 `sase artifact create` is intended for code agents running with `SASE_AGENT=1` and
@@ -433,10 +427,10 @@ for compatibility. Document kinds and `file:` preserve supported `#L`, `#page=`,
 regenerated pages whose anchors can drift. `bead:` resolves to the generated bead page
 in the current project's beads sidecar, and `agent:` resolves to the generated
 `agents/<global-name>/README.md` page in the current project's agents sidecar, so `path`
-and `open` work for both after `sase bead pages refresh` or `sase agent sync` has
-published the page. Bead and agent resolution is intentionally scoped to the reference
-context's single project; foreign bead prefixes report `unknown_project` instead of
-scanning every enabled project.
+and `open` work for both after `sase bead pages refresh --write` or `sase agent sync`
+has published the page. Bead and agent resolution is intentionally scoped to the
+reference context's single project; foreign bead prefixes report `unknown_project`
+instead of scanning every enabled project.
 
 A bare `default:<hash>` or `explicit:<hash>` index id is accepted as sugar for
 `file:<id>`. `path` exits 0 on success, 1 when the reference is malformed, missing, or
@@ -453,6 +447,35 @@ malformed rows, digest mismatches, or an unhealthy artifact-link graph. Its link
 includes dangling refs, stale projections, durable-versus-aggregate counts, read-outbox
 counts, derived coverage, and relation/origin totals; see
 [Artifact Links](artifact-links.md#health-and-recovery).
+
+### Evidence lookup
+
+[`sase artifact resolve`](cli/artifact.md#sase-artifact-resolve) looks up GitHub links
+for evidence such as the references in a
+[worker return](work-units/bead-cli-records.md#sase-bead-return-id). It checks existing
+clones and may fetch from `origin`. It never creates a clone, reads an artifact's body,
+or adds a relationship.
+
+Each argument produces one result, in order. An item can be a reference such as
+`plan:202612/example.md`, text containing an `@...` citation, or a commit ID. An enabled
+project's name or alias immediately before a reference selects that project for the
+item. Otherwise the command uses the project given with `-p`. Items containing an HTTPS
+URL pass through as text.
+
+| Status         | Meaning                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `linked`       | A document or commit URL includes a verified revision. A bead or agent URL points to a generated page that can change. |
+| `linked_other` | A unique match in another enabled project after a miss in the selected one.                                            |
+| `unverified`   | SASE could not confirm a remote revision or page. A suggested URL may still be present.                                |
+| `missing`      | No match, or multiple possible matches in other projects. The reason distinguishes `absent` from `ambiguous`.          |
+| `ambiguous`    | The commit matched multiple repositories in the selected project.                                                      |
+| `local_only`   | The reference has no hosted lookup here, for example an indexed `file:` snapshot.                                      |
+| `text`         | Plain text, an existing HTTPS URL, an invalid reference, or an unmatched abbreviated commit ID.                        |
+
+The command can exit successfully with missing or unverified items. In JSON, each entry
+in `items` includes `status`, `reason`, `url`, `pinned`, and `revision`. For a link to
+an exact version, check that `pinned` is true. A URL alone can point to a moving page or
+even a commit that exists only locally.
 
 ### Run directory retention
 
@@ -517,3 +540,10 @@ than `artifacts.retention.trash_grace_days`. Because trashed bytes still occupy 
 `du` does not drop until a purge runs; both apply summaries print the trash root, and
 `reclaim --apply` says so outright. See
 [Store Lifecycle](agent-attachments.md#store-lifecycle) for the end-to-end workflow.
+
+## Related
+
+- [Artifact links](artifact-links.md) — typed relationships between records.
+- [Prompt history](prompt-history.md) — replaying prompts that cited artifacts.
+- [Hand a result to another agent](../guides/hand-a-result-to-another-agent.md) —
+  follow-up workflow.

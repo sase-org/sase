@@ -267,7 +267,7 @@ The pane supports the full bead workflow:
 | `s`                 | Cycle the selected bead's status using the type-aware sequence below            |
 | `z`                 | Snooze the selected task bead (or edit/cancel an existing snooze)               |
 | `e`                 | Edit the bead's valid fields                                                    |
-| `N`                 | Append a note; `@path` attaches a snapshot and `Ctrl+T` cycles its audience     |
+| `N` or `,n`         | Open [Add note](../work-units/bead-attachments.md#from-the-beads-pane) for the selected bead |
 | `n`                 | Create a task bead in the selected project (filing reason required)             |
 | `c`                 | Close with a required reason and optional note, or reopen a closed bead         |
 | `w`                 | Launch an epic or launchable task; phase work launches with its epic            |
@@ -278,14 +278,16 @@ The pane supports the full bead workflow:
 | `$`                 | Arm the [link rail](artifacts-tab.md#contextual-artifact-links), e.g. to follow the linked plan |
 | `R`                 | Open the [Refresh panel](agents-tab.md#refresh-panel)             |
 
-`N` opens a modal for appending a note and leaves earlier notes in place. Add `@<path>`
-to capture a file snapshot when you save with `Ctrl+S`: `Tab` completes paths, pasting a
-single existing file path inserts an attachment reference, and `@@` inserts a literal
-`@`. `Ctrl+T` cycles the attachment audience through automatic, private, and public.
-Public asks you to confirm on save; policy can still reject the note and return you to
-the editor. The bead detail lists each attachment's `🌐` or `🔒` chip from the stored
-descriptor and leaves availability badges and thumbnails to the attachment viewer. See
-[From the Beads pane](../work-units/bead-attachments.md#from-the-beads-pane).
+**Add note** shows who will see the note and when, if known. `Ctrl+S` saves it.
+`Esc` keeps a draft for this bead until SASE restarts. When the assigned agent is
+waiting on an eligible monitor, the dialog offers to
+[stop the monitor and restart the agent](../work-units/bead-changes.md#interrupting-a-monitor).
+On the Agents tab, [`,n`](agents-tab-modes.md#bead-note) targets the highlighted row's bead.
+
+In the editor, `@<path>` attaches a file snapshot and `Ctrl+T` cycles the audience
+through automatic, private, and public. Public attachments require confirmation.
+The bead detail shows each attachment's `🌐` or `🔒` chip. The attachment viewer
+shows availability and thumbnails.
 
 When a bead has several issue links, `E`, `% u`, and the `b`-mode `v`, `e`, `s`, and `u`
 actions first open a selector. In `b` prefix mode, press `v` to view the cached body,
@@ -298,9 +300,11 @@ author, update/comment metadata, and cached body. The info line reports linked,
 remote-only, stale, and drifted counts, plus provider unavailability and per-project
 errors, so tracker health remains visible without a separate Bugs pane.
 
-Closing offers `done`, `canceled`, and `superseded` resolutions. A bead with unfinished
-descendants is rejected unless the close modal's force option is enabled with a
-non-`done` resolution; the modal previews those descendants first. Closing or launching
+Closing offers `done`, `canceled`, and `superseded` resolutions. For
+[`canceled`](../work-units/bead-lifecycles.md#canceling-a-bead), the dialog previews
+the agents that would stop and offers **Keep its agents running**. To close a bead with
+unfinished descendants, the dialog requires a forced close, a reason, and a resolution
+of `canceled` or `superseded`. It previews the affected descendants. Closing or launching
 a task with a pending TaskTriage request settles that gate so the notification does not
 outlive the decision. Mutation work runs as tracked procs and refreshes the pane after
 completion.
@@ -330,9 +334,9 @@ optional reason field. Pressing `z` on an already-snoozed task opens the same mo
 re-snooze mode, showing the current wake time and offering a cancel-snooze choice. A
 snoozed row in the list shows the `snoozed` status glyph and a dim relative wake time.
 
-When that worker appears on the Agents tab, its bead badge points directly to the task,
-and its **SASE CONTEXT / BEAD** lane shows the task title and description, plus size
-when one is stored, without trying to resolve an epic plan.
+On the Agents tab, the assigned worker's bead badge points to the task. Its
+[SASE CONTEXT / BEAD](agents-main-deck.md#agents-tab-main-deck-1) section shows
+the task title, any task-type sections, the description, notes, and task metadata.
 
 <a id="archive-agents-tab"></a>
 Moved to [Files and preview](files-and-preview.md#archive-agents-tab).

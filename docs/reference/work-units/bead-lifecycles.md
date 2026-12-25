@@ -42,30 +42,39 @@ reopen records the acting opener in the reopen events for the bead and any reope
 ancestors.
 
 Every new close records a typed `resolution`: `done`, `canceled`, or `superseded`. The
-default is `done`. A task created with
-[return enforcement](beads.md#per-type-triage-bar) needs a
-[worker return](bead-cli-records.md#sase-bead-return-id) before it can close as `done`.
-A note or `close_reason` alone cannot satisfy this requirement. Closing an
-already-closed bead is a verified no-op: the command succeeds when any supplied reason
-or resolution agrees with the recorded close, and fails without writing when the request
-conflicts. Historical closed beads are not backfilled, so their resolution remains unset
-and human-readable detail views show `(unrecorded)`.
+default is `done`. A task can require a
+[worker return](bead-cli-records.md#sase-bead-return-id) or an
+[answer receipt](beads.md#required-answers) before it can close as `done`. A note or
+close reason alone cannot satisfy these requirements. Repeating a close with matching
+details leaves the existing close intact. A new note is saved, but a conflicting reason
+or resolution prevents any write. Historical closed beads are not backfilled, so their
+resolution remains unset and human-readable detail views show `(unrecorded)`.
 
 ## Canceling a bead {#canceling-a-bead}
 
-When a person closes a bead as `canceled`, every agent launched for it or for a bead
-below it stops, and nothing new starts for them.
+By default, when a person closes a bead as `canceled`, SASE stops work on that bead and
+its descendants and blocks automatic starts, including retries and follow-ups. The
+[normal close rules](bead-cli-records.md#sase-bead-close-id-id2) apply first. Canceling
+a tree with unfinished children requires a forced close and a reason.
 
 ```text
-$ sase bead close sase-249 -R canceled -r "Not needed"
-✓ Closed          sase-249 — Canceling an Obsidian task…
-  Stopped 7 agents. sase-249--code was already finishing, so it was left to finish.
+$ sase bead close <id> -R canceled -r "Not needed"
+✓ Closed          <id> — Update the exporter
+  Stopped 7 agents. <id>--code was already finishing, so it was left to finish.
 ```
 
-This covers swarm members, later turns, monitors, gates, waiting agents, queued launches
-and the agents of child epics. SASE takes a snapshot of each agent's unfinished work
-before it stops the agent, and the reply lists the snapshot files. If something cannot
-be saved, the agent still stops, but its workspace is kept.
+SASE records which bead each agent was launched for. That association follows
+[automatic follow-ups](../agents/agent-sessions.md#sequential-agent-sessions), monitors,
+and gates. If an agent takes on a different bead during its run, the new bead becomes
+the one that can stop it. Reading or mentioning a bead does not create this association.
+
+In a [task swarm](bead-work.md#task-launches), only the assigned member receives
+[change notices](bead-changes.md). Cancellation reaches every member launched for the
+task, including those waiting to start. A canceled queue entry shows `STOPPED` and
+triggers no retry or escalation.
+
+SASE saves a snapshot of unfinished work before releasing a stopped agent's workspace.
+The CLI lists the snapshot files. If saving fails, SASE keeps the workspace.
 
 | Close                                                      | Its agents  |
 | ---------------------------------------------------------- | ----------- |
@@ -82,7 +91,8 @@ Some agents are left alone, and the reply says why:
   to that person.
 - An agent that a person launched after the cancel keeps running.
 
-The command waits up to 15 seconds. The
+The close takes effect before SASE starts stopping agents. The command waits up to 15
+seconds for them. The
 [`bead_cancel_checks` job](../automation/scheduler-default-routines.md#waits-10-second-interval)
 finishes the rest. It also handles cancels made through a gate or on another machine,
 once this machine has synced its beads. An epic that was being created during the cancel
@@ -187,7 +197,8 @@ open ──claim──▶ claimed ──promote──▶ in_progress ──close
   redo the work unless this prompt explicitly asks for it.
   ```
 
-  A close made after submission still fails the launch with `closed_while_queued`. The
+  A [cancellation that stops agents](#canceling-a-bead) also covers queued launches.
+  Other closes after submission can fail the launch with `closed_while_queued`. The
   error names the bead, its `closed_at`, its resolution (plus the close reason when
   present), the submission time, and the remedy: relaunch to run it against the closed
   bead deliberately. `sase bead open` remains the path for a premature close.
@@ -226,11 +237,10 @@ idempotent no-ops. Scheduling still ignores bead status and decides from agent l
 (artifacts and PID checks), so a retry can schedule preassigned work without creating a
 duplicate name.
 
-Task-bead launches use the same strong checkpoint principle for one worker:
-`sase bead work <task-id>` assigns the task to the deterministic agent name `<task-id>`,
-sets it to `in_progress`, commits that state, synchronizes it unless `--no-push` was
-requested, and only then spawns the worker. A task launched through this path therefore
-does not pass through the advisory `claimed` state.
+For a [task launch](bead-work.md#task-launches), the assignee is the worker named
+`<task-id>` or the member the swarm macro designates as owner. Before starting any
+agent, SASE sets the task to `in_progress`, commits the assignment, and synchronizes it
+unless `--no-push` was requested. This path skips `claimed`.
 
 ## Stranded beads
 

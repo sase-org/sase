@@ -66,11 +66,12 @@ only when the bead has notes. The gate offers three branches:
 
 - **Launch** is the default. It reuses an active launch or starts a background
   [proc](../glossary.md#proc) running `sase bead work <task-id> --yes-to-all`. Optional
-  feedback goes to a new worker. Adding a blocker leaves the gate visible. If you choose
-  Launch while blocked, a new submission fails with `task_launch_blocked` and names the
-  blockers.
-- **Close** requires feedback and closes the bead with that reason and
-  `resolution=canceled`.
+  feedback goes to a new worker or into the
+  [swarm's task brief](../work-units/bead-work.md#task-launches). Adding a blocker
+  leaves the gate visible. If you choose Launch while blocked, a new submission fails
+  with `task_launch_blocked` and names the blockers.
+- **Close** requires feedback and uses it as the reason for
+  [canceling the bead](../work-units/bead-lifecycles.md#canceling-a-bead).
 - **Snooze** collects one required `duration` line containing a wake time with an
   optional `+N` suffix, for example `3d`, `2026-08-09T09:00:00-04:00`, or `3d +2`, the
   same vocabulary as

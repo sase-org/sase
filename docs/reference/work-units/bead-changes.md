@@ -10,8 +10,8 @@ This page describes what happens when a bead changes while an agent works on it:
 told, what the agent has to do before it can finish, and how to interrupt a monitor.
 
 ```text
-$ sase bead note sase-23i "Keep the existing JSON shape."
-Noted: sase-23i — Return JSON from the exporter
+$ sase bead note <id> "Keep the existing JSON shape."
+Noted: <id> — Return JSON from the exporter
 Its agent is waiting on a monitor (just check, 8m so far) and will see this when that finishes.
 To stop the monitor now, add -i to a note.
 ```
@@ -28,8 +28,9 @@ and neither does anything SASE writes for its own bookkeeping.
 | The bead closed, canceled, or reopened by someone else | `+1` reports, snoozes, and returns                  |
 
 Notes from other agents count the same as notes from people. A note on an epic reaches
-only the agent assigned to the epic bead, usually its land agent. Phase agents follow
-their own phase beads.
+the agent assigned to the epic, usually its land agent. Phase agents follow their own
+phase beads. In a [task swarm](bead-work.md#task-launches), the designated owner gets
+the notice. Other members can see the note when they read the task.
 
 ## How the agent is told
 
@@ -37,11 +38,11 @@ The notice names what changed and who changed it. It never quotes the text, whic
 agent sees only when it reads the bead.
 
 ```text
-◈ BEAD CHANGED · sase-23i · 2 unread changes
+◈ BEAD CHANGED · <id> · 2 unread changes
   + note from the user       18:12
   ~ description edited       18:14
   Read them before you continue:
-    sase bead read sase-23i -r "Review bead changes"
+    sase bead read <id> -r "Review bead changes"
 ```
 
 - **While the agent works:** the notice ends its next `sase` command, on stderr, and
@@ -53,9 +54,9 @@ agent sees only when it reads the bead.
   of a cancel only if it was allowed to carry on, because
   [a person's cancel stops the bead's agents](bead-lifecycles.md#canceling-a-bead).
 
-A full or JSON `sase bead read` clears the changes it displays; compact output does not.
-The read starts with **Changed since your last read**, and JSON output carries the same
-list as `changes_since_last_read`.
+Only a full or JSON [`sase bead read`](bead-cli-inspection.md#sase-bead-read-id-id2) on
+the assigned bead clears pending changes. The read covers the changes available when it
+began. A change that arrives while the output is being prepared stays unread.
 
 ## Delivery steps
 
@@ -115,14 +116,15 @@ An ordinary note waits for the agent's monitor to finish. To stop the monitor an
 the agent again with the note, add `-i`:
 
 ```text
-$ sase bead note -i sase-23i "Stop. Use tests/fixtures/new."
-Noted: sase-23i — Return JSON from the exporter
+$ sase bead note -i <id> "Stop. Use tests/fixtures/new."
+Noted: <id> — Return JSON from the exporter
 Stopped just check after 8m 14s.
 The agent is starting again with your note.
 ```
 
-The TUI offers the same thing as a choice in the
-[Add note dialog](bead-attachments.md#from-the-beads-pane).
+The TUI offers the same choice in [Add note](bead-attachments.md#from-the-beads-pane).
+The dialog is available from Artifacts → Beads and from an
+[Agents row with a bead](../tui/agents-tab-modes.md#bead-note).
 
 - `-i` works with a new note only, for people only, and on the machine that runs the
   monitor. It stops only the monitor of the agent assigned to the bead.
@@ -141,8 +143,10 @@ the command exits 1, the workspace stays claimed, and no agent starts.
 A process that left the group, such as a daemon started with `setsid`, is outside this
 check. It keeps running, and the reply does not mention it.
 
-`sase monitor stop` is different: it
-[starts no follow-up agent](../automation/monitor-operations.md#inspecting-and-stopping-monitors).
+[`sase monitor stop`](../automation/monitor-operations.md#inspecting-and-stopping-monitors)
+ends the monitor without starting a follow-up.
+[Canceling the bead](bead-lifecycles.md#canceling-a-bead) normally stops the rest of the
+work as well.
 
 ## Related
 

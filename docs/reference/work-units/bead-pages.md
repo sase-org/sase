@@ -14,14 +14,16 @@ in the `--beads` repository under `pages/<root>/`, where `<root>` is the bead ID
 before the first dot. The root bead renders as `pages/<root>/README.md`; descendants
 render as `pages/<root>/<bead-id>.md`.
 
-An artifact reference such as `@bead:<bead-id>` addresses that generated page directly.
-The payload is the exact bead ID, with no prefix-less shorthand and no `#L`, `#page=`,
-or `#t=` fragment support. Addressing is lexical and offline: SASE derives the page path
-from the ID without reading `issues.jsonl`, then reports the page missing if it has not
-yet been published. A page is seeded in the same beads-sidecar commit that creates its
-bead, so a new bead's page exists once that commit is pushed. Run
-`sase bead pages refresh --write` to backfill or repair pages for beads that predate
-seeding.
+An [artifact reference](../artifact-references.md#project-context) such as
+`@bead:<bead-id>` addresses the generated page. A full ID determines the path without a
+store lookup. In prompts and `sase artifact show`, a short ID first has to match one
+bead in the available stores. Bead references reject `#L`, `#page=`, and `#t=`
+fragments. [Links tables](../artifact-links.md#rendering) can also point to a bead in
+another project's hosted repository when its prefix identifies a single owner.
+
+A new bead's first page is part of the commit that creates it. The hosted page becomes
+available after that commit is pushed. `sase bead pages refresh --write` can backfill or
+repair pages for beads that predate seeding.
 
 Pages are generated projections, not hand-maintained state. They are rebuilt from the
 canonical bead event store plus the primary repository's commit history, and they link

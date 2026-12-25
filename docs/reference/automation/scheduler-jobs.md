@@ -267,12 +267,14 @@ job encounters can start fresh work subject to the normal guards; retrying a blo
 member requires a new job run. An uncertain spawn is reconciled separately rather than
 treated as a safe retry.
 
-Explicitly killing a clan container in the TUI cancels the remaining launch intent for
-matching batches in that clan generation (that use of the clan name). Killing one member
-does not cancel the batch. If one accepted batch contains multiple clans, cancellation
-through any matching clan cancels that batch's remaining proposals. A dispatch already
-in progress may settle, but no later member starts. Cancellation preserves bookkeeping
-for started members until their outcomes are known.
+[`sase axe batch`](scheduler.md#sase-axe-batch) lists pending batches and can cancel the
+remaining launches without killing agents already started. Explicitly killing a clan
+container in the TUI cancels the remaining launch intent for matching batches in that
+clan generation (that use of the clan name). Killing one member does not cancel the
+batch. If one accepted batch contains multiple clans, cancellation through any matching
+clan cancels that batch's remaining proposals. A dispatch already in progress may
+settle, but no later member starts. Cancellation preserves bookkeeping for started
+members until their outcomes are known.
 
 Interruption, resumption, cancellation, and recovery holds appear in the job's run log
 and notification inbox with the routine, job, original run ID, launched/remaining
