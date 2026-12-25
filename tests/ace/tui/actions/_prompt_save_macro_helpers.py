@@ -126,3 +126,10 @@ async def _wait_save_tasks(harness: object) -> None:
     tasks = list(getattr(harness, "_macro_save_async_tasks", set()))
     if tasks:
         await asyncio.gather(*tasks)
+
+
+# Public aliases for the snippet-pane split modules. The split test files must
+# not import ``_``-prefixed names across modules, so shared harnesses are
+# re-exported here with public names. The original ``_`` names stay canonical.
+SaveFlowApp = _SaveFlowApp
+wait_save_tasks = _wait_save_tasks
