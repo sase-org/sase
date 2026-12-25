@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import json
 from pathlib import Path
 from typing import Any
@@ -75,41 +76,53 @@ def find_named_agent(
         AgentNamedLookupUnavailable: If bounded recovery cannot prove a winner
             or a miss.
     """
-    from sase.core.agent_identity_facade import (
-        current_owner_agent_name_lookup_candidates,
-    )
-
-    return _find_named_agent_candidates(
-        current_owner_agent_name_lookup_candidates(name),
-        only_done=only_done,
-        include_dead=include_dead,
-    )
+    return find_named_agents((name,), only_done=only_done, include_dead=include_dead)[
+        name
+    ]
 
 
-def _find_named_agent_candidates(
-    names: tuple[str, ...],
+def find_named_agents(
+    names: Sequence[str],
     *,
     only_done: bool = False,
     include_dead: bool = False,
-) -> NamedAgent | None:
-    """Find a complete exact-first answer from artifact and bundle indexes."""
+) -> dict[str, NamedAgent | None]:
+    """Find several named agents with one read of the artifact index.
+
+    Every name gets the answer :func:`find_named_agent` would give for it.
+
+    Raises:
+        AgentNamedLookupUnavailable: If the answer for any one name cannot be
+            proven. A caller that must keep the others asks for them one by one.
+    """
     from sase.core.agent_artifact_lookup import lookup_agent_artifacts
     from sase.core.agent_artifact_lookup_wire import (
         AgentArtifactLookupQueryWire,
         AgentArtifactLookupTargetWire,
         NamedAgentObservationWire,
     )
+    from sase.core.agent_identity_facade import (
+        current_owner_agent_name_lookup_candidates,
+    )
     from sase.core.agent_scan_facade import default_agent_artifact_index_path
     from sase.core.agent_named_selection import select_named_agent
 
-    projects_dir = projects_root()
+    spellings = {
+        name: current_owner_agent_name_lookup_candidates(name) for name in names
+    }
+    wanted = tuple(
+        dict.fromkeys(spelling for group in spellings.values() for spelling in group)
+    )
+    if not wanted:
+        return dict.fromkeys(spellings)
+
     query = AgentArtifactLookupQueryWire(
-        target=AgentArtifactLookupTargetWire(kind="names", names=names),
+        target=AgentArtifactLookupTargetWire(kind="names", names=wanted),
         include_hidden=True,
     )
     try:
         result = lookup_agent_artifacts(
-            default_agent_artifact_index_path(), projects_dir, query
+            default_agent_artifact_index_path(), projects_root(), query
         )
     except Exception as exc:
         raise AgentNamedLookupUnavailable(
@@ -147,7 +160,7 @@ def _find_named_agent_candidates(
 
     try:
         selections = select_named_agent(
-            names,
+            wanted,
             result.hits,
             observations,
             only_done=only_done,
@@ -159,23 +172,41 @@ def _find_named_agent_candidates(
             source="named_selection",
             diagnostic=str(exc),
         ) from exc
-    if len(selections) != len(names):
+    if len(selections) != len(wanted):
         raise AgentNamedLookupUnavailable(
             availability="corrupt",
             source="named_selection",
             diagnostic="Rust selector returned the wrong number of spellings",
         )
 
-    for name, selected in zip(names, selections, strict=True):
-        if selected is not None:
+    selected = dict(zip(wanted, selections, strict=True))
+    return {name: _first_spelling(group, selected) for name, group in spellings.items()}
+
+
+def named_agent_process_alive(agent: NamedAgent) -> bool:
+    """Whether a named agent without a done marker still has its process."""
+    if agent.is_done or not agent.artifacts_dir:
+        return False
+    artifact_dir = Path(agent.artifacts_dir)
+    return is_process_alive(_read_meta_for_liveness(artifact_dir), artifact_dir)
+
+
+def _first_spelling(
+    spellings: tuple[str, ...],
+    selected: Mapping[str, Any],
+) -> NamedAgent | None:
+    """The first spelling that names an agent, in the index or a dismissed bundle."""
+    for spelling in spellings:
+        hit = selected[spelling]
+        if hit is not None:
             return NamedAgent(
-                name=selected.requested_name,
-                artifacts_dir=selected.hit.artifact_dir,
-                is_done=selected.is_done,
-                outcome=selected.outcome,
+                name=hit.requested_name,
+                artifacts_dir=hit.hit.artifact_dir,
+                is_done=hit.is_done,
+                outcome=hit.outcome,
             )
 
-        bundle = _find_named_dismissed_bundle(name)
+        bundle = _find_named_dismissed_bundle(spelling)
         if bundle is not None:
             return bundle
     return None

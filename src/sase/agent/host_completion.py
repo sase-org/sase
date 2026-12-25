@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -10,7 +10,12 @@ import re
 import time
 from typing import Any, Literal
 
-from sase.agent.names import find_named_agent
+from sase.agent.names import (
+    NamedAgent,
+    find_named_agent,
+    find_named_agents,
+    named_agent_process_alive,
+)
 from sase.agent.names._lookup_artifacts import projects_root
 from sase.core.agent_scan_facade import (
     default_agent_artifact_index_path,
@@ -77,6 +82,28 @@ class ResearchClanStatus:
     canonical_report: ResearchReportRecord | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _AgentObservation:
+    """One name in a :class:`_HostObservation`.
+
+    ``alive`` is the state of the agent's process at the moment its name was read.
+    ``unavailable`` means the name lookup could prove neither a hit nor a miss.
+    """
+
+    agent: NamedAgent | None = None
+    alive: bool = False
+    completion: HostCompletion | None = None
+    unavailable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _HostObservation:
+    """What one index read says about every agent and clan that was asked for."""
+
+    agents: dict[str, _AgentObservation] = field(default_factory=dict)
+    clans: dict[str, ResearchClanStatus | None] = field(default_factory=dict)
+
+
 _CANONICAL_RESEARCH_LABEL_RE = re.compile(
     r"^research:(?P<ym>\d{6})/(?P<dir>[^/]+)/(?P<stem>[^/]+)\.md$"
 )
@@ -100,23 +127,125 @@ def lookup(name: str) -> HostCompletion | None:
         return _unknown()
     if named is None:
         return None
-
-    root = projects_root()
-    try:
-        root_scan = scan_agent_artifact_dirs(root, [named.artifacts_dir])
-    except Exception:  # noqa: BLE001 - unreadable host records are unknown.
+    session = _session_of(named)
+    if session is None:
         return _unknown()
+    return _session_completion(session, _query_records([_session_filter(session)]))
+
+
+# symvision: https://github.com/bobs-org/sase-bob.git
+def observe(
+    names: Iterable[str] = (), *, clans: Iterable[str] = ()
+) -> _HostObservation:
+    """Look up many agents and research clans with one read of the artifact index.
+
+    A full-history index query costs about the same for one session as for twenty, so a
+    plugin that follows many agents asks for all of them here. Every entry equals what
+    :func:`lookup` or :func:`lookup_research_clan` returns for that name alone. When the
+    shared read is incomplete, each session and clan is read by itself, so that one
+    unreadable record never hides the others.
+    """
+    agents = _named_agents(_unique_names(names))
+    # Before the slow history read, so that it matches each agent's ``is_done``.
+    alive = {
+        name
+        for name, (named, _proven) in agents.items()
+        if named is not None and named_agent_process_alive(named)
+    }
+    sessions = {
+        name: None if named is None else _session_of(named)
+        for name, (named, _proven) in agents.items()
+    }
+    session_filters = {
+        name: _session_filter(session)
+        for name, session in sessions.items()
+        if session is not None
+    }
+    clan_filters = {clan: _clan_filter(clan) for clan in _unique_names(clans)}
+    filters = [*session_filters.values(), *clan_filters.values()]
+    shared = _query_records(filters) if filters else []
+
+    def records_for(wanted: Mapping[str, Any]) -> list[Any] | None:
+        if shared is not None or len(filters) == 1:
+            return shared
+        return _query_records([wanted])
+
+    observed: dict[str, _AgentObservation] = {}
+    for name, (named, proven) in agents.items():
+        session = sessions[name]
+        completion: HostCompletion | None = None
+        if session is not None:
+            completion = _session_completion(
+                session, records_for(session_filters[name])
+            )
+        elif named is not None or not proven:
+            completion = _unknown()
+        observed[name] = _AgentObservation(
+            agent=named,
+            alive=name in alive,
+            completion=completion,
+            unavailable=not proven,
+        )
+    return _HostObservation(
+        agents=observed,
+        clans={
+            clan: _clan_status(clan, records_for(wanted))
+            for clan, wanted in clan_filters.items()
+        },
+    )
+
+
+def _unique_names(names: Iterable[str]) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            name.strip() for name in names if isinstance(name, str) and name.strip()
+        )
+    )
+
+
+def _named_agents(names: Sequence[str]) -> dict[str, tuple[NamedAgent | None, bool]]:
+    """Each name's agent, and whether the lookup proved that answer."""
+    try:
+        return {
+            name: (named, True)
+            for name, named in find_named_agents(names, include_dead=True).items()
+        }
+    except Exception:  # noqa: BLE001 - one unprovable name must not hide the others.
+        pass
+    found: dict[str, tuple[NamedAgent | None, bool]] = {}
+    for name in names:
+        try:
+            found[name] = (find_named_agent(name, include_dead=True), True)
+        except Exception:  # noqa: BLE001 - this public API degrades to unknown.
+            found[name] = (None, False)
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class _Session:
+    """One named agent's own artifact record and the session it belongs to."""
+
+    root: Any
+    name: str
+
+
+def _session_of(named: NamedAgent) -> _Session | None:
+    """The session of *named*, or ``None`` when its own record is unreadable."""
+    try:
+        root_scan = scan_agent_artifact_dirs(projects_root(), [named.artifacts_dir])
+    except Exception:  # noqa: BLE001 - unreadable host records are unknown.
+        return None
     if (
         root_scan.stats.json_decode_errors
         or root_scan.stats.os_errors
         or len(root_scan.records) != 1
     ):
-        return _unknown()
+        return None
 
     root_record = root_scan.records[0]
     meta = root_record.agent_meta
     if meta is None:
-        return _unknown()
+        return None
     session_name = (
         meta.agent_session
         or (
@@ -127,7 +256,36 @@ def lookup(name: str) -> HostCompletion | None:
         or meta.name
         or named.name
     )
+    return _Session(root=root_record, name=session_name)
 
+
+def _session_filter(session: _Session) -> dict[str, Any]:
+    return {
+        "kind": "all",
+        "filters": [
+            {
+                "kind": "equals",
+                "field": "project",
+                "value": session.root.project_name,
+            },
+            {
+                "kind": "any",
+                "filters": [
+                    {"kind": "equals", "field": "agent_name", "value": session.name},
+                    {"kind": "equals", "field": "agent_session", "value": session.name},
+                    {"kind": "contains", "field": "agent_name", "value": session.name},
+                ],
+            },
+        ],
+    }
+
+
+def _clan_filter(clan_name: str) -> dict[str, Any]:
+    return {"kind": "contains", "field": "agent_name", "value": f"{clan_name}."}
+
+
+def _query_records(filters: Sequence[Mapping[str, Any]]) -> list[Any] | None:
+    """The full history that matches any of *filters*; ``None`` when incomplete."""
     query = AgentArtifactIndexQueryWire(
         include_active=True,
         include_recent_completed=True,
@@ -136,69 +294,49 @@ def lookup(name: str) -> HostCompletion | None:
         recent_completed_limit=None,
         include_hidden=True,
         freshness="revalidate",
-        candidate_filter={
-            "kind": "all",
-            "filters": [
-                {
-                    "kind": "equals",
-                    "field": "project",
-                    "value": root_record.project_name,
-                },
-                {
-                    "kind": "any",
-                    "filters": [
-                        {
-                            "kind": "equals",
-                            "field": "agent_name",
-                            "value": session_name,
-                        },
-                        {
-                            "kind": "equals",
-                            "field": "agent_session",
-                            "value": session_name,
-                        },
-                        {
-                            "kind": "contains",
-                            "field": "agent_name",
-                            "value": session_name,
-                        },
-                    ],
-                },
-            ],
-        },
+        candidate_filter=(
+            dict(filters[0])
+            if len(filters) == 1
+            else {"kind": "any", "filters": [dict(item) for item in filters]}
+        ),
     )
     try:
-        session_scan = query_agent_artifact_index(
-            default_agent_artifact_index_path(), root, query
+        scan = query_agent_artifact_index(
+            default_agent_artifact_index_path(), projects_root(), query
         )
     except Exception:  # noqa: BLE001 - do not turn an index failure into success.
-        return _unknown()
-    if not _snapshot_is_complete(session_scan):
-        return _unknown()
+        return None
+    return list(scan.records) if _snapshot_is_complete(scan) else None
 
+
+def _session_completion(
+    session: _Session, candidates: Sequence[Any] | None
+) -> HostCompletion:
+    """The verdict of *session*, from records that may include other sessions'."""
+    if candidates is None:
+        return _unknown()
+    project = session.root.project_name
     records = [
         record
-        for record in session_scan.records
+        for record in candidates
         if record.agent_meta is not None
+        and record.project_name == project
         and (
-            record.agent_meta.name == session_name
-            or record.agent_meta.agent_session == session_name
+            record.agent_meta.name == session.name
+            or record.agent_meta.agent_session == session.name
             or (
                 record.agent_meta.name is not None
                 and agent_session_base(
                     record.agent_meta.name,
                     agent_clan=record.agent_meta.agent_clan,
                 )
-                == session_name
+                == session.name
             )
         )
     ]
-    if not any(record.artifact_dir == root_record.artifact_dir for record in records):
-        records.append(root_record)
-    if not records:
-        return _unknown()
-
-    return _verdict_from_records(records, recovery_project=root_record.project_name)
+    if not any(record.artifact_dir == session.root.artifact_dir for record in records):
+        records.append(session.root)
+    return _verdict_from_records(records, recovery_project=project)
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -222,44 +360,27 @@ def lookup_research_clan(clan: str) -> ResearchClanStatus | None:
     if not isinstance(clan, str) or not clan.strip():
         return None
     clan_name = clan.strip()
+    return _clan_status(clan_name, _query_records([_clan_filter(clan_name)]))
+
+
+def _clan_status(
+    clan_name: str, candidates: Sequence[Any] | None
+) -> ResearchClanStatus | None:
+    """The state of one clan, from records that may include other agents'."""
     lead_name = f"{clan_name}.final"
     expected_linker_name = f"{clan_name}.linker"
-
-    root = projects_root()
-    query = AgentArtifactIndexQueryWire(
-        include_active=True,
-        include_recent_completed=True,
-        include_full_history=True,
-        active_limit=None,
-        recent_completed_limit=None,
-        include_hidden=True,
-        freshness="revalidate",
-        candidate_filter={
-            "kind": "contains",
-            "field": "agent_name",
-            "value": f"{clan_name}.",
-        },
-    )
-    try:
-        clan_scan = query_agent_artifact_index(
-            default_agent_artifact_index_path(), root, query
-        )
-    except Exception:  # noqa: BLE001 - do not turn an index failure into success.
-        return ResearchClanStatus(clan=clan_name, lead_name=lead_name, lead=_unknown())
-
-    if not _snapshot_is_complete(clan_scan):
+    if candidates is None:
         return ResearchClanStatus(clan=clan_name, lead_name=lead_name, lead=_unknown())
 
     clan_records = [
         record
-        for record in clan_scan.records
+        for record in candidates
         if record.agent_meta is not None
+        and isinstance(record.agent_meta.name, str)
+        and f"{clan_name}." in record.agent_meta.name
         and (
             record.agent_meta.agent_clan == clan_name
-            or (
-                isinstance(record.agent_meta.name, str)
-                and record.agent_meta.name.startswith(f"{clan_name}.")
-            )
+            or record.agent_meta.name.startswith(f"{clan_name}.")
         )
     ]
     if not clan_records:

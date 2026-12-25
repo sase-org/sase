@@ -21,7 +21,24 @@ elif completion.verdict == "settled":
     ...
 ```
 
-The returned value carries `outcome`, `finalizer_status`, `commits`, `artifacts`,
+To follow several agents, call `observe(names, clans=...)` instead. It answers every
+name from one read of the artifact index, which costs about as much as a single
+`lookup`:
+
+```python
+from sase.agent.host_completion import observe
+
+seen = observe(["worker-a", "worker-b"], clans=["research.demo"])
+seen.agents["worker-a"].completion  # what lookup("worker-a") returns
+seen.clans["research.demo"]  # what lookup_research_clan("research.demo") returns
+```
+
+Each entry in `agents` also carries `agent` (the named agent, dead ones included, or
+`None`), `alive` (whether its process ran at that moment), and `unavailable` (the name
+index could prove neither a hit nor a miss). One unreadable session never changes the
+answer for another. Older SASE versions do not have `observe`.
+
+A `HostCompletion` carries `outcome`, `finalizer_status`, `commits`, `artifacts`,
 `host`, `model`, `launched_at`, `ended_at`, `latest_turn`, `waiting`, and `recovery`
 alongside `verdict`. `pending_gate_id`, `pending_notification_id`, and
 `pending_gate_kind` are populated only while `verdict == "needs_you"`; every other

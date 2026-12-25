@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
-from sase.agent.names import find_named_agent
+from sase.agent.names import find_named_agent, find_named_agents
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     AgentOwnerIdentity,
@@ -497,3 +497,30 @@ def test_find_named_agent_retries_busy_lookup_only_with_runner_patience(
     assert result is not None
     assert result.name == "foo"
     assert calls == 2
+
+
+def test_many_names_share_one_index_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.core import agent_artifact_lookup
+
+    _make_agent(tmp_path, "proj", "run1", "done", done=True, outcome="completed")
+    _make_agent(tmp_path, "proj", "run2", "crashed", pid=_DEAD_PID)
+    _make_agent(tmp_path, "proj", "run3", "live", pid=os.getpid())
+    _patched_indexed(monkeypatch)
+    names = ["done", "crashed", "live", "missing"]
+    reads: list[object] = []
+    real = agent_artifact_lookup.lookup_agent_artifacts
+
+    def counted(*args: object, **kwargs: object) -> object:
+        reads.append(args)
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    with patch.object(Path, "home", return_value=tmp_path):
+        _rebuild_artifact_index()
+        single = {name: find_named_agent(name, include_dead=True) for name in names}
+        monkeypatch.setattr(agent_artifact_lookup, "lookup_agent_artifacts", counted)
+        assert find_named_agents(names, include_dead=True) == single
+        assert find_named_agents([]) == {}
+    assert len(reads) == 1
+    assert single["crashed"] is not None and single["missing"] is None

@@ -29,8 +29,10 @@ from sase.agent.names._lookup_groups import (
 )
 from sase.agent.names._lookup_named import (
     find_named_agent,
+    find_named_agents,
     get_most_recent_agent_name,
     get_most_recent_agent_ref,
+    named_agent_process_alive,
 )
 from sase.agent.names._lookup_resolution import (
     resolve_resume_agent_name,
@@ -48,6 +50,7 @@ __all__ = [
     "find_agent_session_by_member_artifact_dir",
     "find_agent_session_by_root_artifact_dir",
     "find_named_agent",
+    "find_named_agents",
     "get_most_recent_agent_name",
     "get_most_recent_agent_ref",
     "is_agent_clan_complete",
@@ -55,6 +58,7 @@ __all__ = [
     "is_workflow_complete",
     "most_recent_completed_clan_member",
     "most_recent_completed_agent_session_member",
+    "named_agent_process_alive",
     "resolve_resume_agent_name",
     "resolve_wait_dependency",
 ]
