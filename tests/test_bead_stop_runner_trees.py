@@ -123,13 +123,10 @@ def test_a_surviving_child_keeps_the_stop_unfinished(
     assert not process_is_running(child) and worker.claim is None
 
 
-def test_what_survived_a_kill_is_named(
-    make_worker: Callable[..., Worker],
-    start_tree: StartTree,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    running, child = start_tree(deaf=False, apart=False)
-    worker = make_worker(running=running)
+def _refuse_kill_by_pidfd(
+    patch: pytest.MonkeyPatch, child: int
+) -> dict[str, Callable[..., None]]:
+    """Refuse *child* the way the kernel does where Python has pidfd."""
     real = signal.pidfd_send_signal
 
     def spare_the_child(fd: int, sig: int, *args: Any) -> None:
@@ -137,6 +134,47 @@ def test_what_survived_a_kill_is_named(
         if f"Pid:\t{child}\n" in name:
             raise PermissionError("not yours")
         real(fd, sig, *args)
+
+    patch.setattr(signal, "pidfd_send_signal", spare_the_child)
+    return {}
+
+
+def _refuse_kill_by_pid(
+    _patch: pytest.MonkeyPatch, child: int
+) -> dict[str, Callable[..., None]]:
+    """Refuse *child* on the fallback path, which an injected ``kill`` takes."""
+
+    def spare_the_child(pid: int, sig: int) -> None:
+        if pid == child:
+            raise PermissionError("not yours")
+        os.kill(pid, sig)
+
+    return {"kill": spare_the_child}
+
+
+@pytest.mark.parametrize(
+    "refuse_kill",
+    [
+        pytest.param(
+            _refuse_kill_by_pidfd,
+            id="pidfd",
+            marks=pytest.mark.skipif(
+                not (
+                    hasattr(signal, "pidfd_send_signal") and hasattr(os, "pidfd_open")
+                ),
+                reason="this Python was built without pidfd",
+            ),
+        ),
+        pytest.param(_refuse_kill_by_pid, id="kill"),
+    ],
+)
+def test_what_survived_a_kill_is_named(
+    make_worker: Callable[..., Worker],
+    start_tree: StartTree,
+    refuse_kill: Callable[[pytest.MonkeyPatch, int], dict[str, Callable[..., None]]],
+) -> None:
+    running, child = start_tree(deaf=False, apart=False)
+    worker = make_worker(running=running)
 
     def spare_group(_pgid: int, _sig: int) -> None:
         raise PermissionError("not yours")
@@ -147,11 +185,11 @@ def test_what_survived_a_kill_is_named(
 
         def then_protect(found: TurnTarget) -> StopResult | None:
             told = real_signal(found)
-            patch.setattr(signal, "pidfd_send_signal", spare_the_child)
+            refused = {"killpg": spare_group, **refuse_kill(patch, child)}
             patch.setattr(
                 user_kill,
                 "terminate_agent_processes",
-                lambda pid, **kwargs: real_terminate(pid, killpg=spare_group, **kwargs),
+                lambda pid, **kwargs: real_terminate(pid, **refused, **kwargs),
             )
             return told
 

@@ -8,6 +8,7 @@ here carries a public name so the sibling
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -97,10 +98,17 @@ def agent_session_kill_and_edit_prompt() -> str:
     )
 
 
-def authorized_request(prompt: str) -> DurableOperationRequest:
+def authorized_request(
+    prompt: str, extra_payload: Mapping[str, Any] | None = None
+) -> DurableOperationRequest:
     return DurableOperationRequest(
         operation=RUN_LAUNCH,
-        payload={"prompt": prompt, "workflow": "w", "allow_force_reuse": True},
+        payload={
+            "prompt": prompt,
+            "workflow": "w",
+            **(extra_payload or {}),
+            "allow_force_reuse": True,
+        },
     )
 
 
@@ -108,8 +116,9 @@ def run_authorized_launch_query(
     prompt: str,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    wipe_side_effect: Exception | None = None,
+    wipe_side_effect: Exception | Callable[[list[str]], None] | None = None,
     expect_launch: bool = True,
+    extra_payload: Mapping[str, Any] | None = None,
 ) -> tuple[Any, Any, Any, Any, SystemExit]:
     from sase.main.query_handler._launch import launch_query
 
@@ -121,7 +130,7 @@ def run_authorized_launch_query(
     monkeypatch.delenv("SASE_MONITOR_ID", raising=False)
     monkeypatch.delenv("SASE_GATE_COMMAND", raising=False)
     monkeypatch.delenv("SASE_TOOL_RUN_ID", raising=False)
-    request = authorized_request(prompt)
+    request = authorized_request(prompt, extra_payload)
     wipe_kwargs: dict[str, Any] = {}
     if wipe_side_effect is not None:
         wipe_kwargs["side_effect"] = wipe_side_effect

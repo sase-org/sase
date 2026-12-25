@@ -51,6 +51,7 @@ class _ParsedLaunchNameDirective:
     name_template: bool
     agent_session_attach_parent: str | None = None
     bead_id: str | None = None
+    clan: str | None = None
 
 
 class _LaunchNameValidationError(RuntimeError):
@@ -568,6 +569,7 @@ def _iter_explicit_name_directives(
 
         value = ""
         bead_id: str | None = None
+        clan: str | None = None
         if match.group(2) is not None:
             paren_start = match.end() - 1
             paren_end = find_matching_paren_for_args(protected, paren_start)
@@ -614,8 +616,9 @@ def _iter_explicit_name_directives(
                     continue
                 value = parsed.plain_name or ""
                 bead_id = parsed.bead_id
-                if parsed.clan is not None:
-                    value = f"{parsed.clan}.{value}"
+                clan = parsed.clan
+                if clan is not None:
+                    value = f"{clan}.{value}"
                 force_reuse = parsed.force_reuse or value.startswith("!")
             else:
                 if stop_after_first_directive:
@@ -651,6 +654,7 @@ def _iter_explicit_name_directives(
                 force_reuse=force_reuse,
                 name_template="@" in name,
                 bead_id=bead_id,
+                clan=clan,
             )
         )
         if stop_after_first_directive:

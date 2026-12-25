@@ -273,7 +273,7 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
     # The launcher sees the force-reuse rewritten prompt below; history keeps
     # what the human submitted (after project-tag expansion).
     history_query = query
-    segment_extra_env = None
+    segment_extra_env: list[dict[str, str] | None] | None = None
     force_reuse_applied = False
     if allow_force_reuse:
         from sase.agent.force_reuse_launch import (
@@ -295,6 +295,11 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
             emit_run_launch_result(success=False, message=message)
             sys.exit(1)
         if force_reuse_plan is not None:
+            from sase.agent.relaunch_bead import with_relaunched_launch_beads
+
+            segment_extra_env = with_relaunched_launch_beads(
+                query, force_reuse_plan.segment_envs
+            )
             try:
                 apply_force_reuse_launch(force_reuse_plan)
             except Exception as exc:
@@ -307,7 +312,6 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
                 emit_run_launch_result(success=False, message=message)
                 sys.exit(1)
             query = force_reuse_plan.rewritten_prompt
-            segment_extra_env = force_reuse_plan.segment_envs
             force_reuse_applied = True
 
     if "%if" in query or "%proc" in query:
@@ -336,6 +340,14 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
             print(f"Error: {message}", file=sys.stderr)
             emit_run_launch_result(success=False, message=message)
             sys.exit(1)
+
+    if allow_force_reuse and not force_reuse_applied:
+        # A TUI retry starts under a new name, so it has no force-reuse plan.
+        from sase.agent.relaunch_bead import with_relaunched_launch_beads
+
+        segment_extra_env = with_relaunched_launch_beads(
+            query, launch_units=launch_units
+        )
 
     # The launcher records the submitter's canonical text: the payload text
     # when the submitter rewrote the prompt first, else the pre-rewrite

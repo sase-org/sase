@@ -110,7 +110,11 @@ from sase.agent.names._registry import (
     reserved_spellings_of,
     reset_name_registry_caches_for_tests,
 )
-from sase.agent.names._retry import allocate_retry_name, retry_agent_name_template
+from sase.agent.names._retry import (
+    allocate_retry_name,
+    retry_agent_name_template,
+    retry_source_name,
+)
 from sase.agent.names._resume import (
     ForkReference,
     active_resume_reserved_names,
@@ -401,6 +405,7 @@ __all__ = [
     "resolve_resume_agent_name",
     "resolve_wait_dependency",
     "retry_agent_name_template",
+    "retry_source_name",
     "RegistryReservationOperation",
     "run_historical_auto_name_migration",
     "single_wait_agent_name",

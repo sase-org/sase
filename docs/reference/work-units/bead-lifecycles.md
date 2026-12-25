@@ -72,7 +72,8 @@ triggers no retry or escalation.
 
 An agent with no bead assignment can acquire one during its run. That bead then
 determines which cancellation can stop it. An existing assignment cannot be replaced
-this way. Reading or mentioning a bead leaves the assignment unchanged.
+this way. Reading or mentioning a bead leaves the assignment unchanged. An agent that a
+person edits and relaunches from the TUI keeps the bead of the agent it replaces.
 
 SASE saves a snapshot of unfinished work before releasing a stopped agent's workspace.
 The CLI lists the snapshot files. If saving fails, SASE keeps the workspace.
