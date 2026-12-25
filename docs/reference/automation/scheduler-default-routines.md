@@ -9,10 +9,13 @@ This page lists the default routines and the work each routine performs.
 
 ## Default Routines
 
-The scheduler ships with nine default routines.
+The scheduler ships with eleven default routines.
 
 <a id="housekeeping-1-hour-interval"></a> Moved to
 [Scheduler housekeeping](scheduler-housekeeping.md#housekeeping-1-hour-interval).
+
+For `launch_admission`, see
+[its only job](scheduler-jobs.md#builtin-approved_launch_admission).
 
 ## hooks (5-second interval) {#hooks-5-second-interval}
 
@@ -426,10 +429,11 @@ Below that threshold it stays on `sase bead ready`, but the next pass cancels an
 This threshold applies only to `TaskTriage`.
 
 With [approved launch](../work-units/bead-approved-launch.md) enabled, the job also
-checks grants for `open` tasks after reconciling gates. Its counters distinguish
-`admitted`, `admission_held`, `admission_deferred`, and `admission_retired`. Admission
-scans agent artifacts only for projects with active grants. After 45 seconds it counts
-remaining eligible grants as `admission_deferred` for the next pass.
+checks grants for `open` tasks after reconciling gates, as a backstop for
+[`approved_launch_admission`](scheduler-jobs.md#builtin-approved_launch_admission). Its
+counters distinguish `admitted`, `admission_held`, `admission_deferred`, and
+`admission_retired`. After 45 seconds it counts remaining eligible grants as
+`admission_deferred` for the next pass.
 
 A still-pending gate is skipped on later ticks, preventing repeated notifications. If a
 bead leaves its gateable status or type through a launch, close, extension, or manual

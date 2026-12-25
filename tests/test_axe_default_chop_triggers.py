@@ -23,9 +23,11 @@ from sase.axe.chop_policy import (
 )
 from sase.axe.config import AxeConfig, ChopConfig, LumberjackConfig, load_axe_config
 from sase.axe.lumberjack import Lumberjack
+from sase.bead import approved_launch
 from sase.core.paths import sase_home
 from sase.core.time import get_timezone
 from sase.scripts._bead_cancel_checks_pass import WORK_SECONDS
+from sase.scripts._bead_task_triage_admission import _ADMISSION_PASS_BUDGET_SECONDS
 
 from tests._axe_lumberjack_fixtures import streamed_ok
 
@@ -62,6 +64,15 @@ _ALL_GUARDED_CHOPS = (
     ("waits", "bead_cancel_checks"),
     ("waits", "bead_claim_checks"),
     ("agent_waits", "wait_checks"),
+    ("launch_admission", "approved_launch_admission"),
+)
+
+# Chops that look again sooner than the usual two minutes.
+_MINUTE_QUIET_CHOPS = (
+    # A canceled bead's agents must not go on for two minutes.
+    "bead_cancel_checks",
+    # A grant is meant to be admitted within two minutes, even a missed one.
+    "approved_launch_admission",
 )
 
 
@@ -389,8 +400,7 @@ def test_pulse_chops_skip_lock_files_and_new_day_dir(lane: str, chop_name: str) 
 def test_max_quiet_fires_even_with_no_watched_change(lane: str, chop_name: str) -> None:
     """A missed/unobservable change only delays a fire by ``max_quiet``, never loses it."""
     chop = _default_chop(lane, chop_name)
-    # A canceled bead's agents must not go on for two minutes.
-    expected = "60s" if chop_name == "bead_cancel_checks" else "120s"
+    expected = "60s" if chop_name in _MINUTE_QUIET_CHOPS else "120s"
     assert chop.trigger.get("max_quiet") == expected
     tz = get_timezone()
     t0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=tz)
@@ -464,6 +474,39 @@ def test_agent_auto_restart_job_watches_doorbell_and_lock() -> None:
     assert chop.script == "sase_job_agent_auto_restart"
     assert chop.trigger.get("provider") == "fs"
     assert chop.trigger.get("max_quiet") == "60s"
+
+
+def test_grant_wakes_the_admission_job_and_a_source_report_does_not() -> None:
+    chop = _default_chop("launch_admission", "approved_launch_admission")
+    t0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=get_timezone())
+    _fire_and_record("launch_admission", chop, now=t0)
+
+    approved_launch.report_source("bob-tag", intake="on", unreviewed=0)
+    reported = _tick("launch_admission", chop, now=t0 + timedelta(seconds=2))
+    assert reported.outcome == "skip", reported.reason
+
+    approved_launch.grant(
+        "demo",
+        "demo-1",
+        request_id="req-1",
+        generation=1,
+        via="bob-tag",
+        by="bridge:test",
+    )
+    granted = _tick("launch_admission", chop, now=t0 + timedelta(seconds=4))
+    assert granted.outcome == "fire"
+    assert "changed" in granted.reason
+
+
+def test_shipped_launch_admission_lane() -> None:
+    """The fast job has a lane of its own; TaskTriage keeps the slow backstop."""
+    lanes = load_axe_config().lumberjacks
+    assert lanes["launch_admission"].interval == 2
+    (chop,) = lanes["launch_admission"].chops
+    assert chop.script == "sase_job_approved_launch_admission"
+    assert chop.timeout > _ADMISSION_PASS_BUDGET_SECONDS
+    assert lanes["checks"].interval == 300
+    assert "bead_task_triage" in [c.name for c in lanes["checks"].chops]
 
 
 def test_shipped_lane_split_config() -> None:

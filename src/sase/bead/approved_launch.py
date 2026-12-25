@@ -4,16 +4,18 @@ The journal (a sqlite file under the host SASE state directory, never inside
 a git store) is the only launch authority. Grants are not a bead field, so a
 forged bead field launches nothing. Core owns the admission policy and the
 journal mechanics in ``sase_core``; this module only adapts them for sase
-callers: identity refusal, config defaults, and evaluator-input assembly.
+callers: identity refusal, config defaults, evaluator-input assembly, and the
+doorbell beside the journal that wakes the admission job after a grant.
 
 Every writer refuses inside an agent run and fails closed when the caller
 identity cannot be read. Readers (``reservation``, ``status``, ``dry_run``)
-never refuse. The TaskTriage tick calls the journal operations directly;
-those calls are not agent runs.
+never refuse. The admission pass calls the journal operations directly; those
+calls are not agent runs.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timezone, UTC
 from pathlib import Path
@@ -24,7 +26,11 @@ from sase.agent.identity import agent_marker_present
 from sase.core.paths import sase_home
 from sase.core.rust import require_rust_binding
 
+_logger = logging.getLogger(__name__)
+
 APPROVED_LAUNCH_JOURNAL_FILENAME = "approved_launch.sqlite"
+# default_config.yml names this file as the trigger of the admission job.
+_DOORBELL_FILENAME = "approved_launch.doorbell"
 _NEW_YORK = "America/New_York"
 
 _SOURCE_INTAKES = ("on", "off", "tripped")
@@ -41,6 +47,18 @@ def approved_launch_journal_path() -> Path:
     machine-local sqlite stores, and never inside a git checkout.
     """
     return sase_home() / APPROVED_LAUNCH_JOURNAL_FILENAME
+
+
+def ring_admission_doorbell(*, journal_path: Path | str | None = None) -> None:
+    """Wake the admission job.
+
+    Never raises: without the bell, the job still looks again within a minute.
+    """
+    journal = Path(journal_path or approved_launch_journal_path())
+    try:
+        journal.with_name(_DOORBELL_FILENAME).touch()
+    except OSError as exc:
+        _logger.warning("could not wake approved-launch admission: %s", exc)
 
 
 def current_time_unix() -> int:
@@ -113,7 +131,8 @@ def grant(
 
     An exact retry returns the prior row. A second grant for the same
     ``(project, request_id)`` with a different bead or generation is
-    refused as a collision. Refuses inside an agent run.
+    refused as a collision. A recorded grant wakes the admission job.
+    Refuses inside an agent run.
     """
     _refuse_agent_writer("grant")
     binding = require_rust_binding("approved_launch_grant")
@@ -132,6 +151,7 @@ def grant(
             "state": "granted",
         },
     )
+    ring_admission_doorbell(journal_path=journal_path)
     return payload
 
 
@@ -499,5 +519,6 @@ __all__ = [
     "resume",
     "retire_grant",
     "revoke",
+    "ring_admission_doorbell",
     "status",
 ]

@@ -47,6 +47,25 @@ def test_grant_is_idempotent_on_exact_retry(_home: Path) -> None:
     assert api.status()["grants"] == [first]
 
 
+def test_grant_succeeds_when_the_doorbell_cannot_be_touched(
+    _home: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (_home / "approved_launch.doorbell").symlink_to(_home / "missing" / "bell")
+
+    row = _grant()
+
+    assert row["state"] == "granted"
+    assert api.status()["grants"] == [row]
+    assert "could not wake approved-launch admission" in caplog.text
+
+
+def test_grant_rings_beside_the_journal_it_wrote(_home: Path, tmp_path: Path) -> None:
+    _grant(journal_path=tmp_path / "other" / "journal.sqlite")
+
+    assert (tmp_path / "other" / "approved_launch.doorbell").exists()
+    assert not (_home / "approved_launch.doorbell").exists()
+
+
 def test_grant_collision_on_different_bead(_home: Path) -> None:
     _grant()
     with pytest.raises(Exception, match="collision"):

@@ -1,8 +1,9 @@
-"""Approved-launch admission step for the bead_task_triage tick.
+"""One approved-launch admission pass, shared by two scheduler jobs.
 
-Runs at the end of the TaskTriage reconcile, under the same lock, only when
-the ``approved_launch`` beta flag is on. With the flag off this step does
-nothing, so the existing TaskTriage behavior is unchanged.
+The ``approved_launch_admission`` job runs it as soon as a grant is recorded.
+TaskTriage runs it at the end of its reconcile, so grants are admitted with
+that job disabled too. One host-wide lock lets one pass run at a time, whoever
+runs it. With the ``approved_launch`` beta flag off a pass does nothing.
 
 For each granted bead in journal order the core evaluator decides admit,
 hold, defer, or retire. An admitted launch passes four durable steps:
@@ -14,8 +15,9 @@ hold, defer, or retire. An admitted launch passes four durable steps:
 
 A crash before step 3 provably submitted nothing, so the evaluator admits the
 reservation again as ``submit_resumable`` for a bounded time and a later pass
-finishes the launch. That is safe because the TaskTriage lock is held for the
-whole pass: the interrupted submitter is gone before another pass starts.
+finishes the launch, from either job. That is safe because the admission lock
+is held for the whole pass: the interrupted submitter is gone before another
+pass starts.
 
 From step 3 on, a proc may exist, so the launch is never submitted again. The
 reservation stays reserved until a later pass proves the launch (a live agent
@@ -26,7 +28,8 @@ the next pass retires the grant instead of wedging on an unproven hold.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -45,14 +48,16 @@ from sase.bead.approved_launch import (
     status,
 )
 from sase.core.rust import require_rust_binding
+from sase.scripts._approved_launch_lock import admission_lock
 
+ADMISSION_BUSY = "admission_busy"
 _ACTIVE_GRANT_STATES = ("granted", "admitted")
 _SUBMIT_RESUMABLE = "submit_resumable"
 _ADMISSION_PASS_BUDGET_SECONDS = 45.0
 
 
 def _flag_enabled() -> bool:
-    """Return whether approved-launch admission runs this tick.
+    """Return whether approved launches may be admitted at all.
 
     Fails closed: any flag-resolution failure means no admission.
     """
@@ -162,29 +167,56 @@ def _release(project: str, request_id: str) -> None:
     )
 
 
+@dataclass(frozen=True)
+class _JobLog:
+    """Name the job that runs the pass on every line it logs."""
+
+    log: Any
+    job: str
+
+    def info(self, message: str) -> None:
+        self.log.info(f"[{self.job}] {message}")
+
+    def warning(self, message: str) -> None:
+        self.log.warning(f"[{self.job}] {message}")
+
+
 def run_approved_launch_admission(
     runtime: Any,
     *,
-    inventory_stores: list[tuple[str, Path | str]],
+    inventory_stores: Iterable[tuple[str, Path | str]],
 ) -> dict[str, int]:
     """Run one admission pass; return nonzero chop-result counters.
 
     Returns ``{}`` when the flag is off or there is nothing to evaluate, so
-    the tick summary is unchanged unless admission ran.
+    the tick summary is unchanged unless admission ran. While another pass is
+    running, returns ``ADMISSION_BUSY`` at once. *inventory_stores* is read
+    only when a grant is active.
     """
-    log = runtime.log
     if not _flag_enabled():
         return {}
+    log = _JobLog(runtime.log, runtime.name)
+    with admission_lock() as holder:
+        if holder is not None:
+            log.info(f"approved launch: nothing checked, {holder}")
+            return {ADMISSION_BUSY: 1}
+        return _run_pass(log, inventory_stores)
+
+
+def _run_pass(
+    log: _JobLog, inventory_stores: Iterable[tuple[str, Path | str]]
+) -> dict[str, int]:
     started = monotonic()
     try:
         snapshot = status()
+        grants = _active_grants(snapshot)
+        # Terminal reservations stay in the journal forever. A reservation only
+        # needs attention while its grant is active.
+        if not grants:
+            return {}
+        stores = list(inventory_stores)
     except Exception as exc:  # noqa: BLE001 - admission fails closed.
-        log.warning(f"[bead_task_triage] approved launch unavailable: {exc}")
-        return {}
-    grants = _active_grants(snapshot)
-    # Terminal reservations stay in the journal forever. A reservation only
-    # needs attention while its grant is active.
-    if not grants:
+        log.warning(f"approved launch unavailable: {exc}")
         return {}
     admitted = 0
     tick_slots = 0
@@ -203,10 +235,10 @@ def run_approved_launch_admission(
             if not grants:
                 return _counters(admitted, 0, 0, retired)
         try:
-            project_beads = _read_project_beads(log, inventory_stores)
+            project_beads = _read_project_beads(log, stores)
             proofs = _launch_proofs(grants)
         except RuntimeError as exc:
-            log.warning(f"[bead_task_triage] approved launch facts unavailable: {exc}")
+            log.warning(f"approved launch facts unavailable: {exc}")
             break
         observed_at = current_time_unix()
         try:
@@ -219,7 +251,7 @@ def run_approved_launch_admission(
             )
             decisions = evaluate(evaluation_input, now_unix=observed_at)
         except Exception as exc:  # noqa: BLE001 - one bad pass holds.
-            log.warning(f"[bead_task_triage] approved launch evaluate failed: {exc}")
+            log.warning(f"approved launch evaluate failed: {exc}")
             break
         by_key = {
             (str(d.get("project")), str(d.get("request_id"))): d
@@ -238,7 +270,7 @@ def run_approved_launch_admission(
             held, deferred = _count_waiting(grants, by_key)
             if target is not None:
                 log.info(
-                    "[bead_task_triage] approved launch: pass budget "
+                    "approved launch: pass budget "
                     f"({_ADMISSION_PASS_BUDGET_SECONDS:g}s) spent; "
                     "remaining grants wait for the next pass"
                 )
@@ -304,10 +336,7 @@ def _read_project_beads(
         try:
             issues = _list_project_issues(beads_dir)
         except Exception as exc:  # noqa: BLE001 - one store never stops admission.
-            log.warning(
-                f"[bead_task_triage] approved launch could not read "
-                f"{project_name}: {exc}"
-            )
+            log.warning(f"approved launch could not read {project_name}: {exc}")
             raise RuntimeError(f"bead store {project_name} could not be read") from exc
         project_beads.append(
             {
@@ -387,8 +416,7 @@ def _apply_retire_decisions(
                     _mark_launched(key[0], key[1])
                 except Exception as exc:  # noqa: BLE001 - retry next pass.
                     log.warning(
-                        f"[bead_task_triage] approved launch could not mark "
-                        f"{key[1]} launched: {exc}"
+                        f"approved launch could not mark {key[1]} launched: {exc}"
                     )
                     continue
             else:
@@ -398,17 +426,12 @@ def _apply_retire_decisions(
                 try:
                     _release(key[0], key[1])
                 except Exception as exc:  # noqa: BLE001 - retry next pass.
-                    log.warning(
-                        f"[bead_task_triage] approved launch could not "
-                        f"release {key[1]}: {exc}"
-                    )
+                    log.warning(f"approved launch could not release {key[1]}: {exc}")
                     continue
         try:
             retire_grant(key[0], key[1])
         except Exception as exc:  # noqa: BLE001 - retry next pass.
-            log.warning(
-                f"[bead_task_triage] approved launch could not retire {key[1]}: {exc}"
-            )
+            log.warning(f"approved launch could not retire {key[1]}: {exc}")
             continue
         retired_keys.add(key)
         retired += 1
@@ -468,22 +491,20 @@ def _apply_admit(
         # Replaying an existing reservation returns it without a new debit.
         reservation = _reserve(project, request_id, bead_id, now_unix)
     except Exception as exc:  # noqa: BLE001 - an unreserved launch never submits.
-        log.warning(
-            f"[bead_task_triage] approved launch could not reserve {bead_id}: {exc}"
-        )
+        log.warning(f"approved launch could not reserve {bead_id}: {exc}")
         return "stop"
     if (
         reservation.get("state") != "reserved"
         or reservation.get("submit_phase") != "preparing"
     ):
         log.warning(
-            f"[bead_task_triage] approved launch {bead_id} reservation was "
+            f"approved launch {bead_id} reservation was "
             "already submitted or settled; leaving it for proof."
         )
         return "stop"
     if decision.get("reason_code") == _SUBMIT_RESUMABLE:
         log.info(
-            f"[bead_task_triage] approved launch resuming {bead_id}: "
+            f"approved launch resuming {bead_id}: "
             "an earlier pass stopped before submitting it"
         )
     marked = False
@@ -499,9 +520,7 @@ def _apply_admit(
         # The blocker check runs before any proc exists, so nothing was
         # submitted: release the reservation and let the next pass retire
         # the grant instead of wedging on an unproven hold.
-        log.warning(
-            f"[bead_task_triage] approved launch submit refused for {bead_id}: {exc}"
-        )
+        log.warning(f"approved launch submit refused for {bead_id}: {exc}")
         _release_after_known_failure(log, project, request_id)
         return "blocked"
     except Exception as exc:  # noqa: BLE001 - unknown ack stays reserved.
@@ -509,22 +528,20 @@ def _apply_admit(
             # Nothing was submitted, and the reservation still says so. End
             # the pass: a failed lease or journal may affect every grant.
             log.warning(
-                f"[bead_task_triage] approved launch did not submit {bead_id}; "
+                f"approved launch did not submit {bead_id}; "
                 f"a later pass may resume it: {exc}"
             )
             return "stop"
         # Unknown submit outcome (a proc may exist): fail closed and leave
         # the reservation reserved. The next pass proves it or a human
         # resolves it; nothing is ever submitted twice.
-        log.warning(
-            f"[bead_task_triage] approved launch submit failed for {bead_id}: {exc}"
-        )
+        log.warning(f"approved launch submit failed for {bead_id}: {exc}")
         return "uncertain"
     try:
         _mark_submitted(project, request_id, str(proc.proc_id), now_unix)
     except Exception as exc:  # noqa: BLE001 - unknown ack stays reserved.
         log.warning(
-            f"[bead_task_triage] approved launch submitted {bead_id} but "
+            f"approved launch submitted {bead_id} but "
             f"the acknowledgement is unknown: {exc}"
         )
         return "confirmed"
@@ -554,16 +571,14 @@ def _release_after_known_failure(log: Any, project: str, request_id: str) -> Non
             request_id,
         )
     except Exception as exc:  # noqa: BLE001 - retry next pass.
-        log.warning(
-            f"[bead_task_triage] approved launch could not release {request_id}: {exc}"
-        )
+        log.warning(f"approved launch could not release {request_id}: {exc}")
 
 
 def _refresh_snapshot(log: Any) -> dict[str, Any] | None:
     try:
         return status()
     except Exception as exc:  # noqa: BLE001 - stale facts never authorize work.
-        log.warning(f"[bead_task_triage] approved launch status refresh failed: {exc}")
+        log.warning(f"approved launch status refresh failed: {exc}")
         return None
 
 

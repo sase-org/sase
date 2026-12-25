@@ -31,11 +31,11 @@ authorize a launch.
 
 ## Admission predicates
 
-The
-[checks routine](../automation/scheduler-default-routines.md#checks-5-minute-interval)
-evaluates active grants oldest first. The first matching row determines the result. A
-**hold** lasts until the condition clears. A **deferral** means this pass has reached
-its limit. **Retirement** ends consideration of that grant.
+An admission pass evaluates active grants oldest first. Two jobs run the same pass, one
+at a time: [`approved_launch_admission`](#latency) and `bead_task_triage`. The first
+matching row determines the result. A **hold** lasts until the condition clears. A
+**deferral** means this pass has reached its limit. **Retirement** ends consideration of
+that grant.
 
 | Condition                                                           | Result                                                                            |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -81,9 +81,14 @@ submits these again on its own.
 
 ## Latency
 
-`bead_task_triage` checks grants every five minutes by default. Admission reads agent
-artifacts only for projects with active grants. When no grants are active, admission
-skips the scan entirely.
+Recording a grant wakes the
+[`approved_launch_admission` job](../automation/scheduler-jobs.md#builtin-approved_launch_admission),
+which starts a pass within seconds. The job also looks once a minute, so a hold that has
+cleared or a grant deferred by a limit is picked up then. `bead_task_triage` runs the
+same pass every five minutes, even with that job disabled.
+
+Admission reads agent artifacts only for projects with active grants. When no grants are
+active, admission skips the scan entirely.
 
 The scheduler starts no new launches once the admission pass reaches 45 seconds. It
 counts remaining eligible grants as `admission_deferred` and checks them again on the
@@ -135,7 +140,7 @@ refuses writes with exit code 2.
 The `sase.bead.approved_launch` module exposes the same journal to integrations.
 
 - `grant(project, bead_id, *, request_id, generation, via, by=None)` and
-  `revoke(project, request_id)` manage grants.
+  `revoke(project, request_id)` manage grants. A recorded grant wakes admission.
 - `report_source(via, *, intake, unreviewed)` updates the source's report.
 - `reservation(project, request_id)` and `status()` read journal state. While a
   reservation is `reserved`, its `submit_phase` is `preparing` before a submit is

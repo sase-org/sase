@@ -51,6 +51,7 @@ set of **jobs**. The default configuration groups jobs by responsibility:
 | [`agent_waits`](scheduler-default-routines.md#agentwaits-2-second-interval)           | Agent and bead dependency resolution through `wait_checks`                                 |
 | [`sidecar_sync`](scheduler-default-routines.md#sidecarsync-30-second-interval)        | Fetch and fast-forward eligible primary sidecar clones; connect enabled projects' sidecars |
 | [`publication`](scheduler-housekeeping.md#publication-15-second-interval)             | Queued agent and artifact-link publication                                                 |
+| [`launch_admission`](scheduler-jobs.md#builtin-approved_launch_admission)             | Approved task launches, as soon as they are granted                                        |
 | [`checks`](scheduler-default-routines.md#checks-5-minute-interval)                    | Periodic triage, submission checks, reconciliation, and recovery                           |
 | [`usage`](scheduler-default-routines.md#usage-60-second-interval)                     | Subscription-usage refresh                                                                 |
 | [`external_mirror`](scheduler-default-routines.md#external_mirror-15-minute-interval) | External issue and pull-request mirroring                                                  |

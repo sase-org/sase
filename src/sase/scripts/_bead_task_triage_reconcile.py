@@ -24,6 +24,7 @@ from sase.chops.sdk import ChopLogger, ChopResultBuilder
 from sase.core import time as core_time
 from sase.notification_gates.durability import file_lock
 from sase.notification_gates.models import GateError
+from sase.scripts._approved_launch_lock import exclude_older_triage
 from sase.scripts._bead_gate_projects import (
     ProjectInventory,
     coerce_project_inventory,
@@ -73,7 +74,7 @@ from sase.task_type_gate_presentation import (
 from sase.task_types.registry import TaskTypeRegistry, get_task_type_registry
 
 _STATE_FILENAME = "bead_task_triage.json"
-_LOCK_FILENAME = "bead_task_triage.lock"
+_LOCK_FILENAME = "bead_task_triage_reconcile.lock"
 _PRESENTATION_FORMAT_VERSION = 6
 _GATE_CONTRACT_VERSION = 2
 _GATE_KINDS = (TASK_TRIAGE_KIND, BEAD_SNOOZE_KIND, FLAG_TRIAGE_KIND)
@@ -443,7 +444,7 @@ def _keep_tracking(
 def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
     state_dir = Path(runtime.context.state_dir)
     state_path = state_dir / _STATE_FILENAME
-    with file_lock(state_dir / _LOCK_FILENAME):
+    with file_lock(state_dir / _LOCK_FILENAME), exclude_older_triage(state_dir):
         return _reconcile(runtime, state_path)
 
 

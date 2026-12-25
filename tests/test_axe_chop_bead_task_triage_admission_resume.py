@@ -13,11 +13,13 @@ from typing import Any, NoReturn
 import pytest
 
 import sase.scripts._bead_task_triage_admission as admission
+import sase.scripts.sase_chop_approved_launch_admission as admission_job
 from sase.bead import approved_launch as api
 from sase.bead import task_launch
 from sase.feature_flags.snapshot import override_flags
 from sase.procs import read_procs, submission
 from sase.running_field import get_claimed_workspaces
+from sase.scripts._bead_gate_projects import ProjectInventory
 from sase.workspace_provider import lease
 from sase.workspace_provider.ownership import (
     AccessKind,
@@ -31,8 +33,9 @@ from tests._axe_chop_bead_task_triage_admission_helpers import (
     admission_stubs_fixture,  # noqa: F401 (registers the admission fixture)
     fresh_report,
     open_task,
+    run_tick,
 )
-from tests._axe_chop_bead_task_triage_helpers import make_runtime
+from tests._axe_chop_bead_task_triage_helpers import make_runtime, patch_project
 
 type _BeforeSubmit = Callable[[str], None]
 
@@ -133,7 +136,9 @@ def _run_killed_pass(gate_home: Path, kill_at: str) -> None:
     assert process.exitcode == -signal.SIGKILL
 
 
+@pytest.mark.parametrize("finisher", ["job", "triage"])
 def test_kill_during_lease_preparation_ends_with_one_proc(
+    finisher: str,
     gate_home: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -152,7 +157,20 @@ def test_kill_during_lease_preparation_ends_with_one_proc(
     assert _reservation()["submit_phase"] == "preparing"
     assert _decision(gate_home)["reason_code"] == "submit_resumable"
 
-    assert _pass(gate_home)["admitted"] == 1
+    # Either job finishes what the killed pass began.
+    patch_project(monkeypatch, gate_home, [])
+    monkeypatch.setattr(
+        admission_job,
+        "enabled_project_stores",
+        lambda *_, **__: ProjectInventory(stores=((PROJECT, gate_home),)),
+    )
+    with override_flags(approved_launch=True):
+        finished = (
+            run_tick(gate_home)
+            if finisher == "triage"
+            else admission_job._run(make_runtime(gate_home))
+        )
+    assert finished.counters["admitted"] == 1
     assert "admitted" not in _pass(gate_home)
 
     (proc,) = read_procs()

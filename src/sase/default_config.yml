@@ -1680,6 +1680,32 @@ axe:
             stage is reported every minute. A busy artifact-link-events.lock defers the publish instead of blocking.
             The job also converts fenced or refreshes unfenced Referenced By requests and writes
             ~/.sase/agent_publication/heartbeat.json so commit publication can check publisher liveness.
+    launch_admission:
+      description: |-
+        Start approved launches within seconds of their grant
+
+        Looks for a new grant every two seconds and starts nothing while there is none. The bead_task_triage job
+        in the checks routine runs the same pass every five minutes, so disabling this routine only makes
+        approved launches start later.
+      interval: 2
+      jobs:
+        - name: approved_launch_admission
+          script: sase_job_approved_launch_admission
+          timeout: "2m"
+          trigger:
+            provider: fs
+            max_quiet: "60s"
+            paths:
+              - "approved_launch.doorbell"
+          description: |-
+            Admit granted task launches as soon as the grant is recorded
+
+            Runs one admission pass over the active grants of all enabled projects and submits the tasks that may
+            start. Recording a grant touches the watched file and wakes the job; max_quiet looks again every minute
+            for a missed wake-up and for holds that have cleared. One host-wide lock is shared with
+            bead_task_triage. While the other job runs a pass, this one returns at once and tries again on the next
+            tick. The daily limit, the limit per pass, pauses, and the 45-second pass budget apply as they do
+            there. Does nothing while the approved_launch feature flag is off.
     checks:
       description: |-
         Poll slower PR-submission and workspace-claim checks on a five-minute cadence

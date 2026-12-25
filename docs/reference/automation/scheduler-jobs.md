@@ -385,6 +385,34 @@ same way once-per dedupe does. If every proposal is skipped the run finishes `sk
 otherwise launched proposals proceed normally. Collisions on runner-derived names (which
 embed a per-run token) and in clan batch launches remain hard failures.
 
+### Builtin `approved_launch_admission`
+
+`sase_job_approved_launch_admission` admits
+[approved launches](../work-units/bead-approved-launch.md) within seconds of their
+grant. It is the only job of the `launch_admission` routine, which ticks every two
+seconds.
+
+- **Wake-up.** Recording a grant touches `~/.sase/approved_launch.doorbell`, which the
+  job's `fs` trigger watches. A source report does not touch it. If the file cannot be
+  touched, the grant is still recorded. `max_quiet: "60s"` finds missed wake-ups and
+  holds that have cleared.
+- **One pass at a time.** `bead_task_triage` runs the same pass every five minutes. Both
+  jobs take `~/.sase/approved_launch.lock` for the length of a pass. A job that finds it
+  taken returns at once and logs who has it. `approved_launch_admission` then finishes
+  with the reason `admission_busy` and touches the doorbell itself, so the next tick
+  tries again. `bead_task_triage` waits for its next run.
+- **During an update.** A `bead_task_triage` process from an older SASE does not know
+  that lock. While one is still running, both jobs treat the lock as taken.
+- **Limits.** The daily limit, the limit per pass, pauses, and the 45-second pass budget
+  are the same in both jobs. The job is stopped after two minutes, and the next pass
+  [finishes an interrupted launch](../work-units/bead-approved-launch.md#interrupted-launches),
+  whichever job runs it.
+
+The summary counts `admitted`, `admission_held`, `admission_deferred`, and
+`admission_retired`. To turn the job off, set `enabled: false` on it under
+`axe.routines.launch_admission.jobs`. `bead_task_triage` then admits grants within five
+minutes.
+
 ### Builtin `external_pr_mirror`
 
 `sase_job_external_pr_mirror` fans out across enabled `git` and `gh` projects with
