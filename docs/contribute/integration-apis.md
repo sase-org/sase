@@ -218,6 +218,59 @@ from `usage_windows_report()` and render the store-unreadable state.
 Source: `src/sase/integrations/usage_windows.py`,
 `src/sase/integrations/_usage_windows_models.py`
 
+## Bead Changes
+
+An integration that carries a person's changes into a bead says who each write comes
+from, and can then ask how far a change got. What an agent has to read is described in
+[Bead changes](../reference/work-units/bead-changes.md).
+
+```python
+from sase.bead.changes import bead_event_origin
+from sase.bead.changes.followers import bead_followers
+from sase.bead.cli_common import bead_store_mutation
+
+with bead_store_mutation(cwd=checkout) as mutation:
+    project = mutation.project
+    fields = {**project.show(bead_id).task_type_fields, "report": new_text}
+    with bead_event_origin("host"):
+        project.update(bead_id, task_type_fields=fields)
+    with bead_event_origin("bridge"):
+        note_id = project.append_note(bead_id, "The report changed").notes[-1].id
+    mutation.commit(f"chore(beads): update {bead_id}")
+    beads_dir = project.beads_dir
+
+delivery = bead_followers(bead_id).deliveries(beads_dir, [note_id])[note_id]
+```
+
+A `host` write never reminds an agent, and a `bridge` write reminds it once. The example
+therefore replaces the text and sends one reminder, in one commit. Only fields that the
+task type marks [`mutable`](plugin-api.md#task-type-plugins) can change. With
+`no_push=True`, push the store yourself and then call
+`sase.bead.changes.signals.publish_changes(beads_dir, [bead_id])`, or a running agent
+may not notice the change.
+
+`deliveries()` takes the IDs of bead events; a new note's ID is one. It returns one
+`ChangeDelivery` per ID:
+
+| Field          | Description                                                                       |
+| -------------- | --------------------------------------------------------------------------------- |
+| `change_id`    | The ID you asked about                                                            |
+| `saved`        | Whether this clone of the store has the change                                    |
+| `agents`       | An `AgentDelivery` for each agent that has to read the change, sorted by name     |
+| `started_with` | Names of agents that started after the change, so their bead already contained it |
+
+Each `AgentDelivery` has the `agent` name, a `step`, and `read_at`, the time of the read
+when the step is `read`. The steps are `saved`, `shown`, `read`, and `too_late`, with
+the meanings listed under
+[Delivery steps](../reference/work-units/bead-changes.md#delivery-steps).
+
+If `agents` and `started_with` are both empty, no agent on this machine has the change
+to read. The records are local, so ask on the machine that runs the agent. A finished
+agent stays listed. Unlike `sase bead show`, the call raises when the store or the
+records cannot be read, so a failed look is never mistaken for an unread change.
+
+Source: `src/sase/bead/changes/followers.py`
+
 ## Durable Procs
 
 Plugins and host integrations can submit supervised work through `sase.procs`. Use

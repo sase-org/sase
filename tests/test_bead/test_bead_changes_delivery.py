@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sase.bead.changes import delivery
+from sase.bead.changes import followers
 from sase.bead.changes.session import current_change_session
 from sase.bead.changes.unread import start_finishing
 from tests.test_bead.bead_changes_test_helpers import (
@@ -130,9 +130,9 @@ def test_an_agents_own_note_needs_no_delivery(world: BeadChangesWorld) -> None:
         path.unlink()
     world.start_turn()
     world.run("note", world.bead_id, "More progress.")
-    records = delivery.list_session_records
+    records = followers.list_session_records
     world.monkeypatch.setattr(
-        delivery,
+        followers,
         "list_session_records",
         lambda bead_id: [
             replace(record, written=frozenset()) for record in records(bead_id)
@@ -165,7 +165,7 @@ def test_an_unreadable_ledger_still_shows_the_bead(world: BeadChangesWorld) -> N
     def broken(_bead_id: str) -> None:
         raise OSError("ledger unavailable")
 
-    world.monkeypatch.setattr(delivery, "list_session_records", broken)
+    world.monkeypatch.setattr(followers, "list_session_records", broken)
 
     out = _show(world)
 

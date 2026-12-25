@@ -54,6 +54,7 @@ _SECTION_SPEC: dict[str, Any] = {
             "label": "Bob Task",
             "role": ["data", "section"],
             "quoted_data": True,
+            "mutable": True,
         },
         {
             "name": "requested_changes",

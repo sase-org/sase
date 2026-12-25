@@ -15,6 +15,11 @@ if TYPE_CHECKING:
 
 
 _NOTE_HEADER_RE = re.compile(r"^\[[^\]\n]+ · [^\]\n]+\] ")
+_TASK_TYPE_IS_IMMUTABLE = (
+    "task_type is immutable; close this bead and recreate it with -T 'task(<slug>)'"
+)
+#: Writers that may change the fields a task type marks ``mutable``.
+_FIELD_EDIT_ORIGINS = frozenset({"bridge", "host"})
 
 
 class BeadProjectMutationCrudMixin:
@@ -327,17 +332,31 @@ def _optional_text(value: str | int | None) -> str:
     return "" if value is None else str(value)
 
 
-def _validate_flag_threshold_field_update(issue: Issue, raw: object) -> None:
-    """Allow only the two data-role flag thresholds to change on a flag task."""
+def _validate_task_type_fields_update(issue: Issue, raw: object) -> None:
+    """Allow a flag's thresholds, or a bridge's or the host's ``mutable`` fields.
+
+    The new map replaces the old one, so it has to be complete.
+    """
+    from sase.bead.changes.origin import resolve_bead_event_origin
     from sase.bead.flag_fields import is_flag_task_bead
 
-    if not is_flag_task_bead(issue):
-        raise ValueError(
-            "task_type is immutable; close this bead and recreate it "
-            "with -T 'task(<slug>)'"
-        )
+    is_flag = is_flag_task_bead(issue)
+    if not is_flag and (
+        not issue.task_type or resolve_bead_event_origin() not in _FIELD_EDIT_ORIGINS
+    ):
+        raise ValueError(_TASK_TYPE_IS_IMMUTABLE)
     if not isinstance(raw, dict):
         raise ValueError("task_type_fields must be a mapping")
+    if is_flag:
+        _validate_flag_threshold_field_update(issue, raw)
+        return
+    from sase.task_types.fields import check_task_type_field_edit
+
+    check_task_type_field_edit(issue.task_type, issue.task_type_fields, raw)
+
+
+def _validate_flag_threshold_field_update(issue: Issue, raw: dict[Any, Any]) -> None:
+    """Allow only the two data-role flag thresholds to change on a flag task."""
     new_fields = {str(key): str(value) for key, value in raw.items()}
     allowed = {"remove_by_date", "remove_by_release"}
     old_rest = {
@@ -380,12 +399,9 @@ def _normalize_patch_fields(
 
 def _validate_issue_update(issue: Issue, fields: dict[str, Any]) -> None:
     if "task_type" in fields:
-        raise ValueError(
-            "task_type is immutable; close this bead and recreate it "
-            "with -T 'task(<slug>)'"
-        )
+        raise ValueError(_TASK_TYPE_IS_IMMUTABLE)
     if "task_type_fields" in fields:
-        _validate_flag_threshold_field_update(issue, fields["task_type_fields"])
+        _validate_task_type_fields_update(issue, fields["task_type_fields"])
     if "changespec_name" not in fields and "changespec_bug_id" not in fields:
         return
     candidate = replace(

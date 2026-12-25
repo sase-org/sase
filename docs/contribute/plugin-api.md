@@ -306,6 +306,17 @@ after the quoted task under its own lead-in. Markdown surfaces keep the value's 
 line breaks, and the bead editor shows it read-only. Section fields must be strings,
 cannot combine with `template`, and `quoted_data` requires `section`. Rust validates the
 spec, its field values, and its digest; Python owns discovery and membership.
+
+A bead's field values are fixed when it is created. Mark a field `mutable: true` to let
+your plugin keep it current with
+[`BeadProject.update(task_type_fields=...)`](integration-apis.md#bead-changes). Only the
+event origins `bridge` and `host` may do that; agents and people are refused. The new
+map replaces the old one, so send every field. If any field without the mark differs or
+is missing, or a new value breaks the field's own rules, the whole edit is refused and
+the error names the field. Flag beads keep their own rule. A SASE that knows the mark
+exports `mutable_task_type_field_names(spec)` from `sase.task_types`; an older one
+ignores the mark and refuses every edit.
+
 `sase doctor -C beads.task_types` surfaces catalog diagnostics.
 
 A plugin-provided type such as `github` is usually `agent_creatable: false` and is

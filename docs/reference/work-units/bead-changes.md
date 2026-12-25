@@ -72,6 +72,8 @@ reached. When several agents follow the bead, each one gets its own line.
 | **Too late**   | The change came after the agent started to finish. The agent will not see it, and its run is not held back. |
 
 The records are local, so a bead worked on another machine only ever shows **Saved**.
+Integrations get the same steps as data from
+[`bead_followers`](../../contribute/integration-apis.md#bead-changes).
 
 ## Before the agent can finish
 
@@ -152,6 +154,7 @@ work as well.
 
 ## Related
 
+- [Bead changes for integrations](../../contribute/integration-apis.md#bead-changes)
 - [Reading beads](bead-cli-inspection.md)
 - [Monitors](../automation/monitors.md)
 - [Finalizer configuration](../config/finalizers.md)

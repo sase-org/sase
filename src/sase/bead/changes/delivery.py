@@ -1,35 +1,38 @@
-"""How far each change to a bead got with the agents that have to read it.
+"""The labels that show a person how far each change to a bead got.
 
-A step says what SASE did. *Read* means SASE displayed the change to the agent,
-not that the agent agreed with it. The records are local, so a bead worked on
-another machine only ever shows *Saved*.
+:mod:`~sase.bead.changes.followers` decides the steps and says what each means.
+Its records are local, so a bead worked on another machine only ever shows
+*Saved*.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from sase.bead.changes.followers import (
+    AgentDelivery,
+    BeadFollowers,
+    ChangeDelivery,
+    DeliveryStep,
+    bead_followers,
+)
 from sase.bead.changes.render import change_time_label, render_change_lines
-from sase.bead.changes.session import (
-    OTHER_AGENTS_MUST_READ,
-    change_session_id,
-    change_session_name,
-)
+from sase.bead.changes.session import OTHER_AGENTS_MUST_READ
 from sase.bead.model import BeadNote, Issue, Status
-from sase.core.bead_changes_facade import (
-    BeadChange,
-    BeadSessionRecord,
-    list_session_records,
-    query_bead_changes,
-)
+from sase.core.bead_changes_facade import BeadChange, query_bead_changes
 
 _logger = logging.getLogger(__name__)
 
 _NOTE_KINDS = frozenset({"note_added", "note_edited"})
 _WORKED_STATUSES = frozenset({Status.CLAIMED, Status.IN_PROGRESS})
+_STEP_LABELS: dict[DeliveryStep, str] = {
+    "saved": "Saved",
+    "shown": "Shown",
+    "read": "Read",
+    "too_late": "Too late",
+}
 
 
 @dataclass(frozen=True)
@@ -86,24 +89,13 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
     changes are *Saved*. An unreadable store or record shows nothing.
     """
     try:
-        records = [
-            record
-            for record in list_session_records(issue.id)
-            if record.baseline is not None
-        ]
-        if not records and issue.status not in _WORKED_STATUSES:
+        followers = bead_followers(issue.id)
+        if not followers.records and issue.status not in _WORKED_STATUSES:
             return BeadDelivery()
         found = query_bead_changes(
             beads_dir, issue.id, other_agents=OTHER_AGENTS_MUST_READ
         )
-        names = {
-            record.session_id: change_session_name(record.session_id)
-            for record in records
-        }
-        records.sort(key=lambda record: names[record.session_id])
-        delivered = (
-            (change, _steps(change, records, names)) for change in found.changes
-        )
+        delivered = ((change, _steps(change, followers)) for change in found.changes)
         return BeadDelivery(tuple(item for item in delivered if item[1].labels))
     except Exception as exc:  # noqa: BLE001 - the bead itself still shows.
         _logger.warning(
@@ -112,43 +104,26 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
         return BeadDelivery()
 
 
-def _steps(
-    change: BeadChange, records: Sequence[BeadSessionRecord], names: dict[str, str]
-) -> DeliverySteps:
-    if not records:
+def _steps(change: BeadChange, followers: BeadFollowers) -> DeliverySteps:
+    if not followers.records:
         # The agent's own notes look the same from here, so leave out agents.
         return DeliverySteps(("Saved",) if change.origin != "agent" else ())
-    named = len(records) > 1
-    author = _author_session(change)
-    labels = []
-    for record in records:
-        if record.session_id == author:
-            continue
-        label = _furthest_step(change.event_id, record)
-        if label is not None:
-            labels.append(f"{names[record.session_id]}: {label}" if named else label)
-    return DeliverySteps(tuple(labels), named)
+    named = len(followers.records) > 1
+    return DeliverySteps(_labels(followers.delivery_of(change), named), named)
 
 
-def _author_session(change: BeadChange) -> str | None:
-    if change.origin != "agent":
-        return None
-    try:
-        return change_session_id(change.actor)
-    except Exception:  # noqa: BLE001 - an unusable name belongs to nobody.
-        return None
+def _labels(delivery: ChangeDelivery, named: bool) -> tuple[str, ...]:
+    return tuple(
+        f"{agent.agent}: {_label(agent)}" if named else _label(agent)
+        for agent in delivery.agents
+    )
 
 
-def _furthest_step(event_id: str, record: BeadSessionRecord) -> str | None:
-    """Return how far one event got, or ``None`` when the agent need not read it."""
-    read_at = record.read_at.get(event_id)
-    if read_at is not None:
-        return f"Read {change_time_label(read_at)}".rstrip()
-    if event_id in record.seen:
-        return None
-    if record.cutoff is not None and event_id not in record.cutoff:
-        return "Too late"
-    return "Shown" if event_id in record.shown else "Saved"
+def _label(delivery: AgentDelivery) -> str:
+    label = _STEP_LABELS[delivery.step]
+    if delivery.read_at is None:
+        return label
+    return f"{label} {change_time_label(delivery.read_at)}".rstrip()
 
 
 __all__ = ["BeadDelivery", "DeliverySteps", "load_bead_delivery"]

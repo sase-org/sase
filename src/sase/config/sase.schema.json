@@ -827,6 +827,11 @@
           "default": false,
           "description": "Quote a section field as inert data with a backtick fence; only valid with the section role."
         },
+        "mutable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let an integration or SASE itself change the value after the bead is created. Agents and people never can."
+        },
         "help": {
           "type": "string",
           "minLength": 1,

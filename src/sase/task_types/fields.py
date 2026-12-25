@@ -239,6 +239,58 @@ def task_type_field_problems(
     return problems
 
 
+def mutable_task_type_field_names(spec: Mapping[str, Any]) -> frozenset[str]:
+    """Return the fields of one spec that a bridge or the host may change.
+
+    A plugin can also import this to tell whether the installed SASE knows the
+    ``mutable`` mark: an older one ignores the mark and refuses every edit.
+    """
+
+    return frozenset(
+        str(field.get("name"))
+        for field in spec.get("fields") or ()
+        if isinstance(field, Mapping) and field.get("mutable") is True
+    )
+
+
+def check_task_type_field_edit(
+    slug: str,
+    current: Mapping[str, str],
+    edited: Mapping[str, str],
+) -> None:
+    """Refuse an edit that changes more than the ``mutable`` fields of a type.
+
+    *edited* is the complete new map, so a key that it leaves out is a change
+    too. Raises ``ValueError`` naming each field that may not change, or whose
+    new value the type does not accept.
+    """
+
+    changed = {
+        key
+        for key in current.keys() | edited.keys()
+        if current.get(key) != edited.get(key)
+    }
+    if not changed:
+        return
+    record = get_task_type_registry().by_slug.get(slug)
+    if record is None:
+        raise ValueError(
+            f"task type {slug!r} is not installed here, so its fields cannot change"
+        )
+    fixed = sorted(changed - mutable_task_type_field_names(record.spec))
+    if fixed:
+        raise ValueError(
+            f"task type {slug!r} does not mark these fields mutable: {', '.join(fixed)}"
+        )
+    problems = [
+        f"{name}: {message}"
+        for name, message in task_type_field_problems(record.spec, edited)
+        if name in changed
+    ]
+    if problems:
+        raise ValueError(f"invalid task type fields: {'; '.join(problems)}")
+
+
 def format_agent_creatable_type_listing(registry: Any | None = None) -> str:
     """Return slug-and-summary lines for the agent-creatable catalog."""
 
@@ -287,6 +339,7 @@ def _unknown_task_type_message(slug: str, registry: Any) -> str:
 __all__ = [
     "UNTYPED_TASK_TYPE",
     "TaskTypeCreateError",
+    "check_task_type_field_edit",
     "close_on_delegated_child_for_slug",
     "close_on_delegated_child_for_spec",
     "close_requires_return_for_spec",
@@ -294,6 +347,7 @@ __all__ = [
     "format_agent_creatable_type_listing",
     "issue_matches_task_types",
     "issue_task_type_slug",
+    "mutable_task_type_field_names",
     "parse_field_args",
     "required_task_type_field_names",
     "resolve_created_task_type",

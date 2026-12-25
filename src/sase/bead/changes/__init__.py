@@ -8,6 +8,8 @@
 - :mod:`~sase.bead.changes.gates` — refuse to finish until it has.
 - :mod:`~sase.bead.changes.reminder` — the notice that the agent has changes to read.
 - :mod:`~sase.bead.changes.enforcement` — what happens to a run that never does.
+- :mod:`~sase.bead.changes.followers` — how far a change got with each agent.
+- :mod:`~sase.bead.changes.delivery` — the same steps as labels for a person.
 - :mod:`~sase.bead.changes.render` — the change lines every surface prints.
 
 Tracking never hurts the work it watches: a store, signal or record that cannot

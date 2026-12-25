@@ -200,7 +200,10 @@ fields; a value of `@<path>` is read from that file so long prose does not have 
 survive the shell. Duplicate field keys are an error. The stored `description` stays
 free text: the type's body template is rendered below it at display time, never merged
 in. `sase bead update` has no `--task-type`; the type is immutable once set — close the
-bead and recreate it to change the flavor.
+bead and recreate it to change the flavor. Its field values are fixed as well, except a
+flag's two removal thresholds and any field its type marks
+[`mutable`](../../contribute/plugin-api.md#task-type-plugins). Only the integration that
+owns the type, or SASE itself, can change a `mutable` field.
 
 When this machine does not have the providing plugin, `sase bead show` still succeeds
 and prints the raw key/value pairs under a
