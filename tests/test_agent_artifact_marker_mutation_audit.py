@@ -302,10 +302,6 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("open", "dump"),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
-    "src/sase/workflows/commit/commit_tracking.py:_persist_primary_commit_metadata": Review(
-        mutation_calls=("open", "dump"),
-        lifecycle_calls=(_UPDATE_INDEX,),
-    ),
     "src/sase/turns/settlement.py:finalize_turn_workflow_state": Review(
         mutation_calls=("dump",),
         lifecycle_calls=(_UPDATE_INDEX,),

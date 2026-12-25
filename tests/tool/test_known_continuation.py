@@ -255,13 +255,16 @@ def test_agent_run_continues_past_all_known_stage(
     monkeypatch.setenv("SASE_AGENT_NAME", "e2e-agent")
     assert _run() == 1
     captured = capsys.readouterr()
-    assert "verdict: no_new_failures" in captured.err
 
     # ``created_ts`` has second granularity, so two fast runs can tie for
     # newest; resolve the second run by exclusion instead of order.
     listed = tool_run_list({"schema_version": 1, "limit": 10})["runs"]
     run_id = next(r["run_id"] for r in listed if r["run_id"] != seed_id)
     records = _events_for(run_id)
+    # The terminal output never says why a stage stopped; the events do.
+    assert "verdict: no_new_failures" in captured.err, (
+        f"{captured.err}\n{json.dumps(records, indent=1)}"
+    )
     assert [s["description"] for s in _stored_stages(run_id)] == [
         "lint (mypy)",
         "unit",

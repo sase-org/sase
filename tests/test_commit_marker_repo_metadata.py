@@ -52,6 +52,28 @@ class TestWriteResultMarkerRepoMetadata:
             assert "commit_result" not in meta
             update_index.assert_called_once_with(tmpdir)
 
+    def test_a_reader_never_sees_a_partly_written_agent_meta(
+        self, tmp_path: Path
+    ) -> None:
+        meta_path = tmp_path / "agent_meta.json"
+        meta_path.write_text(json.dumps({"name": "agent-alpha"}), encoding="utf-8")
+        with (
+            patch.dict("os.environ", {"SASE_ARTIFACTS_DIR": str(tmp_path)}),
+            patch(
+                "sase.workflows.commit.commit_tracking."
+                "update_agent_artifact_index_for_marker_mutation"
+            ),
+            meta_path.open(encoding="utf-8") as reader,
+        ):
+            write_result_marker(
+                "create_commit", {"message": "fix: bug"}, "/tmp/a.diff", "abc123", None
+            )
+            # A file replaced whole leaves an open reader its complete old copy.
+            assert json.load(reader) == {"name": "agent-alpha"}
+
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        assert meta["commit_diff_path"] == "/tmp/a.diff"
+
     @pytest.mark.parametrize("existing_diff", [None, "/tmp/primary.diff"])
     def test_external_commit_neither_seeds_nor_overwrites_primary_diff(
         self,

@@ -114,9 +114,16 @@ def _persist_primary_commit_metadata(
             meta["commit_changespec_name"] = normalized_changespec_name
         if meta == original_meta:
             return
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
-        update_agent_artifact_index_for_marker_mutation(artifacts_dir)
+        # Other processes read this file while the agent runs, so replace it
+        # whole: rewriting it in place would let them see it empty.
+        from sase.axe.agent_meta import write_agent_meta_atomic
+
+        write_agent_meta_atomic(
+            artifacts_dir,
+            meta,
+            create_parents=False,
+            index_updater=update_agent_artifact_index_for_marker_mutation,
+        )
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return
 
