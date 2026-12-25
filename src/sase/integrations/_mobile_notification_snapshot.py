@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from sase.integrations._mobile_notification_models import (
     MobileNotificationBridgeCounts,
@@ -48,8 +50,16 @@ def read_mobile_notification_snapshot(
     if limit is not None:
         rows = rows[: max(0, limit)]
 
+    if not rows:
+        bridge_rows = []
+    else:
+        from sase.notifications.pending_actions import read_pending_action_store
+
+        store = read_pending_action_store(include_legacy=True)
+        bridge_rows = [_bridge_row(row, store) for row in rows]
+
     return MobileNotificationBridgeSnapshot(
-        rows=[_bridge_row(row) for row in rows],
+        rows=bridge_rows,
         counts=MobileNotificationBridgeCounts(
             priority=int(snapshot.counts.priority),
             errors=int(snapshot.counts.errors),
@@ -67,14 +77,20 @@ def resolve_mobile_notification_detail(
     notification_id: str,
 ) -> MobileNotificationBridgeRow | None:
     """Return one notification by exact id, including dismissed/silent rows."""
-    snapshot = read_mobile_notification_snapshot(
-        include_dismissed=True,
-        include_silent=True,
+    snapshot = read_current_notification_snapshot(include_dismissed=True)
+    notification = next(
+        (row for row in snapshot.notifications if row.id == notification_id),
+        None,
     )
-    return next((row for row in snapshot.rows if row.id == notification_id), None)
+    if notification is None:
+        return None
+    return _bridge_row(notification)
 
 
-def _bridge_row(notification: Notification) -> MobileNotificationBridgeRow:
+def _bridge_row(
+    notification: Notification,
+    store: Mapping[str, Any] | None = None,
+) -> MobileNotificationBridgeRow:
     from sase.notifications.pending_actions import action_state_for_notification
 
     return MobileNotificationBridgeRow(
@@ -88,7 +104,7 @@ def _bridge_row(notification: Notification) -> MobileNotificationBridgeRow:
         display_files=[normalize_home_path(path) for path in notification.files],
         host_files=[str(Path(path).expanduser()) for path in notification.files],
         action=notification.action,
-        action_state=action_state_for_notification(notification),
+        action_state=action_state_for_notification(notification, store=store),
         display_action_data={
             key: normalize_home_path(value)
             for key, value in notification.action_data.items()

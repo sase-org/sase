@@ -45,10 +45,14 @@ from tests.mobile_notifications_bridge_attention import (
 )
 from tests.mobile_notifications_bridge_reads import (
     test_mobile_bridge_builds_attachment_manifests,
+    test_mobile_bridge_detail_builds_single_row_with_single_store_read,
+    test_mobile_bridge_detail_finds_dismissed_silent_and_missing,
     test_mobile_bridge_filters_orders_and_preserves_counts,
     test_mobile_bridge_includes_hitl_path_typed_outputs,
     test_mobile_bridge_keeps_raw_host_paths_and_safe_display_paths,
     test_mobile_bridge_rejects_symlink_traversal_and_large_attachments,
+    test_mobile_bridge_row_states_match_direct_lookup,
+    test_mobile_bridge_snapshot_reads_store_once_including_legacy,
     test_mobile_bridge_uses_activity_cursor_for_ordering_and_newer_than,
 )
 
@@ -82,10 +86,14 @@ __all__ = [
     "test_execute_mobile_task_triage_reports_registered_action_kind",
     "test_mobile_attention_context_reads_only_verified_owner_facts",
     "test_mobile_bridge_builds_attachment_manifests",
+    "test_mobile_bridge_detail_builds_single_row_with_single_store_read",
+    "test_mobile_bridge_detail_finds_dismissed_silent_and_missing",
     "test_mobile_bridge_filters_orders_and_preserves_counts",
     "test_mobile_bridge_includes_hitl_path_typed_outputs",
     "test_mobile_bridge_keeps_raw_host_paths_and_safe_display_paths",
     "test_mobile_bridge_rejects_symlink_traversal_and_large_attachments",
+    "test_mobile_bridge_row_states_match_direct_lookup",
+    "test_mobile_bridge_snapshot_reads_store_once_including_legacy",
     "test_mobile_bridge_uses_activity_cursor_for_ordering_and_newer_than",
     "test_mobile_gate_action_kinds_cover_every_registered_gate",
     "test_mobile_notification_bridge_exposes_attention_context_operation",

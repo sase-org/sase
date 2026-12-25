@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+from sase.integrations._mobile_notification_snapshot import _bridge_row
 from sase.integrations.mobile_notifications import (
     MobileNotificationBridgeRow,
     build_mobile_attachment_manifests,
@@ -216,3 +217,158 @@ def test_mobile_bridge_includes_hitl_path_typed_outputs(tmp_path: Path) -> None:
         "hitl_request.json",
         "output.log",
     ]
+
+
+def test_mobile_bridge_detail_builds_single_row_with_single_store_read() -> None:
+    from sase.integrations import _mobile_notification_snapshot as snapshot_module
+    from sase.notifications import pending_actions
+
+    rows = [
+        notification(f"row-{at}", "2026-05-06T13:00:00+00:00") for at in range(5)
+    ] + [
+        notification(
+            "detail",
+            "2026-05-06T13:00:00+00:00",
+            action="PlanApproval",
+            action_data={"response_dir": "/tmp/plan"},
+        )
+    ]
+    real_load = pending_actions._load_store
+    calls = []
+
+    def counting_load(*, include_legacy=False):
+        calls.append(include_legacy)
+        return dict(real_load(include_legacy=include_legacy))
+
+    with (
+        patch(
+            "sase.integrations._mobile_notification_snapshot.read_current_notification_snapshot",
+            return_value=notification_snapshot(rows),
+        ) as read_snapshot,
+        patch.object(pending_actions, "_load_store", side_effect=counting_load),
+        patch.object(
+            snapshot_module, "_bridge_row", wraps=snapshot_module._bridge_row
+        ) as bridge,
+    ):
+        detail = resolve_mobile_notification_detail("detail")
+
+    assert detail is not None
+    assert detail.id == "detail"
+    read_snapshot.assert_called_once_with(include_dismissed=True)
+    assert bridge.call_count == 1
+    assert len(calls) <= 1
+
+
+def test_mobile_bridge_snapshot_reads_store_once_including_legacy() -> None:
+    from sase.notifications import pending_actions
+
+    rows = [
+        notification(
+            f"row-{at}",
+            "2026-05-06T13:00:00+00:00",
+            action="PlanApproval",
+            action_data={"response_dir": "/tmp/plan"},
+        )
+        for at in range(5)
+    ]
+    real_load = pending_actions._load_store
+    seen: list[bool] = []
+
+    def counting_load(*, include_legacy=False):
+        seen.append(include_legacy)
+        return {"actions": {}}
+
+    with (
+        patch(
+            "sase.integrations._mobile_notification_snapshot.read_current_notification_snapshot",
+            return_value=notification_snapshot(rows),
+        ),
+        patch.object(
+            pending_actions, "_load_store", side_effect=counting_load
+        ) as load_store,
+    ):
+        snapshot = read_mobile_notification_snapshot()
+
+    assert len(snapshot.rows) == 5
+    assert load_store.call_count == 1
+    assert seen == [True]
+    assert real_load is not None
+
+    with (
+        patch(
+            "sase.integrations._mobile_notification_snapshot.read_current_notification_snapshot",
+            return_value=notification_snapshot([]),
+        ),
+        patch.object(pending_actions, "_load_store") as empty_load,
+    ):
+        empty = read_mobile_notification_snapshot(limit=0)
+
+    assert empty.rows == []
+    empty_load.assert_not_called()
+
+
+def test_mobile_bridge_detail_finds_dismissed_silent_and_missing() -> None:
+    rows = [
+        notification("gone", "2026-05-06T13:00:00+00:00", dismissed=True),
+        notification("quiet", "2026-05-06T13:00:00+00:00", silent=True),
+        notification("loud", "2026-05-06T13:00:00+00:00"),
+    ]
+    with patch(
+        "sase.integrations._mobile_notification_snapshot.read_current_notification_snapshot",
+        return_value=notification_snapshot(rows),
+    ) as read_snapshot:
+        dismissed = resolve_mobile_notification_detail("gone")
+        silent = resolve_mobile_notification_detail("quiet")
+        missing = resolve_mobile_notification_detail("nope")
+
+    assert dismissed is not None and dismissed.id == "gone"
+    assert silent is not None and silent.id == "quiet"
+    assert missing is None
+    assert read_snapshot.call_count == 3
+    for call in read_snapshot.call_args_list:
+        assert call.kwargs == {"include_dismissed": True}
+
+
+def test_mobile_bridge_row_states_match_direct_lookup(tmp_path: Path) -> None:
+    from sase.notifications.pending_actions import action_state_for_notification
+
+    response_dir = str(tmp_path / "plan")
+    fresh = notification(
+        "fresh",
+        "2026-05-06T13:00:00+00:00",
+        action="PlanApproval",
+        action_data={"response_dir": response_dir},
+    )
+    handled = notification(
+        "handled",
+        "2026-05-06T13:00:00+00:00",
+        action="PlanApproval",
+        action_data={"response_dir": response_dir},
+    )
+    old = notification(
+        "old",
+        "2020-01-01T00:00:00+00:00",
+        action="PlanApproval",
+        action_data={"response_dir": response_dir},
+    )
+    store: dict = {
+        "actions": {
+            "handled-key": {
+                "notification_id": "handled",
+                "state": "already_handled",
+            }
+        }
+    }
+    assert action_state_for_notification(fresh, store=store) == "available"
+    assert action_state_for_notification(handled, store=store) == "already_handled"
+    assert action_state_for_notification(old, store=store) == "stale"
+
+    assert _bridge_row(fresh, store).action_state == "available"
+    assert _bridge_row(handled, store).action_state == "already_handled"
+    assert _bridge_row(old, store).action_state == "stale"
+
+    with patch(
+        "sase.notifications.pending_actions._load_store",
+        return_value=store,
+    ):
+        assert _bridge_row(fresh).action_state == "available"
