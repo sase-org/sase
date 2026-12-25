@@ -178,6 +178,16 @@ STRING_PAIRS: set[tuple[str, str]] = {
         '"%xprompts_enabled:false\\n%tribe:old\\n%xprompts_enabled:true\\nDo work"',
     ),
     ("tests/test_directive_edit.py", '"%xprompts_enabled:true\\n"'),
+    ("tests/test_directive_edit_identity.py", '"%xprompts_enabled:false\\n"'),
+    (
+        "tests/test_directive_edit_identity.py",
+        '"%xprompts_enabled:false\\n%clan:disabled\\n%xprompts_enabled:true\\n"',
+    ),
+    (
+        "tests/test_directive_edit_identity.py",
+        '"%xprompts_enabled:false\\n%tribe:old\\n%xprompts_enabled:true\\nDo work"',
+    ),
+    ("tests/test_directive_edit_identity.py", '"%xprompts_enabled:true\\n"'),
     ("tests/test_directives_agent_session.py", '"%xprompts_enabled:false\\n"'),
     (
         "tests/test_directives_agent_session.py",
