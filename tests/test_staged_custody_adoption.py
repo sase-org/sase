@@ -361,7 +361,7 @@ def test_dirt_added_after_settlement_holds(tmp_path: Path, monkeypatch) -> None:
     )
 
 
-def _continuation(tmp_path: Path, artifacts: Path):
+def make_custody_continuation(tmp_path: Path, artifacts: Path):
     ctx = make_exec_ctx(tmp_path, is_home_mode=False)
     from dataclasses import replace
 
@@ -379,7 +379,7 @@ def _continuation(tmp_path: Path, artifacts: Path):
     return StagedInlineContinuation(ctx=ctx, state=state)
 
 
-def _settled_carry_artifacts(
+def settled_carry_artifacts(
     tmp_path: Path, monkeypatch, *, kind: str = "questions"
 ) -> tuple[Path, dict[str, Any]]:
     artifacts = _artifacts(tmp_path)
@@ -412,8 +412,8 @@ def test_controlled_adopter_proves_generic_seam_and_records_custody(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.setenv("SASE_AGENT", "1")
-    artifacts, record = _settled_carry_artifacts(tmp_path, monkeypatch)
-    continuation = _continuation(tmp_path, artifacts)
+    artifacts, record = settled_carry_artifacts(tmp_path, monkeypatch)
+    continuation = make_custody_continuation(tmp_path, artifacts)
     seen: list[str] = []
 
     def controlled(staged, _meta, cont, response):
@@ -444,10 +444,8 @@ def test_failed_adoption_leaves_origin_custody_intact(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.setenv("SASE_AGENT", "1")
-    artifacts, record = _settled_carry_artifacts(
-        tmp_path, monkeypatch, kind="questions"
-    )
-    continuation = _continuation(tmp_path, artifacts)
+    artifacts, record = settled_carry_artifacts(tmp_path, monkeypatch, kind="questions")
+    continuation = make_custody_continuation(tmp_path, artifacts)
 
     def failing(_staged, _meta, _cont, _response):
         return "plan_rejected"

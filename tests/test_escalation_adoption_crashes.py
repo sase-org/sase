@@ -38,12 +38,12 @@ from sase.axe.run_agent_exec_staged import dispatch_completed_staged_handoff
 from sase.axe.run_agent_exec_staged_recovery import recover_staged_handoff
 from sase.notifications.store import load_notifications
 from tests._escalation_helpers import reserve_incident, withheld_questions
-from tests.test_questions_pipe_staged_adoption import (
-    _continuation_from_custody,
-    _overwrite_payload,
-    _patch_pipe_successor_setup,
+from tests._questions_pipe_staged_adoption_helpers import (
+    continuation_from_custody,
+    overwrite_payload,
+    patch_pipe_successor_setup,
 )
-from tests.test_staged_custody_adoption import _settled_carry_artifacts
+from tests.test_staged_custody_adoption import settled_carry_artifacts
 from tests.test_staged_recovery_service import (
     STAGED_ID,
     _record,
@@ -90,8 +90,8 @@ def _stage(
     trigger: str = "question",
 ) -> tuple[Path, str]:
     """Stage a settled escalation pipe with its real reserved incident."""
-    artifacts, record = _settled_carry_artifacts(tmp_path, monkeypatch, kind="pipe")
-    _overwrite_payload(artifacts, record, _pipe_payload(boundary, trigger=trigger))
+    artifacts, record = settled_carry_artifacts(tmp_path, monkeypatch, kind="pipe")
+    overwrite_payload(artifacts, record, _pipe_payload(boundary, trigger=trigger))
     staged_id = str(record["staged_id"])
     reserve_incident(
         INCIDENT, boundary, at=RESERVED_AT, trigger=trigger, staged_id=staged_id
@@ -118,13 +118,13 @@ def test_error_before_the_prompt_is_stored_continues_as_the_successor(
     artifacts, staged_id = _stage(
         tmp_path, monkeypatch, {"questions": withheld_questions()}
     )
-    successor, created = _patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
+    successor, created = patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
     monkeypatch.setattr(
         "sase.axe.run_agent_exec_pipe_handoff._store_followup_prompt_artifact",
         lambda *_a, **_k: (_ for _ in ()).throw(OSError("disk full")),
     )
     _never_publish(monkeypatch)
-    continuation = _continuation_from_custody(tmp_path, artifacts)
+    continuation = continuation_from_custody(tmp_path, artifacts)
 
     result = dispatch_completed_staged_handoff(str(artifacts), continuation)
 
@@ -144,7 +144,7 @@ def test_error_before_the_loop_moved_still_finds_the_created_successor(
     artifacts, _staged_id = _stage(
         tmp_path, monkeypatch, {"questions": withheld_questions()}
     )
-    successor, _created = _patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
+    successor, _created = patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
     from sase.axe import run_agent_exec_pipe_handoff as handoff
 
     create = handoff.create_followup_artifacts
@@ -155,7 +155,7 @@ def test_error_before_the_loop_moved_still_finds_the_created_successor(
 
     monkeypatch.setattr(handoff, "create_followup_artifacts", create_then_fail)
     _never_publish(monkeypatch)
-    continuation = _continuation_from_custody(tmp_path, artifacts)
+    continuation = continuation_from_custody(tmp_path, artifacts)
 
     result = dispatch_completed_staged_handoff(str(artifacts), continuation)
 
@@ -170,7 +170,7 @@ def test_unrestorable_successor_raises_instead_of_opening_a_gate(
     artifacts, _staged_id = _stage(
         tmp_path, monkeypatch, {"questions": withheld_questions()}
     )
-    _patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
+    patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
     monkeypatch.setattr(
         "sase.axe.run_agent_exec_pipe_handoff._store_followup_prompt_artifact",
         lambda *_a, **_k: (_ for _ in ()).throw(OSError("disk full")),
@@ -183,7 +183,7 @@ def test_unrestorable_successor_raises_instead_of_opening_a_gate(
 
     with pytest.raises(RuntimeError, match="unproven successor"):
         dispatch_completed_staged_handoff(
-            str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+            str(artifacts), continuation_from_custody(tmp_path, artifacts)
         )
 
 
@@ -193,7 +193,7 @@ def test_detached_owner_ends_the_origin_loop(
     artifacts, staged_id = _stage(
         tmp_path, monkeypatch, {"questions": withheld_questions()}
     )
-    successor, _created = _patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
+    successor, _created = patch_pipe_successor_setup(monkeypatch, tmp_path, artifacts)
     _never_publish(monkeypatch)
     from sase.axe import run_agent_exec_pipe_handoff as handoff
 
@@ -209,7 +209,7 @@ def test_detached_owner_ends_the_origin_loop(
     monkeypatch.setattr(handoff, "continue_as_successor", deliver_detached)
 
     result = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+        str(artifacts), continuation_from_custody(tmp_path, artifacts)
     )
 
     assert result is not None and result.adopted
@@ -233,10 +233,10 @@ def test_empty_voluntary_fallback_ends_the_turn_as_failed(
     )
 
     first = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+        str(artifacts), continuation_from_custody(tmp_path, artifacts)
     )
     replay = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+        str(artifacts), continuation_from_custody(tmp_path, artifacts)
     )
 
     assert first is not None and first.adopted
@@ -269,7 +269,7 @@ def test_fallback_gate_is_recorded_on_a_valid_receipt(
     )
 
     result = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+        str(artifacts), continuation_from_custody(tmp_path, artifacts)
     )
 
     assert result is not None and result.adopted
@@ -305,7 +305,7 @@ def test_ended_incident_never_launches(
     )
 
     result = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation_from_custody(tmp_path, artifacts)
+        str(artifacts), continuation_from_custody(tmp_path, artifacts)
     )
 
     assert result is not None and result.outcome == "failed"

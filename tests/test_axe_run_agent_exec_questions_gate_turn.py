@@ -44,7 +44,7 @@ def _fake_record(*, gate_state: str, artifacts_dir: str) -> GateTurnRecord:
     )
 
 
-def _fake_creation(*, gate_state: str, artifacts_dir: str) -> GateTurnCreation:
+def fake_creation(*, gate_state: str, artifacts_dir: str) -> GateTurnCreation:
     gate = GateCreationResult(
         schema_version=3,
         notification_id="notif-1" if gate_state == "pending" else None,
@@ -64,7 +64,7 @@ def _fake_creation(*, gate_state: str, artifacts_dir: str) -> GateTurnCreation:
     )
 
 
-def _questions() -> list[dict[str, Any]]:
+def example_questions() -> list[dict[str, Any]]:
     return [
         {
             "question": "Which database?",
@@ -79,7 +79,7 @@ def test_non_auto_creates_a_gate_turn_and_ends_gated(
     ctx = make_ctx(tmp_path)
     state = make_state(tmp_path)
 
-    creation = _fake_creation(
+    creation = fake_creation(
         gate_state="pending", artifacts_dir=str(tmp_path / "gate-member")
     )
     (tmp_path / "gate-member").mkdir()
@@ -113,7 +113,7 @@ def test_non_auto_creates_a_gate_turn_and_ends_gated(
         "sase.axe.run_agent_exec_gate.handle_gate_marker", fake_handle_gate_marker
     )
 
-    outcome = handle_questions_marker({"questions": _questions()}, ctx, state)
+    outcome = handle_questions_marker({"questions": example_questions()}, ctx, state)
 
     assert outcome == "gated"
     assert state.question_gate_artifacts_dir == creation.record.artifacts_dir
@@ -153,7 +153,7 @@ def test_auto_continues_in_process_with_no_second_agent(
     write_meta(Path(state.current_artifacts_dir), {"autonomy": record})
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", state.current_artifacts_dir)
     gate = create_gate(
-        user_question_gate_spec(_questions(), session_id="round-1", auto=True)
+        user_question_gate_spec(example_questions(), session_id="round-1", auto=True)
     )
     answered = gate.auto_resolution["policy"]["outcome"] == "auto"
     creation = GateTurnCreation(
@@ -182,7 +182,7 @@ def test_auto_continues_in_process_with_no_second_agent(
         "sase.question_gate_turn.question_rounds",
         lambda *a, **k: [
             QARound(
-                questions=_questions(),
+                questions=example_questions(),
                 answers=[
                     {
                         "question": "Which database?",
@@ -205,7 +205,7 @@ def test_auto_continues_in_process_with_no_second_agent(
     handoff = MagicMock(return_value="gated")
     monkeypatch.setattr("sase.axe.run_agent_exec_gate.handle_gate_marker", handoff)
 
-    outcome = handle_questions_marker({"questions": _questions()}, ctx, state)
+    outcome = handle_questions_marker({"questions": example_questions()}, ctx, state)
 
     if profile == "standard":
         assert outcome == "gated"
@@ -225,7 +225,7 @@ def test_staged_questions_gated_keeps_real_response_and_skips_synthetic_chat(
 ) -> None:
     ctx = make_ctx(tmp_path)
     state = make_state(tmp_path)
-    creation = _fake_creation(
+    creation = fake_creation(
         gate_state="pending", artifacts_dir=str(tmp_path / "gate-member")
     )
     (tmp_path / "gate-member").mkdir()
@@ -259,7 +259,7 @@ def test_staged_questions_gated_keeps_real_response_and_skips_synthetic_chat(
             lambda **kw: captured.update(kw) or "/fake/chat",
         )
         outcome = questions_mod.handle_staged_questions_marker(
-            {"questions": _questions()},
+            {"questions": example_questions()},
             ctx,
             state,
             provider_response="The model's actual final response.",
@@ -277,7 +277,7 @@ def test_gated_handoff_publishes_starter_continuation_node(
 
     ctx = make_ctx(tmp_path)
     state = make_state(tmp_path)
-    creation = _fake_creation(
+    creation = fake_creation(
         gate_state="pending", artifacts_dir=str(tmp_path / "gate-member")
     )
     (tmp_path / "gate-member").mkdir()
@@ -292,7 +292,7 @@ def test_gated_handoff_publishes_starter_continuation_node(
         "sase.main.plan_approve_handler.is_auto_approve_active", lambda: False
     )
 
-    outcome = handle_questions_marker({"questions": _questions()}, ctx, state)
+    outcome = handle_questions_marker({"questions": example_questions()}, ctx, state)
 
     assert outcome == "gated"
     starter_meta = json.loads(
