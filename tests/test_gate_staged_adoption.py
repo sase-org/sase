@@ -33,7 +33,7 @@ from tests.test_staged_custody_adoption import (
     _artifacts,
     _carry_evidence,
     _context,
-    _continuation,
+    make_custody_continuation,
     _meta,
     _patch_common,
     _write_context_json,
@@ -129,7 +129,7 @@ def test_unsatisfied_finalizers_do_not_publish_gate(
         "sase.axe.run_agent_exec_staged_gate.publish_staged_gate",
         lambda *_a, **_k: published.append("published"),
     )
-    continuation = _continuation(tmp_path, artifacts)
+    continuation = make_custody_continuation(tmp_path, artifacts)
 
     result = dispatch_completed_staged_handoff(str(artifacts), continuation)
 
@@ -221,7 +221,7 @@ def test_failed_staged_adoption_pins_dirty_origin_before_writing_receipt(
     )
 
     result = dispatch_completed_staged_handoff(
-        str(artifacts), _continuation(tmp_path, artifacts)
+        str(artifacts), make_custody_continuation(tmp_path, artifacts)
     )
 
     assert result is not None and not result.adopted
@@ -270,7 +270,7 @@ def test_successful_settlement_publishes_once_and_records_gate_refs(
     )
     monkeypatch.setattr("sase.axe.run_agent_exec_gate.handle_gate_marker", fake_handle)
     monkeypatch.delenv("SASE_AGENT_NAME", raising=False)
-    continuation = _continuation(tmp_path, artifacts)
+    continuation = make_custody_continuation(tmp_path, artifacts)
 
     first = dispatch_completed_staged_handoff(str(artifacts), continuation)
     second = dispatch_completed_staged_handoff(str(artifacts), continuation)
@@ -300,7 +300,7 @@ def test_publication_failure_writes_held_receipt(
         raise RuntimeError("bundle write failed")
 
     monkeypatch.setattr("sase.axe.run_agent_exec_staged_gate.publish_staged_gate", boom)
-    continuation = _continuation(tmp_path, artifacts)
+    continuation = make_custody_continuation(tmp_path, artifacts)
 
     with pytest.raises(RuntimeError, match="bundle write failed"):
         dispatch_completed_staged_handoff(str(artifacts), continuation)

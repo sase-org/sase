@@ -26,7 +26,7 @@ from sase.axe.run_agent_exec_staged import dispatch_completed_staged_handoff
 from sase.notifications.store import load_notifications
 from tests._escalation_helpers import withheld_questions
 from tests.monitor._fixtures import make_starter_agent
-from tests.test_staged_custody_adoption import _continuation
+from tests.test_staged_custody_adoption import make_custody_continuation
 
 PROJECT = "sase"
 CLAN = "bob-cli-xt"
@@ -104,7 +104,7 @@ def test_clan_member_question_escalates_to_its_own_successor(
         "sase.agent.escalation_adopt.publish_withheld_boundary",
         lambda *_a, **_k: pytest.fail("a launched escalation must not open a gate"),
     )
-    continuation = _continuation(tmp_path, Path(origin))
+    continuation = make_custody_continuation(tmp_path, Path(origin))
     continuation = replace(
         continuation, ctx=replace(continuation.ctx, agent_name=member)
     )
