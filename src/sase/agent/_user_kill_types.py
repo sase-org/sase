@@ -32,7 +32,8 @@ class AgentTerminationResult:
     """Outcome of a user-requested agent termination attempt.
 
     ``survivors`` lists the pids that were still running when termination gave
-    up; it is empty whenever ``success`` is true.
+    up; it is empty whenever ``success`` is true. ``request_saved`` is false
+    when the stop went ahead although its request could not be saved.
     """
 
     success: bool
@@ -43,6 +44,7 @@ class AgentTerminationResult:
     escalated: bool = False
     error: str | None = None
     survivors: tuple[int, ...] = ()
+    request_saved: bool = True
 
 
 __all__ = [

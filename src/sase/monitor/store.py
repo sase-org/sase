@@ -65,7 +65,12 @@ def stop_monitor(
     Proc-backed monitors stop through the shared proc service; live legacy
     monitors keep the historical supervisor path and are never copied into
     a new proc row.
+
+    The stop is recorded before anything is signalled. If that fails a person's
+    stop still goes ahead, but one that names its exact target or its requester
+    comes from a larger transaction and signals nothing.
     """
+    must_record = expected_supervisor_identity is not None or requested_by is not None
     if record.monitor_state != "running" and not wait_for_supervisor_exit:
         return record
     if expected_supervisor_identity is not None:
@@ -87,10 +92,7 @@ def stop_monitor(
     ):
         raise MonitorStopIdentityError("monitor proc owner changed before stop")
     if proc is not None and is_named_proc_row(proc):
-        if requested_by is None:
-            stop_named_proc(proc)
-        else:
-            stop_named_proc(proc, requested_by=requested_by)
+        stop_named_proc(proc, requested_by=requested_by, must_record=must_record)
         return _wait_for_monitor_stop(
             record, expected_supervisor_identity, wait_for_supervisor_exit
         )
@@ -99,6 +101,17 @@ def stop_monitor(
         reconciled = reconcile_dead_supervisor(record, get_monitor=read_monitor_marker)
         return _wait_for_monitor_stop(
             reconciled, expected_supervisor_identity, wait_for_supervisor_exit
+        )
+
+    from sase.agent._user_kill_intent import ensure_user_kill_intent
+
+    # A hijack has already saved its own request there, which has to stay.
+    recorded = ensure_user_kill_intent(
+        record.artifacts_dir, pid=pid, source="monitor_stop"
+    )
+    if recorded is None and must_record:
+        raise MonitorStopBlockedError(
+            "the stop of the monitor could not be recorded, so nothing was signalled"
         )
 
     # The supervisor's own SIGTERM handler forwards to the monitored

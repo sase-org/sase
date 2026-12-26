@@ -548,14 +548,12 @@ def launch_task_bead_work(
             )
     except Exception as exc:
         launched_results = list(getattr(exc, "results", []))
-        launched_pids = [result.pid for result in launched_results]
         rollback_task_work_launch(
             proj,
             task_id,
             prior_status=prior_status,
             prior_assignee=prior_assignee,
             no_push=no_push,
-            launched_pids=launched_pids,
             launched_results=launched_results,
         )
         resume_command = f"sase bead work {task_id}"
@@ -572,14 +570,12 @@ def launch_task_bead_work(
         ) from exc
 
     if len(results) != expected_count:
-        launched_pids = [result.pid for result in results]
         rollback_task_work_launch(
             proj,
             task_id,
             prior_status=prior_status,
             prior_assignee=prior_assignee,
             no_push=no_push,
-            launched_pids=launched_pids,
             launched_results=results,
         )
         raise TaskBeadWorkError(

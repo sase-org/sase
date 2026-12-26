@@ -320,9 +320,6 @@ class MentorReviewMixin:
             kill_result: A ``MentorKillResult`` with identifying fields.
             project_file: Path to the project spec file.
         """
-        import os
-        import signal
-
         from sase.ace.patch import (
             extract_pid_from_agent_suffix,
             parse_project_file,
@@ -332,6 +329,7 @@ class MentorReviewMixin:
             mark_mentor_agents_as_killed,
         )
         from sase.ace.mentors import update_patch_mentors_field
+        from sase.agent.stop_requests import stop_review_agent
 
         entry_id: str = kill_result.entry_id  # type: ignore[attr-defined]
         mentor_name: str = kill_result.mentor_name  # type: ignore[attr-defined]
@@ -368,10 +366,9 @@ class MentorReviewMixin:
                 if pid is None:
                     continue
 
-                try:
-                    os.killpg(pid, signal.SIGTERM)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                stop_review_agent(
+                    project_file, sl.suffix, pid, reason="its mentor was stopped"
+                )
 
                 killed_agents.append((entry, sl, pid))
 
@@ -418,9 +415,8 @@ class MentorReviewMixin:
             return
 
         # Kill any running CRS agents
-        import signal
-
         from sase.ace.patch import extract_pid_from_agent_suffix
+        from sase.agent.stop_requests import stop_review_agent
 
         killed_agents = 0
         for comment in patch.comments:
@@ -430,12 +426,13 @@ class MentorReviewMixin:
                 and comment.suffix.startswith("crs")
             ):
                 pid = extract_pid_from_agent_suffix(comment.suffix)
-                if pid is not None:
-                    try:
-                        os.killpg(pid, signal.SIGTERM)
-                        killed_agents += 1
-                    except (ProcessLookupError, PermissionError):
-                        pass
+                if pid is not None and stop_review_agent(
+                    patch.file_path,
+                    comment.suffix,
+                    pid,
+                    reason="the comments it worked on were cleared",
+                ):
+                    killed_agents += 1
 
         # Delete any CRS proposal commits associated with comments
         deleted_proposals = 0

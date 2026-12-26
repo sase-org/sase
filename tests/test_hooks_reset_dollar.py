@@ -120,7 +120,7 @@ def test_mix_dollar_and_non_dollar_hooks() -> None:
         reset_dollar_hooks("/tmp/test.sase", "test_feature")
 
     # Only indices 1 and 3 are $ hooks
-    mock_kill.assert_called_once_with(hooks, {1, 3})
+    mock_kill.assert_called_once_with(hooks, {1, 3}, project_file="/tmp/test.sase")
     # Only $ commands should be rerun
     mock_rerun.assert_called_once()
     assert mock_rerun.call_args[1]["commands_to_rerun"] == {

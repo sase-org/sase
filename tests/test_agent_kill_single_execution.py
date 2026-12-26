@@ -162,7 +162,9 @@ def test_do_kill_agent_child_removes_child_only() -> None:
 
     with patch(
         "sase.ace.tui.actions.agents._killing.request_user_kill",
-        return_value=SimpleNamespace(success=True, status="killed", error=None),
+        return_value=SimpleNamespace(
+            success=True, status="killed", error=None, request_saved=True
+        ),
     ):
         app._do_kill_agent(child, cleanup_plan(child, action="kill"))
 

@@ -10,6 +10,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from sase.agent.launch_types import AgentLaunchResult
+from sase.agent.stop_requests import (
+    launch_result_artifacts_dir,
+    record_launch_rollback,
+)
 
 if TYPE_CHECKING:
     from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
@@ -28,11 +32,20 @@ class _PartialLaunchRollbackResult:
 def rollback_partial_launch_results(
     results: Sequence[AgentLaunchResult],
 ) -> _PartialLaunchRollbackResult:
-    """Terminate spawned children and release their workspace claims."""
+    """Terminate spawned children and release their workspace claims.
+
+    Each stop is recorded first, so that no child comes back after a restart.
+    """
     terminated: list[int] = []
     released: list[tuple[str, int]] = []
 
     for result in results:
+        if result.pid > 0:
+            record_launch_rollback(
+                launch_result_artifacts_dir(result),
+                pid=result.pid,
+                reason="another agent of the same launch could not be started",
+            )
         if _terminate_process_group(result.pid):
             terminated.append(result.pid)
         if _release_workspace_claim(result):

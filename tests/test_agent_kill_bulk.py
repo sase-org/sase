@@ -18,7 +18,9 @@ from tests._agent_cleanup_proc_helpers import (
 def _user_kill_result(
     *, success: bool = True, status: str = "killed", error: str | None = None
 ) -> SimpleNamespace:
-    return SimpleNamespace(success=success, status=status, error=error)
+    return SimpleNamespace(
+        success=success, status=status, error=error, request_saved=True
+    )
 
 
 def test_do_bulk_kill_agents_refreshes_and_schedules_once() -> None:

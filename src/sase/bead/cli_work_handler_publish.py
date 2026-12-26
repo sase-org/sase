@@ -185,14 +185,12 @@ def publish_epic_work_graph_and_launch(
             )
     except Exception as e:
         launched_results = list(getattr(e, "results", []))
-        launched_pids = [r.pid for r in launched_results]
         rollback_work_launch(
             proj,
             epic_id,
             marked_ready_this_run=marked_ready_this_run,
             rollback_preclaims=rollback_preclaims,
             no_push=no_push or defer_push,
-            launched_pids=launched_pids,
             launched_results=launched_results,
         )
         resume = resume_command(epic_id, capacity=capacity)
@@ -206,7 +204,7 @@ def publish_epic_work_graph_and_launch(
         raise BeadWorkError(
             f"agent launch failed for epic {epic_id}: {detail}\n"
             "For broader diagnostics, run `sase doctor -v`.",
-            agents_spawned=bool(launched_results or launched_pids),
+            agents_spawned=bool(launched_results),
             graph_published=graph_published,
         ) from e
 

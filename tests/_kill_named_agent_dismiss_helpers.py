@@ -119,8 +119,10 @@ def setup_waiting_agent(
     return artifacts_dir
 
 
-def successful_user_kill(status: str = "killed") -> SimpleNamespace:
-    return SimpleNamespace(success=True, status=status)
+def successful_user_kill(
+    status: str = "killed", *, request_saved: bool = True
+) -> SimpleNamespace:
+    return SimpleNamespace(success=True, status=status, request_saved=request_saved)
 
 
 def patch_home(home: Path) -> AbstractContextManager[object]:

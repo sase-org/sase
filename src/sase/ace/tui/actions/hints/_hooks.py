@@ -216,7 +216,7 @@ class HookEditingMixin(HintMixinBase):
             # Kill any running processes/agents for hooks being rerun or deleted
             all_affected_indices = hook_indices_to_rerun | hook_indices_to_delete
             killed_count = kill_running_processes_for_hooks(
-                patch.hooks, all_affected_indices
+                patch.hooks, all_affected_indices, project_file=patch.file_path
             )
             if killed_count > 0:
                 self.notify(f"Killed {killed_count} running process(es)")  # type: ignore[attr-defined]

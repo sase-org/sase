@@ -11,6 +11,7 @@ from typing import Any, NoReturn, TextIO
 
 from rich.console import Console
 
+from sase.core.stop_notes import UNSAVED_STOP_NOTE
 from sase.sessions import (
     SessionRefError,
     live_sessions,
@@ -346,6 +347,8 @@ def _handle_proc_kill(args: argparse.Namespace) -> int:
         if changed
         else f"Proc {short_id} is already {result.status}; nothing to do."
     )
+    if changed and result.stop_requested_at is None:
+        message = f"{message} {UNSAVED_STOP_NOTE}"
     payload = proc_kill_json(
         result,
         changed=changed,

@@ -487,7 +487,9 @@ def reset_dollar_hooks(
         log_fn(f"Resetting {len(dollar_commands)} $-prefixed hook(s)...")
 
     # Kill running processes/agents on dollar hooks
-    killed = kill_running_processes_for_hooks(cs.hooks, dollar_hook_indices)
+    killed = kill_running_processes_for_hooks(
+        cs.hooks, dollar_hook_indices, project_file=project_file
+    )
     if killed and log_fn:
         log_fn(f"Killed {killed} running process(es)")
 

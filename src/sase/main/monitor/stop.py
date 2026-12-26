@@ -6,7 +6,9 @@ import argparse
 import json
 import sys
 
+from sase.core.stop_notes import UNSAVED_STOP_NOTE
 from sase.monitor import MonitorRefError, short_monitor_id, stop_monitor
+from sase.procs import get_proc
 
 from ..monitor_render import monitor_stop_json
 from .common import resolve_ref_or_active
@@ -37,6 +39,9 @@ def handle_monitor_stop(args: argparse.Namespace) -> int:
         if changed
         else f"Monitor {short_id} is already {result.monitor_state}; nothing to do."
     )
+    proc = get_proc(result.monitor_id) if changed else None
+    if proc is not None and proc.stop_requested_at is None:
+        message = f"{message} {UNSAVED_STOP_NOTE}"
     emit_monitor_stop_result(
         success=True,
         message=message,

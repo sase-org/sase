@@ -140,6 +140,31 @@ def test_kill_named_agent_writes_dismissal_for_home_uses_meta_cl_name(
     assert (AgentType.RUNNING, "home_feature", "20260510120000") in dismissed
 
 
+def test_kill_named_agent_says_that_its_request_was_not_saved(tmp_path: Path) -> None:
+    from sase.core.stop_notes import UNSAVED_STOP_NOTE
+
+    artifacts_dir = _setup_home_agent(tmp_path, with_cl_name=True)
+    found = NamedAgent(
+        name="home_agent",
+        artifacts_dir=str(artifacts_dir),
+        is_done=False,
+        outcome=None,
+    )
+
+    with (
+        _patch_home(tmp_path),
+        patch("sase.agent.running.find_named_agent", return_value=found),
+        patch(
+            "sase.agent.running.request_user_kill",
+            return_value=_successful_user_kill(request_saved=False),
+        ),
+    ):
+        result = kill_named_agent("home_agent")
+
+    assert result.success is True
+    assert result.message.endswith(UNSAVED_STOP_NOTE)
+
+
 def test_kill_named_agent_falls_back_to_unknown_cl_name_for_home_without_meta(
     tmp_path: Path,
 ) -> None:

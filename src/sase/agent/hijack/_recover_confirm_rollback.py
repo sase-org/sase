@@ -303,6 +303,10 @@ def _default_terminate_successor(
     can leave a zombie until the resolver reaps it. A zombie keeps its
     ``/proc`` identity token, so death is verified from the reaped/disappeared
     process-table row rather than from a token change alone.
+
+    The stop is recorded first. If that fails nothing is signalled, as for
+    every other hijack stop: the held agent and a successor that looks cut off
+    could both come back after a restart.
     """
     if not expected_token:
         return {"verified_dead": False, "state": "identity_missing"}
@@ -310,7 +314,12 @@ def _default_terminate_successor(
     if current_token and current_token != expected_token:
         return {"verified_dead": False, "state": "pid_recycled"}
     from sase.agent._user_kill_tree import terminate_agent_processes
+    from sase.agent.stop_requests import record_launch_rollback
 
+    if artifacts_dir and not record_launch_rollback(
+        artifacts_dir, pid=int(pid), reason="its hijack recovery was rolled back"
+    ):
+        return {"verified_dead": False, "state": "intent_failed"}
     result = terminate_agent_processes(
         int(pid),
         artifacts_dir=artifacts_dir,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import time
@@ -59,6 +60,8 @@ from .spawn import (
     write_launch_barrier,
 )
 from .store import get_proc, read_procs, request_proc_stop, reserve_proc
+
+log = logging.getLogger(__name__)
 
 _UNCLAIMED_GRACE_SECONDS = 60.0
 _STOP_WAIT_SECONDS = 15.0
@@ -185,26 +188,64 @@ def _current_stop_owner(proc: Proc) -> Proc:
     return current
 
 
-def stop_named_proc(proc: Proc, *, requested_by: str | None = None) -> Proc:
-    """Record stop intent, signal the supervisor, and wait for settlement."""
-    current = _current_stop_owner(proc)
-    if current.status in TERMINAL_PROC_STATUSES:
-        return current
-    if current.status == "settling" or observed_command_has_exited(current):
-        return _wait_or_resume_settlement(current)
-    request_proc_stop(
-        ProcStopRequest(
-            proc_id=proc.proc_id,
-            requested_by=requested_by or _default_reserved_by(),
-            requested_at=_utc_timestamp(),
-            reason="stop",
+def _save_stop_request(
+    proc: Proc, *, requested_by: str | None, reason: str
+) -> Exception | None:
+    """Save who asked *proc* to stop; return why that failed, if it did."""
+    try:
+        request_proc_stop(
+            ProcStopRequest(
+                proc_id=proc.proc_id,
+                requested_by=requested_by or _default_reserved_by(),
+                requested_at=_utc_timestamp(),
+                reason=reason,
+            )
         )
-    )
+    except Exception as exc:  # noqa: BLE001 - the caller decides what it means.
+        return exc
+    return None
+
+
+def _stop_failed_start(proc: Proc, supervisor: DetachedSupervisor) -> None:
+    """Stop the supervisor of a start that failed, after recording the stop."""
+    unsaved = _save_stop_request(proc, requested_by=None, reason="failed start")
+    if unsaved is not None:
+        # It may also have settled already. Either way it must not keep running.
+        log.warning(
+            "Stopping proc %s without a saved request: %s", proc.proc_id, unsaved
+        )
+    terminate_supervisor(supervisor)
+
+
+def stop_named_proc(
+    proc: Proc, *, requested_by: str | None = None, must_record: bool = False
+) -> Proc:
+    """Record stop intent, signal the supervisor, and wait for settlement.
+
+    If the request cannot be saved the stop still goes ahead, and the returned
+    row has no ``stop_requested_at``. With *must_record*, nothing is signalled
+    then and :class:`ProcControlError` is raised.
+    """
     current = _current_stop_owner(proc)
     if current.status in TERMINAL_PROC_STATUSES:
         return current
     if current.status == "settling" or observed_command_has_exited(current):
         return _wait_or_resume_settlement(current)
+    unsaved = _save_stop_request(proc, requested_by=requested_by, reason="stop")
+    current = _current_stop_owner(proc)
+    if current.status in TERMINAL_PROC_STATUSES:
+        return current
+    if current.status == "settling" or observed_command_has_exited(current):
+        return _wait_or_resume_settlement(current)
+    if unsaved is not None:
+        if must_record:
+            raise ProcControlError(
+                f"the stop of proc {proc.proc_id} could not be recorded, so nothing "
+                f"was signalled: {_one_line(unsaved)}"
+            ) from unsaved
+        log.warning(
+            "Stopping proc %s without a saved request: %s", proc.proc_id, unsaved
+        )
     if supervisor_from_previous_boot(current.supervisor_id):
         return _reconcile_named_proc(current)
     if not supervisor_is_alive(current.pid, current.supervisor_id):
@@ -359,7 +400,7 @@ def _launch_reserved(
 
     ack_error = wait_for_start_acknowledgement(proc.proc_id, supervisor)
     if ack_error is not None:
-        terminate_supervisor(supervisor)
+        _stop_failed_start(proc, supervisor)
         _wait_for_terminal(proc.proc_id, timeout=_LAUNCH_SETTLE_SECONDS)
         _settle_failed_start(get_proc(proc.proc_id) or proc, ack_error)
         raise ProcSubmitError(ack_error)
@@ -374,7 +415,7 @@ def _launch_reserved(
     try:
         write_launch_barrier(proc.proc_id, request_fingerprint=fingerprint)
     except OSError as exc:
-        terminate_supervisor(supervisor)
+        _stop_failed_start(proc, supervisor)
         message = f"could not release proc launch barrier: {_one_line(exc)}"
         settle_named_proc(
             proc.proc_id,
@@ -394,7 +435,7 @@ def _raise_start_hook_error(
     exc: Exception,
 ) -> NoReturn:
     """Terminate and settle a supervisor whose caller start hook failed."""
-    terminate_supervisor(supervisor)
+    _stop_failed_start(proc, supervisor)
     _wait_for_terminal(proc.proc_id, timeout=_LAUNCH_SETTLE_SECONDS)
     message = (
         str(exc)

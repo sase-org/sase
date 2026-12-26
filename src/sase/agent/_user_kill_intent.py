@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import uuid
@@ -21,6 +22,8 @@ from sase.core.process_identity import (
     process_identity_matches,
     process_identity_token,
 )
+
+log = logging.getLogger(__name__)
 
 _SCRATCH_KEY_META_FIELD = "launch_scratch_key"
 
@@ -68,7 +71,8 @@ def write_user_kill_intent(
 
     ``mode="hijack"`` plus ``hijack_id`` marks a keep-work stop, and
     *bead_cancel* says which canceled bead stops which process. Markers without
-    ``mode`` still read as plain kills.
+    ``mode`` still read as plain kills. Returns ``None`` if the request could
+    not be saved.
     """
     if artifacts_dir is None:
         return None
@@ -95,7 +99,8 @@ def write_user_kill_intent(
         marker_data.update(bead_cancel, mode=_BEAD_CANCEL_MODE)
     try:
         _atomic_write_json(marker_path, marker_data)
-    except OSError:
+    except OSError as exc:
+        log.warning("Could not save the stop request for pid %s: %s", pid, exc)
         return None
     return marker_path
 
@@ -112,6 +117,12 @@ def _read_user_kill_intent(artifacts_dir: str | Path) -> dict[str, Any] | None:
 
 def has_user_kill_intent(artifacts_dir: str | Path) -> bool:
     return _read_user_kill_intent(artifacts_dir) is not None
+
+
+def user_kill_intent_source(artifacts_dir: str | Path) -> str | None:
+    """Return who saved the stop request in *artifacts_dir*, if there is one."""
+    source = (_read_user_kill_intent(artifacts_dir) or {}).get("source")
+    return source if isinstance(source, str) else None
 
 
 def has_hijack_intent(artifacts_dir: str | Path | None) -> bool:
@@ -350,6 +361,7 @@ __all__ = [
     "record_user_kill_result",
     "target_identity_is_verified",
     "user_kill_intent_path",
+    "user_kill_intent_source",
     "withdraw_bead_cancel_intent",
     "write_user_kill_intent",
 ]

@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Callable
 
+from sase.agent.stop_requests import record_review_agent_stop
 from sase.detach_scope import detach_scope
 from sase.workflows.commit_utils import run_sase_hg_clean
 from sase.core.patch import strip_reverted_suffix
@@ -305,6 +306,12 @@ def _start_crs_workflow(
             f"{patch.name}: {claim_result.error or 'unknown reason'}, "
             "terminating subprocess",
             "yellow",
+        )
+        record_review_agent_stop(
+            patch.file_path,
+            f"crs-{pid}-{timestamp}",
+            pid=pid,
+            reason="its workspace could not be claimed",
         )
         proc.terminate()
         try:

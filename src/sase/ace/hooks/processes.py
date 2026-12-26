@@ -36,6 +36,16 @@ def _try_kill_process_group(pid: int) -> bool:
     return True
 
 
+def _stop_agent(project_file: str, suffix: str, pid: int) -> None:
+    """Record that the agent behind a running-agent suffix is stopped, then stop it."""
+    # Deferred: this module's liveness check is on the TUI's startup path.
+    from sase.agent.stop_requests import stop_review_agent
+
+    stop_review_agent(
+        project_file, suffix, pid, reason="the work it was started for changed"
+    )
+
+
 def is_process_running(pid: int) -> bool:
     """Check if a process with the given PID is still running.
 
@@ -227,7 +237,7 @@ def kill_running_agent_processes(
                     if pid is None:
                         continue
 
-                    _try_kill_process_group(pid)
+                    _stop_agent(patch.file_path, sl.suffix, pid)
                     killed_hooks.append((hook, sl, pid))
 
     # Kill agent processes on comments (crs workflow)
@@ -238,7 +248,7 @@ def kill_running_agent_processes(
                 if pid is None:
                     continue
 
-                _try_kill_process_group(pid)
+                _stop_agent(patch.file_path, comment.suffix, pid)
                 killed_comments.append((comment, pid))
 
     return killed_hooks, killed_comments
@@ -300,6 +310,8 @@ def mark_hook_agents_as_killed(
 def kill_running_processes_for_hooks(
     hooks: list[HookEntry] | None,
     hook_indices: set[int],
+    *,
+    project_file: str,
 ) -> int:
     """Kill running processes/agents for specific hooks by index.
 
@@ -314,6 +326,8 @@ def kill_running_processes_for_hooks(
     Args:
         hooks: List of all HookEntry objects.
         hook_indices: Set of hook indices to check and kill.
+        project_file: Project file the hooks came from. The stop of an agent is
+            recorded with the project's other agent records.
 
     Returns:
         Count of processes/agents killed.
@@ -332,18 +346,18 @@ def kill_running_processes_for_hooks(
             continue
 
         for sl in hook.status_lines:
-            pid: int | None = None
-
             if sl.suffix_type == "running_process" and sl.suffix:
                 try:
                     pid = int(sl.suffix)
                 except ValueError:
                     continue
-            elif sl.suffix_type == "running_agent" and sl.suffix:
-                pid = extract_pid_from_agent_suffix(sl.suffix)
-
-            if pid is not None:
                 _try_kill_process_group(pid)
+                killed_count += 1
+            elif sl.suffix_type == "running_agent" and sl.suffix:
+                agent_pid = extract_pid_from_agent_suffix(sl.suffix)
+                if agent_pid is None:
+                    continue
+                _stop_agent(project_file, sl.suffix, agent_pid)
                 killed_count += 1
 
     return killed_count
@@ -384,7 +398,7 @@ def kill_running_mentor_processes(
                 if pid is None:
                     continue
 
-                _try_kill_process_group(pid)
+                _stop_agent(patch.file_path, sl.suffix, pid)
                 killed.append((entry, sl, pid))
 
     return killed

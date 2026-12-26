@@ -514,7 +514,9 @@ def test_immediate_stage_only_sends_sigterm(tmp_path: Path) -> None:
 
     with patch(
         f"{_KILLING}.request_user_kill",
-        return_value=SimpleNamespace(success=True, status="killed", error=None),
+        return_value=SimpleNamespace(
+            success=True, status="killed", error=None, request_saved=True
+        ),
     ) as request_kill:
         assert app._kill_agent_process_group(agent) == "signalled"  # type: ignore[attr-defined]
 

@@ -71,7 +71,9 @@ def test_kill_process_group_uses_user_kill_helper() -> None:
         ),
         patch(
             "sase.ace.tui.actions.agents._killing.request_user_kill",
-            return_value=SimpleNamespace(success=True, status="killed"),
+            return_value=SimpleNamespace(
+                success=True, status="killed", request_saved=True
+            ),
         ) as request,
     ):
         assert app._kill_process_group(12345) == "signalled"
@@ -94,13 +96,40 @@ def test_kill_process_group_reports_a_gate_protected_pid_as_a_skip() -> None:
 
     with patch(
         "sase.ace.tui.actions.agents._killing.request_user_kill",
-        return_value=SimpleNamespace(success=True, status="gate_protected"),
+        return_value=SimpleNamespace(
+            success=True, status="gate_protected", request_saved=True
+        ),
     ):
         assert app._kill_process_group(12345) == "skipped"
 
     assert app._notifications == [
         ("Skipped PID 12345: it belongs to a running gate decision", "warning")
     ]
+
+
+def test_kill_process_group_says_that_its_request_was_not_saved() -> None:
+    """The kill still counts, but the person learns what may happen later."""
+    from sase.ace.tui.actions.agents import AgentsMixin
+    from sase.core.stop_notes import UNSAVED_STOP_NOTE
+
+    class MockApp(AgentsMixin):
+        def __init__(self) -> None:
+            self._notifications: list[tuple[str, str]] = []
+
+        def notify(self, msg: str, severity: str = "information") -> None:
+            self._notifications.append((msg, severity))
+
+    app = MockApp()
+
+    with patch(
+        "sase.ace.tui.actions.agents._killing.request_user_kill",
+        return_value=SimpleNamespace(
+            success=True, status="killed", request_saved=False
+        ),
+    ):
+        assert app._kill_process_group(12345) == "signalled"
+
+    assert app._notifications == [(UNSAVED_STOP_NOTE, "warning")]
 
 
 def test_no_legacy_sync_kill_handlers_referenced() -> None:

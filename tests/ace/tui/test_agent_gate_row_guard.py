@@ -256,7 +256,10 @@ def test_real_kill_mixin_keeps_a_row_when_immediate_signal_is_gate_protected(
     monkeypatch.setattr(
         "sase.ace.tui.actions.agents._killing.request_user_kill",
         lambda *_args, **_kwargs: SimpleNamespace(
-            success=True, status="gate_protected", error="running gate decision"
+            success=True,
+            status="gate_protected",
+            error="running gate decision",
+            request_saved=True,
         ),
     )
 

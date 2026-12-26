@@ -11,6 +11,8 @@ from sase.ace.hooks.processes import (
     mark_hooks_as_killed,
 )
 
+_PROJECT_FILE = "/tmp/projects/proj/proj.sase"
+
 
 def _make_hook_with_status_lines(
     command: str,
@@ -67,21 +69,23 @@ def test_mark_hooks_as_killed_sets_dead_status() -> None:
 
 def test_kill_running_processes_for_hooks_empty_hooks() -> None:
     """Test kill_running_processes_for_hooks with None hooks."""
-    result = kill_running_processes_for_hooks(None, {0})
+    result = kill_running_processes_for_hooks(None, {0}, project_file=_PROJECT_FILE)
     assert result == 0
 
 
 def test_kill_running_processes_for_hooks_out_of_range_index() -> None:
     """Test kill_running_processes_for_hooks with out-of-range indices."""
     hook = HookEntry(command="make test")
-    result = kill_running_processes_for_hooks([hook], {5, -1, 100})
+    result = kill_running_processes_for_hooks(
+        [hook], {5, -1, 100}, project_file=_PROJECT_FILE
+    )
     assert result == 0
 
 
 def test_kill_running_processes_for_hooks_no_status_lines() -> None:
     """Test kill_running_processes_for_hooks with hooks that have no status lines."""
     hook = HookEntry(command="make test")
-    result = kill_running_processes_for_hooks([hook], {0})
+    result = kill_running_processes_for_hooks([hook], {0}, project_file=_PROJECT_FILE)
     assert result == 0
 
 
@@ -97,7 +101,7 @@ def test_kill_running_processes_for_hooks_no_running_suffix() -> None:
         suffix_type=None,
     )
     hook = _make_hook_with_status_lines("make test", [status_line])
-    result = kill_running_processes_for_hooks([hook], {0})
+    result = kill_running_processes_for_hooks([hook], {0}, project_file=_PROJECT_FILE)
     assert result == 0
 
 
@@ -124,7 +128,7 @@ def test_kill_running_processes_for_hooks_finds_running_agent(
     )
     hook = _make_hook_with_status_lines("make test", [status_line])
 
-    result = kill_running_processes_for_hooks([hook], {0})
+    result = kill_running_processes_for_hooks([hook], {0}, project_file=_PROJECT_FILE)
     assert result == 1
     assert 67890 in killed_pids
 
@@ -151,7 +155,7 @@ def test_kill_running_processes_for_hooks_handles_process_not_found(
     hook = _make_hook_with_status_lines("make test", [status_line])
 
     # Should still count as 1 (handled) even though process is dead
-    result = kill_running_processes_for_hooks([hook], {0})
+    result = kill_running_processes_for_hooks([hook], {0}, project_file=_PROJECT_FILE)
     assert result == 1
 
 

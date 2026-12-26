@@ -7,6 +7,7 @@ import signal
 import threading
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -235,6 +236,9 @@ def request_user_kill(
     ``wait=False`` form verifies anything, so callers must hand the rest to a
     durable stage.
 
+    A request that cannot be saved does not hold up the stop. The result then
+    has ``request_saved=False``, and the caller has to tell the person.
+
     *bead_cancel* holds what the marker says about a canceled bead's stop. The
     runner relies on that marker, so nothing is signalled if it could not be
     written (``intent_failed``).
@@ -259,8 +263,9 @@ def request_user_kill(
             pid,
             error="the stop could not be recorded, so nothing was signalled",
         )
+    request_saved = marker_path is not None or artifacts_dir is None
     if wait:
-        return terminate_agent_processes(
+        result = terminate_agent_processes(
             pid,
             artifacts_dir=artifacts_dir,
             grace_seconds=(
@@ -274,6 +279,7 @@ def request_user_kill(
             sleep_fn=sleep_fn,
             monotonic_fn=monotonic_fn,
         )
+        return result if request_saved else replace(result, request_saved=False)
     result = _signal_immediately(
         pid,
         artifacts_dir=artifacts_dir,
@@ -293,7 +299,7 @@ def request_user_kill(
                 else grace_seconds
             ),
         )
-    return result
+    return result if request_saved else replace(result, request_saved=False)
 
 
 __all__ = [

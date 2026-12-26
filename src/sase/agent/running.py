@@ -23,6 +23,7 @@ from sase.core.agent_artifact_index_lifecycle import (
     sync_dismissed_agent_artifact_index,
     update_agent_artifact_index_for_marker_mutation,
 )
+from sase.core.stop_notes import UNSAVED_STOP_NOTE
 from sase.plan_chain import (
     agent_session_role_value,
 )
@@ -276,6 +277,8 @@ def kill_located_agent(
         if status == "identity_mismatch"
         else f"Killed agent '{name}' (PID {pid})"
     )
+    if not kill_result.request_saved:
+        message = f"{message}. {UNSAVED_STOP_NOTE}"
     return _KillResult(
         True,
         message,

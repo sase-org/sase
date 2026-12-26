@@ -607,11 +607,26 @@ def spawn_agent_subprocess(
         guard.artifacts_dir if guard is not None else None,
     )
 
+    from sase.agent.stop_requests import (
+        forget_launch_rollback,
+        record_launch_rollback,
+    )
+
+    artifacts_dir = launch_artifacts_dir(resolved_project_name, timestamp)
+    forget_launch_rollback(artifacts_dir)
+
     def _guarded_claim_spawned_child(pid: int) -> bool:
-        if guard is None:
-            return _claim_spawned_child(pid)
-        with spawn_admission(guard, boundary="spawn_callback"):
-            return _claim_spawned_child(pid)
+        try:
+            if guard is None:
+                return _claim_spawned_child(pid)
+            with spawn_admission(guard, boundary="spawn_callback"):
+                return _claim_spawned_child(pid)
+        except BaseException as exc:
+            # Rust stops the child as soon as this returns.
+            record_launch_rollback(
+                artifacts_dir, pid=pid, reason=f"its launch failed: {exc}"
+            )
+            raise
 
     with timer.stage("subprocess_spawn"):
         pid = spawn_prepared_agent_process(
@@ -649,6 +664,6 @@ def spawn_agent_subprocess(
         workflow_name=workflow_name,
         cl_name=cl_name,
         timestamp=timestamp,
-        artifacts_dir=launch_artifacts_dir(resolved_project_name, timestamp),
+        artifacts_dir=artifacts_dir,
         agent_name=planned_agent_name,
     )

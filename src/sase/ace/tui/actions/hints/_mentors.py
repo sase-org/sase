@@ -118,8 +118,7 @@ class MentorKillingMixin(HintMixinBase):
         lines_to_delete: dict[str, set[tuple[str, str]]],
     ) -> None:
         """Apply mentor deletions - kill running mentors, then remove data."""
-        import os
-        import signal
+        from sase.agent.stop_requests import stop_review_agent
 
         from ....patch import (
             extract_pid_from_agent_suffix,
@@ -161,10 +160,12 @@ class MentorKillingMixin(HintMixinBase):
                 pid = extract_pid_from_agent_suffix(sl.suffix)
                 if pid is None:
                     continue
-                try:
-                    os.killpg(pid, signal.SIGTERM)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                stop_review_agent(
+                    patch.file_path,
+                    sl.suffix,
+                    pid,
+                    reason="its mentor data was cleared",
+                )
                 killed_count += 1
                 killed_suffixes.append(sl.suffix)
 

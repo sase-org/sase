@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Literal
 
+from sase.core.stop_notes import UNSAVED_STOP_NOTE
+
 from ._kill_persistence import KillKind
 
 if TYPE_CHECKING:
@@ -48,6 +50,8 @@ class AgentKillProcessMixin:
             background=False,
             killpg=killing_compat.os.killpg,
         )
+        if not result.request_saved and result.status == "killed":
+            self.notify(UNSAVED_STOP_NOTE, severity="warning")  # type: ignore[attr-defined]
         if result.status == "gate_protected":
             # Nothing was signalled on purpose: report a skip, not a failure.
             self.notify(  # type: ignore[attr-defined]

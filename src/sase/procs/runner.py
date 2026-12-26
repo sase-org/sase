@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import time
@@ -30,6 +31,8 @@ from .submission import (
 )
 from .settlement import is_named_proc_row
 from .store import get_proc, read_procs, update_proc
+
+log = logging.getLogger(__name__)
 
 LineCallback = Callable[[str], None]
 
@@ -242,6 +245,17 @@ def _legacy_kill_proc(proc: Proc) -> Proc:
 
     errors: list[OSError] = []
     if proc.pid is not None:
+        try:
+            update_proc(
+                proc.proc_id,
+                stop_requested_by=f"pid-{os.getpid()}",
+                stop_requested_at=_utc_timestamp(),
+                stop_reason="stop",
+            )
+        except Exception as exc:  # noqa: BLE001 - the stop goes ahead regardless.
+            log.warning(
+                "Stopping proc %s without a saved request: %s", proc.proc_id, exc
+            )
         _signal_target(os.kill, proc.pid, errors)
     if errors:
         error = errors[0]

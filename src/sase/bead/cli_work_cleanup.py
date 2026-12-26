@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -40,30 +39,14 @@ if TYPE_CHECKING:
     from sase.bead.project import BeadProject, EpicPreclaimRollback
 
 
-def _rollback_launched_agents(
-    *,
-    launched_results: list[AgentLaunchResult] | None,
-    launched_pids: list[int] | None,
-) -> None:
-    if launched_results:
-        from sase.agent.partial_launch import rollback_partial_launch_results
+def _rollback_launched_agents(launched_results: list[AgentLaunchResult] | None) -> bool:
+    """Stop what a failed launch did start; return whether that was anything."""
+    if not launched_results:
+        return False
+    from sase.agent.partial_launch import rollback_partial_launch_results
 
-        rollback_partial_launch_results(launched_results)
-        return
-
-    if not launched_pids:
-        return
-
-    import signal
-
-    for pid in launched_pids:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError) as exc:
-            print(
-                f"Warning: failed to terminate partially-launched pid {pid}: {exc}",
-                file=sys.stderr,
-            )
+    rollback_partial_launch_results(launched_results)
+    return True
 
 
 @bead_event_origin("host")
@@ -74,7 +57,6 @@ def rollback_work_launch(
     marked_ready_this_run: bool,
     rollback_preclaims: Sequence[EpicPreclaimRollback] = (),
     no_push: bool = False,
-    launched_pids: list[int] | None = None,
     launched_results: list[AgentLaunchResult] | None = None,
 ) -> None:
     """Persist recoverable state after a failed epic-work agent launch.
@@ -83,11 +65,7 @@ def rollback_work_launch(
     launch set it. Once any runner has spawned, the preassigned state is
     retained and only the partial launch is terminated.
     """
-    spawned_any = bool(launched_results or launched_pids)
-    _rollback_launched_agents(
-        launched_results=launched_results,
-        launched_pids=launched_pids,
-    )
+    spawned_any = _rollback_launched_agents(launched_results)
 
     if spawned_any:
         print(
@@ -168,15 +146,10 @@ def rollback_task_work_launch(
     prior_status: Status,
     prior_assignee: str,
     no_push: bool = False,
-    launched_pids: list[int] | None = None,
     launched_results: list[AgentLaunchResult] | None = None,
 ) -> None:
     """Persist recoverable state after a failed task-worker launch."""
-    spawned_any = bool(launched_results or launched_pids)
-    _rollback_launched_agents(
-        launched_results=launched_results,
-        launched_pids=launched_pids,
-    )
+    spawned_any = _rollback_launched_agents(launched_results)
 
     if spawned_any:
         print(
