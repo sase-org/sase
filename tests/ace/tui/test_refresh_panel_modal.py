@@ -21,6 +21,7 @@ from sase.ace.tui.modals.refresh_panel_modal import (
 )
 from sase.llm_provider.usage.config import UsageMetricsSettings
 from sase.llm_provider.usage.presentation import age_label
+from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests._usage_view_helpers import (
     usage_provider,
     usage_view_snapshot,
@@ -310,7 +311,9 @@ async def test_stubbed_usage_status_patches_usage_row_after_worker() -> None:
     released = threading.Event()
 
     def load_usage_status() -> UsageRowStatus:
-        released.wait(timeout=5)
+        # An expired wait must fail the worker. Returning the finished status
+        # would patch the row before the test has read its first text.
+        assert released.wait(timeout=LOAD_TOLERANT_TIMEOUT)
         return UsageRowStatus(
             provider_count=3,
             chip="6m",
