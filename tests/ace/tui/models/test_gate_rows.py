@@ -20,7 +20,9 @@ from sase.ace.tui.models._loaders._meta_enrichment_wire import (
     enrich_agent_from_meta_wire,
 )
 from sase.ace.tui.models.agent import Agent, AgentType
-from sase.agent.status_buckets import agent_status_bucket
+from sase.agent.status_buckets import HANDOFF_SETTLED_STATUSES, agent_status_bucket
+from sase.ace.tui.models._loaders._meta_enrichment_gate import apply_gate_done
+from sase.gate_turn.execution_failure import apply_member_failure_to_agent
 from sase.core.agent_scan_wire import (
     AGENT_SCAN_WIRE_SCHEMA_VERSION,
     AgentArtifactRecordWire,
@@ -325,7 +327,7 @@ def _enrich_gate_member(
     state: str,
     start_status: str,
     stop_status: str,
-    kind: str = "approval",
+    kind: str | None = "approval",
 ) -> Agent:
     agent = _base_agent()
     enrich_agent_from_meta_wire(
@@ -513,3 +515,67 @@ def test_filesystem_done_gate_row_tale_approved_buckets_running(
     assert agent.gate_state == "answered"
     assert agent.status_bucket == "Running"
     assert agent_status_bucket(agent) == "Running"
+
+
+_COLLIDING_LABELS = (*sorted(HANDOFF_SETTLED_STATUSES), "PLAN FAILED")
+
+
+def _settle_through_done(agent: Agent, *, kind: str | None, label: str) -> None:
+    apply_gate_done(
+        agent,
+        gate_id="g123",
+        gate_kind=kind,
+        gate_state="answered",
+        status_label=label,
+    )
+
+
+@pytest.mark.parametrize("label", _COLLIDING_LABELS)
+def test_answered_custom_gate_label_never_picks_its_bucket(label: str) -> None:
+    from_meta = _enrich_gate_member(
+        state="answered", start_status="REPAIR?", stop_status=label, kind="custom"
+    )
+    from_done = _enrich_gate_member(
+        state="settling", start_status="REPAIR?", stop_status=label, kind="custom"
+    )
+    assert from_done.status_bucket == "Running"
+    _settle_through_done(from_done, kind="custom", label=label)
+
+    for agent in (from_meta, from_done):
+        assert agent.status == label
+        assert agent_status_bucket(agent) == "Done"
+
+
+@pytest.mark.parametrize("label", _COLLIDING_LABELS)
+def test_unsettled_custom_gate_with_colliding_start_label_uses_its_state(
+    label: str,
+) -> None:
+    def gate(state: str) -> Agent:
+        return _enrich_gate_member(
+            state=state, start_status=label, stop_status="REPAIRED", kind="custom"
+        )
+
+    pending, settling, failed = gate("pending"), gate("settling"), gate("settling")
+    apply_member_failure_to_agent(failed, {"stage": "command", "code": "boom"})
+
+    assert pending.status == settling.status == label
+    assert agent_status_bucket(pending) == "Stopped"
+    assert agent_status_bucket(settling) == "Running"
+    # A recoverable failure waits for a human instead of looking busy.
+    assert agent_status_bucket(failed) == "Stopped"
+
+
+@pytest.mark.parametrize("kind", ["approval", "plan", "epic_plan", "question", None])
+def test_built_in_and_unknown_gate_kinds_keep_label_buckets(kind: str | None) -> None:
+    for label in _COLLIDING_LABELS:
+        expected = "Failed" if label == "PLAN FAILED" else "Running"
+        from_meta = _enrich_gate_member(
+            state="answered", start_status="PLAN", stop_status=label, kind=kind
+        )
+        from_done = _enrich_gate_member(
+            state="settling", start_status="PLAN", stop_status=label, kind=kind
+        )
+        _settle_through_done(from_done, kind=kind, label=label)
+        for agent in (from_meta, from_done):
+            assert agent.status == label
+            assert agent_status_bucket(agent) == expected, label

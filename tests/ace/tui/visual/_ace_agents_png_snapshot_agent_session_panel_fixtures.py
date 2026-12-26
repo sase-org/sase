@@ -192,7 +192,9 @@ def _gate_agent_session_agents(tmp_path: Path) -> list[Agent]:
             cl_name=f"visual-gate-{slug}",
             project_file="/workspace/sase/visual_project.sase",
             status=status,
-            status_bucket=gate_member_status_bucket(state, status),
+            status_bucket=gate_member_status_bucket(
+                state, status, gate_kind="approval"
+            ),
             start_time=started,
             run_start_time=started,
             stop_time=started + timedelta(minutes=1) if terminal else None,
@@ -456,7 +458,9 @@ def _question_rounds_agent_session_agents(tmp_path: Path) -> list[Agent]:
             cl_name=f"visual-questions-{slug}",
             project_file="/workspace/sase/visual_project.sase",
             status=status,
-            status_bucket=gate_member_status_bucket(state, status),
+            status_bucket=gate_member_status_bucket(
+                state, status, gate_kind="question"
+            ),
             start_time=started,
             run_start_time=started,
             stop_time=started + timedelta(minutes=1) if terminal else None,

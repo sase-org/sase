@@ -44,6 +44,7 @@ from ._agent_runner_slot_types import (
     format_queue_weight_badge_value,
 )
 from .agent import Agent
+from .agent_session_members import row_shows_settled_gate_label
 
 
 def _memoized_pid_probe() -> Callable[[int], bool]:
@@ -199,6 +200,8 @@ def _refresh_runner_slot_context_fallback(
         if not slot_queued:
             source = agent.wait_display_source
             slot_queued = source is not None and id(source) in queue_positions
+        if not slot_queued and row_shows_settled_gate_label(agent):
+            continue
         agent.status = runner_slot_display_status(
             agent.status,
             slot_queued=slot_queued,
@@ -344,6 +347,8 @@ def _apply_runner_capacity_snapshot(
         if not slot_queued:
             source = agent.wait_display_source
             slot_queued = source is not None and id(source) in queue_positions
+        if not slot_queued and row_shows_settled_gate_label(agent):
+            continue
         agent.status = runner_slot_display_status(
             agent.status,
             slot_queued=slot_queued,

@@ -575,6 +575,9 @@ def enrich_agent_from_compact_meta(
         gate_followup_agent=(
             gate_turn.followup_agent if gate_turn is not None else None
         ),
+        gate_followup_requested=(
+            gate_turn.followup_requested if gate_turn is not None else None
+        ),
         gate_next_action=None,
         gate_next_fork=None,
         gate_next_output=None,

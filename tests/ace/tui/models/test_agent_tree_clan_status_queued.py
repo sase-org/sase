@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from sase.ace.tui.models._agent_clan import clan_member_counts, sase_agent_status_counts
+from sase.ace.tui.models._agent_status_apply import apply_status_overrides
 from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent
 from sase.agent.status_buckets import agent_status_bucket
@@ -20,6 +22,7 @@ from tests.ace.tui.models._agent_tree_clan_status_helpers import (
 )
 
 __all__ = [
+    "test_clan_does_not_count_session_ended_by_custom_gate_as_running",
     "test_clan_gate_beside_input_request_stays_generic",
     "test_clan_gate_beside_live_monitor_label_mirrors_gate",
     "test_clan_gate_settling_hands_status_to_running_member",
@@ -47,6 +50,37 @@ def _queued_member(
     row.runner_slot_queue_position = position
     row.runner_slot_queue_size = queue_size
     return row
+
+
+def test_clan_does_not_count_session_ended_by_custom_gate_as_running() -> None:
+    root = make_base_agent("research.repair", "20260717100100", status="DONE")
+    root.agent_session = "research.repair"
+    root.agent_session_role = "root"
+    gate = make_base_agent(
+        "research.repair--gate",
+        "20260717100200",
+        status="ANSWERED",
+        parent_timestamp=root.raw_suffix,
+    )
+    gate.agent_session = "research.repair"
+    gate.agent_session_role = "gate"
+    gate.role_suffix = "--gate"
+    gate.gate_id = "g1"
+    gate.gate_kind = "custom"
+    gate.gate_state = "answered"
+    gate.gate_stop_status = "ANSWERED"
+    gate.gate_followup_requested = False
+    gate.status_bucket = "Done"
+    running = make_clan_member("research.live", "20260717100300", status="RUNNING")
+    members = [root, gate, running]
+    apply_status_overrides(members)
+
+    container, *_ = rows = project_clan_tree(members)
+
+    counts = clan_member_counts(container)
+    assert (counts.running, counts.done) == (1, 1)
+    totals = sase_agent_status_counts(rows, ())
+    assert (totals.running, totals.done) == (1, 1)
 
 
 def test_clan_mirrors_lone_running_member_gate_presentation() -> None:

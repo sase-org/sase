@@ -40,7 +40,7 @@ Running bucket when it handed off to a successor.
 | **TALE APPROVED** | Grey on settled gate turn | Plan commit and coder requested |
 | **EPIC APPROVED** / **LEGEND APPROVED** | Grey on settled gate turn | Bead work approved, epic ID pending on the planner |
 | **QUESTION**      | Gate accent; legacy dim       | Agent is asking the user a question (via `/sase_questions`)                                                      |
-| **ANSWERED**      | Grey on the settled gate turn | The answer was accepted and a successor is being launched                                                        |
+| **ANSWERED**      | Grey on the settled gate turn | A question gate's answer was accepted and a successor is being launched                                          |
 | **SUDO**          | Gate accent                   | An agent's [sudo request](../automation/sudo.md) is waiting for review; it settles as `SUDOED` or `DENIED`                     |
 | **RETRYING**      | Orange                        | Agent hit a retryable error and is in a countdown before retrying                                                |
 | **NOT ADOPTED ‖** | Bold salmon `#FF875F`         | Staged monitor handoff the host refused to adopt; never ran (Failed bucket, nonterminal); retry with `sase agent readopt` |
@@ -52,6 +52,10 @@ notification keeps the session state. An answer settles it as `ANSWERED` and lau
 the next session member with the accumulated Q&A under the serial-session admission
 exemption, bypassing the runner queue. `Enter` reopens the live question even with no
 unread notification.
+
+A custom gate can use any label, including `ANSWERED`, and its gate turn keeps that
+label. When the gate was answered and asked for no follow-up, nothing else is coming, so
+the session shows `DONE`.
 
 Approval labels appear when the gate records the decision. A subsequent failure
 executing the gate action changes the label to `PLAN FAILED`, `EPIC FAILED`, or

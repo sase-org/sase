@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from sase.agent.status_buckets import agent_is_active, agent_status_bucket
-from sase.gate_turn.state import gate_state_is_terminal
+from sase.gate_turn.state import CUSTOM_GATE_KIND, gate_state_is_terminal
 from sase.monitor_state import (
     MONITOR_HELD_STATE,
     monitor_lane_status_bucket,
@@ -104,6 +104,24 @@ def row_is_monitoring(row: Agent, bucket: str) -> bool:
 def gate_row_is_settled(row: Agent) -> bool:
     """Return whether one gate row belongs in the settled (grey) lane."""
     return gate_state_is_terminal(row.gate_state) or row.stop_time is not None
+
+
+def row_shows_settled_gate_label(row: Agent) -> bool:
+    """Return whether *row*'s status is only a settled custom gate's label.
+
+    Such a label is free text, so ``WAITING`` or ``QUEUED`` there says nothing
+    about the runner queue. This covers the gate row and a session node that
+    mirrors it. The node does not carry the gate's kind, but no built-in gate
+    settles on a queue status. A node that shows a queued member instead has
+    :attr:`Agent.wait_display_source` set.
+    """
+    if row.is_gate and row.gate_kind != CUSTOM_GATE_KIND:
+        return False
+    return (
+        gate_state_is_terminal(row.gate_state)
+        and row.status == row.gate_stop_status
+        and row.wait_display_source is None
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -331,6 +331,7 @@ def apply_member_failure_to_agent(
         agent.status_bucket = gate_member_status_bucket(
             state if isinstance(state, str) else None,
             getattr(agent, "status", None),
+            gate_kind=getattr(agent, "gate_kind", None),
             has_execution_failure=True,
         )
     except Exception:

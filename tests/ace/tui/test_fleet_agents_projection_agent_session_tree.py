@@ -6,6 +6,7 @@ from sase.ace.tui.models._fleet_agents_nodes import _remote_agent_session_contai
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.fleet_agents import project_fleet_agents
 from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
+from sase.agent.status_buckets import agent_status_bucket
 from tests.ace.tui.fleet_fixture import fleet_host_response, fleet_summary
 
 
@@ -405,3 +406,29 @@ def test_remote_session_container_keeps_its_own_source_rule() -> None:
         assert container.status == lone[1]
         assert container.status_display_source is not None
         assert container.status_display_source.agent_name == f"crew--{lone[0]}"
+
+
+def test_remote_custom_gate_label_does_not_make_its_session_running() -> None:
+    """A peer cannot say whether a follow-up was requested, so the label stays."""
+    summaries = _remote_agent_session_summaries()
+    root, gate = summaries[0], summaries[3]
+    root["presentation"] = {"owner_status": True}
+    root["status"] = "DONE"
+    gate["presentation"] = {
+        "owner_status": True,
+        "agent_session_role": "gate",
+        "gate_id": "g1",
+        "gate_kind": "custom",
+        "gate_state": "answered",
+        "turn_start_status": "REPAIR?",
+        "turn_stop_status": "ANSWERED",
+    }
+
+    projection = project_fleet_agents(
+        catalog_response=fleet_host_response(alias="apollo", summaries=(root, gate))
+    )
+
+    by_name = {row.agent_name: row for row in projection.fleet_rows}
+    for name in ("remote-session--gate", "remote-session"):
+        row = by_name[name]
+        assert (row.status, agent_status_bucket(row)) == ("ANSWERED", "Done"), name

@@ -91,6 +91,8 @@ class AgentStateOperationsFields:
     gate_next_fork: str | None = None
     gate_next_output: str | None = None
     gate_next_model: str | None = None
+    #: Whether ``agent_meta.json`` asks for a follow-up. ``None`` is unknown.
+    gate_followup_requested: bool | None = None
     gate_followup_agent: str | None = None
     gate_followup_outcome: str | None = None
     gate_followup_error: str | None = None

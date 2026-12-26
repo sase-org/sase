@@ -21,6 +21,7 @@ from ._agent_session_lanes import (
     row_is_agent_session_turn,
     row_is_monitoring,
     row_is_not_adopted_handoff,
+    row_shows_settled_gate_label,
     turn_lane_counts,
 )
 from ._agent_session_status import (
@@ -66,5 +67,6 @@ __all__ = [
     "row_is_agent_session_turn",
     "row_is_monitoring",
     "row_is_not_adopted_handoff",
+    "row_shows_settled_gate_label",
     "turn_lane_counts",
 ]

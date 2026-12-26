@@ -5,13 +5,17 @@ plan-chain root, a concrete planner member, and a gate member) and asserts
 the projection ``_apply_status_overrides`` produces today: the container row
 mirrors the gate's status, the planner member stays ``DONE``, and a coder
 follow-up after a settled gate still gets its semantic handoff label. See
-``plan:202608/status_strip.md``'s ``gate-contract`` phase -- this module is
-purely additive; nothing here should require a source change to pass.
+``plan:202608/status_strip.md``'s ``gate-contract`` phase.
+
+A custom gate is the exception: its labels are free text, so an answered one
+that requested no follow-up leaves the container ``DONE``.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+
+import pytest
 
 from sase.ace.tui.models._loaders._meta_enrichment_wire import (
     enrich_agent_from_meta_wire,
@@ -23,6 +27,7 @@ from sase.ace.tui.models._agent_status_agent_session_policy import (
 from sase.ace.tui.models._agent_status_apply import (
     apply_status_overrides as _apply_status_overrides,
 )
+from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
 from sase.ace.tui.models.finalizer_row_state import presented_status_label
 from sase.agent.status_buckets import (
     RUNNING_DISPLAY_ALIAS_STATUSES,
@@ -100,6 +105,7 @@ def _gate_member(
     gate_id: str = "g123",
     accent: str = "#FF87AF",
     kind: str = "approval",
+    next_action: str | None = None,
 ) -> Agent:
     agent = Agent(
         agent_type=AgentType.RUNNING,
@@ -121,6 +127,7 @@ def _gate_member(
                 state=state,
                 start_status=start_status,
                 stop_status=stop_status,
+                next_action=next_action,
                 gate=AgentSessionTurnGateWire(kind=kind, accent=accent),
             ),
             agent_session=_AGENT_SESSION,
@@ -302,6 +309,7 @@ def test_settled_question_gate_projects_answered() -> None:
 
     assert root.status == "ANSWERED"
     assert gate.status == "ANSWERED"
+    assert agent_status_bucket(root) == "Running"
     assert planner.status == "DONE"
 
 
@@ -445,3 +453,138 @@ def test_coder_in_finalizer_phase_still_renders_finalizing() -> None:
     assert root.status == "WORKING TALE"
     assert coder.status == "WORKING TALE"
     assert presented_status_label(coder) == "FINALIZING"
+
+
+def _custom_gate(
+    label: str = "ANSWERED",
+    *,
+    state: str = "answered",
+    next_action: str | None = None,
+) -> Agent:
+    return _gate_member(
+        state=state,
+        start_status="REPAIR?",
+        stop_status=label,
+        kind="custom",
+        next_action=next_action,
+    )
+
+
+def _assert_survives_slot_refresh(
+    rows: list[Agent], expected: list[tuple[str, str]]
+) -> None:
+    """Statuses hold through both runner-slot refresh paths."""
+    assert [(row.status, agent_status_bucket(row)) for row in rows] == expected
+    for effective_limit in (None, 10):
+        refresh_runner_slot_context(rows, effective_limit=effective_limit)
+        assert [(row.status, agent_status_bucket(row)) for row in rows] == expected
+
+
+@pytest.mark.parametrize("state", ["answered", "completed"])
+@pytest.mark.parametrize("label", ["ANSWERED", "APPLIED", "WAITING", "QUEUED"])
+def test_custom_gate_without_followup_ends_the_session(label: str, state: str) -> None:
+    root = _root()
+    gate = _custom_gate(label, state=state)
+
+    _apply_status_overrides([root, gate], [_planner_step()])
+
+    assert root.wait_display_source is None
+    _assert_survives_slot_refresh([root, gate], [("DONE", "Done"), (label, "Done")])
+
+
+@pytest.mark.parametrize("label", ["ANSWERED", "QUEUED"])
+@pytest.mark.parametrize(
+    ("state", "next_action", "facts", "bucket"),
+    [
+        pytest.param("answered", "Continue.", {}, "Done", id="not-launched-yet"),
+        pytest.param(
+            "answered",
+            "Continue.",
+            {
+                "gate_followup_outcome": "not-launchable",
+                "gate_followup_error": "no workspace",
+            },
+            "Done",
+            id="failed-launch",
+        ),
+        pytest.param("stopped", None, {}, "Done", id="cancelled"),
+        pytest.param("timeout", None, {}, "Failed", id="timed-out"),
+        pytest.param(
+            "answered", None, {"gate_followup_requested": None}, "Done", id="unknown"
+        ),
+        pytest.param(
+            "answered", None, {"gate_followup_error": "bad policy"}, "Done", id="error"
+        ),
+        pytest.param(
+            "answered",
+            None,
+            {"gate_followup_outcome": "launched"},
+            "Done",
+            id="outcome",
+        ),
+        pytest.param(
+            "answered", None, {"gate_followup_agent": "alpha--1"}, "Done", id="agent"
+        ),
+    ],
+)
+def test_custom_gate_keeps_its_label_on_the_session_unless_it_ended_it(
+    label: str,
+    state: str,
+    next_action: str | None,
+    facts: dict[str, object],
+    bucket: str,
+) -> None:
+    root = _root()
+    gate = _custom_gate(label, state=state, next_action=next_action)
+    assert gate.gate_followup_requested is (next_action is not None)
+    for name, value in facts.items():
+        setattr(gate, name, value)
+
+    _apply_status_overrides([root, gate], [_planner_step()])
+
+    _assert_survives_slot_refresh([root, gate], [(label, bucket), (label, bucket)])
+
+
+@pytest.mark.parametrize(
+    ("root_type", "expected"),
+    [
+        # Only workflow markers say DONE, so a live runner is still finishing.
+        (AgentType.WORKFLOW, ("RUNNING", "Running")),
+        # ``done.json`` is final even while its runner exits.
+        (AgentType.RUNNING, ("DONE", "Done")),
+    ],
+)
+def test_ended_session_with_live_runner_follows_its_completion_marker(
+    root_type: AgentType, expected: tuple[str, str]
+) -> None:
+    root = _root()
+    root.agent_type = root_type
+    root.runner_is_live = True
+
+    _apply_status_overrides([root, _custom_gate()], [_planner_step()])
+
+    assert (root.status, agent_status_bucket(root)) == expected
+
+
+def test_custom_gate_with_launched_successor_mirrors_the_successor() -> None:
+    root = _root()
+    gate = _custom_gate(next_action="Continue.")
+    gate.gate_followup_outcome = "launched"
+    gate.gate_followup_agent = f"{_AGENT_SESSION}--1"
+    successor = _handoff_member(status="RUNNING", role="1")
+
+    _apply_status_overrides([root, gate, successor], [_planner_step()])
+
+    assert (root.status, agent_status_bucket(root)) == ("RUNNING", "Running")
+
+
+def test_waiting_successor_still_outranks_a_gate_labeled_like_a_queue() -> None:
+    root = _root()
+    gate = _custom_gate("QUEUED", next_action="Continue.")
+    successor = _handoff_member(status="WAITING", role="1")
+
+    _apply_status_overrides([root, gate, successor], [_planner_step()])
+
+    assert root.status == "WAITING"
+    assert root.wait_display_source is successor
+    assert gate.status == "QUEUED"

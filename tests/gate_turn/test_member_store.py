@@ -140,7 +140,18 @@ def test_create_gate_turn_member_inherits_explicit_zero_queue_weight() -> None:
     assert meta["queue_weight_explicit"] is True
 
 
-def test_answered_handoff_gate_record_buckets_running() -> None:
+@pytest.mark.parametrize(
+    ("kind", "stop_status", "bucket"),
+    [
+        ("approval", "TALE APPROVED", "Running"),
+        ("question", "ANSWERED", "Running"),
+        # A custom gate's label is free text, not a handoff.
+        ("custom", "ANSWERED", "Done"),
+    ],
+)
+def test_answered_gate_record_bucket_depends_on_kind(
+    kind: str, stop_status: str, bucket: str
+) -> None:
     record = GateTurnRecord(
         gate_id="gate-1",
         member_agent_name="lane--gate",
@@ -148,10 +159,10 @@ def test_answered_handoff_gate_record_buckets_running() -> None:
         project_name="proj",
         artifacts_dir="/tmp/artifacts",
         timestamp="20260828120000",
-        kind="approval",
+        kind=kind,
         gate_state="answered",
         start_status="TALE",
-        stop_status="TALE APPROVED",
+        stop_status=stop_status,
         accent="#FF87AF",
         label="Review tale",
         reason="wait",
@@ -163,7 +174,7 @@ def test_answered_handoff_gate_record_buckets_running() -> None:
         workspace_policy="inherit",
     )
 
-    assert record.status_bucket == "Running"
+    assert record.status_bucket == bucket
 
 
 def test_list_gate_turns_orders_tied_timestamps_deterministically(

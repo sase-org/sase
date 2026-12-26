@@ -521,7 +521,9 @@ def _apply_gate_member_status(agent: Agent, *, shipped_gate_id: str | None) -> N
         agent.status = pair.stop or pair.start or state
     else:
         agent.status = pair.start or state
-    agent.status_bucket = gate_member_status_bucket(state, agent.status)
+    agent.status_bucket = gate_member_status_bucket(
+        state, agent.status, gate_kind=agent.gate_kind
+    )
 
 
 def _turn_pair_status(status: str, *, is_turn: bool, active: bool) -> str | None:

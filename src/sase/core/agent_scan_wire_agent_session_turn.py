@@ -233,6 +233,10 @@ class AgentSessionTurnWire:
     completion_ref: str | None = None
     profile: str | None = None
     policy_digest: str | None = None
+    #: Whether a gate's metadata asks for a follow-up. Only the compact list
+    #: projection sets it, because it drops ``next_action``. ``None`` means
+    #: unknown: a done marker, a monitor, or an older core.
+    followup_requested: bool | None = None
     followup_agent: str | None = None
     followup_outcome: str | None = None
     followup_error: str | None = None

@@ -92,6 +92,8 @@ color. After a decision, the gate member owns the displayed outcome: handoff out
 `PLAN APPROVED`, `TALE APPROVED`, `EPIC APPROVED`, and `ANSWERED` use the Running bucket
 even though the gate itself has settled, so the row represents the successor handoff.
 Rejection and cancellation use Done; timeout, failure, and lost gates use Failed.
+A custom gate's labels are display text and never choose its bucket: only its state does,
+so a custom gate that settles as `ANSWERED` uses Done.
 
 A monitor row nests under the agent that started it, not under a synthetic aggregate —
 one gear-glyph row at the starter's depth plus one. It is revealed by its **agent

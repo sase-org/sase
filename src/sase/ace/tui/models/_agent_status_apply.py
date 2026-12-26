@@ -9,6 +9,7 @@ from sase.agent.status_buckets import (
     agent_status_bucket,
     is_pending_plan_review_status,
 )
+from sase.gate_turn.state import gate_ended_session
 from sase.plan_chain import canonical_plan_chain_suffix
 
 from ._agent_status_diff import classify_diff_badges as classify_persisted_diff_badges
@@ -42,6 +43,7 @@ from .agent_session_members import (
     monitor_row_lane_bucket,
     row_is_agent_session_turn,
     row_is_not_adopted_handoff,
+    row_shows_settled_gate_label,
 )
 from .failure_focus import failure_focus_for_agent
 from .finalizer_row_state import row_status_is_finalizing
@@ -55,7 +57,9 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
 
     A mirrored settled monitor keeps its label but contributes its lane
     (handoff) bucket, so a failed check with a launched or pending
-    continuation never files the session as failed.
+    continuation never files the session as failed. A custom gate that was
+    answered with no follow-up ended the session, so the container reads
+    ``DONE`` while the gate row keeps its authored label.
     """
     parent.status = child.status
     parent.status_bucket = child.status_bucket
@@ -84,6 +88,16 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
         parent.gate_accent = child.gate_accent
         parent.gate_execution_active = child.gate_execution_active
         parent.gate_finalize_proc_id = child.gate_finalize_proc_id
+        if gate_ended_session(
+            gate_kind=child.gate_kind,
+            gate_state=child.gate_state,
+            followup_requested=child.gate_followup_requested,
+            followup_outcome=child.gate_followup_outcome,
+            followup_agent=child.gate_followup_agent,
+            followup_error=child.gate_followup_error,
+        ):
+            parent.status = "DONE"
+            parent.status_bucket = "Done"
         parent.monitor_start_status = None
         parent.monitor_stop_status = None
         parent.monitor_state = None
@@ -553,7 +567,10 @@ def apply_status_overrides(
             continue
 
         waiting = [
-            agent for agent in candidates if agent.status in {"WAITING", "QUEUED"}
+            agent
+            for agent in candidates
+            if agent.status in {"WAITING", "QUEUED"}
+            and not row_shows_settled_gate_label(agent)
         ]
         if waiting:
             next_waiting = min(waiting, key=child_launch_time)

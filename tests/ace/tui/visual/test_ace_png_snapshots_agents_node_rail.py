@@ -137,7 +137,9 @@ def _by_project_agents(tmp_path: Path) -> list[Agent]:
         "family-gate",
         "WAITING",
         26,
-        status_bucket=gate_member_status_bucket("pending", "WAITING"),
+        status_bucket=gate_member_status_bucket(
+            "pending", "WAITING", gate_kind="approval"
+        ),
         parent_timestamp=session_code.raw_suffix,
         agent_name="rail.family--gate",
         agent_session="rail.family",

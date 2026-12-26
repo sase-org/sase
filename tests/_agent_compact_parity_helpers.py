@@ -114,6 +114,7 @@ COMPARED_ATTRS = (
     "gate_kind",
     "gate_state",
     "gate_stop_status",
+    "gate_followup_requested",
     "gate_followup_outcome",
     "workspace_retention",
     "reverted",

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from sase.monitor_state import is_monitor_member_role
-from sase.gate_turn.state import is_real_gate_member
+from sase.gate_turn.state import (
+    gate_prompt_requests_followup,
+    is_real_gate_member,
+)
 
 from ._meta_enrichment_gate import apply_gate_meta
 from ._meta_enrichment_monitor import apply_monitor_meta
@@ -71,6 +74,9 @@ def apply_filesystem_turn_meta(agent: Agent, data: dict[str, object]) -> None:
         gate_output_truncated=data.get("gate_output_truncated"),
         gate_creator_agent=data.get("gate_creator_agent"),
         gate_followup_agent=data.get("gate_followup_agent"),
+        gate_followup_requested=gate_prompt_requests_followup(
+            data.get("gate_next_action")
+        ),
         gate_next_action=data.get("gate_next_action"),
         gate_next_fork=data.get("gate_next_fork"),
         gate_next_output=data.get("gate_next_output"),

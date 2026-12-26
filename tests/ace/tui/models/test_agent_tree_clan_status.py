@@ -36,6 +36,7 @@ from tests.ace.tui.models.test_agent_tree_clan_status_monitor import (
     test_clan_stays_running_when_two_members_are_running,
 )
 from tests.ace.tui.models.test_agent_tree_clan_status_queued import (
+    test_clan_does_not_count_session_ended_by_custom_gate_as_running,
     test_clan_gate_beside_input_request_stays_generic,
     test_clan_gate_beside_live_monitor_label_mirrors_gate,
     test_clan_gate_settling_hands_status_to_running_member,

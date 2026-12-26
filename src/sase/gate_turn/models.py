@@ -101,6 +101,7 @@ class GateTurnRecord:
         return gate_member_status_bucket(
             self.gate_state,
             status,
+            gate_kind=self.kind,
             has_execution_failure=self.execution_failure is not None,
         )
 

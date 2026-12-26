@@ -9,7 +9,10 @@ from sase.core.agent_scan_wire import (
 )
 from sase.core.output_variable_values import coerce_var_map
 from sase.core.runner_slots import DEFAULT_WAIT_PRIORITY
-from sase.gate_turn.state import is_real_gate_member
+from sase.gate_turn.state import (
+    gate_prompt_requests_followup,
+    is_real_gate_member,
+)
 from sase.monitor_state import is_monitor_member_role
 from sase.sdd.plan_tiers import cached_plan_tier
 
@@ -529,6 +532,11 @@ def enrich_agent_from_meta_wire(
         gate_creator_agent=gate.creator_agent if gate is not None else None,
         gate_followup_agent=(
             gate_turn.followup_agent if gate_turn is not None else None
+        ),
+        gate_followup_requested=(
+            gate_prompt_requests_followup(gate_turn.next_action)
+            if gate_turn is not None
+            else None
         ),
         gate_next_action=gate_turn.next_action if gate_turn is not None else None,
         gate_next_fork=gate.next_fork if gate is not None else None,

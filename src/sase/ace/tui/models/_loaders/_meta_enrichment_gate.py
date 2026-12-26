@@ -23,6 +23,7 @@ def apply_gate_meta(
     gate_output_truncated: object = None,
     gate_creator_agent: object = None,
     gate_followup_agent: object = None,
+    gate_followup_requested: object = None,
     gate_next_action: object = None,
     gate_next_fork: object = None,
     gate_next_output: object = None,
@@ -65,6 +66,9 @@ def apply_gate_meta(
     )
     agent.gate_followup_agent = (
         gate_followup_agent if isinstance(gate_followup_agent, str) else None
+    )
+    agent.gate_followup_requested = (
+        gate_followup_requested if isinstance(gate_followup_requested, bool) else None
     )
     agent.gate_next_action = (
         gate_next_action if isinstance(gate_next_action, str) else None
@@ -126,7 +130,9 @@ def apply_gate_meta(
         bundle_path=agent.gate_bundle_path,
         gate_kind=agent.gate_kind,
     )
-    agent.status_bucket = gate_member_status_bucket(state, agent.status)
+    agent.status_bucket = gate_member_status_bucket(
+        state, agent.status, gate_kind=agent.gate_kind
+    )
     _apply_sudo_execution_projection(agent)
 
 
@@ -192,7 +198,11 @@ def apply_gate_done(
     gate_followup_degraded_reason: object = None,
     gate_followup_prompt_path: object = None,
 ) -> None:
-    """Apply terminal gate fields from ``done.json`` to one row."""
+    """Apply terminal gate fields from ``done.json`` to one row.
+
+    ``gate_followup_requested`` stays as ``agent_meta.json`` set it: a done
+    marker never carries the prompt, so it always looks as if none was asked.
+    """
     if isinstance(gate_id, str) and gate_id:
         agent.gate_id = gate_id
     if isinstance(gate_kind, str) and gate_kind:
@@ -219,7 +229,9 @@ def apply_gate_done(
     elif agent.gate_stop_status and gate_state_is_terminal(agent.gate_state):
         agent.status = agent.gate_stop_status
     if isinstance(state, str) and state:
-        agent.status_bucket = gate_member_status_bucket(agent.gate_state, agent.status)
+        agent.status_bucket = gate_member_status_bucket(
+            agent.gate_state, agent.status, gate_kind=agent.gate_kind
+        )
     if isinstance(gate_followup_outcome, str) and gate_followup_outcome:
         agent.gate_followup_outcome = gate_followup_outcome
     if isinstance(gate_followup_error, str) and gate_followup_error:
