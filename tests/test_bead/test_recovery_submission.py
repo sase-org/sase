@@ -12,6 +12,18 @@ from typing import Any
 
 import pytest
 
+from sase.bead._recovery_submit_identity import (
+    recovery_proc_id,
+    recovery_request_fingerprint,
+)
+from sase.bead._recovery_submit_permit import (
+    _lease_and_submit,
+    _recovery_claim_request,
+)
+from sase.bead._recovery_submit_zombie import (
+    _recovery_concurrency_keys,
+    _recovery_proc_request,
+)
 from sase.bead.recovery import RecoveryPublicationResult
 from sase.bead.recovery_submit import (
     OUTCOME_ABORTED,
@@ -21,20 +33,15 @@ from sase.bead.recovery_submit import (
     RECOVERY_PROC_ORIGIN,
     SASE_RECOVERY_CLOSE_TOKEN_ENV,
     SASE_RECOVERY_PROJECT_ENV,
-    RecoveryClaim,
     RecoveryGuardError,
     RecoveryLaunchGuard,
     check_recovery_close_token,
     default_owner_machine,
-    _recovery_claim_request,
-    _recovery_concurrency_keys,
     recovery_guard_from_env,
-    _recovery_proc_id,
-    _recovery_proc_request,
-    _recovery_request_fingerprint,
     submit_recovery_launch,
 )
 from sase.bead.zombie import ZombieReport
+from sase.core.recovery_facade import RecoveryClaim
 from sase.core.zombie_facade import ZombieEvaluationReport, ZombieVerdict
 from sase.procs.models import Proc
 from sase.procs.request import ProcSubmitRequest
@@ -57,7 +64,9 @@ def _claim_key(project_id: str, epic_id: str, close_token: str) -> str:
 
 @pytest.fixture
 def fake_claim_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sase.bead.recovery_submit.recovery_claim_key", _claim_key)
+    monkeypatch.setattr(
+        "sase.bead._recovery_submit_identity.recovery_claim_key", _claim_key
+    )
 
 
 def _claim(
@@ -146,28 +155,28 @@ def _proc(proc_id: str, status: str) -> Proc:
 
 
 def test_proc_identity_is_deterministic(fake_claim_key: None) -> None:
-    first = _recovery_proc_id(PROJECT, EPIC, TOKEN)
-    assert first == _recovery_proc_id(PROJECT, EPIC, TOKEN)
+    first = recovery_proc_id(PROJECT, EPIC, TOKEN)
+    assert first == recovery_proc_id(PROJECT, EPIC, TOKEN)
     assert first.startswith("epic-recovery-")
-    assert _recovery_request_fingerprint(PROJECT, EPIC, TOKEN) == (
-        _recovery_request_fingerprint(PROJECT, EPIC, TOKEN)
+    assert recovery_request_fingerprint(PROJECT, EPIC, TOKEN) == (
+        recovery_request_fingerprint(PROJECT, EPIC, TOKEN)
     )
-    assert _recovery_proc_id(PROJECT, EPIC, OTHER_TOKEN) != first
-    assert _recovery_request_fingerprint(
+    assert recovery_proc_id(PROJECT, EPIC, OTHER_TOKEN) != first
+    assert recovery_request_fingerprint(
         PROJECT, EPIC, OTHER_TOKEN
-    ) != _recovery_request_fingerprint(PROJECT, EPIC, TOKEN)
+    ) != recovery_request_fingerprint(PROJECT, EPIC, TOKEN)
     assert _recovery_concurrency_keys(PROJECT, EPIC, TOKEN) == (
         f"epic-recovery:{PROJECT}:{EPIC}:{TOKEN}",
     )
 
 
 def test_proc_identity_is_project_scoped(fake_claim_key: None) -> None:
-    mine = _recovery_proc_id(PROJECT, EPIC, TOKEN)
-    theirs = _recovery_proc_id("beta", EPIC, TOKEN)
+    mine = recovery_proc_id(PROJECT, EPIC, TOKEN)
+    theirs = recovery_proc_id("beta", EPIC, TOKEN)
     assert mine != theirs
-    assert _recovery_request_fingerprint(
+    assert recovery_request_fingerprint(
         PROJECT, EPIC, TOKEN
-    ) != _recovery_request_fingerprint("beta", EPIC, TOKEN)
+    ) != recovery_request_fingerprint("beta", EPIC, TOKEN)
 
 
 def test_proc_request_reaches_bead_work_for_epic_id(
@@ -177,8 +186,8 @@ def test_proc_request_reaches_bead_work_for_epic_id(
     assert request.command == ["sase", "bead", "work", EPIC, "--yes-to-all"]
     assert request.origin == RECOVERY_PROC_ORIGIN == "axe"
     assert request.project == PROJECT
-    assert request.proc_id == _recovery_proc_id(PROJECT, EPIC, TOKEN)
-    assert request.request_fingerprint == _recovery_request_fingerprint(
+    assert request.proc_id == recovery_proc_id(PROJECT, EPIC, TOKEN)
+    assert request.request_fingerprint == recovery_request_fingerprint(
         PROJECT, EPIC, TOKEN
     )
     assert tuple(request.concurrency_keys) == _recovery_concurrency_keys(
@@ -204,8 +213,8 @@ def test_claim_request_carries_stable_identity(fake_claim_key: None) -> None:
         "epic_id": EPIC,
         "close_token": TOKEN,
         "owner_machine": "athena",
-        "proc_id": _recovery_proc_id(PROJECT, EPIC, TOKEN),
-        "request_fingerprint": _recovery_request_fingerprint(PROJECT, EPIC, TOKEN),
+        "proc_id": recovery_proc_id(PROJECT, EPIC, TOKEN),
+        "request_fingerprint": recovery_request_fingerprint(PROJECT, EPIC, TOKEN),
     }
     assert default_owner_machine()
 
@@ -597,8 +606,6 @@ def test_default_submit_uses_operational_lease_with_axe_origin(
     fake_claim_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The default submitter leases the project and submits through it."""
-    from sase.bead import recovery_submit
-
     captured: dict[str, Any] = {}
     sentinel = object()
 
@@ -620,7 +627,7 @@ def test_default_submit_uses_operational_lease_with_axe_origin(
         "sase.workspace_provider.lease.submit_via_lease", fake_submit_via_lease
     )
     request = _recovery_proc_request(project=PROJECT, epic_id=EPIC, close_token=TOKEN)
-    proc = recovery_submit._lease_and_submit(request)
+    proc = _lease_and_submit(request)
     assert captured["project"] == PROJECT
     assert captured["workflow"] == "epic-recovery"
     assert captured["holder"] == "epic-recovery"
@@ -637,7 +644,9 @@ def test_unsupported_core_binding_aborts(
     def missing_binding(project_id: str, epic_id: str, close_token: str) -> str:
         raise RuntimeError("sase_core_rs does not expose bead_recovery_claim_key")
 
-    monkeypatch.setattr("sase.bead.recovery_submit.recovery_claim_key", missing_binding)
+    monkeypatch.setattr(
+        "sase.bead._recovery_submit_identity.recovery_claim_key", missing_binding
+    )
 
     def fake_publish(project: str, request: dict[str, Any]) -> Any:
         raise AssertionError("must not publish without a claim key")

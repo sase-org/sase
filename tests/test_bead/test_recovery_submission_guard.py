@@ -134,7 +134,9 @@ def test_guard_with_current_token_launches_only_the_lander(
         seen_projects.append(project)
         return _report(epic_id)
 
-    monkeypatch.setattr("sase.bead.recovery_submit.load_zombie_report", fake_load)
+    monkeypatch.setattr(
+        "sase.bead._recovery_submit_guard.load_zombie_report", fake_load
+    )
 
     with BeadProject(project_dir) as project:
         result = launch_epic_bead_work(
@@ -163,7 +165,7 @@ def test_guard_with_stale_token_aborts_before_any_mutation(
     epic_id, phase_ids = _close_all_phases(project_dir)
     _forbid_every_mutation(monkeypatch)
     monkeypatch.setattr(
-        "sase.bead.recovery_submit.load_zombie_report",
+        "sase.bead._recovery_submit_guard.load_zombie_report",
         lambda project: _report(epic_id, token=NEWER_TOKEN),
     )
 
@@ -194,7 +196,7 @@ def test_guard_with_reopened_child_aborts_before_any_mutation(
     epic_id, _ = _close_all_phases(project_dir)
     _forbid_every_mutation(monkeypatch)
     monkeypatch.setattr(
-        "sase.bead.recovery_submit.load_zombie_report",
+        "sase.bead._recovery_submit_guard.load_zombie_report",
         lambda project: _report(epic_id, state="open", eligible=False),
     )
 
@@ -219,7 +221,7 @@ def test_guard_with_unknown_evidence_aborts_before_any_mutation(
     epic_id, _ = _close_all_phases(project_dir)
     _forbid_every_mutation(monkeypatch)
     monkeypatch.setattr(
-        "sase.bead.recovery_submit.load_zombie_report",
+        "sase.bead._recovery_submit_guard.load_zombie_report",
         lambda project: ZombieReport(
             report=ZombieEvaluationReport(rows=()),
             project=project,
@@ -253,7 +255,7 @@ def test_manual_launch_without_guard_is_unchanged(
     land_name = f"{epic_id}.land"
     captured = _stub_land_only_launch(monkeypatch)
     monkeypatch.setattr(
-        "sase.bead.recovery_submit.load_zombie_report",
+        "sase.bead._recovery_submit_guard.load_zombie_report",
         lambda project: (_ for _ in ()).throw(
             AssertionError("manual runs must not consult the zombie report")
         ),

@@ -14,6 +14,16 @@ from typing import Any
 
 import pytest
 
+from sase.bead._recovery_submit_identity import (
+    rearm_close_token,
+    rearm_proc_id,
+    rearm_request_fingerprint,
+    recovery_proc_id,
+)
+from sase.bead._recovery_submit_rearm import (
+    _rearm_concurrency_keys,
+    _rearm_proc_request,
+)
 from sase.bead.recovery import RecoveryPublicationResult
 from sase.bead.recovery_submit import (
     OUTCOME_ABORTED,
@@ -27,18 +37,12 @@ from sase.bead.recovery_submit import (
     SASE_RECOVERY_CLOSE_TOKEN_ENV,
     SASE_RECOVERY_PROJECT_ENV,
     SASE_RECOVERY_REARM_BOOT_ID_ENV,
-    RecoveryClaim,
     RecoveryGuardError,
     RecoveryLaunchGuard,
-    _rearm_close_token,
-    _rearm_concurrency_keys,
-    _rearm_proc_id,
-    _rearm_proc_request,
-    _rearm_request_fingerprint,
-    _recovery_proc_id,
     recovery_guard_from_env,
     submit_rearm_launch,
 )
+from sase.core.recovery_facade import RecoveryClaim
 from sase.procs.models import Proc
 from sase.procs.request import ProcSubmitRequest
 
@@ -58,7 +62,9 @@ def _claim_key(project_id: str, epic_id: str, close_token: str) -> str:
 
 @pytest.fixture
 def fake_claim_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sase.bead.recovery_submit.recovery_claim_key", _claim_key)
+    monkeypatch.setattr(
+        "sase.bead._recovery_submit_identity.recovery_claim_key", _claim_key
+    )
 
 
 def _claim(*, boot: str = BOOT) -> RecoveryClaim:
@@ -111,21 +117,19 @@ def _passing_verify(_project: str, _epic: str, _boot: str) -> None:
 def test_rearm_identity_is_deterministic_and_boot_scoped(
     fake_claim_key: None,
 ) -> None:
-    token = _rearm_close_token(BOOT)
+    token = rearm_close_token(BOOT)
     assert token == f"rearm:{BOOT}"
     key = _claim_key(PROJECT, EPIC, token)
-    assert _rearm_proc_id(PROJECT, EPIC, BOOT) == f"epic-rearm-{key}"
-    assert _rearm_request_fingerprint(PROJECT, EPIC, BOOT) == f"epic-rearm:{key}"
+    assert rearm_proc_id(PROJECT, EPIC, BOOT) == f"epic-rearm-{key}"
+    assert rearm_request_fingerprint(PROJECT, EPIC, BOOT) == f"epic-rearm:{key}"
     assert _rearm_concurrency_keys(PROJECT, EPIC, BOOT) == (
         f"epic-rearm:{PROJECT}:{EPIC}:{BOOT}",
     )
     # A later boot is a new event; a zombie close token is a different one.
-    assert _rearm_proc_id(PROJECT, EPIC, OTHER_BOOT) != _rearm_proc_id(
+    assert rearm_proc_id(PROJECT, EPIC, OTHER_BOOT) != rearm_proc_id(
         PROJECT, EPIC, BOOT
     )
-    assert _rearm_proc_id(PROJECT, EPIC, BOOT) != _recovery_proc_id(
-        PROJECT, EPIC, token
-    )
+    assert rearm_proc_id(PROJECT, EPIC, BOOT) != recovery_proc_id(PROJECT, EPIC, token)
 
 
 def test_rearm_proc_request_runs_bead_work_with_the_boot_carrier(
@@ -143,10 +147,8 @@ def test_rearm_proc_request_runs_bead_work_with_the_boot_carrier(
         SASE_RECOVERY_PROJECT_ENV: PROJECT,
     }
     assert SASE_RECOVERY_CLOSE_TOKEN_ENV not in (request.env or {})
-    assert request.proc_id == _rearm_proc_id(PROJECT, EPIC, BOOT)
-    assert request.request_fingerprint == _rearm_request_fingerprint(
-        PROJECT, EPIC, BOOT
-    )
+    assert request.proc_id == rearm_proc_id(PROJECT, EPIC, BOOT)
+    assert request.request_fingerprint == rearm_request_fingerprint(PROJECT, EPIC, BOOT)
     assert tuple(request.concurrency_keys) == _rearm_concurrency_keys(
         PROJECT, EPIC, BOOT
     )

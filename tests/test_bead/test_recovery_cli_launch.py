@@ -18,14 +18,14 @@ from typing import Any
 import pytest
 
 from sase.bead import cli as bead_cli
+from sase.bead._recovery_submit_rearm import _rearm_proc_request
+from sase.bead._recovery_submit_zombie import _recovery_proc_request
 from sase.bead.model import BeadTier, IssueType
 from sase.bead.project import BeadProject
 from sase.bead.recovery_submit import (
     SASE_RECOVERY_CLOSE_TOKEN_ENV,
     SASE_RECOVERY_PROJECT_ENV,
     SASE_RECOVERY_REARM_BOOT_ID_ENV,
-    _rearm_proc_request,
-    _recovery_proc_request,
 )
 from sase.bead.work import SASE_BEAD_ID_ENV
 from sase.bead.zombie import load_zombie_report

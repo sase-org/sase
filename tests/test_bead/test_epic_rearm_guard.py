@@ -28,13 +28,13 @@ from sase.bead.recovery import RecoveryPublicationResult
 from sase.bead.recovery_submit import (
     OUTCOME_SUBMITTED,
     RECOVERY_GUARD_KIND_REARM,
-    RecoveryClaim,
     RecoveryGuardError,
     RecoveryLaunchGuard,
     check_recovery_close_token,
     recovery_guard_from_env,
     submit_rearm_launch,
 )
+from sase.core.recovery_facade import RecoveryClaim
 from sase.procs.models import Proc
 from sase.procs.request import ProcSubmitRequest
 
