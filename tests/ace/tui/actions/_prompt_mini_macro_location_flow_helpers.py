@@ -170,6 +170,10 @@ async def wait_finder(pilot, app: MiniFlowApp) -> ExistingDefinitionFinderModal:
     await wait_for(pilot, lambda: isinstance(app.screen, ExistingDefinitionFinderModal))
     screen = app.screen
     assert isinstance(screen, ExistingDefinitionFinderModal)
+    # The finder is the active screen before it has finished composing. A test
+    # that ends in between shuts the app down mid-compose, and ``on_mount`` then
+    # fails on the widgets that were never mounted.
+    await wait_for(pilot, lambda: screen.is_mounted)
     return screen
 
 
