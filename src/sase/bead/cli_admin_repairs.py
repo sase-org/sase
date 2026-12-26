@@ -12,7 +12,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.cli_common import (
@@ -26,6 +26,9 @@ from sase.bead.plan_archive_doctor import (
     preview_plan_archive_repairs,
     repair_plan_archive as _apply_plan_archive_repairs,
 )
+
+if TYPE_CHECKING:
+    from sase.bead.recovery_rekey import RecoveryRekeyPreview
 
 
 def repair_plan_archive(
@@ -167,6 +170,39 @@ def repair_issue_prefix(assume_yes: bool) -> None:
     print(f"✓ Repaired bead issue prefix: {stored} -> {corrected}")
 
 
+def repair_recovery_identity(assume_yes: bool) -> None:
+    from sase.bead.recovery_rekey import plan_recovery_rekey, publish_recovery_rekey
+
+    with get_project() as proj:
+        beads_dir = proj.beads_dir
+    try:
+        preview = plan_recovery_rekey(beads_dir)
+    except Exception as exc:  # noqa: BLE001 - report the refusal, write nothing.
+        print(
+            f"ERROR: refusing recovery identity repair: {exc}; no changes applied.",
+            file=sys.stderr,
+        )
+        return
+    if preview is None:
+        print("No recovery records to move.")
+        return
+
+    _render_recovery_identity_preview(preview)
+    if not (assume_yes or _confirm_recovery_identity_repair(preview)):
+        print("Recovery identity repair cancelled; no changes applied.")
+        return
+    try:
+        result = publish_recovery_rekey(preview)
+    except Exception as exc:  # noqa: BLE001 - doctor reports the failed repair.
+        print(f"ERROR: recovery identity repair failed: {exc}", file=sys.stderr)
+        return
+    source = "already published by another machine" if result.by_peer else "published"
+    print(
+        f"✓ Moved recovery records to {preview.to_project_id} "
+        f"({source} as {result.commit[:12]})"
+    )
+
+
 def repair_attachments(attachment_report: Any | None, assume_yes: bool) -> None:
     from sase.bead.attachment_doctor import (
         inspect_attachment_health,
@@ -222,6 +258,31 @@ def _confirm_issue_prefix_repair(report: tuple[str, str]) -> bool:
     stored, corrected = report
     try:
         answer = input(f"Reset issue prefix from '{stored}' to '{corrected}'? [y/N] ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def _render_recovery_identity_preview(preview: RecoveryRekeyPreview) -> None:
+    print("Recovery identity repair preview:")
+    print(f"  Old project key: {preview.from_project_id}")
+    print(f"  New project key: {preview.to_project_id}")
+    print(
+        f"  Cutoff:          {preview.activation.armed_at} "
+        f"(generation {preview.activation.generation}, kept)"
+    )
+    print(f"  Claims to move:  {len(preview.claims)}")
+    print(
+        "Continue only if this project was renamed. Otherwise this may be another "
+        "project's bead store."
+    )
+
+
+def _confirm_recovery_identity_repair(preview: RecoveryRekeyPreview) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    try:
+        answer = input(f"Move recovery records to '{preview.to_project_id}'? [y/N] ")
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}
@@ -350,4 +411,5 @@ __all__ = [
     "repair_issue_prefix",
     "repair_plan_archive",
     "repair_projection",
+    "repair_recovery_identity",
 ]

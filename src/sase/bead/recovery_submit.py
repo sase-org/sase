@@ -191,6 +191,27 @@ def _rearm_concurrency_keys(
     return (f"epic-rearm:{project_id}:{epic_id}:{boot_id}",)
 
 
+def claim_replays_under(project: str, claim: RecoveryClaim) -> bool:
+    """Return whether *project*'s own request for this event matches *claim*.
+
+    A claim moved to *project* must not match. If it did, the owner would
+    count as the winner again and could launch the consumed recovery twice.
+    """
+    epic_id, token = claim.epic_id, claim.close_token
+    if token.startswith(REARM_CLOSE_TOKEN_PREFIX):
+        boot_id = token.removeprefix(REARM_CLOSE_TOKEN_PREFIX)
+        own = (
+            _rearm_proc_id(project, epic_id, boot_id),
+            _rearm_request_fingerprint(project, epic_id, boot_id),
+        )
+    else:
+        own = (
+            _recovery_proc_id(project, epic_id, token),
+            _recovery_request_fingerprint(project, epic_id, token),
+        )
+    return (claim.proc_id, claim.request_fingerprint) == own
+
+
 def _recovery_claim_request(
     *,
     project: str,
@@ -726,6 +747,7 @@ __all__ = [
     "RecoveryLaunchGuard",
     "RecoverySubmission",
     "check_recovery_close_token",
+    "claim_replays_under",
     "default_owner_machine",
     "recovery_guard_from_env",
     "submit_rearm_launch",

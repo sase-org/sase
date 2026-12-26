@@ -171,6 +171,15 @@ def register_bead_doctor_parser(
         ),
     )
     parser.add_argument(
+        "-R",
+        "--fix-recovery-identity",
+        action="store_true",
+        help=(
+            "Preview and, after confirmation, move epic recovery records to "
+            "this project's key after a rename"
+        ),
+    )
+    parser.add_argument(
         "-T",
         "--fix-attachments",
         action="store_true",

@@ -20,6 +20,7 @@ def doctor_args(**overrides: bool) -> argparse.Namespace:
         "fix_issue_prefix": False,
         "fix_plan_archive": False,
         "fix_projection": False,
+        "fix_recovery_identity": False,
         "verify_cache": False,
         "yes": False,
     }

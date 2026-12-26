@@ -48,7 +48,7 @@ def _is_safe_bead_prefix(prefix: str) -> bool:
     return True
 
 
-def _owning_project_key(store_path: Path) -> str | None:
+def owning_project_key(store_path: Path) -> str | None:
     """Return the ProjectSpec key that owns the bead store at *store_path*.
 
     The process cwd wins; the store path is consulted only when the cwd
@@ -62,7 +62,7 @@ def _owning_project_key(store_path: Path) -> str | None:
 
 def default_issue_prefix(root_dir: Path) -> str:
     """Return the default issue prefix for a bead store rooted at *root_dir*."""
-    key = _owning_project_key(root_dir)
+    key = owning_project_key(root_dir)
     if key:
         from sase.project_display_names import project_display_name_for
 
@@ -106,7 +106,7 @@ def stale_key_prefix_report(beads_dir: Path) -> tuple[str, str] | None:
     if not isinstance(stored, str) or not stored:
         return None
 
-    key = _owning_project_key(beads_dir)
+    key = owning_project_key(beads_dir)
     if key is None or stored != key:
         return None
 

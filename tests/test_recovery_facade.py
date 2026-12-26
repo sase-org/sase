@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from sase.core import recovery_facade as facade
@@ -32,6 +33,12 @@ def test_missing_bindings_do_not_grant_recovery(monkeypatch: Any) -> None:
     )
     assert created.local_winner is False
     assert created.state == facade.RECOVERY_STATE_REFUSED
+
+    rekeyed = facade.rekey_recovery_project(
+        "/beads", {"from_project_id": "alpha", "to_project_id": "beta"}
+    )
+    assert rekeyed.state == facade.RECOVERY_STATE_REFUSED
+    assert rekeyed.diagnostic == facade.RECOVERY_UNKNOWN_UNSUPPORTED_CORE
 
 
 def test_facade_maps_activation_and_claim_wires(monkeypatch: Any) -> None:
@@ -102,3 +109,32 @@ def test_facade_maps_activation_and_claim_wires(monkeypatch: Any) -> None:
     assert created.local_winner is True
     assert created.claim is not None
     assert created.claim.proc_id == "proc-a"
+
+
+def test_real_core_reports_and_moves_a_renamed_project(tmp_path: Path) -> None:
+    beads_dir = str(tmp_path)
+    facade.arm_recovery_activation(
+        beads_dir,
+        {"project_id": "alpha", "armed_at": "2026-11-28T00:00:00Z", "generation": 2},
+    )
+    own = facade.inspect_recovery_activation(beads_dir, "alpha")
+    assert own.stored_project_id is None
+
+    renamed = facade.inspect_recovery_activation(beads_dir, "beta")
+    assert renamed.recovery_enabled is False
+    assert renamed.stored_project_id == "alpha"
+    assert facade.inspect_recovery_store(beads_dir, "beta").activation == renamed
+
+    request = {"from_project_id": "alpha", "to_project_id": "beta"}
+    moved = facade.rekey_recovery_project(beads_dir, request)
+    assert (moved.state, moved.claims_moved) == (facade.RECOVERY_STATE_REKEYED, 0)
+    assert moved.activation == facade.RecoveryActivation(
+        "beta", "2026-11-28T00:00:00Z", 2
+    )
+    again = facade.rekey_recovery_project(beads_dir, request)
+    assert again.state == facade.RECOVERY_STATE_UNCHANGED
+    back = facade.rekey_recovery_project(
+        beads_dir, {"from_project_id": "other", "to_project_id": "alpha"}
+    )
+    assert back.state == facade.RECOVERY_STATE_REFUSED
+    assert back.diagnostic is not None

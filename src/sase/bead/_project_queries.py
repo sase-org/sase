@@ -171,7 +171,7 @@ class BeadProjectQueryMixin:
         if sync_messages and messages == ["OK: no issues found"]:
             messages = []
         messages.extend(sync_messages)
-        return _append_stale_prefix_diagnostic(messages, self.beads_dir)
+        return _append_identity_diagnostics(messages, self.beads_dir)
 
     def doctor_report(
         self,
@@ -197,7 +197,7 @@ class BeadProjectQueryMixin:
         if sync_messages and messages == ["OK: no issues found"]:
             messages = []
         messages.extend(sync_messages)
-        report["messages"] = _append_stale_prefix_diagnostic(messages, self.beads_dir)
+        report["messages"] = _append_identity_diagnostics(messages, self.beads_dir)
         return report
 
     def get_epic_children(self, epic_id: str) -> list[Issue]:
@@ -206,6 +206,33 @@ class BeadProjectQueryMixin:
 
         epic_id = self.resolve_id(epic_id)
         return rust_beads.get_epic_children(self.beads_dir, epic_id)
+
+
+def _append_identity_diagnostics(messages: list[str], beads_dir: Path) -> list[str]:
+    """Warn about store records that name the project by the wrong key."""
+    messages = _append_stale_prefix_diagnostic(messages, beads_dir)
+    return _append_recovery_identity_diagnostic(messages, beads_dir)
+
+
+def _append_recovery_identity_diagnostic(
+    messages: list[str], beads_dir: Path
+) -> list[str]:
+    """Warn when recovery records still name the key from before a rename."""
+    from sase.bead.recovery_rekey import stale_recovery_identity
+
+    identity = stale_recovery_identity(beads_dir)
+    if identity is None:
+        return messages
+    stored, current = identity
+    if messages == ["OK: no issues found"]:
+        messages = []
+    messages.append(
+        f"WARNING: epic recovery is off: its records name project key '{stored}', "
+        f"but this project's key is '{current}' "
+        "(if the project was renamed, repair with: "
+        "sase bead doctor --fix-recovery-identity)"
+    )
+    return messages
 
 
 def _append_stale_prefix_diagnostic(messages: list[str], beads_dir: Path) -> list[str]:

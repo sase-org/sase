@@ -28,6 +28,8 @@ RECOVERY_STATE_CREATED = "created"
 RECOVERY_STATE_EXISTING = "existing"
 RECOVERY_STATE_MALFORMED = "malformed"
 RECOVERY_STATE_REFUSED = "refused"
+RECOVERY_STATE_REKEYED = "rekeyed"
+RECOVERY_STATE_UNCHANGED = "unchanged"
 RECOVERY_UNKNOWN_UNSUPPORTED_CORE = "unsupported_core_binding"
 
 _CLAIM_KEY_BINDING = "bead_recovery_claim_key"
@@ -36,6 +38,7 @@ _ARM_ACTIVATION_BINDING = "bead_recovery_arm_activation"
 _INSPECT_CLAIM_BINDING = "bead_recovery_inspect_claim"
 _CREATE_CLAIM_BINDING = "bead_recovery_create_claim"
 _INSPECT_STORE_BINDING = "bead_recovery_inspect_store"
+_REKEY_PROJECT_BINDING = "bead_recovery_rekey_project"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,13 +68,18 @@ class RecoveryClaim:
 
 @dataclass(frozen=True, slots=True)
 class RecoveryActivationInspect:
-    """Read-only activation inspection."""
+    """Read-only activation inspection.
+
+    ``stored_project_id`` is set only when the record is valid apart from
+    naming another project, which is what a project rename leaves behind.
+    """
 
     project_id: str
     state: str
     recovery_enabled: bool
     activation: RecoveryActivation | None = None
     diagnostic: str | None = None
+    stored_project_id: str | None = None
     schema_version: int = RECOVERY_WIRE_SCHEMA_VERSION
 
 
@@ -125,6 +133,22 @@ class RecoveryStoreInspect:
     schema_version: int = RECOVERY_WIRE_SCHEMA_VERSION
 
 
+@dataclass(frozen=True, slots=True)
+class _RecoveryRekeyResult:
+    """Outcome of moving recovery records to a new project key.
+
+    ``state`` is ``rekeyed``, ``unchanged``, or ``refused``; a refusal wrote
+    nothing.
+    """
+
+    state: str
+    activation: RecoveryActivation | None = None
+    claims_moved: int = 0
+    diagnostic: str | None = None
+    lock_wait_ms: int = 0
+    schema_version: int = RECOVERY_WIRE_SCHEMA_VERSION
+
+
 def _optional_str(value: object) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
@@ -168,6 +192,22 @@ def _activation_from_wire(raw: object) -> RecoveryActivation | None:
         project_id=project_id,
         armed_at=armed_at,
         generation=generation,
+        schema_version=_optional_int(
+            raw.get("schema_version"), RECOVERY_WIRE_SCHEMA_VERSION
+        ),
+    )
+
+
+def _activation_inspect_from_wire(
+    raw: Mapping[str, Any], project_id: str
+) -> RecoveryActivationInspect:
+    return RecoveryActivationInspect(
+        project_id=_optional_str(raw.get("project_id")) or project_id,
+        state=_optional_str(raw.get("state")) or RECOVERY_STATE_MALFORMED,
+        recovery_enabled=_optional_bool(raw.get("recovery_enabled")),
+        activation=_activation_from_wire(raw.get("activation")),
+        diagnostic=_optional_str(raw.get("diagnostic")),
+        stored_project_id=_optional_str(raw.get("stored_project_id")),
         schema_version=_optional_int(
             raw.get("schema_version"), RECOVERY_WIRE_SCHEMA_VERSION
         ),
@@ -236,16 +276,7 @@ def inspect_recovery_activation(
             diagnostic=RECOVERY_UNKNOWN_UNSUPPORTED_CORE,
         )
     raw = _require_mapping(binding(beads_dir, project_id), _INSPECT_ACTIVATION_BINDING)
-    return RecoveryActivationInspect(
-        project_id=_optional_str(raw.get("project_id")) or project_id,
-        state=_optional_str(raw.get("state")) or RECOVERY_STATE_MALFORMED,
-        recovery_enabled=_optional_bool(raw.get("recovery_enabled")),
-        activation=_activation_from_wire(raw.get("activation")),
-        diagnostic=_optional_str(raw.get("diagnostic")),
-        schema_version=_optional_int(
-            raw.get("schema_version"), RECOVERY_WIRE_SCHEMA_VERSION
-        ),
-    )
+    return _activation_inspect_from_wire(raw, project_id)
 
 
 def arm_recovery_activation(
@@ -366,17 +397,7 @@ def inspect_recovery_store(beads_dir: str, project_id: str) -> RecoveryStoreInsp
             )
     activation_raw = raw.get("activation")
     if isinstance(activation_raw, Mapping):
-        activation = RecoveryActivationInspect(
-            project_id=_optional_str(activation_raw.get("project_id")) or project_id,
-            state=_optional_str(activation_raw.get("state"))
-            or RECOVERY_STATE_MALFORMED,
-            recovery_enabled=_optional_bool(activation_raw.get("recovery_enabled")),
-            activation=_activation_from_wire(activation_raw.get("activation")),
-            diagnostic=_optional_str(activation_raw.get("diagnostic")),
-            schema_version=_optional_int(
-                activation_raw.get("schema_version"), RECOVERY_WIRE_SCHEMA_VERSION
-            ),
-        )
+        activation = _activation_inspect_from_wire(activation_raw, project_id)
     else:
         activation = RecoveryActivationInspect(
             project_id=project_id,
@@ -393,6 +414,33 @@ def inspect_recovery_store(beads_dir: str, project_id: str) -> RecoveryStoreInsp
     )
 
 
+def rekey_recovery_project(
+    beads_dir: str, request: Mapping[str, Any]
+) -> _RecoveryRekeyResult:
+    """Move every recovery record from one project key to another.
+
+    *request* carries ``from_project_id`` and ``to_project_id``. A failed
+    write raises and may leave a part-way move, which a repeat call finishes.
+    """
+    binding = optional_rust_binding(_REKEY_PROJECT_BINDING)
+    if binding is None:
+        return _RecoveryRekeyResult(
+            state=RECOVERY_STATE_REFUSED,
+            diagnostic=RECOVERY_UNKNOWN_UNSUPPORTED_CORE,
+        )
+    raw = _require_mapping(binding(beads_dir, dict(request)), _REKEY_PROJECT_BINDING)
+    return _RecoveryRekeyResult(
+        state=_optional_str(raw.get("state")) or RECOVERY_STATE_REFUSED,
+        activation=_activation_from_wire(raw.get("activation")),
+        claims_moved=_optional_int(raw.get("claims_moved")),
+        diagnostic=_optional_str(raw.get("diagnostic")),
+        lock_wait_ms=_optional_int(raw.get("lock_wait_ms")),
+        schema_version=_optional_int(
+            raw.get("schema_version"), RECOVERY_WIRE_SCHEMA_VERSION
+        ),
+    )
+
+
 __all__ = [
     "RECOVERY_STATE_ABSENT",
     "RECOVERY_STATE_ARMED",
@@ -401,6 +449,8 @@ __all__ = [
     "RECOVERY_STATE_MALFORMED",
     "RECOVERY_STATE_PRESENT",
     "RECOVERY_STATE_REFUSED",
+    "RECOVERY_STATE_REKEYED",
+    "RECOVERY_STATE_UNCHANGED",
     "RECOVERY_UNKNOWN_UNSUPPORTED_CORE",
     "RECOVERY_WIRE_SCHEMA_VERSION",
     "RecoveryActivation",
@@ -416,4 +466,5 @@ __all__ = [
     "inspect_recovery_claim",
     "inspect_recovery_store",
     "recovery_claim_key",
+    "rekey_recovery_project",
 ]

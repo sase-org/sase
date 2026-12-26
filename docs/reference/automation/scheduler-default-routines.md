@@ -65,7 +65,9 @@ unsupported non-epic plan tiers, owned plans, and unknown evidence remain report
 Each pass submits at most one durable launch proc across all projects and resumes fairly
 from persisted project and candidate cursors after a restart. A close-token guard on the
 normal bead-work path keeps recovery from launching reopened phases. `sase bead zombies`
-names plan tiers that automatic recovery does not support.
+lists unsupported plan tiers. After a rename, run
+[`sase bead doctor --fix-recovery-identity`](../work-units/bead-cli-query.md#sase-bead-doctor)
+to restore recovery.
 
 A recovery that ended without landing its epic posts one
 [`epic_liveness` notice](notification-types.md).

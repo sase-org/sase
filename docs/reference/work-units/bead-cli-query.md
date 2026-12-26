@@ -29,6 +29,8 @@ Run health checks on the beads database. Checks for:
 - Issue prefix leaked as the project's ProjectSpec directory key instead of its
   `PROJECT_NAME` (reported; automatically repaired before the next top-level bead is
   minted, or repair on demand with `sase bead doctor --fix-issue-prefix`)
+- Epic recovery records that still name the project's old key after a rename (reported
+  only; recovery stays off until you run `sase bead doctor --fix-recovery-identity`)
 - Artifact references with unknown namespaces, missing targets, or ambiguous targets
 - `claimed` beads whose assignee resolves to no agent artifact (reported only; run
   `sase bead open <id>` to clear them)
@@ -58,6 +60,15 @@ demand when it was leaked as the project's ProjectSpec directory key (e.g.
 also runs automatically before the next top-level bead is minted. A deliberately
 customized prefix is never flagged. The repair is forward-only: existing bead IDs keep
 the old prefix, and only new top-level beads use the corrected one.
+
+`--fix-recovery-identity` moves a renamed project's epic recovery records to its current
+key. The preview shows both keys, the cutoff and the number of claims. After
+confirmation, the repair publishes the move as one commit in the project's beads
+repository and keeps the cutoff and every claim, so no epic is recovered twice. It
+refuses while the old key still belongs to an enabled project, when the store is not the
+project's configured beads repository, or when the records changed after the preview.
+Continue only if the project really was renamed: a different key can also mean that this
+is another project's store.
 
 `--fix-plan-archive` previews recoverable plan-sidecar gaps and separates them from
 entries that cannot be repaired safely on this machine. A candidate is recoverable only

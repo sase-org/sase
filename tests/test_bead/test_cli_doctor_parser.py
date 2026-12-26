@@ -72,6 +72,23 @@ def test_doctor_parser_accepts_fix_plan_archive_alias_and_documents_help(
     assert "--fix-plan-archive" in capsys.readouterr().out
 
 
+def test_doctor_parser_accepts_fix_recovery_identity_alias_and_documents_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = create_parser()
+    assert parser.parse_args(["bead", "doctor"]).fix_recovery_identity is False
+    for flag in ("-R", "--fix-recovery-identity"):
+        args = parser.parse_args(["bead", "doctor", flag])
+        assert args.fix_recovery_identity is True
+
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(["bead", "doctor", "-h"])
+    assert excinfo.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--fix-recovery-identity" in help_text
+    assert "after a rename" in help_text
+
+
 def test_doctor_parser_accepts_verify_cache_alias_and_documents_help(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

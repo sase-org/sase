@@ -1,4 +1,4 @@
-{"count": 3853, "rev": "e69f4c460905", "schema": "sase.footprint.catalog/1"}
+{"count": 3854, "rev": "3e2bcf5bad4a", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -604,6 +604,7 @@
 {"area": "cli.bead", "id": "cli:bead.doctor#fix_issue_prefix", "kind": "option", "label": "Option --fix_issue_prefix of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.doctor#fix_plan_archive", "kind": "option", "label": "Option --fix_plan_archive of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.doctor#fix_projection", "kind": "option", "label": "Option --fix_projection of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.doctor#fix_recovery_identity", "kind": "option", "label": "Option --fix_recovery_identity of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.doctor#verify_cache", "kind": "option", "label": "Option --verify_cache of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.doctor#yes", "kind": "option", "label": "Option --yes of cli:bead.doctor", "ns": "cli", "parent": "cli:bead.doctor", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.epic-symbols", "kind": "command", "label": "List Justfile --epic-symbol whitelist entries", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}

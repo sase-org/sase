@@ -20,6 +20,7 @@ from sase.bead.cli_admin_repairs import (
     repair_issue_prefix,
     repair_plan_archive,
     repair_projection,
+    repair_recovery_identity,
 )
 from sase.bead.cli_common import (
     auto_commit_bead_store,
@@ -45,6 +46,7 @@ def handle_bead_doctor(args: argparse.Namespace) -> None:
     fix_issue_prefix = bool(getattr(args, "fix_issue_prefix", False))
     fix_plan_archive = bool(getattr(args, "fix_plan_archive", False))
     fix_projection = bool(getattr(args, "fix_projection", False))
+    fix_recovery_identity = bool(getattr(args, "fix_recovery_identity", False))
     fix_attachments = bool(getattr(args, "fix_attachments", False))
     verify_cache = bool(getattr(args, "verify_cache", False))
     assume_yes = bool(getattr(args, "yes", False))
@@ -127,6 +129,9 @@ def handle_bead_doctor(args: argparse.Namespace) -> None:
 
     if fix_issue_prefix:
         repair_issue_prefix(assume_yes)
+
+    if fix_recovery_identity:
+        repair_recovery_identity(assume_yes)
 
     if fix_attachments:
         repair_attachments(attachment_report, assume_yes)

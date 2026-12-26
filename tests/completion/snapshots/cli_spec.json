@@ -12232,7 +12232,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "db8781161f74e12c",
+            "description_digest": "bbed8ce3f6c7e2db",
             "hidden": false,
             "mutex_groups": [],
             "name": "doctor",
@@ -12313,6 +12313,22 @@
                 "strings": [
                   "-P",
                   "--fix-projection"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "fix_recovery_identity",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-R",
+                  "--fix-recovery-identity"
                 ],
                 "takes_value": false,
                 "value_hint": null

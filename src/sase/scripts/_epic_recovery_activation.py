@@ -93,6 +93,14 @@ def project_activation(
         return None, True, None
 
     activation = activation_state.activation
+    if activation_state.stored_project_id:
+        return (
+            None,
+            False,
+            "recovery is disabled: its records still name the old project key "
+            f"{activation_state.stored_project_id}; if this project was renamed, "
+            "run 'sase bead doctor --fix-recovery-identity' in it",
+        )
     if not activation_state.recovery_enabled or activation is None:
         detail = activation_state.diagnostic or activation_state.state
         return None, False, f"recovery is disabled: {detail}"

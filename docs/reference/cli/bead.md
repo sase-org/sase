@@ -699,21 +699,22 @@ Arguments:
 ## `sase bead doctor`
 
 ```text
-usage: sase bead doctor [-h] [-F] [-I] [-A] [-P] [-T] [-C] [-y]
+usage: sase bead doctor [-h] [-F] [-I] [-A] [-P] [-R] [-T] [-C] [-y]
 ```
 
 Options:
 
-| Option                     | Description                                                                                                            | Default |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-T`, `--fix-attachments`  | Preview and, after confirmation, repair attachment orphans, re-drain the upload outbox, and quarantine corrupt objects | `false` |
-| `-F`, `--fix-design-refs`  | Preview and, after confirmation, repair recoverable bead design references                                             | `false` |
-| `-I`, `--fix-issue-prefix` | Preview and, after confirmation, reset the store's issue prefix to the project name                                    | `false` |
-| `-A`, `--fix-plan-archive` | Preview and, after confirmation, archive recoverable missing plans                                                     | `false` |
-| `-P`, `--fix-projection`   | Preview and, after confirmation, rewrite issues.jsonl from canonical events                                            | `false` |
-| `-h`, `--help`             | show this help message and exit                                                                                        | —       |
-| `-C`, `--verify-cache`     | Compare the bead read-model cache against a forced full replay and report drift                                        | `false` |
-| `-y`, `--yes`              | Apply requested repairs without an interactive confirmation                                                            | `false` |
+| Option                          | Description                                                                                                            | Default |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-T`, `--fix-attachments`       | Preview and, after confirmation, repair attachment orphans, re-drain the upload outbox, and quarantine corrupt objects | `false` |
+| `-F`, `--fix-design-refs`       | Preview and, after confirmation, repair recoverable bead design references                                             | `false` |
+| `-I`, `--fix-issue-prefix`      | Preview and, after confirmation, reset the store's issue prefix to the project name                                    | `false` |
+| `-A`, `--fix-plan-archive`      | Preview and, after confirmation, archive recoverable missing plans                                                     | `false` |
+| `-P`, `--fix-projection`        | Preview and, after confirmation, rewrite issues.jsonl from canonical events                                            | `false` |
+| `-R`, `--fix-recovery-identity` | Preview and, after confirmation, move epic recovery records to this project's key after a rename                       | `false` |
+| `-h`, `--help`                  | show this help message and exit                                                                                        | —       |
+| `-C`, `--verify-cache`          | Compare the bead read-model cache against a forced full replay and report drift                                        | `false` |
+| `-y`, `--yes`                   | Apply requested repairs without an interactive confirmation                                                            | `false` |
 
 ## `sase bead epic-symbols`
 

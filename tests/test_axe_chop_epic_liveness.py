@@ -17,7 +17,11 @@ from sase.bead.recovery_submit import (
 )
 from sase.bead.zombie import ZombieReport
 from sase.chops.sdk import ChopResultBuilder
-from sase.core.recovery_facade import RecoveryActivation, RecoveryStoreInspect
+from sase.core.recovery_facade import (
+    RecoveryActivation,
+    RecoveryStoreInspect,
+    arm_recovery_activation,
+)
 from sase.scripts import _epic_recovery_activation as activation_helper
 from sase.scripts import sase_chop_epic_liveness as job
 from tests._epic_liveness_helpers import (
@@ -220,6 +224,43 @@ def test_activation_is_not_rearmed_when_claims_exist_without_a_cutoff(
 
     assert result.counters["failed"] == 1
     assert not armed
+
+
+def test_renamed_project_names_the_repair_and_others_still_run(
+    tmp_path: Path, monkeypatch
+) -> None:
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC).timestamp()
+    snapshots = [make_snapshot(key, tmp_path / key) for key in ("new", "other")]
+    for key, stored in (("new", "old"), ("other", "other")):
+        (tmp_path / key).mkdir()
+        arm_recovery_activation(
+            str(tmp_path / key),
+            {"project_id": stored, "armed_at": "2026-11-28T00:00:00Z"},
+        )
+    monkeypatch.setattr(job, "enabled_project_store_snapshots", lambda: snapshots)
+    monkeypatch.setattr(
+        activation_helper,
+        "_arm_project",
+        lambda *_a, **_k: pytest.fail("a renamed project must not be armed again"),
+    )
+    reported: list[str] = []
+
+    def load(project: str) -> ZombieReport:
+        reported.append(project)
+        return make_report(project, generated_at=now)
+
+    monkeypatch.setattr(job, "load_zombie_report", load)
+    monkeypatch.setattr(job.time, "time", lambda: now)
+    runtime = make_runtime(tmp_path / "state")
+    runtime.log.lines = []
+
+    result = job._run(runtime)
+
+    assert result.counters["failed"] == 1
+    assert reported == ["other"]
+    message = next(line for line in runtime.log.lines if " new: " in line)
+    assert "old project key old;" in message
+    assert "sase bead doctor --fix-recovery-identity" in message
 
 
 def test_project_and_candidate_cursors_survive_budget_cutoff_and_restart(
