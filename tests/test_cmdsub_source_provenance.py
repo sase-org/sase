@@ -43,6 +43,16 @@ def _catalog(*macros: Macro) -> dict[str, Macro]:
     return {macro.name: macro for macro in macros}
 
 
+@pytest.fixture(autouse=True)
+def _fresh_command_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start cold: the cache is process-wide and keyed by command text alone.
+
+    Another test in the same worker that ran the same ``touch`` command would
+    otherwise satisfy it from the cache, and no marker file would appear here.
+    """
+    monkeypatch.setattr(file_references, "_cmd_cache", {})
+
+
 @pytest.fixture
 def counting_executor(
     monkeypatch: pytest.MonkeyPatch,

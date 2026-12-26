@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sase import file_references
 from sase.feature_flags import override_flags
 from sase.macro._disabled_regions import (
     _escape_disabled_region_markers,
@@ -15,6 +16,16 @@ from sase.macro._disabled_regions import (
     unprotect_disabled_regions,
     wrap_disabled_region,
 )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_command_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start cold: the cache is process-wide and keyed by command text alone.
+
+    Another test in the same worker that ran the same ``touch`` command would
+    otherwise satisfy it from the cache, and no marker file would appear here.
+    """
+    monkeypatch.setattr(file_references, "_cmd_cache", {})
 
 
 class TestLegacyDisabledRegions:
