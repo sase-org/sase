@@ -331,9 +331,7 @@ def _clear_tui_session_memos_if_loaded() -> None:
     - stranded-toast baselines: a later test's first report would toast as
       a transition instead of setting its quiet baseline;
     - the gate-notification index: an identity memo that pins an earlier
-      test's notification snapshot;
-    - pending footprint hits: unflushed counts that a later test's flusher
-      would write under its own home.
+      test's notification snapshot.
     """
     import sys
 
@@ -355,13 +353,23 @@ def _clear_tui_session_memos_if_loaded() -> None:
             if hasattr(enter_index, name):
                 setattr(enter_index, name, None)
 
-    footprint = sys.modules.get("sase.footprint._tui")
-    if footprint is not None:
-        counts = getattr(footprint, "_COUNTS", None)
-        counts_lock = getattr(footprint, "_LOCK", None)
-        if isinstance(counts, dict) and counts_lock is not None:
-            with counts_lock:
-                counts.clear()
+
+def _stop_footprint_flusher_if_loaded() -> None:
+    """Stop the process-wide Footprint flush thread and drop its pending hits.
+
+    The first counted TUI action starts a daemon that wakes every minute for
+    the life of the worker. Left running, it reads the generation file during
+    a later test, which fails tests that forbid file I/O on any thread, and it
+    writes an earlier test's hits under the later test's home.
+    """
+    import sys
+
+    module = sys.modules.get("sase.footprint._tui")
+    if module is None:
+        return
+    reset = getattr(module, "_reset_for_tests", None)
+    if callable(reset):
+        reset()
 
 
 def _clear_artifacts_tab_cache_if_loaded() -> None:
@@ -492,6 +500,7 @@ def _reset_derived_config_caches() -> None:
     _clear_lazy_syntax_caches_if_loaded()
     _clear_project_display_caches_if_loaded()
     _clear_tui_session_memos_if_loaded()
+    _stop_footprint_flusher_if_loaded()
     _clear_artifacts_tab_cache_if_loaded()
     _drain_config_producers_then_refresh()
     config_core.clear_config_cache()

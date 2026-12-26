@@ -101,6 +101,26 @@ def test_reset_derived_caches_drops_cross_test_session_memos(
     assert counts == {}
 
 
+def test_reset_derived_caches_stops_footprint_flusher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flush thread left running would read files during a later test."""
+    from sase.footprint import _tui as footprint_tui
+
+    monkeypatch.setenv("SASE_FOOTPRINT", "test")
+    footprint_tui._reset_for_tests()
+    footprint_tui.bump("tui:app.app.quit", "key")
+    flusher = footprint_tui._THREAD
+    assert flusher is not None
+    assert flusher.is_alive()
+
+    _reset_derived_config_caches()
+
+    assert not flusher.is_alive()
+    assert footprint_tui._THREAD is None
+    assert footprint_tui._COUNTS == {}
+
+
 def test_reset_derived_caches_retires_artifacts_tab_descriptors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
