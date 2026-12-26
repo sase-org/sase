@@ -24,6 +24,7 @@ from sase.axe._run_agent_runner_shutdown_types import (
 )
 from sase.axe.run_agent_gate_handoff import gate_handoff_claim_moved
 from sase.axe.run_agent_monitor_handoff import monitor_handoff_claim_transferred
+from sase.axe.runner_cut_off import leave_cut_off_run, was_cut_off
 from sase.axe.runner_reporting import deferred_commit_details
 
 
@@ -272,7 +273,13 @@ def finalize_runner_shutdown(
     state: RunnerShutdownState,
     deps: RunnerShutdownDeps,
 ) -> None:
-    """Run final cleanup, completion marker, error report, and notification."""
+    """Run final cleanup, completion marker, error report, and notification.
+
+    A run that was cut off gets none of these.
+    """
+    if deps.was_killed() and was_cut_off(context, state):
+        leave_cut_off_run(context, state, evidence=state.kill_evidence)
+        return
     if state.running_marker_path and os.path.exists(state.running_marker_path):
         try:
             os.unlink(state.running_marker_path)

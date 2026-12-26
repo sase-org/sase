@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe.run_agent_runner_lifecycle import finalize_runner_shutdown
 from sase.bead.claims import (
     BEAD_CLAIM_MARKER,
@@ -18,6 +19,11 @@ from tests._run_agent_runner_lifecycle_helpers import (
     make_deps,
     make_state,
 )
+
+
+@pytest.fixture(autouse=True)
+def _somebody_asked_for_the_stop(tmp_path: Path) -> None:
+    write_user_kill_intent(tmp_path, pid=1, source="test")
 
 
 def _write_marker(artifacts_dir: Path) -> None:

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe.run_agent_wait import wait_for_dependencies
 
 from tests._agent_names_fixtures import make_agent
@@ -212,6 +213,7 @@ def test_named_wait_fallback_keeps_waiting_while_dependency_is_unresolved(
         nonlocal sleep_count
         sleep_count += 1
 
+    write_user_kill_intent(waiter_dir, pid=123, source="test")
     with (
         patch("sase.axe.run_agent_wait.was_killed", side_effect=was_killed),
         patch("sase.axe.run_agent_wait._WAIT_DEPENDENCY_FALLBACK_INTERVAL", 0),

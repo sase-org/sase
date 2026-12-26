@@ -55,6 +55,7 @@ from sase.axe.runner_idle_memory import (
 )
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.runner_signals import was_killed
+from sase.agent.cut_off import stop_was_requested
 from sase.config.core import (
     get_max_running_agents,
     get_runner_slot_deference_max_seconds,
@@ -540,7 +541,9 @@ def wait_for_runner_slot(
             token=runner_slot_state_token,
         )
 
-    with runner_slot_admission_lock():
-        remove_waiting_marker(artifacts_dir)
+    # A run that was cut off keeps its place in the queue on record.
+    if stop_was_requested(artifacts_dir):
+        with runner_slot_admission_lock():
+            remove_waiting_marker(artifacts_dir)
     print("Agent killed while waiting for a runner slot", file=sys.stderr)
     sys.exit(128 + 15)

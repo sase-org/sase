@@ -252,11 +252,15 @@ def test_termination_intent_is_written_before_signaling_and_first_wins(
     assert seen == [("idle-timeout", signal.SIGTERM)]
 
     # A later stop must not rewrite the first recorded intent.
-    termination.request(signal.SIGTERM, None)
+    termination.note_signal(signal.SIGTERM, None)
+    termination.pass_on_signal()
     assert read_termination_intent("p1") == "idle-timeout"
 
+    monkeypatch.setattr(supervisor, "_stop_was_requested", lambda _proc_id: True)
     stopped = supervisor._Termination("p2")
-    stopped.request(signal.SIGTERM, None)
+    stopped.attach(SimpleNamespace(pid=4243, poll=lambda: None))  # type: ignore[arg-type]
+    stopped.note_signal(signal.SIGTERM, None)
+    stopped.pass_on_signal()
     stopped.trigger_timeout("total")
     assert read_termination_intent("p2") == "stop"
     assert read_termination_intent("never-written") is None

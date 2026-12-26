@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent.cut_off import cut_off_notes
 from sase.axe import (
     run_agent_lean_wait,
     run_agent_runner,
@@ -434,12 +435,16 @@ def test_consume_lean_wait_result_pops_and_checks_one_shot(
     assert SASE_RUNNER_LEAN_WAIT_RESULT_ENV not in os.environ
 
 
-def test_killed_return_restores_durable_state_and_cleans_markers(
+@pytest.mark.parametrize("asked_for", [True, False], ids=["kill", "cut-off"])
+def test_killed_return_restores_state_and_cleans_up_only_if_someone_asked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    asked_for: bool,
 ) -> None:
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
+    if asked_for:
+        write_user_kill_intent(artifacts, pid=os.getpid(), source="test")
     (artifacts / "agent_meta.json").write_text(
         json.dumps(
             {
@@ -509,18 +514,18 @@ def test_killed_return_restores_durable_state_and_cleans_markers(
     assert state.held_bead_claim is not None
     assert state.held_bead_claim.bead_id == "tailnet-1e.8.1.3"
     assert state.prompt == state.submitted_prompt == "submitted"
-    assert not (artifacts / "waiting.json").exists()
-    assert not (artifacts / "ready.json").exists()
     mark_killed.assert_called_once_with(at=120.0)
-    release_claim.assert_called_once()
-    assert released["indexed"] == str(artifacts)
+    assert (artifacts / "waiting.json").exists() != asked_for
+    assert (artifacts / "ready.json").exists() != asked_for
+    assert release_claim.called == asked_for
+    assert released == ({"indexed": str(artifacts)} if asked_for else {})
 
 
-@pytest.mark.parametrize("hijack", [False, True], ids=["kill", "hijack"])
+@pytest.mark.parametrize("stop", ["kill", "hijack", "cut-off"])
 def test_main_finishes_killed_lean_return_without_bootstrap_or_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    hijack: bool,
+    stop: str,
 ) -> None:
     from sase.agent import scope_sweep
 
@@ -560,6 +565,9 @@ def test_main_finishes_killed_lean_return_without_bootstrap_or_launch(
     )
     (artifacts / "waiting.json").write_text("{}", encoding="utf-8")
     (artifacts / "ready.json").write_text("{}", encoding="utf-8")
+    hijack = stop == "hijack"
+    if stop == "kill":
+        write_user_kill_intent(artifacts, pid=os.getpid(), source="test")
     if hijack:
         assert (
             write_user_kill_intent(
@@ -603,7 +611,11 @@ def test_main_finishes_killed_lean_return_without_bootstrap_or_launch(
         patch.object(run_agent_runner, "_build_run_state", return_value=state),
         patch.object(run_agent_runner, "_run_agent") as run_agent,
         patch.object(run_agent_runner, "launch_agent_run") as launch,
-        patch.object(run_agent_runner, "record_kill_provenance") as record_kill_mock,
+        patch.object(
+            run_agent_runner,
+            "record_kill_provenance",
+            return_value=SimpleNamespace(evidence={"oom_kill_delta": 1}),
+        ) as record_kill_mock,
         patch.object(
             run_agent_runner,
             "finalize_runner_shutdown",
@@ -643,6 +655,17 @@ def test_main_finishes_killed_lean_return_without_bootstrap_or_launch(
     assert shutdown_states[0].exec_outcome == ("hijacked" if hijack else "killed")
     assert shutdown_states[0].suppress_completion_notification is True
     record_kill_mock.assert_called_once_with(str(artifacts), None, kill_time=123.5)
+    if stop == "cut-off":
+        for name in ("waiting.json", "ready.json", "bead_claim.json"):
+            assert (artifacts / name).is_file(), name
+        assert not (artifacts / "done.json").exists()
+        assert json.loads((artifacts / "agent_meta.json").read_text()) == meta
+        assert released_workspaces == held_workspaces == []
+        [note] = cut_off_notes()
+        assert (note.turn_dir, note.pid) == (str(artifacts), os.getpid())
+        assert note.signalled_at == 123.5
+        assert note.evidence == {"oom_kill_delta": 1}
+        return
     assert not (artifacts / "waiting.json").exists()
     assert not (artifacts / "ready.json").exists()
     if hijack:

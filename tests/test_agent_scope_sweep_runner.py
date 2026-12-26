@@ -199,7 +199,9 @@ def test_main_sweeps_on_user_kill(
     state = _harness_state(tmp_path)
     _patch_main_harness(monkeypatch, state, order)
     monkeypatch.setattr(runner, "is_user_kill_exit", lambda e: True)
-    monkeypatch.setattr(runner, "record_kill_provenance", lambda *a, **k: None)
+    monkeypatch.setattr(
+        runner, "record_kill_provenance", lambda *a, **k: SimpleNamespace(evidence=None)
+    )
     monkeypatch.setattr(runner, "killed_at", lambda: 0.0)
 
     def _exit(s: SimpleNamespace) -> None:

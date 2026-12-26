@@ -232,10 +232,14 @@ def _stale_claim_is_releasable(project_file: str, claim: WorkspaceClaim) -> bool
 
     A pending gate turn keeps its killed creator's PID in the RUNNING row
     on purpose, so for that one workflow a dead PID proves nothing and the
-    gate turn's own markers decide.
+    gate turn's own markers decide. An agent that was cut off belongs to the
+    stale-running sweep, which writes its result or keeps it for the recovery
+    after a restart.
     """
     if claim.workflow != GATE_WORKSPACE_CLAIM_WORKFLOW:
-        return True
+        from sase.agent.cut_off import dead_claim_action, dead_claim_run
+
+        return dead_claim_action(dead_claim_run(project_file, claim)) == "release"
     return gate_claim_is_releasable(project_file, claim)
 
 

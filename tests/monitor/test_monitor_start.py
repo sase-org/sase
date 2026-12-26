@@ -40,6 +40,7 @@ from ._fixtures import (
     make_starter_agent,
     patch_project_records,
     register_workspace_checkout,
+    stop_and_wait,
     wait_for_done,
     write_project_file,
 )
@@ -219,12 +220,7 @@ def test_start_monitor_persists_next_action_intent_after_ack(
         assert meta["continuation_parent_node_ids"] == ["agent-delta:starter:abc123"]
         assert meta["continuation_intent_ref"] == intent_ref
     finally:
-        if record.pid is not None:
-            try:
-                os.kill(record.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        wait_for_done(record.artifacts_dir)
+        stop_and_wait(record)
 
 
 def test_start_monitor_without_metadata_workspace_num_claims_the_cwd_checkout(
@@ -275,12 +271,7 @@ def test_start_monitor_without_metadata_workspace_num_claims_the_cwd_checkout(
         assert meta["workspace_num"] == 10
         assert meta["workspace_dir"] == workspace_dir
     finally:
-        if record.pid is not None:
-            try:
-                os.kill(record.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        wait_for_done(record.artifacts_dir)
+        stop_and_wait(record)
 
 
 def test_start_monitor_adopts_dead_lane_claim_when_parent_pid_is_stale(
@@ -330,12 +321,7 @@ def test_start_monitor_adopts_dead_lane_claim_when_parent_pid_is_stale(
         assert claims[0].workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW
         assert claims[0].cl_name == "acme"
     finally:
-        if record.pid is not None:
-            try:
-                os.kill(record.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        wait_for_done(record.artifacts_dir)
+        stop_and_wait(record)
 
 
 def test_monitor_claim_survives_stale_cleanup_allocation_and_followup_transfer(
@@ -478,12 +464,7 @@ def test_monitor_claim_survives_stale_cleanup_allocation_and_followup_transfer(
         assert claims_by_num[10].pid == followup_pid
         assert claims_by_num[11].workflow.startswith("ace(run)-")
     finally:
-        if record.pid is not None:
-            try:
-                os.kill(record.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        wait_for_done(record.artifacts_dir)
+        stop_and_wait(record)
 
 
 def test_start_monitor_refuses_a_numbered_cwd_claimed_by_another_live_agent(

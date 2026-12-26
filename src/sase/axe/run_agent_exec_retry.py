@@ -19,6 +19,7 @@ from sase.axe.runner_kill_provenance import (
     killed_loop_outcome,
     record_kill_provenance,
 )
+from sase.axe.runner_cut_off import leave_if_cut_off
 from sase.axe.runner_signals import killed_at, was_killed
 from sase.axe.runner_workspace import (
     prepare_workspace,
@@ -474,6 +475,7 @@ def handle_workflow_error(
             time.sleep(1)
         if was_killed():
             turn_dir = state.current_artifacts_dir or ctx.artifacts_dir
+            leave_if_cut_off(turn_dir, ctx.artifacts_dir)
             record_kill_provenance(turn_dir, state, kill_time=killed_at())
             state.loop_outcome = killed_loop_outcome(turn_dir, state)
             return "break"

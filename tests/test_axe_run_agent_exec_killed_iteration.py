@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from sase.agent.staged_handoff import (
     STAGED_HANDOFF_RESPONSE_FILENAME,
     build_plan_staged_record,
@@ -15,6 +17,7 @@ from sase.agent.staged_handoff import (
 )
 from sase.agent.user_kill import USER_KILL_INTENT_MARKER
 from sase.axe.run_agent_exec import LoopState, _handle_killed_iteration
+from sase.axe.runner_cut_off import RunCutOff
 
 from tests._axe_run_agent_exec_helpers import make_exec_ctx
 
@@ -71,10 +74,13 @@ def test_pending_plan_marker_is_not_adopted_on_external_kill(tmp_path: Path) -> 
     )
     _write_pending_call(artifacts)
 
-    with patch("sase.axe.run_agent_exec.killed_at", return_value=100.0):
-        outcome = _handle_killed_iteration(ctx, state)
+    with (
+        patch("sase.axe.run_agent_exec.killed_at", return_value=100.0),
+        pytest.raises(RunCutOff) as cut_off,
+    ):
+        _handle_killed_iteration(ctx, state)
 
-    assert outcome == "killed"
+    assert cut_off.value.turn_dir == str(artifacts)
     assert (artifacts / ".sase_plan_pending").exists()
     result = _tool_call_records(artifacts)[-1]
     assert result["event"] == "ToolResult"
@@ -97,10 +103,13 @@ def test_pending_monitor_marker_is_not_adopted_on_external_kill(tmp_path: Path) 
         },
     )
 
-    with patch("sase.axe.run_agent_exec.killed_at", return_value=100.0):
-        outcome = _handle_killed_iteration(ctx, state)
+    with (
+        patch("sase.axe.run_agent_exec.killed_at", return_value=100.0),
+        pytest.raises(RunCutOff) as cut_off,
+    ):
+        _handle_killed_iteration(ctx, state)
 
-    assert outcome == "killed"
+    assert cut_off.value.turn_dir == str(artifacts)
     assert (artifacts / ".sase_monitor_pending").exists()
 
 
@@ -122,10 +131,13 @@ def test_pending_pipe_marker_is_not_adopted_on_external_kill(tmp_path: Path) -> 
         },
     )
 
-    with patch("sase.axe.run_agent_exec.killed_at", return_value=100.0):
-        outcome = _handle_killed_iteration(ctx, state)
+    with (
+        patch("sase.axe.run_agent_exec.killed_at", return_value=100.0),
+        pytest.raises(RunCutOff) as cut_off,
+    ):
+        _handle_killed_iteration(ctx, state)
 
-    assert outcome == "killed"
+    assert cut_off.value.turn_dir == str(artifacts)
     assert (artifacts / ".sase_pipe_pending").exists()
 
 
@@ -296,8 +308,11 @@ def test_external_kill_leaves_staged_record(
     )
     write_staged_handoff(staged_record, artifacts_dir=str(artifacts))
 
-    with patch("sase.axe.run_agent_exec.killed_at", return_value=100.0):
-        outcome = _handle_killed_iteration(ctx, state)
+    with (
+        patch("sase.axe.run_agent_exec.killed_at", return_value=100.0),
+        pytest.raises(RunCutOff) as cut_off,
+    ):
+        _handle_killed_iteration(ctx, state)
 
-    assert outcome == "killed"
+    assert cut_off.value.turn_dir == str(artifacts)
     assert read_staged_handoff(str(artifacts)) is not None

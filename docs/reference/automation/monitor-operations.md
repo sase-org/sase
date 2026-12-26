@@ -213,6 +213,10 @@ the saved evidence.
   no supervisor PID, recovery allows 60 seconds from startup for the PID to appear.
   After that, the monitor becomes `lost` without signalling a process or releasing its
   claim. A reboot ends this startup grace period.
+- **Unasked stop signal.** A shutdown or a manual `kill` of the supervisor is not a
+  `sase monitor stop`. The supervisor stops the command and exits, but does not record
+  the monitor as `stopped`. If the machine stays up, the monitor becomes `lost` after 30
+  seconds. A result that was saved before the signal stands.
 
 ### After a reboot
 

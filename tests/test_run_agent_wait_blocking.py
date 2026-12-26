@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe.run_agent_wait import wait_for_dependencies
 
 from tests._agent_names_fixtures import make_agent
@@ -230,6 +231,7 @@ def test_failed_identity_dependency_waits_until_waiter_is_killed(
         nonlocal killed
         assert (waiter_dir / "waiting.json").exists()
         assert not (waiter_dir / "ready.json").exists()
+        write_user_kill_intent(waiter_dir, pid=123, source="test")
         killed = True
 
     with (

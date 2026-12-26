@@ -1,4 +1,11 @@
-"""Hardened detached supervisor for one named-proc row."""
+"""Hardened detached supervisor for one named-proc row.
+
+A stop signal alone does not say that somebody wanted the command to stop: a
+machine that shuts down sends the same one. The supervisor therefore looks for
+the stop request that every deliberate stop saves first. Without one the command
+was cut off. It is stopped too, but its row stays active, so that
+reconciliation can tell a lost command from a stopped one.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +13,7 @@ import argparse
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -30,6 +38,7 @@ from .models import (
     ProcSupervisorClaim,
 )
 from .runtime import (
+    CUT_OFF_INTENT,
     launch_barrier_timeout_seconds,
     proc_go_path,
     proc_request_sidecar_path,
@@ -44,26 +53,61 @@ from .supervisor_storage import settle_with_storage_retry
 
 _POLL_SECONDS = 0.05
 _KILL_GRACE_SECONDS = 5.0
+_STOPPED_MESSAGE = "proc killed"
+_CUT_OFF_MESSAGE = (
+    "the supervisor was told to exit, but nobody asked for a stop; "
+    "the command was cut off and its result is unknown"
+)
 _TimeoutKind = Literal["total", "idle"]
 
 
 class _Termination:
-    """Forward stop/timeout signals to the command's process group."""
+    """Pass stop signals and timeouts on to the command's process group."""
 
     def __init__(self, proc_id: str) -> None:
         self.proc_id = proc_id
-        self.requested = False
-        self.requested_signum: int | None = None
+        self.signalled = False
         self.child: subprocess.Popen[bytes] | None = None
         self.kill_deadline: float | None = None
+        self._cut_off: bool | None = None
+        self._passed_on = False
 
-    def request(self, _signum: int, _frame: object) -> None:
-        self.requested = True
-        if self.requested_signum is None:
-            self.requested_signum = _signum
+    def note_signal(self, _signum: int, _frame: object) -> None:
+        """Remember a stop signal.
+
+        :meth:`pass_on_signal` acts on it. It has to read the proc store, which
+        a signal handler must not do.
+        """
+        self.signalled = True
+
+    @property
+    def cut_off(self) -> bool:
+        """Whether a stop signal came although nobody had asked for a stop."""
+        if not self.signalled:
+            return False
+        if self._cut_off is None:
+            self._cut_off = not _stop_was_requested(self.proc_id)
+        return self._cut_off
+
+    @property
+    def message(self) -> str:
+        """What to say about a command that a signal ended."""
+        return _CUT_OFF_MESSAGE if self.cut_off else _STOPPED_MESSAGE
+
+    def pass_on_signal(self) -> None:
+        """Signal the command once after the supervisor was signalled."""
+        if not self.signalled or self.child is None or self._passed_on:
+            return
+        self._passed_on = True
         # The worker only observes a SIGTERM, so the reason is recorded first.
-        write_termination_intent(self.proc_id, "stop")
+        self.record_reason()
         self._signal_child()
+
+    def record_reason(self) -> None:
+        """Record why the signal came. A reason that is already there stays."""
+        write_termination_intent(
+            self.proc_id, CUT_OFF_INTENT if self.cut_off else "stop"
+        )
 
     def trigger_timeout(self, kind: _TimeoutKind) -> None:
         write_termination_intent(self.proc_id, f"{kind}-timeout")
@@ -71,8 +115,6 @@ class _Termination:
 
     def attach(self, child: subprocess.Popen[bytes]) -> None:
         self.child = child
-        if self.requested:
-            self._signal_child()
 
     def maybe_escalate(self) -> None:
         if (
@@ -120,17 +162,20 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
     """Own one named-proc from claim through terminal settlement."""
     termination = _Termination(proc_id)
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    signal.signal(signal.SIGTERM, termination.request)
-    signal.signal(signal.SIGINT, termination.request)
+    signal.signal(signal.SIGTERM, termination.note_signal)
+    signal.signal(signal.SIGINT, termination.note_signal)
     if startup_signal is not None:
-        termination.request(startup_signal, None)
+        termination.note_signal(startup_signal, None)
 
     proc = get_proc(proc_id)
     if proc is None:
         return 2
     if proc.status in TERMINAL_PROC_STATUSES:
         return 0
-    if startup_signal is not None:
+    if startup_signal is not None and proc.status != "settling":
+        termination.record_reason()
+        if termination.cut_off:
+            return _leave_row_active(proc_id)
         finished = settle_with_storage_retry(
             proc.proc_id,
             supervisor_id=proc.supervisor_id or supervisor_identity_token(os.getpid()),
@@ -176,8 +221,8 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
         prepare_error = _prepare_prompt_proc(proc, termination)
         if prepare_error is not None:
             message = prepare_error
-            status = "killed" if termination.requested else "error"
-            termination_reason = "stop" if termination.requested else "launch-failure"
+            status = "killed" if termination.signalled else "error"
+            termination_reason = "stop" if termination.signalled else "launch-failure"
             proc = get_proc(proc.proc_id) or proc
         activity = _OutputActivity()
         output_pipe = BoundedLogPipe(
@@ -193,12 +238,12 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
             _append_supervisor_line(output_pipe, message)
         elif barrier_error is not None:
             message = barrier_error
-            status = "killed" if termination.requested else "error"
-            termination_reason = "stop" if termination.requested else "launch-failure"
+            status = "killed" if termination.signalled else "error"
+            termination_reason = "stop" if termination.signalled else "launch-failure"
             _append_supervisor_line(output_pipe, message)
             finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=None)
-        elif termination.requested:
-            message = "proc killed"
+        elif termination.signalled:
+            message = termination.message
             status = "killed"
             termination_reason = "stop"
             _append_supervisor_line(output_pipe, message)
@@ -226,9 +271,9 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
         finish_interrupted_command(
             artifacts_dir, proc_id, pgid=child.pid if child is not None else None
         )
-        if termination.requested:
+        if termination.signalled:
             status = "killed"
-            message = "proc killed"
+            message = termination.message
             termination_reason = "stop"
         else:
             status = "error"
@@ -244,15 +289,42 @@ def run_supervisor(proc_id: str, *, startup_signal: int | None = None) -> int:
                 status = "error"
                 message = f"supervisor error: {_one_line(close_error)}"
                 termination_reason = "supervisor-loss"
-        settle_with_storage_retry(
-            proc_id,
-            supervisor_id=supervisor_id,
-            status=status,
-            message=message,
-            termination_reason=termination_reason,
-            exit_code=exit_code,
-        )
+        # An outcome that was known before the signal has a reason other than
+        # "stop", and still stands.
+        cut_off = termination_reason == "stop" and termination.cut_off
+        if termination_reason == "stop" and termination.signalled:
+            termination.record_reason()
+        if not cut_off:
+            settle_with_storage_retry(
+                proc_id,
+                supervisor_id=supervisor_id,
+                status=status,
+                message=message,
+                termination_reason=termination_reason,
+                exit_code=exit_code,
+            )
+    if cut_off:
+        return _leave_row_active(proc_id)
     return 0 if status == "success" else 1
+
+
+def _stop_was_requested(proc_id: str) -> bool:
+    """Return whether the proc's row holds a stop request.
+
+    A row that cannot be read counts as no request. The row then stays active,
+    and reconciliation reads it again.
+    """
+    try:
+        proc = get_proc(proc_id)
+    except Exception:  # noqa: BLE001 - see the docstring.
+        return False
+    return proc is not None and proc.stop_requested_at is not None
+
+
+def _leave_row_active(proc_id: str) -> int:
+    """Exit without settling the row, and say why."""
+    print(f"proc {proc_id}: {_CUT_OFF_MESSAGE}", file=sys.stderr, flush=True)
+    return 1
 
 
 def _prepare_prompt_proc(proc: Proc, termination: _Termination) -> str | None:
@@ -262,11 +334,11 @@ def _prepare_prompt_proc(proc: Proc, termination: _Termination) -> str | None:
         return None
     from sase.agent.launch_proc_runtime import prepare_prompt_proc_supervisor
 
-    if termination.requested:
-        return "proc killed"
+    if termination.signalled:
+        return termination.message
     return prepare_prompt_proc_supervisor(
         proc,
-        cancelled=lambda: termination.requested,
+        cancelled=lambda: termination.signalled,
     )
 
 
@@ -301,8 +373,8 @@ def _wait_for_launch_barrier(proc_id: str, termination: _Termination) -> str | N
     marker_path = proc_go_path(proc_id)
     deadline = time.monotonic() + launch_barrier_timeout_seconds()
     while True:
-        if termination.requested:
-            return "proc killed"
+        if termination.signalled:
+            return termination.message
         if marker_path.exists():
             return None
         if time.monotonic() >= deadline:
@@ -357,11 +429,14 @@ def _run_command(
         activity,
     )
     exit_code = child.returncode
-    if termination.requested:
+    # A timeout that came first explains the exit, unless someone asked for a stop.
+    if termination.signalled and not (timeout_kind and termination.cut_off):
         finish_interrupted_command(artifacts_dir, proc.proc_id, pgid=child.pid)
+        if termination.cut_off:
+            _append_supervisor_line(output_pipe, termination.message)
         return {
             "exit_code": exit_code,
-            "message": "proc killed",
+            "message": termination.message,
             "status": "killed",
             "termination_reason": "stop",
         }
@@ -421,6 +496,7 @@ def _wait_for_child(
         ):
             timeout_kind = "idle"
             termination.trigger_timeout(timeout_kind)
+        termination.pass_on_signal()
         termination.maybe_escalate()
         time.sleep(_POLL_SECONDS)
 

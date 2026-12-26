@@ -25,7 +25,11 @@ _SETTLEMENT_SIDECAR_NAME = "settlement.json"
 _OPERATION_REQUEST_NAME = "operation-request.json"
 _OPERATION_RESULT_NAME = "operation-result.json"
 _TERMINATION_INTENT_NAME = "termination-intent.json"
-_TERMINATION_INTENTS = frozenset({"stop", "total-timeout", "idle-timeout"})
+#: The supervisor was told to exit, but nobody had asked for a stop.
+CUT_OFF_INTENT = "cut-off"
+_TERMINATION_INTENTS = frozenset(
+    {"stop", "total-timeout", "idle-timeout", CUT_OFF_INTENT}
+)
 
 _LAUNCH_BARRIER_TIMEOUT_SECONDS = 30.0
 _START_ACK_TIMEOUT_SECONDS = 20.0
@@ -240,8 +244,8 @@ def write_termination_intent(proc_id: str, intent: str) -> None:
     """Record why the supervisor is about to signal the command; first write wins.
 
     The intent lets a worker that only sees a SIGTERM tell a requested stop
-    from a timeout. It must never break the signal path, so every filesystem
-    error is swallowed.
+    from a timeout or a shutdown. It must never break the signal path, so every
+    filesystem error is swallowed.
     """
     if intent not in _TERMINATION_INTENTS:
         return
@@ -264,6 +268,21 @@ def read_termination_intent(proc_id: str) -> str | None:
     if isinstance(intent, str) and intent in _TERMINATION_INTENTS:
         return intent
     return None
+
+
+def cut_off_age_seconds(proc_id: str) -> float | None:
+    """Return how long ago the supervisor was told to exit with no stop request.
+
+    ``None`` means that this did not happen, or cannot be read.
+    """
+    try:
+        payload = read_json_object(_termination_intent_path(proc_id))
+    except OSError:
+        return None
+    at = payload.get("timestamp")
+    if payload.get("intent") != CUT_OFF_INTENT or not isinstance(at, (int, float)):
+        return None
+    return time.time() - at
 
 
 def launch_barrier_timeout_seconds() -> float:
@@ -312,6 +331,8 @@ def _env_seconds(name: str, default: float) -> float:
 
 
 __all__ = [
+    "CUT_OFF_INTENT",
+    "cut_off_age_seconds",
     "launch_barrier_timeout_seconds",
     "delete_proc_runtime_dirs",
     "PROC_RUNTIME_RETENTION_WIRE_SCHEMA_VERSION",

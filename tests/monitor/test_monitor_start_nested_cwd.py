@@ -24,7 +24,7 @@ from ._fixtures import (
     make_starter_agent,
     patch_project_records,
     register_workspace_checkout,
-    wait_for_done,
+    stop_and_wait,
     write_project_file,
 )
 
@@ -33,17 +33,6 @@ from ._fixtures import (
 def _sandbox_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
     monkeypatch.delenv("SASE_AGENT_NAME", raising=False)
-
-
-def _stop_and_wait(record) -> None:  # noqa: ANN001
-    try:
-        if record.pid is not None:
-            try:
-                os.kill(record.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-    finally:
-        wait_for_done(record.artifacts_dir)
 
 
 def test_cwd_nested_inside_lane_workspace_inherits_claim_and_records_root(
@@ -100,7 +89,7 @@ def test_cwd_nested_inside_lane_workspace_inherits_claim_and_records_root(
         assert claims[0].workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW
         assert claims[0].cl_name == "acme"
     finally:
-        _stop_and_wait(record)
+        stop_and_wait(record)
 
 
 def test_cwd_nested_inside_a_different_workspace_records_its_number_without_transfer(
@@ -157,7 +146,7 @@ def test_cwd_nested_inside_a_different_workspace_records_its_number_without_tran
         assert claims[20].pid == record.pid
         assert claims[20].workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW
     finally:
-        _stop_and_wait(record)
+        stop_and_wait(record)
 
 
 def test_scratch_cwd_keeps_numbered_lane_workspace(
@@ -205,7 +194,7 @@ def test_scratch_cwd_keeps_numbered_lane_workspace(
         assert meta["workspace_dir"] == lane_workspace_dir
         assert meta["monitor_cwd"] == str(unmanaged_cwd)
     finally:
-        _stop_and_wait(record)
+        stop_and_wait(record)
 
 
 def test_scratch_cwd_from_workspace_zero_records_primary_checkout(
@@ -248,4 +237,4 @@ def test_scratch_cwd_from_workspace_zero_records_primary_checkout(
         assert meta["workspace_dir"] == str(primary)
         assert meta["monitor_cwd"] == str(scratch_cwd)
     finally:
-        _stop_and_wait(record)
+        stop_and_wait(record)

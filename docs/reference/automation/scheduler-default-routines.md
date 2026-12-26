@@ -39,8 +39,8 @@ Patch-driven jobs watch every enabled project's ProjectSpec file
 `pending_checks_poll` watches the sharded `~/.sase/checks/` output directory. Each
 carries `max_quiet: "120s"`, so a missed observation only delays a fire by up to two
 minutes. `stale_running_cleanup` keeps the default `always` trigger: its actual input is
-process liveness (a claim's owning PID dying), which has no filesystem proxy — a dead
-PID does not touch any project, claim, or artifact file.
+process liveness, which has no filesystem proxy. It also ends
+[agents that were cut off](scheduler.md#cut-off-agents).
 
 ## waits (10-second interval) {#waits-10-second-interval}
 

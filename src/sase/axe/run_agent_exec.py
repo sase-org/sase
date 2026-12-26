@@ -38,6 +38,7 @@ from sase.axe.run_agent_helpers import (
     is_workflow_noop,
     read_and_delete_marker,
 )
+from sase.axe.runner_cut_off import leave_if_cut_off
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.runner_signals import killed_at, reset_killed, was_killed
 from sase.axe.runner_kill_provenance import (
@@ -163,12 +164,19 @@ def _handle_killed_iteration(
     ctx: AgentExecContext,
     state: LoopState,
 ) -> str | None:
-    del ctx
+    """Return the outcome of an iteration that somebody asked to stop.
+
+    Without a request this was an external teardown: a shutdown, an
+    out-of-memory kill, or a manual kill. The run then ends here with all its
+    records in place. Staged records stay for the later reconciler and are never
+    adopted as a successful handoff, and leftover pending markers are evidence.
+    """
     kill_time = killed_at()
     finalize_pending_tool_calls(
         state.current_artifacts_dir,
         completed_at=kill_time,
     )
+    leave_if_cut_off(state.current_artifacts_dir, ctx.artifacts_dir)
 
     if has_user_kill_intent(state.current_artifacts_dir):
         cleanup_staged_monitor_handoff(state.current_artifacts_dir, held=False)
@@ -183,10 +191,7 @@ def _handle_killed_iteration(
             return "hijacked"
         return killed_loop_outcome(state.current_artifacts_dir, state)
 
-    # External teardown (OOM, a manual kill, a host stop). Staged records
-    # stay on disk for the later reconciler and are never adopted as a
-    # successful handoff here. Leftover pending markers are archived
-    # evidence only.
+    # The request names the run's first turn, not this one.
     record_kill_provenance(state.current_artifacts_dir, state, kill_time=kill_time)
     return "killed"
 

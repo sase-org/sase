@@ -37,6 +37,7 @@ from sase.axe.runner_idle_memory import (
 )
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.runner_signals import was_killed
+from sase.agent.cut_off import stop_was_requested
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
@@ -78,7 +79,12 @@ def _identity_dep_label(dep: dict[str, Any]) -> str:
 
 
 def _remove_wait_markers(artifacts_dir: str) -> None:
-    """Remove both rendezvous markers and refresh the index after mutation."""
+    """Remove both rendezvous markers and refresh the index after mutation.
+
+    A run that was cut off keeps them. They are the only record of its wait.
+    """
+    if was_killed() and not stop_was_requested(artifacts_dir):
+        return
     changed = False
     for filename in ("waiting.json", "ready.json"):
         try:

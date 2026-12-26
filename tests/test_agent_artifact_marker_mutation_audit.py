@@ -242,11 +242,15 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
             ),
         ),
     ),
-    "src/sase/axe/run_agent_wait_markers.py:remove_withdrawn_wait": Review(
+    "src/sase/axe/run_agent_wait_markers.py:remove_finished_wait": Review(
         mutation_calls=("unlink", "unlink"),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
     "src/sase/agent/bead_stop/settle.py:record_stopped": Review(
+        mutation_calls=("unlink",),
+        lifecycle_calls=(_UPDATE_INDEX,),
+    ),
+    "src/sase/ace/scheduler/_stale_running_cut_off.py:_settle": Review(
         mutation_calls=("unlink",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),

@@ -67,7 +67,7 @@ def test_a_crash_after_any_step_can_be_repeated(
             "sase.axe.run_agent_exec_markers.write_done_marker_and_update_index"
         ),
         "settle.record: waiting.json": (
-            "sase.axe.run_agent_wait_markers.remove_withdrawn_wait"
+            "sase.axe.run_agent_wait_markers.remove_finished_wait"
         ),
     }
     place = places.get(step, f"sase.agent.bead_stop.{step}")

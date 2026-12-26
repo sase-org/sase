@@ -1494,7 +1494,7 @@ axe:
             Walks every project, including disabled projects, and releases unpinned workspace claims whose owning
             process has exited. A pinned held claim is preserved while its agent artifacts still exist; this fast-lane
             placement frees ordinary dead claims within seconds. It also terminalizes active proc rows whose supervisor
-            exited without reporting.
+            exited without reporting, and records the end of agents that got a stop signal nobody had asked for.
     waits:
       description: |-
         Reconcile bead claims, stop agents of canceled beads, and flush orphaned epic launches

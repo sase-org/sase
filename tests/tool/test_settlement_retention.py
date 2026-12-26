@@ -13,7 +13,13 @@ import pytest
 
 from sase.core.process_identity import process_identity_token
 from sase.core.tool_run import tool_run_finish
-from sase.procs import get_proc, new_proc_id, submit_proc_request, wait_for_proc
+from sase.procs import (
+    get_proc,
+    kill_proc,
+    new_proc_id,
+    submit_proc_request,
+    wait_for_proc,
+)
 from sase.procs.models import Proc
 from sase.procs.request import ProcSubmitRequest
 from sase.tool.executor import ToolRunCliRequest, execute_tool_run
@@ -296,9 +302,11 @@ def test_handoff_end_to_end_publishes_one_notification(
     ]
 
 
-def test_supervisor_sigterm_records_stop_intent_worker_settles_stop(
-    tmp_path: Path,
+@pytest.mark.parametrize("asked_for", [True, False], ids=["stop", "cut-off"])
+def test_supervisor_sigterm_is_a_stop_only_if_someone_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asked_for: bool
 ) -> None:
+    monkeypatch.setattr("sase.procs.submission.CUT_OFF_GRACE_SECONDS", 0.0)
     run_id, proc_id = _submit_worker(tmp_path, ("--", "sleep", "30"))
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and get_run(run_id)["state"] != "running":
@@ -306,8 +314,14 @@ def test_supervisor_sigterm_records_stop_intent_worker_settles_stop(
     assert get_run(run_id)["state"] == "running"
     proc = get_proc(proc_id)
     assert proc is not None and proc.pid is not None
-    os.kill(proc.pid, signal.SIGTERM)
+    if asked_for:
+        kill_proc(proc_id)
+    else:
+        os.kill(proc.pid, signal.SIGTERM)
     wait_for_proc(proc_id, timeout=60)
     run = _settled_run(run_id)
-    assert run["state"] == "signaled"
-    assert run["terminal_cause"] == "stop_requested"
+    if asked_for:
+        assert run["state"] == "signaled"
+        assert run["terminal_cause"] == "stop_requested"
+    else:
+        assert run["terminal_cause"] != "stop_requested"

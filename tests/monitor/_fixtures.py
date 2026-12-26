@@ -16,6 +16,7 @@ import json
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,6 +27,7 @@ from sase.core.agent_scan_wire_agent_session_turn import (
 from sase.core.agent_scan_wire_records import AgentArtifactRecordWire
 from sase.core.paths import sase_projects_dir
 from sase.core.wire import known_field_kwargs, with_agent_session_keys
+from sase.procs import kill_proc
 from sase.running_field import WorkspaceClaim
 from tests._conftest_environment import TOOL_RUN_RECORDING_ENV_VARS
 
@@ -157,6 +159,12 @@ def patch_project_records(
         ]
 
     monkeypatch.setattr(store_module, "project_records", fake)
+
+
+def stop_and_wait(record: Any) -> dict[str, object]:
+    """Stop a monitor the way a person does, and return its ``done.json``."""
+    kill_proc(record.monitor_id)
+    return wait_for_done(record.artifacts_dir)
 
 
 def wait_for_done(

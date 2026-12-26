@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sase.agent._user_kill_intent import write_user_kill_intent
+from sase.axe.runner_cut_off import RunCutOff
 from sase.axe.run_agent_exec import _handle_killed_iteration
 from sase.axe.run_agent_exec_retry import RetryTracker, handle_workflow_error
 from sase.axe.run_agent_markers import build_done_marker
@@ -226,7 +227,7 @@ def test_done_marker_omits_kill_keys_when_not_killed(tmp_path: Path) -> None:
     assert "kill_evidence" not in marker
 
 
-def test_handle_killed_iteration_external(
+def test_handle_killed_iteration_unasked(
     tmp_path: Path,
     fake_kills: _FakeKills,
     capsys: pytest.CaptureFixture[str],
@@ -235,13 +236,12 @@ def test_handle_killed_iteration_external(
     state = make_state("Do the work.")
     state.current_artifacts_dir = ctx.artifacts_dir
 
-    outcome = _handle_killed_iteration(ctx, state)
+    with pytest.raises(RunCutOff):
+        _handle_killed_iteration(ctx, state)
 
-    assert outcome == "killed"
-    assert state.loop_outcome != "external"
-    assert state.kill_source == "external"
-    assert fake_kills.calls == [{"reason": "external"}]
-    assert "Kill source: external" in capsys.readouterr().err
+    # The runner classifies the kill once, on its way out.
+    assert fake_kills.calls == []
+    assert "Kill source" not in capsys.readouterr().err
 
 
 def test_handle_killed_iteration_user(tmp_path: Path, fake_kills: _FakeKills) -> None:
@@ -257,11 +257,14 @@ def test_handle_killed_iteration_user(tmp_path: Path, fake_kills: _FakeKills) ->
     assert fake_kills.calls == [{"reason": "user"}]
 
 
-def test_retry_wait_kill_records_external_provenance(
-    tmp_path: Path, fake_kills: _FakeKills
+@pytest.mark.parametrize("asked_for", [True, False])
+def test_retry_wait_kill_ends_the_run_only_if_someone_asked(
+    tmp_path: Path, fake_kills: _FakeKills, asked_for: bool
 ) -> None:
     ctx = make_ctx(tmp_path)
     state = make_state("Do the work.")
+    if asked_for:
+        write_user_kill_intent(ctx.artifacts_dir, pid=123, source="test")
     tracker = RetryTracker(retry_cfg=config_with_nudge("NUDGE", max_retries=2))
 
     with (
@@ -270,14 +273,15 @@ def test_retry_wait_kill_records_external_provenance(
         patch("sase.axe.run_agent_exec_retry.prepare_workspace", MagicMock()),
         patch("sase.linked_repos.clear_workspace_repos"),
     ):
-        action = handle_workflow_error(
-            RuntimeError("API Error: 400 - Prompt is too long"),
-            tracker,
-            ctx,
-            state,
-        )
+        error = RuntimeError("API Error: 400 - Prompt is too long")
+        if not asked_for:
+            with pytest.raises(RunCutOff):
+                handle_workflow_error(error, tracker, ctx, state)
+            assert fake_kills.calls == []
+            return
+        action = handle_workflow_error(error, tracker, ctx, state)
 
     assert action == "break"
     assert state.loop_outcome == "killed"
-    assert state.kill_source == "external"
-    assert fake_kills.calls == [{"reason": "external"}]
+    assert state.kill_source == "user"
+    assert fake_kills.calls == [{"reason": "user"}]

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe.run_agent_wait import wait_for_dependencies
 
 from tests._run_agent_wait_helpers import patch_index_updates
@@ -122,6 +123,7 @@ def test_killed_wait_does_not_record_completion(tmp_path: Path) -> None:
     """A kill during the wait does not mark the wait as successfully crossed."""
     meta_path = tmp_path / "agent_meta.json"
     meta_path.write_text(json.dumps({"pid": 123}), encoding="utf-8")
+    write_user_kill_intent(tmp_path, pid=123, source="test")
 
     with (
         patch("sase.axe.run_agent_wait.was_killed", return_value=True),
@@ -144,6 +146,7 @@ def test_killed_wait_does_not_record_completion(tmp_path: Path) -> None:
 
 def test_killed_wait_updates_index_for_write_and_cleanup(tmp_path: Path) -> None:
     calls: list[str] = []
+    write_user_kill_intent(tmp_path, pid=123, source="test")
 
     with (
         patch("sase.axe.run_agent_wait.was_killed", return_value=True),

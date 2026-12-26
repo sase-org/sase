@@ -284,7 +284,7 @@ def test_exception_during_user_kill_exits_as_killed(
             patch.object(run_agent_runner, "was_killed", return_value=True)
         )
         has_kill_intent = stack.enter_context(
-            patch.object(run_agent_runner, "has_user_kill_intent", return_value=True)
+            patch.object(run_agent_runner, "stop_was_requested", return_value=True)
         )
         stack.enter_context(
             patch.object(run_agent_runner, "killed_at", return_value=12.34)
@@ -316,9 +316,11 @@ def test_exception_during_user_kill_exits_as_killed(
     assert state.suppress_completion_notification is True
 
 
-def test_exception_with_sigterm_but_no_user_intent_stays_failure(
+@pytest.mark.parametrize("has_outcome", [False, True])
+def test_exception_with_unasked_sigterm_is_a_failure_only_after_an_outcome(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    has_outcome: bool,
 ) -> None:
     monkeypatch.delenv(RUNNER_CODE_REFRESHED_ENV, raising=False)
     args = _runner_args(tmp_path)
@@ -336,7 +338,10 @@ def test_exception_with_sigterm_but_no_user_intent_stays_failure(
             patch.object(run_agent_runner, "was_killed", return_value=True)
         )
         stack.enter_context(
-            patch.object(run_agent_runner, "has_user_kill_intent", return_value=False)
+            patch.object(run_agent_runner, "stop_was_requested", return_value=False)
+        )
+        stack.enter_context(
+            patch.object(run_agent_runner, "turn_has_outcome", return_value=has_outcome)
         )
         record_error = stack.enter_context(
             patch.object(
@@ -352,6 +357,13 @@ def test_exception_with_sigterm_but_no_user_intent_stays_failure(
         with pytest.raises(SystemExit) as exc_info:
             run_agent_runner.main()
 
+    finalize.assert_called_once()
+    if not has_outcome:
+        # The signal cut the run off, so nothing may record a failure.
+        assert exc_info.value.code == 143
+        record_error.assert_not_called()
+        provenance.assert_called_once()
+        return
     assert exc_info.value.code == 1
     record_error.assert_called_once()
     assert record_error.call_args.kwargs["killed"] is True
@@ -379,7 +391,7 @@ def test_exception_without_sigterm_stays_failure_even_with_user_intent(
             patch.object(run_agent_runner, "was_killed", return_value=False)
         )
         stack.enter_context(
-            patch.object(run_agent_runner, "has_user_kill_intent", return_value=True)
+            patch.object(run_agent_runner, "stop_was_requested", return_value=True)
         )
         record_error = stack.enter_context(
             patch.object(

@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe import runner_utils
 from sase.axe.run_agent_exec import run_execution_loop
 from sase.macro.workflow_models import WorkflowExecutionError
@@ -221,6 +222,7 @@ def test_kill_during_retry_wait_stops_before_another_subprocess(
     try:
         harness.wait_for_retry_state("retrying")
         retry_wait.wait_until_started()
+        write_user_kill_intent(harness.artifacts, pid=1, source="test")
         runner_utils._killed_state["killed"] = True
         retry_wait.open()
         result = handle.finish()

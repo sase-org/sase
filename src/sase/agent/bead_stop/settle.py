@@ -35,7 +35,7 @@ def record_stopped(turn: TurnFacts, markers: ProjectMarkers) -> None:
     """
     from sase.agent._user_kill_intent import confirm_bead_cancel_intent
     from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
-    from sase.axe.run_agent_wait_markers import remove_withdrawn_wait
+    from sase.axe.run_agent_wait_markers import remove_finished_wait
     from sase.core.agent_artifact_index_lifecycle import (
         update_agent_artifact_index_for_marker_mutation,
     )
@@ -51,7 +51,7 @@ def record_stopped(turn: TurnFacts, markers: ProjectMarkers) -> None:
                 directory,
                 _stopped_marker(ended, markers.project_file, turn.stop.reason),
             )
-    remove_withdrawn_wait(turn_dir)
+    remove_finished_wait(turn_dir)
     confirm_bead_cancel_intent(turn_dir)
     # Last, because an old turn's process is recorded nowhere else.
     running = Path(turn_dir) / "running.json"

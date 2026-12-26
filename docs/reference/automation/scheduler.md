@@ -278,6 +278,20 @@ waits for the confirmed `pid OLD -> pid NEW` (`-n/--no-wait` returns once the re
 recorded). If the host itself cannot keep the scheduler up, run `sase doctor` for the
 next step.
 
+### Agents that were cut off {#cut-off-agents}
+
+An agent is cut off when it gets a stop signal that nobody asked for. A shutdown does
+that, and so does an out-of-memory kill or a manual `kill`. The runner then leaves its
+records and claims as they are, and `stale_running_cleanup` decides what happens:
+
+- **The machine stayed up.** About 30 seconds later the job records the agent as killed,
+  with `kill_source: external`, and frees its workspace.
+- **The machine restarted.** An agent that was working is recorded as killed in the same
+  way. One that was still waiting or queued keeps its records and its claim, so that it
+  can be started again. The claim expires after `workspace.held_claim_ttl_days`.
+
+An agent that somebody stopped cleans up after itself, as does one that had finished.
+
 ## State Directory
 
 ```
@@ -286,6 +300,7 @@ next step.
 ├── orchestrator.lock               # Exclusive lifecycle lock held by the live orchestrator
 ├── lifecycle.jsonl                 # Bounded, source-attributed start/stop/restart journal
 ├── maintenance.json                # Optional maintenance marker that pauses routine ticks
+├── cut_off_runs/                   # One note per cut-off agent, until its end is recorded
 ├── logs/
 │   ├── axe.log                     # Orchestrator startup log
 │   └── lumberjack-{name}.log       # Per-routine logs

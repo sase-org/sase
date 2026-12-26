@@ -93,6 +93,8 @@ class RunnerRunState:
     # the completion notification silent so the episode row owns the story.
     force_silent_notification: bool = False
     active_agent_started: bool = False
+    # What the kernel says about an out-of-memory kill of this run.
+    kill_evidence: dict[str, Any] | None = None
     # A canceled bead ended this run in a checkout that may hold unsaved work.
     # Shutdown then keeps the workspace unless it is clean.
     keep_unsaved_work: bool = False
@@ -176,6 +178,7 @@ class RunnerRunState:
             runtime=self.runtime,
             force_silent_notification=self.force_silent_notification,
             keep_unsaved_work=self.keep_unsaved_work,
+            kill_evidence=self.kill_evidence,
             held_bead_claim_id=claim.bead_id if claim is not None else None,
             held_bead_claim_agent=claim.agent_name if claim is not None else None,
             held_bead_claim_project=claim.project_name if claim is not None else None,

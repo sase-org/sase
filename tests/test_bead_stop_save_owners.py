@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.agent.bead_stop import (
     find_targets,
     finish_save,
@@ -99,6 +100,8 @@ def this_process_as_runner(
 
 
 def get_signal(worker: Worker) -> None:
+    """Handle the signal of somebody who asked for the stop."""
+    write_user_kill_intent(worker.turn, pid=os.getpid(), source="test")
     release_workspace_claim(
         project_file(),
         WORKSPACE,
@@ -238,6 +241,8 @@ def test_a_real_runner_frees_a_workspace_only_without_a_stop(
     identity = real_runner.identity
     if held:
         assert prepare_save(real_runner.target).ok
+    assert real_runner.pid is not None
+    write_user_kill_intent(real_runner.turn, pid=real_runner.pid, source="test")
     real_runner.die()
     assert (real_runner.claim is not None) == held
     assert real_runner.occupant.exists() == held

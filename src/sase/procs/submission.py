@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
+from sase.core.cut_off import CUT_OFF_GRACE_SECONDS
 from sase.core.process_identity import current_boot_time_utc
 from sase.env_contracts import SASE_GATE_RUN_ID_ENV
 
@@ -41,6 +42,7 @@ from .request import (
     request_sidecar_payload,
 )
 from .runtime import (
+    cut_off_age_seconds,
     proc_operation_request_path,
     proc_operation_result_path,
     proc_request_sidecar_path,
@@ -259,7 +261,11 @@ def stop_named_proc(
         raise ProcControlError(
             f"permission denied killing proc {current.proc_id}"
         ) from exc
-    finished = _wait_for_terminal(current.proc_id, timeout=_STOP_WAIT_SECONDS)
+    if unsaved is None:
+        finished = _wait_for_terminal(current.proc_id, timeout=_STOP_WAIT_SECONDS)
+    else:
+        # The supervisor finds no request and leaves its row active.
+        finished = _wait_for_supervisor_exit(current, timeout=_STOP_WAIT_SECONDS)
     if finished is not None:
         return finished
 
@@ -278,8 +284,23 @@ def stop_named_proc(
         DetachedSupervisor(pid=current.pid, identity=current.supervisor_id),
         can_signal=still_executing,
     )
+    if unsaved is not None:
+        # Only this process knows that a person asked for the stop.
+        return _reconcile_named_proc(current, stop_was_asked_for=True)
     finished = _wait_for_terminal(current.proc_id, timeout=2.0)
     return finished or _wait_or_resume_settlement(get_proc(current.proc_id) or current)
+
+
+def _wait_for_supervisor_exit(proc: Proc, *, timeout: float) -> Proc | None:
+    """Wait until *proc*'s supervisor is gone; return its row if that is terminal."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and supervisor_is_alive(
+        proc.pid, proc.supervisor_id
+    ):
+        time.sleep(_POLL_SECONDS)
+    latest = get_proc(proc.proc_id)
+    terminal = latest is not None and latest.status in TERMINAL_PROC_STATUSES
+    return latest if terminal else None
 
 
 def _wait_or_resume_settlement(current: Proc) -> Proc:
@@ -318,8 +339,11 @@ def reconcile_named_procs(
     return reconciled
 
 
-def _reconcile_named_proc(proc: Proc) -> Proc:
-    """Settle one active named-proc after loss, reboot, or a crash boundary."""
+def _reconcile_named_proc(proc: Proc, *, stop_was_asked_for: bool = False) -> Proc:
+    """Settle one active named-proc after loss, reboot, or a crash boundary.
+
+    *stop_was_asked_for* stands in for a stop request that could not be saved.
+    """
     current = get_proc(proc.proc_id) or proc
     if current.status in TERMINAL_PROC_STATUSES:
         return current
@@ -334,7 +358,7 @@ def _reconcile_named_proc(proc: Proc) -> Proc:
         reason = "reboot"
         message = REBOOT_LOSS_MESSAGE
     elif (
-        current.stop_requested_at
+        (current.stop_requested_at or stop_was_asked_for)
         and current.status != "settling"
         and not observed_command_has_exited(current)
     ):
@@ -476,8 +500,21 @@ def _should_reconcile(proc: Proc) -> bool:
     if supervisor_from_previous_boot(proc.supervisor_id):
         return True
     if proc.pid is not None:
-        return not supervisor_is_alive(proc.pid, proc.supervisor_id)
+        return not supervisor_is_alive(
+            proc.pid, proc.supervisor_id
+        ) and not _was_just_cut_off(proc.proc_id)
     return _age_seconds(proc.created_at) >= _UNCLAIMED_GRACE_SECONDS
+
+
+def _was_just_cut_off(proc_id: str) -> bool:
+    """Return whether the supervisor was told to exit a moment ago, unasked.
+
+    The machine may be going down, and reconciliation can still run then. It
+    would call the command lost for another reason than the restart, so it
+    gives the machine time to go.
+    """
+    age = cut_off_age_seconds(proc_id)
+    return age is not None and 0 <= age < CUT_OFF_GRACE_SECONDS
 
 
 def _wait_for_terminal(proc_id: str, *, timeout: float) -> Proc | None:

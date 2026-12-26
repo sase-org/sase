@@ -43,6 +43,7 @@ def test_workspace_release_sigterm_handler_releases_claim(
 ) -> None:
     reset_killed()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+    write_user_kill_intent(tmp_path, pid=9, source="test")
     project_file = "/tmp/.sase/projects/sase/sase.sase"
     with patch("sase.axe.runner_signals.signal.signal") as signal_handler:
         install_workspace_release_sigterm_handler(
@@ -68,6 +69,29 @@ def test_workspace_release_sigterm_handler_releases_claim(
         expected_pid=os.getpid(),
     )
     exit_mock.assert_not_called()
+    assert was_killed() is True
+    reset_killed()
+
+
+def test_workspace_release_sigterm_handler_keeps_the_claim_of_a_cut_off_run(
+    tmp_path, monkeypatch
+) -> None:
+    reset_killed()
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+    with patch("sase.axe.runner_signals.signal.signal") as signal_handler:
+        install_workspace_release_sigterm_handler(
+            project_file="/tmp/.sase/projects/sase/sase.sase",
+            workspace_num=10,
+            workflow_name="ace(run)-260101_120000",
+            cl_name="sase",
+            is_home_mode=False,
+        )
+        captured_handler = signal_handler.call_args[0][1]
+
+    with patch("sase.running_field.release_workspace") as release:
+        captured_handler(signal.SIGTERM, None)
+
+    release.assert_not_called()
     assert was_killed() is True
     reset_killed()
 
@@ -147,6 +171,7 @@ def test_workspace_release_sigterm_handler_releases_despite_pending_markers(
 ) -> None:
     reset_killed()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+    write_user_kill_intent(tmp_path, pid=9, source="test")
     (tmp_path / ".sase_plan_pending").write_text("{}", encoding="utf-8")
     (tmp_path / ".sase_pipe_pending").write_text("{}", encoding="utf-8")
     (tmp_path / ".sase_questions_pending").write_text("{}", encoding="utf-8")
@@ -266,6 +291,7 @@ def test_workspace_release_sigterm_handler_releases_failed_monitor_handoff(
 ) -> None:
     reset_killed()
     monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(tmp_path))
+    write_user_kill_intent(tmp_path, pid=9, source="test")
     (tmp_path / ".sase_monitor_pending").write_text("{}", encoding="utf-8")
     project_file = "/tmp/.sase/projects/sase/sase.sase"
 

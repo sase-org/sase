@@ -18,6 +18,7 @@ import time
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe import run_agent_wait_slots
 from sase.axe.run_agent_markers import record_run_started_at, write_agent_meta
 from sase.config import _cache as config_cache
@@ -224,12 +225,19 @@ class _RunnerSlotFakeyHarness:
         agent.release.parent.mkdir(parents=True, exist_ok=True)
         agent.release.touch()
 
-    def kill_parked(self, agent: _Agent) -> None:
+    def kill_parked(self, agent: _Agent, *, asked_for: bool = True) -> None:
+        """Kill a queued agent; one that nobody asked to stop stays on record."""
+        if asked_for:
+            write_user_kill_intent(agent.artifacts_dir, pid=1, source="test")
         agent.killed = True
         with self._lock:
             self._killed_threads.add(agent.name)
         self.join(agent)
-        assert not (agent.artifacts_dir / "waiting.json").exists()
+        assert (agent.artifacts_dir / "waiting.json").exists() != asked_for
+        if not asked_for:
+            # Its process is gone. A thread here still has a live PID.
+            agent.meta.update(pid=2**22 + 7, process_identity="gone:1")
+            write_agent_meta(str(agent.artifacts_dir), agent.meta)
 
     def join(self, agent: _Agent) -> None:
         assert agent.thread is not None

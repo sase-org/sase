@@ -242,7 +242,7 @@ def withdraw_wait_for_bead_cancel(
     Like :func:`cancel_waiting_marker_for_hijack`, this leaves the marker in
     place for a release that is already on its way, and touches no other turn's
     wait. A turn that does not wait is left as it is. Remove the marker with
-    :func:`remove_withdrawn_wait` once the turn is over.
+    :func:`remove_finished_wait` once the turn is over.
     """
     from sase.core.agent_directive_lock import (
         agent_directive_lock,
@@ -266,8 +266,8 @@ def withdraw_wait_for_bead_cancel(
     update_agent_artifact_index_for_marker_mutation(artifacts_dir)
 
 
-def remove_withdrawn_wait(artifacts_dir: str) -> None:
-    """Remove the withdrawn wait of a turn that is over.
+def remove_finished_wait(artifacts_dir: str) -> None:
+    """Remove the wait of a turn that is over, and its release.
 
     Raises ``OSError`` when a marker stays behind.
     """

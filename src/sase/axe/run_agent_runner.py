@@ -78,6 +78,7 @@ from sase.axe import runner_failure_facts as _runner_failure_facts_module  # noq
 from sase.axe import runner_lifecycle_phase as _runner_lifecycle_phase_module  # noqa: F401 - boot-imported beside _STARTUP_CODE_IDENTITY
 from sase.axe import runner_auto_restart_doorbell as _runner_doorbell_module  # noqa: F401 - boot-imported so the failure path never imports it lazily
 from sase.axe.runner_auto_restart_doorbell import recovery_requests_silence
+from sase.axe.runner_cut_off import RunCutOff
 from sase.axe.runner_lifecycle_phase import boot_code_identity
 from sase.axe.runner_reporting import write_error_report
 from sase.axe.runner_signals import (
@@ -86,7 +87,7 @@ from sase.axe.runner_signals import (
     mark_killed,
     was_killed,
 )
-from sase.agent._user_kill_intent import has_user_kill_intent
+from sase.agent.cut_off import stop_was_requested, turn_has_outcome
 from sase.agent.launch_swap_retry import (
     arm_code_swap_retry,
     defer_launch_for_code_swap,
@@ -231,7 +232,10 @@ def _restore_killed_lean_wait_state(
     state: RunnerRunState,
     result: dict[str, object],
 ) -> None:
-    """Restore durable runner identity and perform ordinary kill cleanup."""
+    """Restore durable runner identity and clean up after a requested kill.
+
+    A waiter that was cut off keeps its wait, its release and its claim.
+    """
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.legacy_xprompt_names import SUBMITTED_PROMPT_FILENAME
 
@@ -262,6 +266,8 @@ def _restore_killed_lean_wait_state(
     )
     os.environ.pop(RUNNER_CODE_REFRESHED_ENV, None)
     print("Lean waiter returned to runner (outcome=killed)", flush=True)
+    if not stop_was_requested(state.artifacts_dir):
+        return
 
     markers_changed = False
     for filename in ("waiting.json", "ready.json"):
@@ -567,15 +573,18 @@ def main() -> None:
                 _run_agent(state)
         except Exception as e:
             artifacts_dir = state.current_artifacts_dir or state.artifacts_dir
-            if was_killed() and has_user_kill_intent(artifacts_dir):
+            if was_killed() and (
+                stop_was_requested(artifacts_dir, state.artifacts_dir)
+                or not turn_has_outcome(artifacts_dir)
+            ):
                 state.success = False
                 print(
-                    "Runner raised an exception while handling a user kill; "
+                    "Runner raised an exception while handling a kill; "
                     "treating it as a kill",
                     file=sys.stderr,
                 )
                 traceback.print_exception(e, file=sys.stderr)
-                _record_user_kill(state)
+                _record_kill(state)
                 raise SystemExit(128 + signal.SIGTERM) from e
 
             state.success = False
@@ -591,7 +600,9 @@ def main() -> None:
             _silence_notification_for_pending_recovery(state)
         except SystemExit as e:
             if is_user_kill_exit(e):
-                _record_user_kill(state)
+                if isinstance(e, RunCutOff):
+                    state.current_artifacts_dir = e.turn_dir
+                _record_kill(state)
                 raise
 
             state.success = False
@@ -640,18 +651,18 @@ def main() -> None:
     sys.exit(0 if state.success else 1)
 
 
-def _record_user_kill(state: RunnerRunState) -> None:
-    """Record user-kill outcome and provenance before leaving the runner."""
+def _record_kill(state: RunnerRunState) -> None:
+    """Record the outcome and provenance of a kill before leaving the runner."""
     artifacts_dir = state.current_artifacts_dir or state.artifacts_dir
     from sase.agent._user_kill_intent import has_hijack_intent
 
     state.exec_outcome = "hijacked" if has_hijack_intent(artifacts_dir) else "killed"
     state.suppress_completion_notification = True
-    record_kill_provenance(
+    state.kill_evidence = record_kill_provenance(
         artifacts_dir,
         None,
         kill_time=killed_at(),
-    )
+    ).evidence
 
 
 if __name__ == "__main__":

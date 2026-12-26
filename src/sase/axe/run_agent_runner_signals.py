@@ -29,7 +29,7 @@ def install_workspace_release_sigterm_handler(
     workspace_dir: str = "",
     artifacts_dir_getter: Callable[[], str | None] | None = None,
 ) -> None:
-    """Release this runner's workspace claim promptly on SIGTERM."""
+    """Release this runner's workspace claim promptly on a requested stop."""
 
     snapshot_oom_baseline()
 
@@ -58,7 +58,10 @@ def release_workspace_claim(
     artifacts_dir_getter: Callable[[], str | None] | None = None,
     artifacts_dir: str | None = None,
 ) -> None:
-    """Run the same guarded workspace-claim release as the SIGTERM handler."""
+    """Run the same guarded workspace-claim release as the SIGTERM handler.
+
+    A run that nobody asked to stop was cut off, and keeps its claim.
+    """
     if is_home_mode:
         return
     fallback_artifacts_dir = artifacts_dir
@@ -70,6 +73,8 @@ def release_workspace_claim(
     resolved_artifacts_dir = (
         os.environ.get("SASE_ARTIFACTS_DIR") or fallback_artifacts_dir
     )
+    if not _stop_was_requested(resolved_artifacts_dir, fallback_artifacts_dir):
+        return
     if _has_hijack_intent(resolved_artifacts_dir):
         return
     if _has_staged_handoff(resolved_artifacts_dir):
@@ -95,6 +100,16 @@ def release_workspace_claim(
         expected_pid=os.getpid(),
     )
     clear_occupant_record(workspace_dir)
+
+
+def _stop_was_requested(*artifacts_dirs: str | None) -> bool:
+    """Return whether a stop was requested; a check that fails keeps the claim."""
+    try:
+        from sase.agent.cut_off import stop_was_requested
+
+        return stop_was_requested(*artifacts_dirs)
+    except Exception:  # noqa: BLE001 - the shutdown path decides again.
+        return False
 
 
 def _has_hijack_intent(artifacts_dir: str | None) -> bool:

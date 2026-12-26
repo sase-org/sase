@@ -415,9 +415,11 @@ def test_live_config_raise_releases_fakey_waiter_without_axe(
     harness.join_all([running, waiter])
 
 
+@pytest.mark.parametrize("asked_for", [True, False], ids=["stopped", "cut-off"])
 def test_killing_parked_fakey_agent_keeps_queue_healthy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    asked_for: bool,
 ) -> None:
     harness = _RunnerSlotFakeyHarness(tmp_path, monkeypatch, cap=1)
     running = harness.create_agent(0, name="running")
@@ -430,7 +432,7 @@ def test_killing_parked_fakey_agent_keeps_queue_healthy(
     harness.wait_parked(killed)
     harness.start(survivor)
     harness.wait_parked(survivor)
-    harness.kill_parked(killed)
+    harness.kill_parked(killed, asked_for=asked_for)
 
     harness.release_agent(running)
     harness.join(running)

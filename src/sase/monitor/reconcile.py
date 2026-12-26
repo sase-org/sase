@@ -159,11 +159,10 @@ def _post_reboot_lost_notice(
             if row.sender == _REBOOT_LOST_SENDER and row.dedup_key == dedup_key:
                 return
         short_id = short_monitor_id(record.monitor_id)
-        recovery = f"sase monitor resume {short_id}"
         notes = [
             f"Monitor {short_id} lost to a reboot",
             f"Command `{record.command or 'unknown'}` never reported an outcome",
-            f"Recover with `{recovery}`",
+            f"See what it did with `sase monitor show {short_id}`",
         ]
         if followup_error:
             notes.append(f"Follow-up: {followup_error}")

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.axe import run_agent_runner
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.run_agent_wait import wait_for_dependencies
@@ -207,6 +208,7 @@ def test_kill_during_resumed_floor_cleans_markers_without_completing_wait(
 
     def kill_after_first_floor_sleep(_seconds: float) -> None:
         nonlocal killed
+        write_user_kill_intent(waiter, pid=123, source="test")
         killed = True
 
     with (
@@ -300,6 +302,7 @@ def test_floor_kill_exits_before_refresh_repeat_detection_or_launch(
 
     def kill_after_floor_sleep(_seconds: float) -> None:
         nonlocal killed
+        write_user_kill_intent(artifacts, pid=123, source="test")
         killed = True
 
     with (

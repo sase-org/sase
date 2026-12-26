@@ -210,12 +210,13 @@ open ──claim──▶ claimed ──promote──▶ in_progress ──close
 
 - **Release.** If the owning agent dies before it ever promoted its claim, the bead
   returns to `open` with an empty assignee. The runner shutdown path releases the claim
-  on ordinary kills (except when a retry handoff is pending, which keeps the claim), and
-  the `bead_claim_checks` job is the backstop for SIGKILL, crashes, and reboots. It
-  releases a claim only when the owning agent is dead, never promoted, and resolvable to
-  its artifact; anything else is left untouched and reported by `sase doctor` instead. A
-  committed release is published the same best-effort way as a claim, so a freed bead
-  does not stay claimed on other hosts.
+  when somebody asked for the stop (except when a retry handoff is pending, which keeps
+  the claim), and the `bead_claim_checks` job is the backstop for every other end:
+  SIGKILL, crashes, unasked stop signals, and reboots. It releases a claim only when the
+  owning agent is dead, never promoted, and resolvable to its artifact; anything else is
+  left untouched and reported by `sase doctor` instead. A committed release is published
+  the same best-effort way as a claim, so a freed bead does not stay claimed on other
+  hosts.
 - **Reconcile.** The `bead_claim_checks` job — registered under the `waits` routine —
   runs in both directions. Next to the release pass above, an acquire pass claims a bead
   on behalf of a live agent that is waiting without a claim, which is what makes a lost

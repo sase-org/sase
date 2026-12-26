@@ -26,6 +26,7 @@ from sase.running_field import WorkspaceClaim
 from ._fixtures import (
     make_starter_agent,
     patch_project_records,
+    stop_and_wait,
     wait_for_done,
     wait_for_path,
     write_project_file,
@@ -289,9 +290,7 @@ def test_start_monitor_reparents_the_supervisor_before_return(
         assert record.pid is not None
         assert os.getpid() not in _ancestor_pids(record.pid)
     finally:
-        if record.pid is not None:
-            os.kill(record.pid, signal.SIGTERM)
-        wait_for_done(record.artifacts_dir)
+        stop_and_wait(record)
 
 
 @pytest.mark.skipif(not Path("/proc").is_dir(), reason="/proc ancestry is required")

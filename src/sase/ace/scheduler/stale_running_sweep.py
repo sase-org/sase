@@ -30,6 +30,7 @@ from ._stale_running_shared import (
     settle_stale_retention_record,
     staged_origin_retains_claim,
 )
+from ._stale_running_cut_off import keep_dead_claim, settle_noted_runs
 from .stale_running_leak import repair_leaked_monitor_claim
 
 _CLAIM_TIMESTAMP_FORMATS = ("%Y%m%d%H%M%S", "%Y%m%d_%H%M%S", "%y%m%d_%H%M%S")
@@ -195,6 +196,10 @@ def cleanup_stale_running_entries(
     Lifecycle filtering is intentionally not applied: stale claims in disabled
     projects (including legacy archived/closed states) still need cleanup.
 
+    An agent that was cut off left no result, so the sweep writes it first. One
+    that was still waiting when the machine went down keeps its claim, because
+    it can start again (see :mod:`sase.agent.cut_off`).
+
     Args:
         log_fn: Optional logging function (message, style).
         skip_monitor_claims: When True, leave every monitor-workflow claim
@@ -227,6 +232,8 @@ def cleanup_stale_running_entries(
 
     released_count = 0
     held_ttl_days: int | None = None
+
+    settle_noted_runs(log_fn)
 
     # Reconcile every resolving record once per sweep, whoever holds the
     # claim, then drain pending settlement repairs even when no resolving
@@ -326,6 +333,16 @@ def cleanup_stale_running_entries(
                 if held_ttl_days is None:
                     held_ttl_days = _held_claim_ttl_days()
                 if not _gate_claim_exceeds_held_ttl(project_file, claim, held_ttl_days):
+                    continue
+            elif not (is_monitor_claim or is_gate_claim) and keep_dead_claim(
+                project_file, claim, log_fn
+            ):
+                # Nothing may hold a workspace forever, so this ends as well.
+                if held_ttl_days is None:
+                    held_ttl_days = _held_claim_ttl_days()
+                if not _held_claim_exceeds_ttl(
+                    claim.artifacts_timestamp or "", held_ttl_days
+                ):
                     continue
             if pending_retention_retains_claim(project_file, claim):
                 continue

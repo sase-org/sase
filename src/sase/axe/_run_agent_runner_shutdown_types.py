@@ -47,6 +47,7 @@ class RunnerShutdownState:
     held_bead_claim_project: str | None = None
     force_silent_notification: bool = False
     keep_unsaved_work: bool = False
+    kill_evidence: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
