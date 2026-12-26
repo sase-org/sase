@@ -1,0 +1,146 @@
+"""Python facade for the sase-core rules about restarting this machine.
+
+Callers collect the facts about each agent, ask, and carry out the answer. The
+Rust module ``sase_core::machine_restart`` owns what each fact means, which
+agents come back by themselves, and which changes of the restart record are
+legal. Agents, verdicts, events and records stay plain mappings: the record is
+saved as JSON, and a verdict goes into an ``agent_decided`` or ``agent_listed``
+event as it is.
+
+Every function raises :class:`ValueError` when the core refuses the request.
+Nothing may be started or rebooted after a refusal.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from sase.core.rust import require_rust_binding
+
+_Json = dict[str, Any]
+
+
+def judge_before_restart(agents: Sequence[Mapping[str, Any]]) -> list[_Json]:
+    """Say what a planned restart will do to each agent, in the given order.
+
+    A fact that could not be read is left out or ``None``. The agent is then
+    listed for the user, with the fact's name in ``missing_fact``.
+    """
+    binding = require_rust_binding("machine_restart_before")
+    return list(binding({"agents": [dict(agent) for agent in agents]}))
+
+
+def judge_after_restart(
+    agents: Sequence[Mapping[str, Any]],
+    *,
+    current_boot_id: str,
+    ended_boot_ids: Sequence[str],
+    repeated: bool,
+    continue_after_unplanned: bool = False,
+) -> list[_Json]:
+    """Say what to do with each agent now, in the given order.
+
+    *ended_boot_ids* are the earlier boots being recovered; an agent from any
+    other earlier boot stays down. *repeated* comes from the restart record.
+    """
+    binding = require_rust_binding("machine_restart_after")
+    return list(
+        binding(
+            {
+                "current_boot_id": current_boot_id,
+                "ended_boot_ids": list(ended_boot_ids),
+                "repeated": repeated,
+                "continue_after_unplanned": continue_after_unplanned,
+                "agents": [dict(agent) for agent in agents],
+            }
+        )
+    )
+
+
+def begin_planned_restart(
+    *,
+    restart_id: str,
+    host: str,
+    boot_id: str,
+    at: float,
+    previous: Mapping[str, Any] | None,
+) -> _Json:
+    """Return the record of a new planned restart.
+
+    *previous* is this machine's newest record. The core refuses while that one
+    is still active.
+    """
+    binding = require_rust_binding("machine_restart_begin")
+    return dict(
+        binding(
+            {
+                "restart_id": restart_id,
+                "host": host,
+                "boot_id": boot_id,
+                "at": at,
+                "previous": _optional_dict(previous),
+            }
+        )
+    )
+
+
+def open_restart_for_boot(
+    *,
+    restart_id: str,
+    host: str,
+    boot_id: str,
+    booted_at: float,
+    ended_boot_id: str | None,
+    at: float,
+    previous: Mapping[str, Any] | None,
+) -> _Json:
+    """Return ``outcome``, ``record`` and ``superseded`` for the running boot.
+
+    Safe to call each time the service host starts. *restart_id* is used only
+    when a new record is needed. Save ``superseded`` before ``record``.
+    """
+    binding = require_rust_binding("machine_restart_boot")
+    return dict(
+        binding(
+            {
+                "restart_id": restart_id,
+                "host": host,
+                "boot_id": boot_id,
+                "booted_at": booted_at,
+                "ended_boot_id": ended_boot_id,
+                "at": at,
+                "previous": _optional_dict(previous),
+            }
+        )
+    )
+
+
+def advance_restart(
+    record: Mapping[str, Any],
+    events: Sequence[Mapping[str, Any]],
+    *,
+    at: float,
+) -> _Json:
+    """Return *record* after *events*, applied in order, all of them or none."""
+    binding = require_rust_binding("machine_restart_advance")
+    return dict(binding(dict(record), [dict(event) for event in events], at))
+
+
+def restart_is_active(record: Mapping[str, Any]) -> bool:
+    """Return whether *record* still holds the machine's one active restart."""
+    return bool(require_rust_binding("machine_restart_is_active")(dict(record)))
+
+
+def _optional_dict(value: Mapping[str, Any] | None) -> _Json | None:
+    return None if value is None else dict(value)
+
+
+__all__ = [
+    "advance_restart",
+    "begin_planned_restart",
+    "judge_after_restart",
+    "judge_before_restart",
+    "open_restart_for_boot",
+    "restart_is_active",
+]

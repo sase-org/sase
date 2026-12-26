@@ -624,6 +624,9 @@ _lint-patch-stitch-terminology: _setup
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
+# sase-252.1.2 (rules) exports the machine-restart facade. sase-252.1.5 (waiters)
+# consumes the rule for after a restart and the restart record, and sase-252.1.8
+# (reboot) consumes the preview and opens planned records. Each phase drops its rows.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -633,6 +636,12 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
+        --epic-symbol 'sase-252.1.5(advance_restart)' \
+        --epic-symbol 'sase-252.1.5(judge_after_restart)' \
+        --epic-symbol 'sase-252.1.5(open_restart_for_boot)' \
+        --epic-symbol 'sase-252.1.5(restart_is_active)' \
+        --epic-symbol 'sase-252.1.8(begin_planned_restart)' \
+        --epic-symbol 'sase-252.1.8(judge_before_restart)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
