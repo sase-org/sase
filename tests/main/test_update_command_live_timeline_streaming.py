@@ -381,6 +381,7 @@ requirements = [
         "reconcile:0",
         "managed",
         "restart",
+        "gateway_restart",
         "completions",
     ]
 
@@ -439,5 +440,6 @@ def test_dev_rows_render_in_execution_order(
         "merge",
         "reconcile:0",
         "restart",
+        "gateway_restart",
         "completions",
     ]

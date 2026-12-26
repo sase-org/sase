@@ -21,6 +21,8 @@ from sase.main.update_handler_completion import (
 from sase.main.update_handler_support import (
     COMPLETIONS_STEP_ID,
     COMPLETIONS_STEP_TITLE,
+    GATEWAY_RESTART_STEP_ID,
+    GATEWAY_RESTART_STEP_TITLE,
     RESTART_STEP_ID,
     RESTART_STEP_TITLE,
     ProgressSessionFactory,
@@ -28,9 +30,15 @@ from sase.main.update_handler_support import (
     finish_completions_step,
     finish_restart_step,
     print_interrupted,
+    run_gateway_restart_step,
     session_log_path,
 )
-from sase.main.update_restart import render_restart_info, restart_after_update
+from sase.main.update_restart import (
+    GATEWAY_PROC,
+    preload_restart_path,
+    render_restart_info,
+    restart_after_update,
+)
 from sase.main.update_types import (
     ClockFn,
     InventoryFn,
@@ -196,9 +204,13 @@ def _run_mode_switch(
     progress.declare(
         (
             StepSpec(RESTART_STEP_ID, RESTART_STEP_TITLE, trailing=True),
+            StepSpec(
+                GATEWAY_RESTART_STEP_ID, GATEWAY_RESTART_STEP_TITLE, trailing=True
+            ),
             StepSpec(COMPLETIONS_STEP_ID, COMPLETIONS_STEP_TITLE, trailing=True),
         )
     )
+    preload_restart_path()
     start = clock()
     try:
         result = execute_mode_switch(
@@ -223,6 +235,11 @@ def _run_mode_switch(
         source="sase update mode switch",
     )
     finish_restart_step(progress, restart)
+    gateway_restart = run_gateway_restart_step(
+        progress,
+        changed=result.changed,
+        source="sase update mode switch",
+    )
     progress.start(COMPLETIONS_STEP_ID, title=COMPLETIONS_STEP_TITLE)
     refresh = completion_refresh_after_update(install, refresh_completions_fn)
     finish_completions_step(progress, refresh)
@@ -232,7 +249,11 @@ def _run_mode_switch(
 
     if as_json:
         payload = mode_switch_result_json(
-            result, elapsed=elapsed, restart=restart, log_path=log_path
+            result,
+            elapsed=elapsed,
+            restart=restart,
+            gateway_restart=gateway_restart,
+            log_path=log_path,
         )
         if refresh.attempted:
             payload["completion_refresh"] = refresh.to_json()
@@ -242,6 +263,9 @@ def _run_mode_switch(
     render_mode_switch_result(result, elapsed=elapsed, quiet=quiet, console=out)
     if result.changed:
         render_restart_info(restart, console=out, quiet=quiet)
+        render_restart_info(
+            gateway_restart, console=out, quiet=quiet, proc=GATEWAY_PROC
+        )
     render_completion_refresh(refresh, console=out, quiet=quiet)
     return 0
 

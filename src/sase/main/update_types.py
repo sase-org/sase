@@ -41,7 +41,8 @@ VersionFn = Callable[[str], str | None]
 ClockFn = Callable[[], float]
 InventoryFn = Callable[[], RuntimeVersionInventory]
 SchedulerRunningFn = Callable[[], bool]
-RestartSchedulerFn = Callable[..., "ServiceProcActionOutcome"]
+RestartServiceProcFn = Callable[..., "ServiceProcActionOutcome"]
+RestartSchedulerFn = RestartServiceProcFn
 RestartStatus = Literal[
     "skipped_no_change",
     "skipped_not_running",
@@ -79,7 +80,7 @@ class ExecuteDevFn(Protocol):
 
 @dataclass(frozen=True)
 class RestartInfo:
-    """Scheduler restart outcome after a changed successful update."""
+    """One service proc's restart outcome after a changed successful update."""
 
     attempted: bool
     status: RestartStatus

@@ -187,6 +187,7 @@ def test_interrupt_marks_only_running_step(
         "inspect": "done",
         "check": "interrupted",
         "restart": "skipped",
+        "gateway_restart": "skipped",
         "completions": "skipped",
     }
 

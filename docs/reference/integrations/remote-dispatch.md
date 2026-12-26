@@ -328,10 +328,13 @@ sase run "%dispatch:apollo report hostname and SASE version; do not change files
 The enrollment should survive a gateway process restart. Reissue a bootstrap only for a
 new or repaired enrollment, not for ordinary gateway restarts.
 
-After upgrading `sase` or `sase-core-rs` on a target whose `sase_gateway` runs under a
-supervisor, restart that gateway process before trusting fleet status from another
-machine. Units with `Restart=on-failure` keep the old, still-healthy binary running
-after an install upgrade.
+When a target's gateway runs as the `gateway` service proc, `sase update` restarts it
+after any update that changed something, so it serves the new code. If the update
+reports that the gateway restart failed or was not confirmed, run
+`sase service proc restart gateway` on that target. Restart the gateway yourself after
+an upgrade that did not go through `sase update`, or when your own systemd or launchd
+unit runs `sase_gateway`: units with `Restart=on-failure` keep the old, still-healthy
+binary running. Do this before trusting fleet status from another machine.
 
 `sase machine status TARGET` appends version details to each healthy hello. Normally
 that is `versions: sase-gateway X.Y.Z, …, fleet contract schema vN`; a gateway too old

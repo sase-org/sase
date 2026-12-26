@@ -76,13 +76,14 @@ def mode_switch_result_json(
     *,
     elapsed: float,
     restart: RestartInfo,
+    gateway_restart: RestartInfo,
     log_path: str | None = None,
 ) -> dict[str, Any]:
     """Build the mode-switch result payload.
 
     ``log_path`` is the full-run transcript file (or ``None`` when no live
-    session wrote one). It is additive: ``UPDATE_JSON_SCHEMA_VERSION`` is
-    unchanged.
+    session wrote one). It and ``gateway_restart`` are additive:
+    ``UPDATE_JSON_SCHEMA_VERSION`` is unchanged.
     """
     return {
         "schema_version": UPDATE_JSON_SCHEMA_VERSION,
@@ -99,6 +100,7 @@ def mode_switch_result_json(
             ],
         },
         "restart": restart_info_json(restart),
+        "gateway_restart": restart_info_json(gateway_restart),
         "log_path": log_path,
     }
 

@@ -601,6 +601,7 @@ def test_mode_switch_declares_trailing_tail_rows(
     assert declares, "restart/completions must be declared before execution"
     first = declares[0]
     assert ("restart", "Restart scheduler", None) in first
+    assert ("gateway_restart", "Restart gateway", None) in first
     assert ("completions", "Refresh shell completions", None) in first
     assert seen["plan"] is plan
 

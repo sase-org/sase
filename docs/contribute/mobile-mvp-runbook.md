@@ -113,11 +113,11 @@ Python environment's `bin/` directory, `../sase-core/target/debug/sase_gateway`,
 The gateway is a long-running process, so upgrading `sase` or `sase-core-rs` does not
 replace the binary that is already serving clients. Stop and restart
 `sase mobile gateway start` (or the supervisor unit that runs it) after an upgrade. When
-the gateway runs as a service proc under the service host, restart it with
-`sase service proc restart gateway` instead. Owner-local pairing requires the upgraded
-gateway: health must advertise `pairing.issuance = owner_local_v1` before
-`sase mobile gateway pair` will issue a challenge. Existing paired-device tokens remain
-valid; restarting does not revoke them.
+the gateway runs as a service proc under the service host, `sase update` restarts it for
+you; after any other kind of upgrade, run `sase service proc restart gateway`.
+Owner-local pairing requires the upgraded gateway: health must advertise
+`pairing.issuance = owner_local_v1` before `sase mobile gateway pair` will issue a
+challenge. Existing paired-device tokens remain valid; restarting does not revoke them.
 
 Start the gateway on loopback:
 

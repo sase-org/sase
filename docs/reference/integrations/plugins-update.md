@@ -41,6 +41,7 @@ failed step expands to its last output lines:
 │ ⠼ Rebuild Rust core into uv-tool venv                       0:31 │
 │     │    Compiling sase_core v0.14.2                            │
 │ ○ Restart scheduler                                             │
+│ ○ Restart gateway                                               │
 ╰──────────────────────────────────────────────────────── 0:44 ─╯
 ```
 
@@ -116,12 +117,14 @@ sase update · dev install
   explicitly re-resolves the compatible core wheel without replacing or dropping those
   editable sources.
 - **Restart behavior is automatic after real code changes.** In the CLI, SASE restarts
-  the scheduler when it is running so it loads the new code. In the Admin Center Updates
-  tab, SASE restarts sase's TUI and the service host through the same restart path as
-  the `Q` restart action. After a Rust rebuild, SASE checks that `sase-core-rs` exposes
-  every binding required by the host checkout. A failed check reports the missing
-  bindings and remedy, and neither the CLI nor the TUI restarts onto the incompatible
-  extension. No-op updates do not restart anything.
+  the scheduler and the `gateway` service proc so they load the new code. Each is
+  restarted only when it is running, whatever the other's state, and a restart that
+  fails is reported without failing the update. In the Admin Center Updates tab, SASE
+  restarts sase's TUI and the service host through the same restart path as the `Q`
+  restart action. After a Rust rebuild, SASE checks that `sase-core-rs` exposes every
+  binding required by the host checkout. A failed check reports the missing bindings and
+  remedy, and neither the CLI nor the TUI restarts onto the incompatible extension.
+  No-op updates do not restart anything.
 - **The Admin Center mirrors the split.** On a highlighted **Plugins** row in the
   Updates tab, `U` updates that installed plugin and `m` switches install mode.
   Pane-wide `u` still runs only the SASE core + plugins update, while pane-wide `A`
@@ -141,9 +144,10 @@ sase update · dev install
   outcomes are reported under `managed`; editable-checkout plans/results are reported
   under `dev`; `mode` is `managed`, `dev`, or `mixed`; `restart` reports whether the
   scheduler was restarted, skipped, or failed, including `skipped_core_bindings` when
-  the extension failed verification. Dev results include `core_bindings_verified` as
-  true, false, or null when no check ran. The dry-run JSON reports `dry_run: true`, the
-  planned command or dev plan, and each package's current version.
+  the extension failed verification, and `gateway_restart` reports the same for the
+  gateway. Dev results include `core_bindings_verified` as true, false, or null when no
+  check ran. The dry-run JSON reports `dry_run: true`, the planned command or dev plan,
+  and each package's current version.
 - **Installed shell-completion scripts are refreshed after a successful upgrade**, so a
   stamped script does not drift behind the CLI it completes. A successful update
   regenerates, `zcompile`s, and re-stamps every installed script, adds a
@@ -179,8 +183,8 @@ requirements from the receipt and upgrades each one in place from git instead:
   transitive dependency rather than a top-level uv receipt requirement. Current or
   safely skipped editable checkouts stay visible in the plan but do not block that
   core-wheel update.
-- After any changed update (managed or dev), `sase update` restarts the scheduler so the
-  new code is picked up by background work.
+- After any changed update (managed or dev), `sase update` restarts a running scheduler
+  and a running gateway so background work and remote clients get the new code.
 
 A normal `uv tool install sase` user is unaffected by this path, while a contributor
 running editable installs gets the same one-command update. `-n|--dry-run` previews the
@@ -312,8 +316,9 @@ of updating within one:
   through `uv`.
 - Switching to the mode you are already in is a no-op. `-n|--dry-run` previews the plan;
   without `-y|--yes` an interactive confirmation is required, and cancelling exits
-  non-zero. A changed switch restarts the scheduler (and sase's TUI plus the service
-  host when driven from the Updates tab) through the shared restart path.
+  non-zero. A changed switch restarts a running scheduler and gateway (and sase's TUI
+  plus the service host when driven from the Updates tab) through the shared restart
+  path.
 - **In the Admin Center Updates tab, highlight a Plugins row and press `m`** to switch
   mode interactively: it shows the current mode and dev root, confirms, runs the switch
   as a proc, and shows a restart toast.
@@ -377,7 +382,8 @@ sase plugin install github -j       # stable machine-readable JSON (also on upda
 - **Restart after real package changes.** Like `sase update`, `sase plugin install`,
   `update`, and `uninstall` restart the scheduler from the CLI when uv actually changed
   installed packages, and show an operation-specific post-restart toast when driven from
-  sase's TUI. The JSON payload carries the same restart status shape as `sase update`.
+  sase's TUI. They do not restart the gateway. The JSON payload carries the same restart
+  status shape as `sase update`.
 - **Command-aware lifecycle.** Every install, update, and uninstall diffs the mounted
   `sase <name>` command set around the `uv` mutation. Added commands are announced in
   the result panel with a `❯ sase <name>` chip, their summary, and a

@@ -15,6 +15,7 @@ from sase.dev_update import DevUpdatePlan, DevUpdateResult
 from sase.dev_update.code_swap_lock import CodeSwapWait
 from sase.dev_update.models import DevCommandRunner, OutputSink
 from sase.dev_update.progress import is_active_progress
+from sase.main.update_restart import restart_gateway_after_update
 from sase.main.update_types import (
     UPDATE_JSON_SCHEMA_VERSION,
     ClockFn,
@@ -148,6 +149,8 @@ INSPECT_STEP_ID = "inspect"
 INSPECT_STEP_TITLE = "Inspect install"
 RESTART_STEP_ID = "restart"
 RESTART_STEP_TITLE = "Restart scheduler"
+GATEWAY_RESTART_STEP_ID = "gateway_restart"
+GATEWAY_RESTART_STEP_TITLE = "Restart gateway"
 COMPLETIONS_STEP_ID = "completions"
 COMPLETIONS_STEP_TITLE = "Refresh shell completions"
 """Step ids and titles shared by the live and mode-switch session tails."""
@@ -159,14 +162,34 @@ def session_log_path(session: UpdateProgressSession) -> str | None:
     return str(path) if path is not None else None
 
 
-def finish_restart_step(progress: UpdateProgress, restart: RestartInfo) -> None:
-    """Finish the restart step without failing the update on restart issues."""
+def finish_restart_step(
+    progress: UpdateProgress, restart: RestartInfo, *, step_id: str = RESTART_STEP_ID
+) -> None:
+    """Finish a restart step without failing the update on restart issues."""
     if restart.status == "restarted":
-        progress.finish(RESTART_STEP_ID, "done", detail=_restart_detail(restart))
+        progress.finish(step_id, "done", detail=_restart_detail(restart))
     elif restart.status in ("failed", "unconfirmed"):
-        progress.finish(RESTART_STEP_ID, "warned", detail=_restart_detail(restart))
+        progress.finish(step_id, "warned", detail=_restart_detail(restart))
     else:
-        progress.finish(RESTART_STEP_ID, "skipped", detail=_restart_detail(restart))
+        progress.finish(step_id, "skipped", detail=_restart_detail(restart))
+
+
+def run_gateway_restart_step(
+    progress: UpdateProgress,
+    *,
+    changed: bool,
+    source: str,
+    core_bindings_failed: bool = False,
+) -> RestartInfo:
+    """Restart a running gateway as its own timeline step."""
+    progress.start(GATEWAY_RESTART_STEP_ID, title=GATEWAY_RESTART_STEP_TITLE)
+    restart = restart_gateway_after_update(
+        changed=changed,
+        core_bindings_failed=core_bindings_failed,
+        source=source,
+    )
+    finish_restart_step(progress, restart, step_id=GATEWAY_RESTART_STEP_ID)
+    return restart
 
 
 def _restart_detail(restart: RestartInfo) -> str:

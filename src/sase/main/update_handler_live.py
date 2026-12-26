@@ -29,6 +29,8 @@ from sase.main.update_handler_completion import (
 from sase.main.update_handler_support import (
     COMPLETIONS_STEP_ID as _COMPLETIONS_STEP_ID,
     COMPLETIONS_STEP_TITLE as _COMPLETIONS_STEP_TITLE,
+    GATEWAY_RESTART_STEP_ID as _GATEWAY_RESTART_STEP_ID,
+    GATEWAY_RESTART_STEP_TITLE as _GATEWAY_RESTART_STEP_TITLE,
     INSPECT_STEP_ID as _INSPECT_STEP_ID,
     INSPECT_STEP_TITLE as _INSPECT_STEP_TITLE,
     RESTART_STEP_ID as _RESTART_STEP_ID,
@@ -41,6 +43,7 @@ from sase.main.update_handler_support import (
     finish_completions_step as _finish_completions,
     finish_restart_step as _finish_restart,
     print_interrupted as _print_interrupted,
+    run_gateway_restart_step as _run_gateway_restart,
     session_log_path as _log_path_str,
     tool_python,
 )
@@ -48,6 +51,8 @@ from sase.main.update_handler_wait import CodeSwapWaitFactory, cli_code_swap_wai
 from sase.main.update_json import combined_result_json
 from sase.main.update_render import render_dev_update_result
 from sase.main.update_restart import (
+    GATEWAY_PROC,
+    preload_restart_path,
     render_restart_info,
     restart_after_update,
     restart_skipped,
@@ -295,6 +300,7 @@ def _prepare_live_update(
     # later, so the timeline renders in execution order.
     specs = [
         StepSpec(_RESTART_STEP_ID, _RESTART_STEP_TITLE, trailing=True),
+        StepSpec(_GATEWAY_RESTART_STEP_ID, _GATEWAY_RESTART_STEP_TITLE, trailing=True),
         StepSpec(_COMPLETIONS_STEP_ID, _COMPLETIONS_STEP_TITLE, trailing=True),
     ]
     if has_managed:
@@ -308,6 +314,7 @@ def _prepare_live_update(
                 )
             )
     progress.declare(tuple(specs))
+    preload_restart_path()
     progress.finish(_INSPECT_STEP_ID, "done", detail=inspect_detail)
     return _LiveReady(
         receipt=receipt,
@@ -481,6 +488,12 @@ def _run_live_update(
                 restart=restart,
             )
             run_ref.journal_appended = True
+            gateway_restart = _run_gateway_restart(
+                progress,
+                changed=False,
+                source="sase update",
+                core_bindings_failed=dev_result.core_bindings_verified is False,
+            )
             elapsed = max(0.0, clock() - start)
             log_path = _log_path_str(session)
             session.print_final()
@@ -495,6 +508,7 @@ def _run_live_update(
                             dev_result=dev_result,
                             elapsed=elapsed,
                             restart=restart,
+                            gateway_restart=gateway_restart,
                             log_path=log_path,
                         ),
                         indent=2,
@@ -512,6 +526,9 @@ def _run_live_update(
                 )
                 if restart.status == "skipped_core_bindings":
                     render_restart_info(restart, console=out, quiet=quiet)
+                    render_restart_info(
+                        gateway_restart, console=out, quiet=quiet, proc=GATEWAY_PROC
+                    )
                 if log_path is not None:
                     err.print(f"Full log: {log_path}", style="dim")
             return 1
@@ -579,6 +596,14 @@ def _run_live_update(
             restart=restart,
         )
         run_ref.journal_appended = True
+    gateway_restart = _run_gateway_restart(
+        progress,
+        changed=changed,
+        source="sase update",
+        core_bindings_failed=(
+            dev_result is not None and dev_result.core_bindings_verified is False
+        ),
+    )
 
     progress.start(_COMPLETIONS_STEP_ID, title=_COMPLETIONS_STEP_TITLE)
     refresh = completion_refresh_after_update(install, refresh_completions_fn)
@@ -596,6 +621,7 @@ def _run_live_update(
             dev_result=dev_result,
             elapsed=elapsed,
             restart=restart,
+            gateway_restart=gateway_restart,
             log_path=log_path,
         )
         if refresh.attempted:
@@ -616,5 +642,8 @@ def _run_live_update(
         render_update_result(managed_summary, elapsed=elapsed, quiet=quiet, console=out)
     if changed:
         render_restart_info(restart, console=out, quiet=quiet)
+        render_restart_info(
+            gateway_restart, console=out, quiet=quiet, proc=GATEWAY_PROC
+        )
     render_completion_refresh(refresh, console=out, quiet=quiet)
     return 0
