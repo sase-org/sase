@@ -9,7 +9,7 @@ Skips when the installed ``sase_core_rs`` predates the compact list
 contract. Run with a local core build from a ``sase-core-revision.txt``
 pin containing the compact contract (``just rust-install``) for full
 coverage; the hand-written parity tests in
-``test_agent_compact_row_adapters.py`` cover the constructors without it.
+``test_agent_compact_row_adapters*.py`` cover the constructors without it.
 
 Only ordinary done rows and home running rows are compared: workflow
 parent/step rows get compact constructors in the workflow-cutover
@@ -45,7 +45,7 @@ from sase.core.agent_scan_facade import (
     rebuild_agent_artifact_index,
     scan_agent_artifacts_list,
 )
-from tests._agent_compact_parity_helpers import _assert_parity, _facts
+from tests._agent_compact_parity_helpers import assert_parity, parity_facts
 from tests.perf._agent_load_tiering_fixture_build import (
     build_synthetic_agent_archive,
 )
@@ -129,7 +129,7 @@ def test_compact_list_end_to_end_parity(tmp_path: Path) -> None:
             assert compact is None
             continue
         assert compact is not None
-        facts_full, facts_compact = _facts(full), _facts(compact)
+        facts_full, facts_compact = parity_facts(full), parity_facts(compact)
         # Deferred detail may differ per row; everything else must match.
         for attr in ("response_path", "error_traceback", "monitor_command"):
             facts_full.pop(attr, None)
@@ -144,7 +144,7 @@ def test_compact_list_end_to_end_parity(tmp_path: Path) -> None:
     compact_running = load_running_home_agents_from_compact_snapshot(compact_snapshot)
     assert len(full_running) == len(compact_running)
     for full_agent, compact_agent in zip(full_running, compact_running, strict=True):
-        _assert_parity(full_agent, compact_agent)
+        assert_parity(full_agent, compact_agent)
 
 
 def test_the_assigned_bead_reaches_the_row(tmp_path: Path) -> None:

@@ -31,8 +31,7 @@ from sase.core.agent_scan_facade import (
     scan_agent_artifact_dirs,
     scan_agent_artifact_dirs_list,
 )
-from tests._agent_compact_parity_helpers import _assert_parity
-from tests._agent_compact_parity_helpers import _facts
+from tests._agent_compact_parity_helpers import assert_parity
 
 
 def _write_markers(artifact_dir: Path, markers: dict[str, Any]) -> None:
@@ -119,7 +118,7 @@ def test_workflow_parent_parity(tmp_path: Path) -> None:
     full_agents = load_workflow_agents_from_snapshot(full_snapshot)
     compact_agents = load_compact_workflow_agents_from_snapshot(compact_snapshot)
     assert len(full_agents) == len(compact_agents) == 1
-    _assert_parity(full_agents[0], compact_agents[0])
+    assert_parity(full_agents[0], compact_agents[0])
     compact = compact_agents[0]
     assert compact.workflow == "deploy"
     assert compact.appears_as_agent is True
@@ -137,7 +136,7 @@ def test_workflow_parent_parity(tmp_path: Path) -> None:
         sorted(compact_steps, key=lambda a: a.step_name or ""),
         strict=True,
     ):
-        _assert_parity(full_step, compact_step)
+        assert_parity(full_step, compact_step)
     children = {a.step_name: a for a in compact_steps}
     assert children["execute"].status == "RUNNING"
     assert children["plan"].status == "DONE"
@@ -264,7 +263,7 @@ def test_monitor_member_process_identity_parity(tmp_path: Path) -> None:
     assert full_agent.process_identity == "boot:99"
     assert compact_agent.process_identity == "boot:99"
     assert compact_agent.status == full_agent.status == "TESTING"
-    _assert_parity(full_agent, compact_agent)
+    assert_parity(full_agent, compact_agent)
 
 
 def test_settled_session_turn_suppresses_workflow_parent(tmp_path: Path) -> None:

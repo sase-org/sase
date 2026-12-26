@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from sase.ace.tui.models.agent import Agent
+from sase.core.agent_scan_facade import scan_agent_artifact_dirs
 
 # Explicitly deferred detail fields: the full row carries them, the
 # compact row keeps the ``Agent`` default until selected-record hydration
@@ -12,7 +15,7 @@ from sase.ace.tui.models.agent import Agent
 DEFERRED_ATTRS = ("response_path", "error_traceback", "monitor_command")
 
 # Compared list/filter/action facts. ``finalizer`` and ``owner`` are
-# normalized by _facts(); everything else compares with ==.
+# normalized by parity_facts(); everything else compares with ==.
 COMPARED_ATTRS = (
     "status",
     "cl_name",
@@ -133,7 +136,7 @@ COMPARED_ATTRS = (
 # explicitly instead of folding it into the shared facts.
 
 
-def _facts(agent: Agent) -> dict[str, Any]:
+def parity_facts(agent: Agent) -> dict[str, Any]:
     facts = {name: getattr(agent, name) for name in COMPARED_ATTRS}
     facts["instruction_bundle_files"] = list(agent.instruction_bundle_files)
     summary = agent.finalizer_status
@@ -153,10 +156,10 @@ def _facts(agent: Agent) -> dict[str, Any]:
     return facts
 
 
-def _assert_parity(full: Agent | None, compact: Agent | None) -> None:
+def assert_parity(full: Agent | None, compact: Agent | None) -> None:
     assert (full is None) == (compact is None)
     assert full is not None and compact is not None
-    assert _facts(full) == _facts(compact)
+    assert parity_facts(full) == parity_facts(compact)
     for attr in DEFERRED_ATTRS:
         assert getattr(compact, attr) in (None, False), attr
     # Full-path rows carry whichever shape the query asked for; compact
@@ -164,3 +167,38 @@ def _assert_parity(full: Agent | None, compact: Agent | None) -> None:
     assert full.record_shape in ("full", "list")
     assert compact.record_shape == "list"
     assert compact.index_record_dir == full.index_record_dir
+
+
+def write_markers(artifact_dir: Path, markers: dict[str, Any]) -> None:
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    for name, payload in markers.items():
+        (artifact_dir / name).write_text(json.dumps(payload), encoding="utf-8")
+
+
+def artifact_layout(
+    tmp_path: Path, project: str, workflow: str, ts: str
+) -> tuple[Path, Path]:
+    projects_root = tmp_path / "projects"
+    artifact_dir = projects_root / project / "artifacts" / workflow / ts
+    return projects_root, artifact_dir
+
+
+def scan_full_record(projects_root: Path, artifact_dir: Path):
+    snapshot = scan_agent_artifact_dirs(projects_root, [artifact_dir])
+    assert len(snapshot.records) == 1
+    return snapshot.records[0]
+
+
+def compact_identity(full_record: Any, **overrides: Any) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "project_name": full_record.project_name,
+        "project_dir": full_record.project_dir,
+        "project_file": full_record.project_file,
+        "workflow_dir_name": full_record.workflow_dir_name,
+        "artifact_dir": full_record.artifact_dir,
+        "timestamp": full_record.timestamp,
+        "has_done_marker": full_record.has_done_marker,
+        "record_shape": "compact",
+    }
+    record.update(overrides)
+    return record
