@@ -312,6 +312,7 @@ def test_the_liveness_job_submits_nothing_for_it(
         make_inspection(PROJECT, activation),
         now=2000.0,
         owner_machine="athena",
+        cursor=job.EpicLivenessCursor(),
         counts=counts,
     )
 

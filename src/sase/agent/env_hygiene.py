@@ -54,6 +54,9 @@ def scrub_executor_ownership_env(env: MutableMapping[str, str]) -> None:
     marker, so a follow-up agent a gate launches is never itself gate-owned.
     The inherited bead event origin goes too: the agent writes as itself. So
     does an ancestor's launch bead and unit: this agent may be for other work.
+    So do the ``SASE_RECOVERY_*`` guards of the recovery proc that launched it:
+    they vouch for that one epic, and the agent's own ``sase bead work`` calls
+    for any other epic would be refused.
     Kept separate from :func:`scrub_agent_identity_env`, which also runs
     inside monitor and proc supervisors where those owner variables are set
     on purpose.
@@ -63,7 +66,9 @@ def scrub_executor_ownership_env(env: MutableMapping[str, str]) -> None:
     from sase.env_contracts import SASE_BEAD_EVENT_ORIGIN_ENV, SASE_GATE_RUN_ID_ENV
 
     for key in list(env):
-        if key.startswith(("SASE_TOOL_", "SASE_MONITOR_", "SASE_PROC_")):
+        if key.startswith(
+            ("SASE_TOOL_", "SASE_MONITOR_", "SASE_PROC_", "SASE_RECOVERY_")
+        ):
             env.pop(key, None)
     env.pop(SASE_GATE_RUN_ID_ENV, None)
     env.pop(SASE_BEAD_EVENT_ORIGIN_ENV, None)

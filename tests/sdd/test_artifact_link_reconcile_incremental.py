@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -252,6 +253,81 @@ def test_without_a_memo_every_pass_runs(monkeypatch: pytest.MonkeyPatch) -> None
     _run(store, None)
 
     assert (store.reconcile_calls, store.refresh_calls, world.repair_calls) == (2, 0, 2)
+
+
+@pytest.mark.parametrize("reason", ["never_ran", "stale_inputs", "daily_due"])
+def test_a_full_pass_without_enough_time_defers_before_the_aggregate(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    world = _World(monkeypatch)
+    store = _FakeStore()
+    memo = ArtifactLinkReconcileMemo()
+    now = _NOW + 60.0
+    if reason != "never_ran":
+        _run(store, memo)
+    if reason == "stale_inputs":
+        world.inputs = "inputs-2"
+    if reason == "daily_due":
+        now = _NOW + FULL_PASS_INTERVAL_SECONDS
+    before = (replace(memo), store.reconcile_calls, world.dangling_calls)
+    stages: list[str] = []
+    monkeypatch.setattr(backfill.time, "monotonic", lambda: 1_000.0)
+
+    report = backfill.reconcile_and_repair_artifact_links(
+        store,  # type: ignore[arg-type]
+        memo=memo,
+        now=now,
+        deadline=1_089.0,
+        progress=stages.append,
+        full_pass_estimate=60.0,
+    )
+
+    assert report.short_of_budget_seconds == 89.0
+    assert report.reconcile_skipped is False
+    assert stages == []
+    assert (memo, store.reconcile_calls, world.dangling_calls) == before
+
+
+def test_a_full_pass_starts_with_just_enough_time_or_without_an_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _World(monkeypatch)
+    monkeypatch.setattr(backfill.time, "monotonic", lambda: 1_000.0)
+    limits: tuple[dict[str, float], ...] = (
+        {"deadline": 1_090.0, "full_pass_estimate": 60.0},
+        {"deadline": 1_001.0},
+        {"full_pass_estimate": 60.0},
+    )
+    for limit in limits:
+        store = _FakeStore()
+        report = backfill.reconcile_and_repair_artifact_links(
+            store,  # type: ignore[arg-type]
+            memo=ArtifactLinkReconcileMemo(),
+            now=_NOW,
+            **limit,
+        )
+        assert report.short_of_budget_seconds is None
+        assert store.reconcile_calls == 1
+
+
+def test_unchanged_inputs_need_no_minimum_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    _World(monkeypatch)
+    store = _FakeStore()
+    memo = ArtifactLinkReconcileMemo()
+    _run(store, memo)
+    monkeypatch.setattr(backfill.time, "monotonic", lambda: 1_000.0)
+
+    report = backfill.reconcile_and_repair_artifact_links(
+        store,  # type: ignore[arg-type]
+        memo=memo,
+        now=_NOW + 60.0,
+        deadline=1_005.0,
+        full_pass_estimate=60.0,
+    )
+
+    assert report.reconcile_skipped is True
+    assert report.short_of_budget_seconds is None
+    assert (store.reconcile_calls, store.refresh_calls) == (1, 1)
 
 
 def _real_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ArtifactLinkStore:

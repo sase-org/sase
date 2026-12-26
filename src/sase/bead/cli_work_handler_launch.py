@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import EpicPreclaimRollback
     from sase.bead.recovery_submit import RecoveryLaunchGuard
-    from sase.bead.work import PatchLaunchContext, VCSLaunchContext
+    from sase.bead.work import EpicWorkPlan, PatchLaunchContext, VCSLaunchContext
     from sase.macro.directive_edit import PromptWaitDirective
 
 
@@ -89,7 +89,10 @@ def launch_epic_bead_work(
     :class:`BeadWorkError` instead of launching phase workers:
 
     - A zombie-recovery guard rechecks the shared zombie predicate, so a
-      reopened child, a new owner, or a changed close token refuses.
+      reopened child, a new owner, or a changed close token refuses. It also
+      refuses when the plan built from *proj* still has phases to launch: the
+      predicate reads the project's primary store, which can lag behind the
+      leased store this launch works from.
     - A re-arm guard rechecks the epic re-arm reducer in guard mode, so a
       changed boot, a live owner, or an epic no longer eligible refuses.
 
@@ -186,6 +189,8 @@ def launch_epic_bead_work(
             plan = build_epic_work_plan_from_beads_dir(proj.beads_dir, epic_id)
         except EpicPlanError as e:
             raise BeadWorkError(str(e)) from e
+    if recovery_guard is not None:
+        _refuse_zombie_recovery_with_phases(recovery_guard, plan)
     # Read before anything slow, so a cancel from here on stops the launch.
     launch_bead_ids = [*plan.phase_bead_ids, plan.epic_id]
     close_events = launch_close_events(
@@ -492,6 +497,22 @@ def launch_epic_bead_work(
         defer_push=defer_push,
         close_events=close_events,
         before_agent_launch=before_agent_launch,
+    )
+
+
+def _refuse_zombie_recovery_with_phases(
+    guard: RecoveryLaunchGuard, plan: EpicWorkPlan
+) -> None:
+    """Refuse a zombie recovery that would launch anything but the land agent."""
+    from sase.bead.recovery_submit import RECOVERY_GUARD_KIND_ZOMBIE
+
+    if guard.kind != RECOVERY_GUARD_KIND_ZOMBIE or not any(plan.waves):
+        return
+    phases = ", ".join(assignment.bead_id for wave in plan.waves for assignment in wave)
+    raise BeadWorkError(
+        f"recovery guard refused {plan.epic_id}: the checkout's bead store still "
+        f"has open phases ({phases}), and a zombie recovery launches only the "
+        "land agent"
     )
 
 

@@ -51,6 +51,8 @@ from sase.sdd.referenced_by_index import REFERENCED_BY_LINKS_DIR
 _SWEEP_KINDS = ("plan", "research")
 _SWEEP_CREATED_BY = "sase"
 _PERSIST_CHUNK_SIZE = 50
+# A full reconcile starts only with this many times its estimate left.
+_FULL_PASS_ESTIMATE_MARGIN = 1.5
 
 
 @dataclass(frozen=True)
@@ -290,7 +292,11 @@ def _stored_link_keys(store: ArtifactLinkStore) -> frozenset[tuple[str, str, str
 
 @dataclass(frozen=True)
 class _ArtifactLinkReconcileReport:
-    """Outcome of one cross-workspace reconcile-and-repair pass."""
+    """Outcome of one cross-workspace reconcile-and-repair pass.
+
+    ``short_of_budget_seconds`` is set only when a full pass was needed but did
+    not start: it is the time that was left, too little for the estimate.
+    """
 
     repaired_renames: int = 0
     deferred_refs: int = 0
@@ -298,6 +304,7 @@ class _ArtifactLinkReconcileReport:
     reconcile_skipped: bool = False
     projection_changed: bool = False
     rename_scan_skipped: bool = False
+    short_of_budget_seconds: float | None = None
 
 
 _RECONCILE_DEFERRED_DIAGNOSTIC = (
@@ -313,6 +320,7 @@ def reconcile_and_repair_artifact_links(
     progress: Callable[[str], None] | None = None,
     memo: ArtifactLinkReconcileMemo | None = None,
     now: float | None = None,
+    full_pass_estimate: float | None = None,
 ) -> _ArtifactLinkReconcileReport:
     """Run the cross-workspace aggregate reconcile and dangling-ref repair.
 
@@ -336,6 +344,14 @@ def reconcile_and_repair_artifact_links(
     that found nothing, the full-history ``git log -M`` scan is skipped.
     Once :data:`FULL_PASS_INTERVAL_SECONDS` has passed since the last full
     reconcile, everything runs regardless. *now* is a wall-clock time.
+
+    *full_pass_estimate* is how many seconds a full reconcile is expected to
+    take. When the inputs turn out to need one and *deadline* leaves less than
+    that times a safety margin, nothing runs and the report says how much time
+    was left. The check comes after the fingerprint comparison because only
+    that comparison knows whether the cheap path applies: a publish earlier in
+    the same tick can have changed the inputs a recorded fingerprint vouched
+    for. Without an estimate a full pass always starts.
     """
 
     from sase.artifact_cli.link_health import dangling_and_orphaned_artifact_link_refs
@@ -378,6 +394,12 @@ def reconcile_and_repair_artifact_links(
         reconcile_skipped = True
         reconciled: dict[str, Any] = {}
     else:
+        if full_pass_estimate is not None and deadline is not None:
+            seconds_left = deadline - time.monotonic()
+            if seconds_left < full_pass_estimate * _FULL_PASS_ESTIMATE_MARGIN:
+                return _ArtifactLinkReconcileReport(
+                    short_of_budget_seconds=seconds_left
+                )
         if memo is not None:
             memo.input_fingerprint = None
         if progress is not None:

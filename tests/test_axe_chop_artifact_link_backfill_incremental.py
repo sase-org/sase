@@ -186,33 +186,3 @@ def test_a_skipped_reconcile_never_lowers_the_full_reconcile_estimate(
     harness.run()
 
     assert harness.schedule().reconcile_seconds == {"p1": 90.0}
-
-
-def test_a_live_memo_lets_a_later_project_start_its_cheap_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    harness = _Harness(tmp_path, monkeypatch)
-    projects = [_project(tmp_path, name=name) for name in ("p0", "p1", "p2")]
-    monkeypatch.setattr(backfill_chop, "_enabled_project_records", lambda: projects)
-    monkeypatch.setattr(backfill_chop.time, "monotonic", lambda: 0.0)
-    write_backfill_schedule(
-        tmp_path / "state" / SCHEDULE_FILENAME,
-        BackfillSchedule(
-            reconcile_seconds={"p1": 500.0, "p2": 500.0},
-            reconcile_memos={
-                "p1": ArtifactLinkReconcileMemo(
-                    input_fingerprint="in:agg", full_pass_at=_NOW - 60.0
-                ),
-                "p2": ArtifactLinkReconcileMemo(
-                    input_fingerprint="in:agg",
-                    full_pass_at=_NOW - FULL_PASS_INTERVAL_SECONDS,
-                ),
-            },
-        ),
-    )
-
-    result = harness.run()
-
-    # p0 is first; p1's memo can still vouch for a skip; p2's backstop is due.
-    assert len(harness.memos) == 2
-    assert result.counters["deferred_projects"] == 1

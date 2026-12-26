@@ -28,7 +28,8 @@ from sase.chops.builtin import BuiltinChopRuntime, builtin_chop, run_builtin_cho
 from sase.chops.sdk import ChopResultBuilder
 from sase.core.recovery_facade import RecoveryClaimInspect, RecoveryStoreInspect
 from sase.notification_gates.durability import file_lock
-from sase.procs.models import Proc
+from sase.procs.logs import read_proc_log_tail
+from sase.procs.models import TERMINAL_PROC_STATUSES, Proc
 from sase.procs.store import get_proc
 from sase.scripts._epic_liveness_state import (
     STATE_FILENAME,
@@ -38,12 +39,20 @@ from sase.scripts._epic_liveness_state import (
     rotate_to,
     write_cursor,
 )
+from sase.scripts._epic_rearm_notices import (
+    SpentRecovery,
+    post_spent_recovery_notice,
+    spent_recovery_dedup_key,
+)
 from sase.scripts._epic_recovery_activation import project_activation
+from sase.terminal_text import strip_terminal_controls
 
 CHOP_NAME = "epic_liveness"
 _PASS_WORK_BUDGET_SECONDS = 30.0
 _SETTLEMENT_GRACE_SECONDS = 120.0
 _LOCK_FILENAME = "epic_liveness.lock"
+_LOG_TAIL_LINES = 20
+_MAX_LOG_LINE_CHARS = 300
 
 
 @dataclass
@@ -121,6 +130,73 @@ def _claimed_proc(proc_id: str) -> Proc | None:
         return None
 
 
+def _last_log_line(proc: Proc) -> str:
+    """Return the proc's last non-empty log line, or ``""`` if unavailable."""
+
+    try:
+        tail = read_proc_log_tail(
+            proc.proc_id, _LOG_TAIL_LINES, log_path=proc.log_path or None
+        )
+    except Exception:  # noqa: BLE001 - the notice is still useful without it.
+        return ""
+    lines = [line.strip() for line in strip_terminal_controls(tail).splitlines()]
+    last = next((line for line in reversed(lines) if line), "")
+    if len(last) > _MAX_LOG_LINE_CHARS:
+        return last[: _MAX_LOG_LINE_CHARS - 1] + "…"
+    return last
+
+
+def _note_spent_recovery(
+    project: str,
+    epic_id: str,
+    proc: Proc | None,
+    *,
+    now: float,
+    machine: str,
+    cursor: EpicLivenessCursor,
+    counts: _RecoveryCounts,
+) -> None:
+    """Post one notice for an ended recovery attempt that left a zombie.
+
+    An active proc stays quiet, and so does one that ended within the
+    settlement grace: the land agent it launched may not be visible yet.
+    """
+
+    if proc is None or proc.status not in TERMINAL_PROC_STATUSES:
+        return
+    finished_at = epoch(proc.finished_at)
+    if finished_at is not None and now - finished_at < _SETTLEMENT_GRACE_SECONDS:
+        return
+    dedup_key = spent_recovery_dedup_key(proc.proc_id, proc.created_at)
+    if dedup_key in cursor.noticed:
+        return
+    try:
+        posted = post_spent_recovery_notice(
+            SpentRecovery(
+                project=project,
+                epic_id=epic_id,
+                proc_id=proc.proc_id,
+                created_at=proc.created_at,
+                status=proc.status,
+                machine=machine,
+                cl_name=proc.cl_name or "",
+                exit_code=proc.exit_code,
+                last_log_line=_last_log_line(proc),
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 - retried on the next pass.
+        counts.warnings.append(
+            f"{project}/{epic_id}: spent recovery notice failed: {exc}"
+        )
+        return
+    cursor.remember_notice(dedup_key)
+    if posted:
+        counts.warnings.append(
+            f"{project}/{epic_id}: recovery proc {proc.proc_id} ended "
+            f"{proc.status} and the epic is still stranded; posted a notice"
+        )
+
+
 def _candidate_settled_at(report: ZombieReport, epic_id: str, close_at: float) -> float:
     terminal_at = getattr(report, "latest_owner_terminal_at", {}).get(epic_id)
     terminal_epoch = (
@@ -139,6 +215,7 @@ def _process_candidate(
     *,
     now: float,
     owner_machine: str,
+    cursor: EpicLivenessCursor,
     counts: _RecoveryCounts,
 ) -> bool:
     """Process one report candidate; return true only for a new submission."""
@@ -212,9 +289,14 @@ def _process_candidate(
             # still in flight). Skip the publish round trip every tick; the
             # submission path would return the same no-launch outcome.
             counts.consumed += 1
-            counts.warnings.append(
-                f"{project}/{row.plan_id}: close token already has proc "
-                f"{claimed_proc.proc_id} ({claimed_proc.status})"
+            _note_spent_recovery(
+                project,
+                row.plan_id,
+                claimed_proc,
+                now=now,
+                machine=owner_machine,
+                cursor=cursor,
+                counts=counts,
             )
             return False
 
@@ -229,10 +311,16 @@ def _process_candidate(
         return True
     if submission.outcome in {OUTCOME_REPLAYED, OUTCOME_CONSUMED}:
         counts.consumed += 1
-        counts.warnings.append(
-            f"{project}/{row.plan_id}: close token already has proc "
-            f"{submission.proc_id} ({submission.outcome})"
-        )
+        if submission.outcome == OUTCOME_CONSUMED:
+            _note_spent_recovery(
+                project,
+                row.plan_id,
+                submission.proc,
+                now=now,
+                machine=owner_machine,
+                cursor=cursor,
+                counts=counts,
+            )
         return False
     if submission.outcome == OUTCOME_ABORTED:
         detail = submission.diagnostic or submission.reason
@@ -371,6 +459,7 @@ def _run_locked(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
                     inspected,
                     now=now,
                     owner_machine=owner_machine,
+                    cursor=cursor,
                     counts=counts,
                 )
             except Exception as exc:  # noqa: BLE001 - isolate one bad candidate.

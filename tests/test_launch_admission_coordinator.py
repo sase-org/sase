@@ -74,6 +74,10 @@ def test_stale_started_json_spawns_and_ignores_old_ack(
     started = _write_started(response_dir, pid=_dead_pid())
     stale = started.read_bytes()
     spawned = {"called": False}
+    child_env: dict[str, str] = {}
+    # A recovery proc's guard is for its own command, never for its agents.
+    monkeypatch.setenv("SASE_RECOVERY_CLOSE_TOKEN", "demo-1.4:evt-9")
+    monkeypatch.setenv("SASE_RECOVERY_PROJECT", "demo")
 
     class _Child:
         pid = 424242
@@ -91,8 +95,9 @@ def test_stale_started_json_spawns_and_ignores_old_ack(
             del timeout
             return 0
 
-    def fake_popen(*_args: object, **_kwargs: object) -> _Child:
+    def fake_popen(*_args: object, env: dict[str, str], **_kwargs: object) -> _Child:
         spawned["called"] = True
+        child_env.update(env)
         started.write_text(
             json.dumps(
                 {
@@ -112,6 +117,8 @@ def test_stale_started_json_spawns_and_ignores_old_ack(
     assert start_detached_coordinator(response_dir) == 424242
     assert spawned["called"] is True
     assert started.read_bytes() != stale
+    assert child_env
+    assert not [name for name in child_env if name.startswith("SASE_RECOVERY_")]
 
 
 def test_identity_mismatch_reads_as_dead(tmp_path: Path) -> None:

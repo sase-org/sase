@@ -25,6 +25,7 @@ from sase.bead.recovery_submit import (
     RECOVERY_GUARD_KIND_ZOMBIE,
     RECOVERY_PROC_ORIGIN,
     SASE_RECOVERY_CLOSE_TOKEN_ENV,
+    SASE_RECOVERY_PROJECT_ENV,
     SASE_RECOVERY_REARM_BOOT_ID_ENV,
     RecoveryClaim,
     RecoveryGuardError,
@@ -137,7 +138,10 @@ def test_rearm_proc_request_runs_bead_work_with_the_boot_carrier(
     assert request.project == PROJECT
     assert list(request.tags) == list(REARM_PROC_TAGS)
     assert list(request.tags) == ["epic-recovery", "epic-rearm"]
-    assert request.env == {SASE_RECOVERY_REARM_BOOT_ID_ENV: BOOT}
+    assert request.env == {
+        SASE_RECOVERY_REARM_BOOT_ID_ENV: BOOT,
+        SASE_RECOVERY_PROJECT_ENV: PROJECT,
+    }
     assert SASE_RECOVERY_CLOSE_TOKEN_ENV not in (request.env or {})
     assert request.proc_id == _rearm_proc_id(PROJECT, EPIC, BOOT)
     assert request.request_fingerprint == _rearm_request_fingerprint(
@@ -195,7 +199,10 @@ def test_rearm_submit_publishes_the_boot_claim_then_submits(
     assert verified == [(PROJECT, EPIC, BOOT)]
     assert len(submitted) == 1
     assert submitted[0].command == ["sase", "bead", "work", EPIC, "--yes-to-all"]
-    assert submitted[0].env == {SASE_RECOVERY_REARM_BOOT_ID_ENV: BOOT}
+    assert submitted[0].env == {
+        SASE_RECOVERY_REARM_BOOT_ID_ENV: BOOT,
+        SASE_RECOVERY_PROJECT_ENV: PROJECT,
+    }
 
 
 def test_rearm_second_call_for_the_same_boot_never_submits_again(

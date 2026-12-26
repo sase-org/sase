@@ -1,4 +1,4 @@
-"""Restart-safe fair cursors for the ``epic_liveness`` scheduler job."""
+"""Restart-safe fair cursors and notice memory for the ``epic_liveness`` job."""
 
 from __future__ import annotations
 
@@ -12,14 +12,26 @@ from collections.abc import Callable
 
 STATE_FILENAME = "epic_liveness_cursor.json"
 _SCHEMA_VERSION = 1
+#: Newest notice keys kept. A key that ages out is found in the inbox again.
+_MAX_NOTICED = 500
 
 
 @dataclass
 class EpicLivenessCursor:
-    """Remember the next project and last inspected epic in each project."""
+    """Remember the next project and last inspected epic in each project.
+
+    ``noticed`` holds the dedup keys of notices known to be in the inbox, oldest
+    first, so a later pass does not read the inbox for them again.
+    """
 
     next_project: str | None = None
     candidate_after: dict[str, str] = field(default_factory=dict)
+    noticed: list[str] = field(default_factory=list)
+
+    def remember_notice(self, dedup_key: str) -> None:
+        if dedup_key not in self.noticed:
+            self.noticed.append(dedup_key)
+            del self.noticed[:-_MAX_NOTICED]
 
 
 def read_cursor(path: Path) -> EpicLivenessCursor:
@@ -45,9 +57,16 @@ def read_cursor(path: Path) -> EpicLivenessCursor:
         if isinstance(raw_candidates, dict)
         else {}
     )
+    raw_noticed = payload.get("noticed")
+    noticed = (
+        [key for key in raw_noticed if isinstance(key, str) and key]
+        if isinstance(raw_noticed, list)
+        else []
+    )
     return EpicLivenessCursor(
         next_project=next_project if isinstance(next_project, str) else None,
         candidate_after=candidate_after,
+        noticed=noticed[-_MAX_NOTICED:],
     )
 
 
@@ -59,6 +78,7 @@ def write_cursor(path: Path, cursor: EpicLivenessCursor) -> None:
         "schema_version": _SCHEMA_VERSION,
         "next_project": cursor.next_project,
         "candidate_after": dict(sorted(cursor.candidate_after.items())),
+        "noticed": cursor.noticed,
     }
     fd, temporary = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"

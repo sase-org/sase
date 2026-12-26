@@ -17,11 +17,18 @@ pre-existing documents converges over several hours without redoing already
 -processed work, and logs how many documents remain for the next tick.
 
 Job 2's stale-terminal drop runs at most once per day per project and shares
-one lazily built agent catalog across every project in a run. Job 3 starts
-only when its decaying duration estimate times a safety margin fits in the
-remaining budget. A project whose drain or reconcile work was deferred for
-budget, cut short, or interrupted goes first on the next tick and skips its
-sweep so reconcile gets the full budget.
+one lazily built agent catalog across every project in a run. When job 3
+needs a full pass, it starts only if its decaying duration estimate times a
+safety margin fits in the remaining budget. A project whose drain or reconcile
+work was deferred for budget or interrupted goes first on the next tick, after
+any project deferred before it.
+
+A reconcile that was deferred, cut short, or interrupted earns its project one
+priority turn, taken when the project goes first: the sweep and the drain are
+skipped and the full pass starts without the minimum time. That turn is spent,
+and the cursor moved past the project, before it starts. Whatever happens to
+it, the project gives up its place in front and drains normally on its next
+turn.
 
 Jobs 1, 3, and 4 are incremental (see ``sase.sdd._artifact_link_incremental``):
 the sweep skips its document walk, reconcile recomputes only projected rows,
@@ -167,10 +174,10 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
     last_started: str | None = None
     first_deferred: str | None = None
     for project_key in tuple(schedule.reconcile_started_at):
-        schedule.mark_reconcile_priority(project_key)
-        schedule.clear_reconcile_started(project_key)
+        prioritized = schedule.resume_interrupted_reconcile(project_key)
         totals.warnings.append(
-            f"{project_key}: previous reconcile did not finish; prioritizing it"
+            f"{project_key}: previous reconcile did not finish; "
+            + ("prioritizing it" if prioritized else "its priority turn is spent")
         )
     persist_backfill_schedule(schedule_path, schedule, totals)
 
@@ -191,7 +198,14 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             )
             break
         last_started = record.project_name
-        _persist_cursor(first_deferred or last_started)
+        after_this = next_cursor_after(records, last_started)
+        priority_turn = index == 0 and schedule.has_reconcile_priority(last_started)
+        if priority_turn:
+            schedule.spend_reconcile_priority(last_started)
+            persist_backfill_schedule(schedule_path, schedule, totals)
+            _persist_cursor(after_this)
+        else:
+            _persist_cursor(first_deferred or last_started)
         deferred = run_project(
             record.project_name,
             record.workspace_dir,
@@ -204,12 +218,12 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
             runtime=runtime,
             terminal_times=terminal_times,
             schedule=schedule,
-            first_project=index == 0,
+            priority_turn=priority_turn,
         )
-        if deferred and first_deferred is None:
+        if deferred and first_deferred is None and not priority_turn:
             first_deferred = record.project_name
         persist_backfill_schedule(schedule_path, schedule, totals)
-        _persist_cursor(first_deferred or next_cursor_after(records, last_started))
+        _persist_cursor(first_deferred or after_this)
 
     try:
         write_sweep_state(state_path, swept)

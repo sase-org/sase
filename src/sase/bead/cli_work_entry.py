@@ -411,6 +411,7 @@ def _handle_bead_work_locked(
             )
         if issue.tier == BeadTier.EPIC:
             from sase.bead.cli_work_from_plan_store import epic_plan_launch_lock
+            from sase.bead.project_name import infer_project_name_from_cwd
             from sase.bead.recovery_submit import (
                 RecoveryGuardError,
                 recovery_guard_from_env,
@@ -418,7 +419,13 @@ def _handle_bead_work_locked(
 
             try:
                 recovery_guard = recovery_guard_from_env(
-                    launch_context.project_key if launch_context is not None else None
+                    bead_context.project_key,
+                    # A local hit names no project, so the checkout vouches.
+                    checkout_project=(
+                        None
+                        if bead_context.project_key
+                        else infer_project_name_from_cwd
+                    ),
                 )
             except RecoveryGuardError as exc:
                 _exit_bead_id_error(

@@ -32,6 +32,7 @@ from sase.sdd.artifact_link_backfill import (
 )
 from sase.sdd.artifact_link_outbox import drain_artifact_link_outbox
 from sase.sdd.artifact_link_store import (
+    ArtifactLinkStore,
     machine_document_sidecar_roots,
     resolve_machine_artifact_link_store,
 )
@@ -39,7 +40,6 @@ from sase.sdd.artifact_link_store import (
 CHOP_NAME = "artifact_link_backfill"
 _SWEEP_BATCH_SIZE = 500
 _RECONCILE_CUT_SHORT_DIAGNOSTIC = "reconcile deadline expired"
-_RECONCILE_ESTIMATE_MARGIN = 1.5
 
 
 @dataclass
@@ -183,6 +183,159 @@ def _refresh_touch_index_for_project(
         )
 
 
+def _drain_project(
+    project_key: str,
+    store: ArtifactLinkStore,
+    *,
+    totals: BackfillTotals,
+    chop_deadline: float,
+    runtime: BuiltinChopRuntime,
+    terminal_times: AgentTerminalTimes,
+    schedule: BackfillSchedule,
+) -> tuple[bool, bool]:
+    """Drain one project's outbox.
+
+    Returns whether budget deferred the drain, and whether it deferred the
+    daily stale-terminal drop.
+    """
+
+    _log_project_stage(runtime, project_key, "drain")
+    drain_deferred = False
+    stale_deferred = False
+    stale_due = schedule.stale_drop_due(project_key, now=time.time())
+    catalog_built_before = terminal_times.built
+    try:
+        outbox_report = drain_artifact_link_outbox(
+            store=store,
+            deadline=chop_deadline,
+            drop_stale_terminal=stale_due,
+            terminal_times=terminal_times,
+        )
+        runtime.log.info(
+            _drain_phase_line(
+                project_key,
+                outbox_report,
+                catalog_built_before=catalog_built_before,
+            )
+        )
+        if bool(getattr(outbox_report, "stale_checked", False)):
+            schedule.record_stale_checked(project_key, now=time.time())
+            totals.stale_checked_projects += 1
+        elif stale_due:
+            stale_deferred = True
+        totals.outbox_drained += outbox_report.drained
+        totals.outbox_dropped += outbox_report.dropped
+        totals.parked_new += int(getattr(outbox_report, "parked_new", 0) or 0)
+        totals.parked_total += int(getattr(outbox_report, "parked_total", 0) or 0)
+        totals.transient += int(getattr(outbox_report, "transient", 0) or 0)
+        totals.bead_projection_failed += int(
+            getattr(outbox_report, "bead_projection_failed", 0) or 0
+        )
+        for detail in getattr(outbox_report, "parked_details", ())[:5]:
+            reasons = "; ".join(getattr(detail, "reasons", ()) or ())
+            runtime.log.info(
+                f"[{CHOP_NAME}] {project_key}: parked {detail.operation_id}"
+                + (f": {reasons}" if reasons else "")
+            )
+        totals.warnings.extend(
+            f"{project_key}: {item}"
+            for item in getattr(outbox_report, "skip_diagnostics", ())
+        )
+        drain_deferred = bool(getattr(outbox_report, "deferred", False))
+    except Exception as exc:  # noqa: BLE001 - continue with the other jobs.
+        totals.warnings.append(f"{project_key}: outbox drain failed: {exc}")
+    return drain_deferred, stale_deferred
+
+
+def _reconcile_project(
+    project_key: str,
+    store: ArtifactLinkStore,
+    *,
+    totals: BackfillTotals,
+    chop_deadline: float,
+    schedule_path: Path,
+    runtime: BuiltinChopRuntime,
+    schedule: BackfillSchedule,
+    priority_turn: bool,
+) -> bool:
+    """Reconcile and repair one project; return whether budget deferred it.
+
+    Work that did not finish earns the project a priority turn, unless this is
+    one. The in-flight entry is persisted only once a full pass really starts,
+    so a kill leaves it behind for the next tick.
+    """
+
+    _log_project_stage(runtime, project_key, "reconcile")
+    started = time.monotonic()
+    estimate = schedule.reconcile_estimate(project_key)
+    in_flight = False
+
+    def _progress(stage: str) -> None:
+        nonlocal in_flight
+        _log_project_stage(runtime, project_key, f"reconcile/{stage}")
+        if stage == "aggregate":
+            in_flight = True
+            schedule.mark_reconcile_started(project_key, now=time.time())
+            persist_backfill_schedule(schedule_path, schedule, totals)
+
+    def _owe_priority_turn() -> None:
+        if not priority_turn:
+            schedule.mark_reconcile_priority(project_key)
+
+    try:
+        report = reconcile_and_repair_artifact_links(
+            store,
+            deadline=chop_deadline,
+            progress=_progress,
+            memo=schedule.reconcile_memo(project_key),
+            now=time.time(),
+            # A priority turn has the whole budget and still may not fit the
+            # estimate, so it starts anyway instead of being deferred forever.
+            full_pass_estimate=None if priority_turn else estimate,
+        )
+        seconds_left = report.short_of_budget_seconds
+        if seconds_left is not None:
+            _owe_priority_turn()
+            totals.deferred_projects += 1
+            totals.warnings.append(
+                f"{project_key}: deferred reconcile/repair: "
+                f"needs ~{estimate:.0f}s, {seconds_left:.0f}s left"
+            )
+            return True
+        totals.reconciled += 1
+        totals.reconcile_skipped += int(report.reconcile_skipped)
+        totals.projection_refreshed += int(report.projection_changed)
+        totals.rename_scan_skipped += int(report.rename_scan_skipped)
+        totals.repaired_renames += report.repaired_renames
+        totals.warnings.extend(
+            f"{project_key}: {item}" for item in report.skip_diagnostics
+        )
+        if report.deferred_refs > 0:
+            totals.warnings.append(
+                f"{project_key}: deferred {report.deferred_refs} "
+                "dangling-ref repairs past job budget"
+            )
+        if report.deferred_refs > 0 or any(
+            _RECONCILE_CUT_SHORT_DIAGNOSTIC in str(item)
+            for item in report.skip_diagnostics
+        ):
+            _owe_priority_turn()
+            return True
+        schedule.clear_reconcile_priority(project_key)
+        if not report.reconcile_skipped:
+            # The estimate gates a full reconcile, so a cheap skipped pass
+            # must not talk it down.
+            schedule.record_reconcile(project_key, time.monotonic() - started)
+    except Exception as exc:  # noqa: BLE001 - continue with the other projects.
+        _owe_priority_turn()
+        totals.warnings.append(f"{project_key}: reconcile/repair failed: {exc}")
+    finally:
+        if in_flight:
+            schedule.clear_reconcile_started(project_key)
+            persist_backfill_schedule(schedule_path, schedule, totals)
+    return False
+
+
 def run_project(
     project_key: str,
     workspace_dir: str,
@@ -196,12 +349,17 @@ def run_project(
     runtime: BuiltinChopRuntime,
     terminal_times: AgentTerminalTimes,
     schedule: BackfillSchedule,
-    first_project: bool,
+    priority_turn: bool,
 ) -> bool:
     """Run one project's jobs; return whether budget deferred any of its work.
 
     The sweep-backlog early return is not a deferral: the sweep simply has
     more documents left for later ticks.
+
+    A *priority_turn* gives a full reconcile the whole budget: it skips the
+    sweep and the drain, whose rows stay queued, and starts the reconcile
+    without the minimum time. It never earns another priority turn itself, so
+    the project's next turn drains normally.
     """
 
     started = time.monotonic()
@@ -254,10 +412,11 @@ def run_project(
         return False
     elapsed["store_resolution"] = time.monotonic() - resolve_started
 
-    priority_first = first_project and schedule.has_reconcile_priority(project_key)
-    sweep_fingerprint = document_sweep_fingerprint(store)
-    if priority_first:
-        _log_project_stage(runtime, project_key, "sweep skipped (reconcile priority)")
+    sweep_fingerprint = None if priority_turn else document_sweep_fingerprint(store)
+    if priority_turn:
+        _log_project_stage(
+            runtime, project_key, "sweep and drain skipped (reconcile priority)"
+        )
     elif time.monotonic() < deadline and schedule.sweep_skippable(
         project_key, sweep_fingerprint, now=time.time()
     ):
@@ -308,140 +467,41 @@ def run_project(
         _log_project_done(runtime, project_key, elapsed, started)
         return True
 
-    _log_project_stage(runtime, project_key, "drain")
-    drain_started = time.monotonic()
-    drain_deferred = False
     stale_deferred = False
-    stale_due = schedule.stale_drop_due(project_key, now=time.time())
-    catalog_built_before = terminal_times.built
-    try:
-        outbox_report = drain_artifact_link_outbox(
-            store=store,
-            deadline=chop_deadline,
-            drop_stale_terminal=stale_due,
-            terminal_times=terminal_times,
-        )
-        runtime.log.info(
-            _drain_phase_line(
-                project_key,
-                outbox_report,
-                catalog_built_before=catalog_built_before,
-            )
-        )
-        if bool(getattr(outbox_report, "stale_checked", False)):
-            schedule.record_stale_checked(project_key, now=time.time())
-            totals.stale_checked_projects += 1
-        elif stale_due:
-            stale_deferred = True
-        totals.outbox_drained += outbox_report.drained
-        totals.outbox_dropped += outbox_report.dropped
-        totals.parked_new += int(getattr(outbox_report, "parked_new", 0) or 0)
-        totals.parked_total += int(getattr(outbox_report, "parked_total", 0) or 0)
-        totals.transient += int(getattr(outbox_report, "transient", 0) or 0)
-        totals.bead_projection_failed += int(
-            getattr(outbox_report, "bead_projection_failed", 0) or 0
-        )
-        for detail in getattr(outbox_report, "parked_details", ())[:5]:
-            reasons = "; ".join(getattr(detail, "reasons", ()) or ())
-            runtime.log.info(
-                f"[{CHOP_NAME}] {project_key}: parked {detail.operation_id}"
-                + (f": {reasons}" if reasons else "")
-            )
-        totals.warnings.extend(
-            f"{project_key}: {item}"
-            for item in getattr(outbox_report, "skip_diagnostics", ())
-        )
-        drain_deferred = bool(getattr(outbox_report, "deferred", False))
-    except Exception as exc:  # noqa: BLE001 - continue with the other jobs.
-        totals.warnings.append(f"{project_key}: outbox drain failed: {exc}")
-    elapsed["drain"] = time.monotonic() - drain_started
-
-    if drain_deferred or time.monotonic() >= chop_deadline:
-        totals.deferred_projects += 1
-        if not drain_deferred:
-            totals.warnings.append(
-                f"{project_key}: deferred reconcile/repair past job budget"
-            )
-        totals.projects += 1
-        _log_project_done(runtime, project_key, elapsed, started)
-        return True
-
-    memo = schedule.reconcile_memo(project_key)
-    estimate = schedule.reconcile_estimate(project_key)
-    remaining = chop_deadline - time.monotonic()
-    # A memo that can still vouch for a skip makes the cheap path likely; a
-    # full reconcile that does run past the deadline defers as before.
-    skip_plausible = memo.input_fingerprint is not None and not (
-        memo.full_pass_due(now=time.time())
-    )
-    needed = estimate * _RECONCILE_ESTIMATE_MARGIN
-    if not skip_plausible and remaining < needed and not priority_first:
-        schedule.mark_reconcile_priority(project_key)
-        totals.deferred_projects += 1
-        totals.warnings.append(
-            f"{project_key}: deferred reconcile/repair: "
-            f"needs ~{estimate:.0f}s, {remaining:.0f}s left"
-        )
-        totals.projects += 1
-        _log_project_done(runtime, project_key, elapsed, started)
-        return True
-
-    _log_project_stage(runtime, project_key, "reconcile")
-    reconcile_started = time.monotonic()
-    reconcile_deferred = False
-    full_reconcile = not skip_plausible
-    if full_reconcile:
-        schedule.mark_reconcile_started(project_key, now=time.time())
-        persist_backfill_schedule(schedule_path, schedule, totals)
-    try:
-        reconcile_report = reconcile_and_repair_artifact_links(
+    if not priority_turn:
+        drain_started = time.monotonic()
+        drain_deferred, stale_deferred = _drain_project(
+            project_key,
             store,
-            deadline=chop_deadline,
-            progress=lambda stage: _log_project_stage(
-                runtime, project_key, f"reconcile/{stage}"
-            ),
-            memo=memo,
-            now=time.time(),
+            totals=totals,
+            chop_deadline=chop_deadline,
+            runtime=runtime,
+            terminal_times=terminal_times,
+            schedule=schedule,
         )
-        reconcile_skipped = bool(getattr(reconcile_report, "reconcile_skipped", False))
-        totals.reconciled += 1
-        totals.reconcile_skipped += int(reconcile_skipped)
-        totals.projection_refreshed += int(
-            bool(getattr(reconcile_report, "projection_changed", False))
-        )
-        totals.rename_scan_skipped += int(
-            bool(getattr(reconcile_report, "rename_scan_skipped", False))
-        )
-        totals.repaired_renames += reconcile_report.repaired_renames
-        totals.warnings.extend(
-            f"{project_key}: {item}" for item in reconcile_report.skip_diagnostics
-        )
-        if reconcile_report.deferred_refs > 0:
-            totals.warnings.append(
-                f"{project_key}: deferred {reconcile_report.deferred_refs} "
-                "dangling-ref repairs past job budget"
-            )
-        reconcile_deferred = reconcile_report.deferred_refs > 0 or any(
-            _RECONCILE_CUT_SHORT_DIAGNOSTIC in str(item)
-            for item in reconcile_report.skip_diagnostics
-        )
-        if reconcile_deferred:
-            schedule.mark_reconcile_priority(project_key)
-        else:
-            schedule.clear_reconcile_priority(project_key)
-            if not reconcile_skipped:
-                # The estimate gates a full reconcile, so a cheap skipped pass
-                # must not talk it down.
-                schedule.record_reconcile(
-                    project_key, time.monotonic() - reconcile_started
+        schedule.record_normal_drain(project_key)
+        elapsed["drain"] = time.monotonic() - drain_started
+        if drain_deferred or time.monotonic() >= chop_deadline:
+            totals.deferred_projects += 1
+            if not drain_deferred:
+                totals.warnings.append(
+                    f"{project_key}: deferred reconcile/repair past job budget"
                 )
-    except Exception as exc:  # noqa: BLE001 - continue with the other projects.
-        schedule.mark_reconcile_priority(project_key)
-        totals.warnings.append(f"{project_key}: reconcile/repair failed: {exc}")
-    finally:
-        if full_reconcile:
-            schedule.clear_reconcile_started(project_key)
-            persist_backfill_schedule(schedule_path, schedule, totals)
+            totals.projects += 1
+            _log_project_done(runtime, project_key, elapsed, started)
+            return True
+
+    reconcile_started = time.monotonic()
+    reconcile_deferred = _reconcile_project(
+        project_key,
+        store,
+        totals=totals,
+        chop_deadline=chop_deadline,
+        schedule_path=schedule_path,
+        runtime=runtime,
+        schedule=schedule,
+        priority_turn=priority_turn,
+    )
     elapsed["reconcile_repair"] = time.monotonic() - reconcile_started
 
     totals.projects += 1

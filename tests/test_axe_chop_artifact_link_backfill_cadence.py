@@ -84,6 +84,7 @@ def test_schedule_round_trips_prunes_and_reads_invalid_files_as_empty(
         reconcile_seconds={"keep": 30.0, "gone": 40.0},
         reconcile_priority={"keep": True, "gone": True},
         reconcile_started_at={"keep": 9.0, "gone": 8.0},
+        reconcile_priority_spent={"keep": True, "gone": True},
     )
     schedule.prune({"keep"})
     write_backfill_schedule(path, schedule)
@@ -93,6 +94,7 @@ def test_schedule_round_trips_prunes_and_reads_invalid_files_as_empty(
         reconcile_seconds={"keep": 30.0},
         reconcile_priority={"keep": True},
         reconcile_started_at={"keep": 9.0},
+        reconcile_priority_spent={"keep": True},
     )
     for payload in ("{not-json", "[]", json.dumps({"schema_version": 99})):
         path.write_text(payload, encoding="utf-8")
@@ -184,11 +186,15 @@ def test_reconcile_defers_first_project_without_priority_and_cursor_goes_to_defe
         ),
     )
     monkeypatch.setattr(backfill_chop.time, "monotonic", lambda: 0.0)
-    reconciled: list[str] = []
+    estimates: dict[str, object] = {}
 
-    def _reconcile(store: SimpleNamespace, **_kwargs: object) -> object:
-        reconciled.append(store.project_key)
-        return _ArtifactLinkReconcileReport()
+    def _reconcile(
+        store: SimpleNamespace, *, full_pass_estimate: object, **_kwargs: object
+    ) -> object:
+        estimates[store.project_key] = full_pass_estimate
+        return _ArtifactLinkReconcileReport(
+            short_of_budget_seconds=240.0 if full_pass_estimate == 500.0 else None
+        )
 
     monkeypatch.setattr(
         backfill_jobs, "reconcile_and_repair_artifact_links", _reconcile
@@ -197,9 +203,13 @@ def test_reconcile_defers_first_project_without_priority_and_cursor_goes_to_defe
     runtime, _stdout, stderr = _runtime_with_logs(tmp_path)
     result = backfill_chop._run(runtime)
 
-    # Without priority, p1's 500s estimate misses the 1.5x margin against
-    # 240s left, same as p2; p3 fits the default estimate.
-    assert reconciled == ["p3"]
+    # Going first gives p1 no exemption without priority.
+    assert estimates == {
+        "p1": 500.0,
+        "p2": 500.0,
+        "p3": DEFAULT_RECONCILE_ESTIMATE_SECONDS,
+    }
+    assert result.counters["reconciled"] == 1
     assert result.counters["deferred_projects"] == 2
     assert "p1: deferred reconcile/repair: needs ~500s, 240s left" in stderr.getvalue()
     assert "p2: deferred reconcile/repair: needs ~500s, 240s left" in stderr.getvalue()
@@ -259,42 +269,7 @@ def test_cut_short_reconcile_keeps_its_estimate_and_defers_the_project(
     assert cursor["next_project"] == "p1"
 
 
-def test_reconcile_gate_applies_the_estimate_margin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _patch_projects(monkeypatch, tmp_path, ("p1",))
-    write_backfill_schedule(
-        _schedule_path(tmp_path),
-        BackfillSchedule(reconcile_seconds={"p1": 200.0}),
-    )
-    monkeypatch.setattr(
-        backfill_jobs,
-        "drain_artifact_link_outbox",
-        lambda **_kwargs: SimpleNamespace(
-            drained=0, dropped=0, deferred=False, stale_checked=True
-        ),
-    )
-    monkeypatch.setattr(backfill_chop.time, "monotonic", lambda: 0.0)
-    reconciled: list[str] = []
-    monkeypatch.setattr(
-        backfill_jobs,
-        "reconcile_and_repair_artifact_links",
-        lambda store, **_kwargs: (
-            reconciled.append(store.project_key) or _ArtifactLinkReconcileReport()
-        ),
-    )
-
-    runtime, _stdout, stderr = _runtime_with_logs(tmp_path)
-    result = backfill_chop._run(runtime)
-
-    # 200s fits in 240s without the margin; 200 * 1.5 does not.
-    assert reconciled == []
-    assert result.counters["deferred_projects"] == 1
-    assert "p1: deferred reconcile/repair: needs ~200s, 240s left" in stderr.getvalue()
-    assert read_backfill_schedule(_schedule_path(tmp_path)).has_reconcile_priority("p1")
-
-
-def test_priority_first_project_skips_sweep_and_reconciles(
+def test_priority_first_project_skips_sweep_and_drain_and_reconciles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _patch_projects(monkeypatch, tmp_path, ("p1", "p2"))
@@ -314,31 +289,38 @@ def test_priority_first_project_skips_sweep_and_reconciles(
         return _ArtifactLinkBackfillReport(), frozenset()
 
     monkeypatch.setattr(backfill_jobs, "run_artifact_link_backfill_batch", _sweep)
-    monkeypatch.setattr(
-        backfill_jobs,
-        "drain_artifact_link_outbox",
-        lambda **_kwargs: SimpleNamespace(
-            drained=0, dropped=0, deferred=False, stale_checked=True
-        ),
-    )
+    drained: list[str] = []
+
+    def _drain(*, store: SimpleNamespace, **_kwargs: object) -> SimpleNamespace:
+        drained.append(store.project_key)
+        return SimpleNamespace(drained=0, dropped=0, deferred=False, stale_checked=True)
+
+    monkeypatch.setattr(backfill_jobs, "drain_artifact_link_outbox", _drain)
     monkeypatch.setattr(backfill_chop.time, "monotonic", lambda: 0.0)
-    reconciled: list[str] = []
+    estimates: dict[str, object] = {}
+
+    def _reconcile(
+        store: SimpleNamespace, *, full_pass_estimate: object, **_kwargs: object
+    ) -> object:
+        estimates[store.project_key] = full_pass_estimate
+        return _ArtifactLinkReconcileReport(
+            short_of_budget_seconds=None if full_pass_estimate is None else 240.0
+        )
+
     monkeypatch.setattr(
-        backfill_jobs,
-        "reconcile_and_repair_artifact_links",
-        lambda store, **_kwargs: (
-            reconciled.append(store.project_key) or _ArtifactLinkReconcileReport()
-        ),
+        backfill_jobs, "reconcile_and_repair_artifact_links", _reconcile
     )
 
     runtime, stdout, _stderr = _runtime_with_logs(tmp_path)
     backfill_chop._run(runtime)
 
     assert swept == ["p2"]
-    assert reconciled == ["p1"]
-    assert "sweep skipped (reconcile priority)" in stdout.getvalue()
+    assert drained == ["p2"]
+    assert estimates == {"p1": None, "p2": 500.0}
+    assert "sweep and drain skipped (reconcile priority)" in stdout.getvalue()
     schedule = read_backfill_schedule(_schedule_path(tmp_path))
     assert not schedule.has_reconcile_priority("p1")
+    assert "p1" not in schedule.stale_checked_at
     assert schedule.has_reconcile_priority("p2")
 
 

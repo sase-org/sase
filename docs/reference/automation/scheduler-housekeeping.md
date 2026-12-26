@@ -311,13 +311,23 @@ hours per project, and every project in a tick shares one agent catalog build fo
 check. Each drain logs per-phase timings
 (`drain phases: read=… evidence=… eligibility=… catalog=… publish=… rewrite=…`). Each
 sweep logs per-phase timings (`sweep phases: documents=… inputs=… derive=… persist=…`).
-Reconcile starts only when its learned duration times a 1.5 safety margin fits the
-remaining budget. Drain or reconcile work deferred for budget, cut short, or interrupted
-is logged as a warning; that project goes first on the next tick and skips its sweep so
-reconcile gets the full budget. Schedule and cursor persist after each project so a
-SIGKILL keeps learned estimates and priorities. Counters include
-`bead_projection_failed`, `parked_new`, `parked_total`, `transient`, and
-`stale_checked_projects`. A hard bead projection failure this tick sets status
+When the inputs call for a full reconcile, it starts only if its learned duration times
+a 1.5 safety margin fits the remaining budget. Otherwise the job logs
+`deferred reconcile/repair: needs ~Xs, Ys left`. The check runs after the sweep and the
+drain, so links they published in the same tick count as changed inputs. Drain or
+reconcile work deferred for budget or cut short is logged as a warning, and the first
+such project goes first on the next tick.
+
+A reconcile that was deferred, cut short, or interrupted earns its project one priority
+turn, taken when the project goes first. That turn skips the sweep and the drain and
+starts the full reconcile without the time check, so even an estimate larger than the
+budget gets a try. Queued outbox rows and the daily stale check wait. The turn is spent
+before it starts: if it fails, times out, or is killed, the job moves on to the next
+project, and this one drains normally on its next turn. Schedule and cursor persist
+around each project so a SIGKILL keeps learned estimates and priorities.
+
+Counters include `bead_projection_failed`, `parked_new`, `parked_total`, `transient`,
+and `stale_checked_projects`. A hard bead projection failure this tick sets status
 `check_error` with reason `bead_projection_failed` even if traversal completed; parked
 operations alone are not an error. A large derivation backlog converges over several
 hourly ticks instead of rescanning the full corpus each time.

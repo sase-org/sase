@@ -63,10 +63,12 @@ complete and known epic-plan zombies whose latest descendant close or terminal
 land-session evidence is older than the 120-second settlement grace. Historical closes,
 unsupported non-epic plan tiers, owned plans, and unknown evidence remain report-only.
 Each pass submits at most one durable launch proc across all projects and resumes fairly
-from persisted project and candidate cursors after a restart. The proc uses the normal
-bead-work path with a close-token guard, so reopened descendants cannot turn recovery
-into a phase launch. The read-only `sase bead zombies` report names plan tiers that
-automatic recovery does not support.
+from persisted project and candidate cursors after a restart. A close-token guard on the
+normal bead-work path keeps recovery from launching reopened phases. `sase bead zombies`
+names plan tiers that automatic recovery does not support.
+
+A recovery that ended without landing its epic posts one
+[`epic_liveness` notice](notification-types.md).
 
 Every minute, `escalation_chop` checks
 [escalation outcomes](../agents/escalation-outcomes.md) and retries delivery of withheld

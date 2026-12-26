@@ -1,6 +1,6 @@
-"""Inbox notices for the ``epic_rearm`` scheduler job.
+"""Inbox notices for the ``epic_rearm`` and ``epic_liveness`` scheduler jobs.
 
-The job posts at most one notice per (project, epic, boot) and kind:
+``epic_rearm`` posts at most one notice per (project, epic, boot) and kind:
 
 - a re-arm notice when it submits (or finds) the epic's re-arm proc;
 - a live-owner notice when a dead previous-boot waiter shares its epic with a
@@ -11,10 +11,14 @@ It also posts one crash notice per waiter (per artifact dir) that died in
 the current boot without a stop or a user kill, unless the waiter's epic is
 being re-armed: same-boot deaths are never relaunched automatically.
 
+``epic_liveness`` posts one notice per recovery attempt that ended while its
+epic still needs recovery: the job does not repeat the attempt while its proc
+is on record.
+
 Epic notices jump to the land agent by name, so they open the relaunched
 row; a crash notice jumps to the dead row by its artifact dir.
 
-The job's persisted state stops a repeat pass from posting again. Each
+Each job's persisted state stops a repeat pass from posting again. Each
 notice also carries a stable dedup key, and a key already in the store is
 never posted twice, so lost state cannot duplicate a notice either.
 """
@@ -32,6 +36,9 @@ from sase.notifications.models import Notification, normalize_notification_tags
 from sase.notifications.store import load_notifications, upsert_notification
 
 SENDER = "epic_rearm"
+LIVENESS_SENDER = "epic_liveness"
+_REARM_TAGS = ("epic", "rearm")
+_RECOVERY_TAGS = ("epic", "recovery")
 _ICON = "↻"
 _COLOR_INFO = "#3B82F6"
 _COLOR_ALERT = "#D14343"
@@ -59,8 +66,23 @@ class CrashNoticeTarget:
     cl_name: str = ""
 
 
+@dataclass(frozen=True)
+class SpentRecovery:
+    """One ended recovery attempt whose epic still needs recovery."""
+
+    project: str
+    epic_id: str
+    proc_id: str
+    created_at: str
+    status: str
+    machine: str
+    cl_name: str = ""
+    exit_code: int | None = None
+    last_log_line: str = ""
+
+
 def _manual_command(epic_id: str) -> str:
-    """Return the command a human runs to re-arm *epic_id* by hand."""
+    """Return the command a human runs to relaunch *epic_id* by hand."""
     return f"sase bead work {epic_id} --yes-to-all"
 
 
@@ -80,24 +102,29 @@ def crash_dedup_key(project: str, artifact_dir: str) -> str:
     return f"rearm-crashed:{project}:{artifact_dir}"
 
 
+def spent_recovery_dedup_key(proc_id: str, created_at: str) -> str:
+    """Key one attempt: a pruned proc's claim can run again under the same id."""
+    return f"recovery-spent:{proc_id}:{created_at}"
+
+
 def _names(names: Sequence[str]) -> str:
     return ", ".join(names) if names else "none"
 
 
-def _already_posted(dedup_key: str) -> bool:
+def _already_posted(sender: str, dedup_key: str) -> bool:
     return any(
-        row.sender == SENDER and row.dedup_key == dedup_key
+        row.sender == sender and row.dedup_key == dedup_key
         for row in load_notifications(include_dismissed=True)
     )
 
 
-def _land_jump(target: RearmNoticeTarget) -> dict[str, str]:
-    """Jump to the land agent by name: re-arm wipes the dead row it replaces."""
+def _land_jump(cl_name: str, land_agent: str) -> dict[str, str]:
+    """Jump to the land agent by name: a relaunch wipes the dead row it replaces."""
     action_data: dict[str, str] = {}
-    if target.cl_name:
-        action_data["cl_name"] = target.cl_name
-        if target.land_agent:
-            action_data["agent_name"] = target.land_agent
+    if cl_name:
+        action_data["cl_name"] = cl_name
+        if land_agent:
+            action_data["agent_name"] = land_agent
     return action_data
 
 
@@ -108,20 +135,22 @@ def _post(
     notes: list[str],
     tags: list[str],
     color: str,
+    sender: str = SENDER,
+    base_tags: Sequence[str] = _REARM_TAGS,
 ) -> bool:
     """Post one notice unless its dedup key exists; return whether it posted."""
-    if _already_posted(dedup_key):
+    if _already_posted(sender, dedup_key):
         return False
     timestamp = datetime.now(get_timezone()).isoformat()
     upsert_notification(
         Notification(
             id=str(uuid4()),
             timestamp=timestamp,
-            sender=SENDER,
+            sender=sender,
             icon=_ICON,
             color=color,
             notes=notes,
-            tags=normalize_notification_tags(["epic", "rearm", *tags]),
+            tags=normalize_notification_tags([*base_tags, *tags]),
             action="JumpToAgent" if action_data else None,
             action_data=action_data,
             dedup_key=dedup_key,
@@ -138,7 +167,7 @@ def post_rearm_notice(
 ) -> bool:
     """Say that *target*'s epic was re-armed after a reboot."""
     return _post(
-        action_data=_land_jump(target),
+        action_data=_land_jump(target.cl_name, target.land_agent),
         dedup_key=rearm_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} re-armed after a reboot",
@@ -159,7 +188,7 @@ def post_live_owner_notice(
 ) -> bool:
     """Say that a live agent owns an epic whose waiters a reboot killed."""
     return _post(
-        action_data=_land_jump(target),
+        action_data=_land_jump(target.cl_name, target.land_agent),
         dedup_key=live_owner_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} was not re-armed: a live agent owns it",
@@ -175,7 +204,7 @@ def post_live_owner_notice(
 def post_failure_notice(target: RearmNoticeTarget, *, reason: str) -> bool:
     """Say that re-arming *target*'s epic failed, and why."""
     return _post(
-        action_data=_land_jump(target),
+        action_data=_land_jump(target.cl_name, target.land_agent),
         dedup_key=failure_dedup_key(target.project, target.epic_id, target.boot_id),
         notes=[
             f"Epic {target.epic_id} could not be re-armed after a reboot",
@@ -184,6 +213,37 @@ def post_failure_notice(target: RearmNoticeTarget, *, reason: str) -> bool:
         ],
         tags=["failed"],
         color=_COLOR_ALERT,
+    )
+
+
+def post_spent_recovery_notice(attempt: SpentRecovery) -> bool:
+    """Say that an epic's recovery attempt ended and the epic is still open."""
+    succeeded = attempt.status == "success"
+    outcome = (
+        "its automatic recovery ran but did not land it"
+        if succeeded
+        else "its automatic recovery failed"
+    )
+    ended = f"Recovery proc {attempt.proc_id} ended {attempt.status}"
+    if attempt.exit_code:
+        ended += f" (exit {attempt.exit_code})"
+    notes = [
+        f"Epic {attempt.epic_id} is still open: {outcome}",
+        f"{ended} on {attempt.machine}",
+    ]
+    if attempt.last_log_line:
+        notes.append(f"Last log line: {attempt.last_log_line}")
+    notes.append(f"To relaunch it, run: {_manual_command(attempt.epic_id)}")
+    return _post(
+        action_data=_land_jump(
+            attempt.cl_name or attempt.project, f"{attempt.epic_id}.land"
+        ),
+        dedup_key=spent_recovery_dedup_key(attempt.proc_id, attempt.created_at),
+        notes=notes,
+        tags=["left-open" if succeeded else "failed"],
+        color=_COLOR_ALERT,
+        sender=LIVENESS_SENDER,
+        base_tags=_RECOVERY_TAGS,
     )
 
 
@@ -208,9 +268,11 @@ def post_crash_notice(target: CrashNoticeTarget) -> bool:
 
 
 __all__ = [
+    "LIVENESS_SENDER",
     "SENDER",
     "CrashNoticeTarget",
     "RearmNoticeTarget",
+    "SpentRecovery",
     "crash_dedup_key",
     "failure_dedup_key",
     "live_owner_dedup_key",
@@ -218,5 +280,7 @@ __all__ = [
     "post_failure_notice",
     "post_live_owner_notice",
     "post_rearm_notice",
+    "post_spent_recovery_notice",
     "rearm_dedup_key",
+    "spent_recovery_dedup_key",
 ]

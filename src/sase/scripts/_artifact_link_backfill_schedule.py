@@ -9,7 +9,10 @@ Persists these facts across hourly ticks in one small JSON file:
   chop never starts a reconcile it cannot finish inside its budget;
 - the input fingerprints each project's last complete sweep and
   reconcile/repair pass finished with, plus when each last ran in full, so
-  an unchanged project skips that work until its daily full pass.
+  an unchanged project skips that work until its daily full pass;
+- which projects owe a full reconcile a priority turn, which full reconciles
+  are in flight (a leftover entry means the job was killed there), and which
+  projects already spent their priority turn and still owe a normal one.
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ class BackfillSchedule:
     reconcile_memos: dict[str, ArtifactLinkReconcileMemo] = field(default_factory=dict)
     reconcile_priority: dict[str, bool] = field(default_factory=dict)
     reconcile_started_at: dict[str, float] = field(default_factory=dict)
+    reconcile_priority_spent: dict[str, bool] = field(default_factory=dict)
 
     def stale_drop_due(self, project: str, *, now: float) -> bool:
         """Return whether *project*'s daily stale-terminal drop should run."""
@@ -114,7 +118,11 @@ class BackfillSchedule:
         return self.reconcile_memos.setdefault(project, ArtifactLinkReconcileMemo())
 
     def has_reconcile_priority(self, project: str) -> bool:
-        """Return whether *project* should skip its sweep and bypass the gate."""
+        """Return whether *project* is owed a priority turn when it goes first.
+
+        A priority turn skips the sweep and the drain, and starts a full
+        reconcile without the minimum time.
+        """
 
         return bool(self.reconcile_priority.get(project))
 
@@ -123,6 +131,35 @@ class BackfillSchedule:
 
     def clear_reconcile_priority(self, project: str) -> None:
         self.reconcile_priority.pop(project, None)
+
+    def spend_reconcile_priority(self, project: str) -> None:
+        """Use up *project*'s priority turn before it runs.
+
+        Persisted first, so a turn that is killed is not repeated: until the
+        project gets a normal turn, :meth:`resume_interrupted_reconcile` does
+        not grant it another one.
+        """
+
+        self.clear_reconcile_priority(project)
+        self.reconcile_priority_spent[project] = True
+
+    def record_normal_drain(self, project: str) -> None:
+        """Record that *project* drained since its last priority turn."""
+
+        self.reconcile_priority_spent.pop(project, None)
+
+    def resume_interrupted_reconcile(self, project: str) -> bool:
+        """Clear a leftover in-flight entry; return whether it earned priority.
+
+        A full reconcile that was killed on a normal turn earns a priority
+        turn. One that was killed on its priority turn does not.
+        """
+
+        self.clear_reconcile_started(project)
+        if self.reconcile_priority_spent.get(project):
+            return False
+        self.mark_reconcile_priority(project)
+        return True
 
     def mark_reconcile_started(self, project: str, *, now: float) -> None:
         self.reconcile_started_at[project] = float(now)
@@ -142,6 +179,7 @@ class BackfillSchedule:
             self.reconcile_memos,
             self.reconcile_priority,
             self.reconcile_started_at,
+            self.reconcile_priority_spent,
         ):
             for key in set(mapping) - live:
                 del mapping[key]
@@ -167,6 +205,7 @@ def read_backfill_schedule(path: Path) -> BackfillSchedule:
         reconcile_memos=_memo_map(payload.get("reconcile_memos")),
         reconcile_priority=_flag_map(payload.get("reconcile_priority")),
         reconcile_started_at=_number_map(payload.get("reconcile_started_at")),
+        reconcile_priority_spent=_flag_map(payload.get("reconcile_priority_spent")),
     )
 
 
@@ -184,12 +223,9 @@ def write_backfill_schedule(path: Path, schedule: BackfillSchedule) -> None:
             key: memo.to_json()
             for key, memo in sorted(schedule.reconcile_memos.items())
         },
-        "reconcile_priority": sorted(
-            project
-            for project, flagged in schedule.reconcile_priority.items()
-            if flagged
-        ),
+        "reconcile_priority": _flagged(schedule.reconcile_priority),
         "reconcile_started_at": dict(sorted(schedule.reconcile_started_at.items())),
+        "reconcile_priority_spent": _flagged(schedule.reconcile_priority_spent),
     }
     fd, temporary_path = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
@@ -230,6 +266,10 @@ def _string_map(value: object) -> dict[str, str]:
         for key, item in value.items()
         if isinstance(key, str) and isinstance(item, str) and item
     }
+
+
+def _flagged(flags: dict[str, bool]) -> list[str]:
+    return sorted(project for project, flagged in flags.items() if flagged)
 
 
 def _flag_map(value: object) -> dict[str, bool]:

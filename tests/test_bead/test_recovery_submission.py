@@ -20,6 +20,7 @@ from sase.bead.recovery_submit import (
     OUTCOME_SUBMITTED,
     RECOVERY_PROC_ORIGIN,
     SASE_RECOVERY_CLOSE_TOKEN_ENV,
+    SASE_RECOVERY_PROJECT_ENV,
     RecoveryClaim,
     RecoveryGuardError,
     RecoveryLaunchGuard,
@@ -183,7 +184,10 @@ def test_proc_request_reaches_bead_work_for_epic_id(
     assert tuple(request.concurrency_keys) == _recovery_concurrency_keys(
         PROJECT, EPIC, TOKEN
     )
-    assert request.env == {SASE_RECOVERY_CLOSE_TOKEN_ENV: TOKEN}
+    assert request.env == {
+        SASE_RECOVERY_CLOSE_TOKEN_ENV: TOKEN,
+        SASE_RECOVERY_PROJECT_ENV: PROJECT,
+    }
     assert list(request.tags) == ["epic-recovery"]
     # The target is the existing epic bead id dispatched through the bead-id
     # work path: no plan-file argument and no plan-file launch helper.
@@ -220,6 +224,48 @@ def test_guard_from_env_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
         recovery_guard_from_env("   ")
 
 
+def test_guard_from_env_takes_the_project_from_the_claim_or_the_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected = RecoveryLaunchGuard(project=PROJECT, expected_close_token=TOKEN)
+    monkeypatch.setenv(SASE_RECOVERY_CLOSE_TOKEN_ENV, TOKEN)
+    monkeypatch.setenv(SASE_RECOVERY_PROJECT_ENV, PROJECT)
+
+    assert recovery_guard_from_env(None) == expected
+    assert recovery_guard_from_env(PROJECT) == expected
+    with pytest.raises(RecoveryGuardError, match="routed to 'beta'"):
+        recovery_guard_from_env("beta")
+
+
+def test_guard_from_env_refuses_a_checkout_of_another_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(SASE_RECOVERY_CLOSE_TOKEN_ENV, TOKEN)
+    monkeypatch.setenv(SASE_RECOVERY_PROJECT_ENV, PROJECT)
+
+    for unidentified in (PROJECT, None):
+        guard = recovery_guard_from_env(
+            None, checkout_project=lambda found=unidentified: found
+        )
+        assert guard is not None and guard.project == PROJECT
+    with pytest.raises(RecoveryGuardError, match="checkout belongs to 'beta'"):
+        recovery_guard_from_env(None, checkout_project=lambda: "beta")
+
+
+def test_the_project_carrier_alone_never_guards_a_manual_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(SASE_RECOVERY_CLOSE_TOKEN_ENV, raising=False)
+    monkeypatch.setenv(SASE_RECOVERY_PROJECT_ENV, PROJECT)
+
+    assert (
+        recovery_guard_from_env(
+            None, checkout_project=lambda: pytest.fail("manual runs need no checkout")
+        )
+        is None
+    )
+
+
 def test_submit_publishes_then_submits(fake_claim_key: None) -> None:
     claim = _claim()
     seen: dict[str, Any] = {}
@@ -254,7 +300,10 @@ def test_submit_publishes_then_submits(fake_claim_key: None) -> None:
     assert seen["request"]["owner_machine"] == "athena"
     assert len(submitted) == 1
     assert submitted[0].origin == "axe"
-    assert submitted[0].env == {SASE_RECOVERY_CLOSE_TOKEN_ENV: TOKEN}
+    assert submitted[0].env == {
+        SASE_RECOVERY_CLOSE_TOKEN_ENV: TOKEN,
+        SASE_RECOVERY_PROJECT_ENV: PROJECT,
+    }
 
 
 def test_submit_without_permit_never_submits(fake_claim_key: None) -> None:

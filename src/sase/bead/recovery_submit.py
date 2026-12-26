@@ -56,6 +56,14 @@ The re-arm proc sets this instead of :data:`SASE_RECOVERY_CLOSE_TOKEN_ENV`.
 A run that carries both refuses to launch.
 """
 
+SASE_RECOVERY_PROJECT_ENV = "SASE_RECOVERY_PROJECT"
+"""Env carrier for the project key the claim was published under.
+
+Both proc kinds set it beside their guard. The proc runs in a leased checkout
+of the epic's own project, where bead routing finds the epic locally and never
+names a project, so the guard would otherwise not know which one to verify.
+"""
+
 RECOVERY_GUARD_KIND_ZOMBIE = "zombie"
 RECOVERY_GUARD_KIND_REARM = "rearm"
 
@@ -244,7 +252,10 @@ def _recovery_proc_request(
         ),
         request_fingerprint=resolved_fingerprint,
         tags=list(RECOVERY_PROC_TAGS),
-        env={SASE_RECOVERY_CLOSE_TOKEN_ENV: close_token},
+        env={
+            SASE_RECOVERY_CLOSE_TOKEN_ENV: close_token,
+            SASE_RECOVERY_PROJECT_ENV: project,
+        },
     )
 
 
@@ -280,17 +291,31 @@ def _rearm_proc_request(
         concurrency_keys=list(_rearm_concurrency_keys(project, epic_id, boot_id)),
         request_fingerprint=resolved_fingerprint,
         tags=list(REARM_PROC_TAGS),
-        env={SASE_RECOVERY_REARM_BOOT_ID_ENV: boot_id},
+        env={
+            SASE_RECOVERY_REARM_BOOT_ID_ENV: boot_id,
+            SASE_RECOVERY_PROJECT_ENV: project,
+        },
     )
 
 
-def recovery_guard_from_env(project: str | None) -> RecoveryLaunchGuard | None:
+def recovery_guard_from_env(
+    routed_project: str | None,
+    *,
+    checkout_project: Callable[[], str | None] | None = None,
+) -> RecoveryLaunchGuard | None:
     """Build the execution-time guard from the proc env carriers.
 
-    Returns ``None`` for ordinary runs that set neither carrier, so manual
-    bead-work behavior is unchanged. Both carriers set at once, or a set
-    carrier without a project identity, fail closed instead of launching
-    unguarded.
+    Returns ``None`` for ordinary runs that set neither guard carrier, so
+    manual bead-work behavior is unchanged. Both guard carriers set at once
+    fail closed instead of launching unguarded.
+
+    The project identity is the claim's key from ``SASE_RECOVERY_PROJECT`` or
+    *routed_project*, the key cross-project routing selected. A guarded run
+    with neither, or with two that disagree, is refused. Routing names no
+    project when the epic is in the local store; the caller then passes
+    *checkout_project*, which names the project of the current checkout, and a
+    different answer from it is refused too. It is called only for guarded
+    runs and may return ``None`` when it cannot tell.
     """
     token = os.environ.get(SASE_RECOVERY_CLOSE_TOKEN_ENV, "").strip()
     boot_id = os.environ.get(SASE_RECOVERY_REARM_BOOT_ID_ENV, "").strip()
@@ -302,12 +327,25 @@ def recovery_guard_from_env(project: str | None) -> RecoveryLaunchGuard | None:
             f"{SASE_RECOVERY_REARM_BOOT_ID_ENV} are set; refusing the launch "
             "instead of guessing which guard applies"
         )
-    resolved_project = (project or "").strip()
+    claimed = os.environ.get(SASE_RECOVERY_PROJECT_ENV, "").strip()
+    routed = (routed_project or "").strip()
+    resolved_project = claimed or routed
     if not resolved_project:
         carrier = "recovery close-token" if token else "re-arm boot"
         raise RecoveryGuardError(
             f"{carrier} guard is set but the project identity is "
             "unknown; refusing the launch instead of running unguarded"
+        )
+    if routed and routed != resolved_project:
+        raise RecoveryGuardError(
+            f"the recovery claim is for project {claimed!r} but the epic is "
+            f"routed to {routed!r}; refusing the launch"
+        )
+    checkout = ((checkout_project() if checkout_project else None) or "").strip()
+    if checkout and checkout != resolved_project:
+        raise RecoveryGuardError(
+            f"the recovery claim is for project {resolved_project!r} but this "
+            f"checkout belongs to {checkout!r}; refusing the launch"
         )
     if boot_id:
         return RecoveryLaunchGuard(
@@ -682,6 +720,7 @@ __all__ = [
     "RECOVERY_PROC_ORIGIN",
     "RECOVERY_PROC_TAGS",
     "SASE_RECOVERY_CLOSE_TOKEN_ENV",
+    "SASE_RECOVERY_PROJECT_ENV",
     "SASE_RECOVERY_REARM_BOOT_ID_ENV",
     "RecoveryGuardError",
     "RecoveryLaunchGuard",

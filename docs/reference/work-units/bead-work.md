@@ -204,7 +204,9 @@ and exits with an error, changing nothing, when it refuses:
 
 - **Zombie recovery** (`SASE_RECOVERY_CLOSE_TOKEN`, submitted by
   [`epic_liveness`](../automation/scheduler-default-routines.md#waits-10-second-interval))
-  passes only while the epic is still an eligible zombie with the claimed close token.
+  passes only while the epic is still an eligible zombie with the claimed close token,
+  and only when every phase is also closed in the checkout's own bead store. It launches
+  the land agent and nothing else.
 - **Re-arm** (`SASE_RECOVERY_REARM_BOOT_ID`, submitted by
   [`epic_rearm`](../automation/scheduler-default-routines.md#epic-rearm)) relaunches the
   epic waiters a reboot killed, under their original names. It passes only while the
@@ -214,6 +216,12 @@ and exits with an error, changing nothing, when it refuses:
 A run that carries both variables refuses. Each guard refuses once the other kind's
 launch has a live owner, so the two never both launch one epic. Manual runs set neither
 variable.
+
+Both procs also set `SASE_RECOVERY_PROJECT` to the project key of their recovery claim,
+because a run inside the epic's own checkout has no other way to know it. A guarded run
+refuses when it has no project key, or when that key disagrees with the project the epic
+was routed to or the project of the current checkout. On its own the variable does
+nothing. The agents a recovery launches inherit none of these variables.
 
 Once an epic bead exists, the shared launch path:
 
