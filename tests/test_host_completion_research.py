@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from sase.agent import host_completion
-from tests._host_completion_fakes import snapshot
+from sase.agent import (
+    _host_completion_history,
+    _host_completion_research,
+    _host_completion_verdict,
+    host_completion,
+)
+from tests._host_completion_fakes import patch_projects_root, snapshot
 
 
 def test_lookup_research_report_accepts_only_explicit_canonical_reports(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_research,
         "find_named_agent",
         lambda name, **_k: SimpleNamespace(
             name=name, artifacts_dir=f"/projects/demo/artifacts/ace-run/{name}"
@@ -84,7 +89,7 @@ def test_lookup_research_report_accepts_only_explicit_canonical_reports(
         ),
     ]
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_research,
         "query_artifact_file_associations",
         lambda **_k: (rows, SimpleNamespace(missing=False)),
     )
@@ -115,9 +120,9 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
     cdx = _clan_record("research.task_1.cdx")
     lead = _clan_record("research.task_1.final")
     linker = _clan_record("research.task_1.linker")
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda recs: [
             {"artifact_dir": r.artifact_dir, "name": r.agent_meta.name} for r in recs
@@ -126,7 +131,7 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
 
     # Index read error and incomplete stats must fail closed to unknown.
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("index corrupted")),
     )
@@ -137,7 +142,7 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
     bad_stats = snapshot(records=[cdx, lead], complete=True)
     bad_stats.stats.json_decode_errors = 1
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: bad_stats,
     )
@@ -147,7 +152,7 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
 
     # Incomplete index must fail closed to lead.verdict == "unknown".
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[cdx, lead], complete=False),
     )
@@ -158,7 +163,7 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
 
     # Absent clan returns None when index is complete.
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[]),
     )
@@ -166,7 +171,7 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
 
     # Complete clan with linker rejects .final's __final.md and picks .linker canonical report.
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[cdx, lead, linker]),
     )
@@ -180,10 +185,10 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
         return {"verdict": "running", "waiting": True}
 
     monkeypatch.setattr(
-        host_completion, "require_rust_binding", lambda _name: _fake_verdict
+        _host_completion_verdict, "require_rust_binding", lambda _name: _fake_verdict
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_research,
         "query_artifact_file_associations",
         lambda *, agent_artifacts_dir, **_k: (
             (
@@ -225,12 +230,12 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
 
     # Without linker, default canonical report comes from .final.
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[cdx, lead]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_research,
         "query_artifact_file_associations",
         lambda *, agent_artifacts_dir, **_k: (
             [

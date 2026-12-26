@@ -6,8 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from sase.agent import host_completion
-from tests._host_completion_fakes import snapshot
+from sase.agent import (
+    _host_completion_history,
+    _host_completion_verdict,
+    host_completion,
+)
+from tests._host_completion_fakes import patch_projects_root, snapshot
 
 
 def _record(
@@ -42,19 +46,19 @@ def test_lookup_returns_unknown_when_session_history_is_incomplete(monkeypatch) 
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record], complete=False),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("must fail closed")),
     )
@@ -73,7 +77,7 @@ def test_lookup_returns_unknown_when_index_source_is_not_reconciled(
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
@@ -82,12 +86,12 @@ def test_lookup_returns_unknown_when_index_source_is_not_reconciled(
     stale = snapshot(records=[record])
     stale.index_completeness.source_reconciled = False
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: stale,
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("must fail closed")),
     )
@@ -106,7 +110,7 @@ def test_lookup_passes_full_session_records_to_the_core_binding(monkeypatch) -> 
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
@@ -118,9 +122,11 @@ def test_lookup_passes_full_session_records_to_the_core_binding(monkeypatch) -> 
         query_calls.append(query)
         return snapshot(records=[record, successor, unrelated])
 
-    monkeypatch.setattr(host_completion, "query_agent_artifact_index", query_index)
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history, "query_agent_artifact_index", query_index
+    )
+    monkeypatch.setattr(
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda records: [
             {"artifact_dir": row.artifact_dir, "name": row.agent_meta.name}
@@ -145,7 +151,7 @@ def test_lookup_passes_full_session_records_to_the_core_binding(monkeypatch) -> 
         }
 
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda name: verdict_binding if name == "host_completion_verdict" else None,
     )
@@ -187,24 +193,24 @@ def test_lookup_exposes_each_core_verdict(monkeypatch, verdict: str) -> None:
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda _records: [],
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: lambda _records: {"verdict": verdict},
     )
@@ -232,24 +238,24 @@ def test_lookup_populates_waiting_boolean_from_verdict(monkeypatch) -> None:
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda _records: [],
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: lambda _records: {"verdict": "running", "waiting": True},
     )
@@ -283,24 +289,24 @@ def test_lookup_exposes_pending_gate_identity_only_while_needs_you(
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda _records: [],
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: (
             lambda _records: {
@@ -331,24 +337,24 @@ def test_lookup_leaves_pending_gate_identity_empty_when_core_has_no_gate_turn(
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda _records: [],
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: lambda _records: {"verdict": "needs_you"},
     )

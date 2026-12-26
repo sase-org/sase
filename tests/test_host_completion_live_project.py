@@ -9,9 +9,10 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from sase.agent import host_completion
+from sase.agent import _host_completion_history, host_completion
 from sase.core.agent_scan_facade import scan_agent_artifact_dirs
 from sase.core.agent_scan_wire import AgentArtifactIndexCompletenessWire
+from tests._host_completion_fakes import patch_projects_root
 
 
 def _write_project_turn(
@@ -84,9 +85,9 @@ def test_lookup_real_verdict_recognizes_live_project_and_successor_without_runni
         assert not (root_dir / "running.json").exists()
         assert not (successor_dir / "running.json").exists()
 
-        monkeypatch.setattr(host_completion, "projects_root", lambda: projects_dir)
+        patch_projects_root(monkeypatch, projects_dir)
         monkeypatch.setattr(
-            host_completion,
+            _host_completion_history,
             "default_agent_artifact_index_path",
             lambda *_a, **_k: tmp_path / "agent_artifact_index.sqlite",
         )
@@ -113,7 +114,7 @@ def test_lookup_real_verdict_recognizes_live_project_and_successor_without_runni
             ),
         )
         monkeypatch.setattr(
-            host_completion,
+            _host_completion_history,
             "query_agent_artifact_index",
             lambda *_a, **_k: direct_scan,
         )
@@ -145,7 +146,7 @@ def test_lookup_real_verdict_recognizes_live_project_and_successor_without_runni
             ),
         )
         monkeypatch.setattr(
-            host_completion,
+            _host_completion_history,
             "query_agent_artifact_index",
             lambda *_a, **_k: stopped_scan,
         )
@@ -169,7 +170,7 @@ def test_lookup_real_verdict_recognizes_live_project_and_successor_without_runni
             ),
         )
         monkeypatch.setattr(
-            host_completion,
+            _host_completion_history,
             "query_agent_artifact_index",
             lambda *_a, **_k: live_again_scan,
         )

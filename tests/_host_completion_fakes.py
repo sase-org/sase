@@ -1,8 +1,19 @@
-"""Fake artifact-index snapshots for host-completion tests."""
+"""Shared fakes and patches for host-completion tests."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
+
+from sase.agent import _host_completion_history, host_completion
+
+
+def patch_projects_root(monkeypatch: pytest.MonkeyPatch, root: str | Path) -> None:
+    """Point both the session scan and the history query at *root*."""
+    for module in (host_completion, _host_completion_history):
+        monkeypatch.setattr(module, "projects_root", lambda: root)
 
 
 def snapshot(*, records: list[object], complete: bool = True) -> SimpleNamespace:

@@ -8,8 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from sase.agent import host_completion
-from tests._host_completion_fakes import snapshot
+from sase.agent import (
+    _host_completion_history,
+    _host_completion_verdict,
+    host_completion,
+)
+from tests._host_completion_fakes import patch_projects_root, snapshot
 
 
 def _recovery_record(tmp_path: Path, *, bead_id: str = "sase-1") -> SimpleNamespace:
@@ -106,24 +110,24 @@ def test_settled_host_completion_reports_pending_strand_recovery_without_writing
             name="worker", artifacts_dir=record.artifact_dir
         ),
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(
         host_completion,
         "scan_agent_artifact_dirs",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "query_agent_artifact_index",
         lambda *_a, **_k: snapshot(records=[record]),
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "agent_scan_wire_to_json_dict",
         lambda _records: [],
     )
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: (
             lambda _records: {
@@ -164,7 +168,7 @@ def test_recovery_state_demotes_pending_when_no_recovery_will_act(
     record = _recovery_record(tmp_path / "worker")
     calls = _patch_recovery_sources(monkeypatch, **kwargs)
 
-    result = host_completion._recovery_for_latest_turn(
+    result = _host_completion_verdict._recovery_for_latest_turn(
         [record], latest_turn="worker--1", project="demo"
     )
 
@@ -180,7 +184,7 @@ def test_recovery_collector_exception_is_unknown_without_changing_verdict(
     record = _recovery_record(tmp_path / "worker")
     _patch_recovery_sources(monkeypatch, collect_error=True)
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_verdict,
         "require_rust_binding",
         lambda _name: (
             lambda _records: {
@@ -189,7 +193,9 @@ def test_recovery_collector_exception_is_unknown_without_changing_verdict(
             }
         ),
     )
-    result = host_completion._verdict_from_records([record], recovery_project="demo")
+    result = _host_completion_verdict.verdict_from_records(
+        [record], recovery_project="demo"
+    )
 
     assert result.verdict == "settled"
     assert result.recovery == "unknown"

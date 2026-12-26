@@ -7,8 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from sase.agent import host_completion
+from sase.agent import _host_completion_history, host_completion
 from sase.agent.host_completion import HostCompletion
+from tests._host_completion_fakes import patch_projects_root
 
 
 def bind_named_session(
@@ -20,9 +21,9 @@ def bind_named_session(
     name: str = "worker",
 ) -> None:
     """Point lookup at a disposable project and a fresh artifact index."""
-    monkeypatch.setattr(host_completion, "projects_root", lambda: projects_dir)
+    patch_projects_root(monkeypatch, projects_dir)
     monkeypatch.setattr(
-        host_completion,
+        _host_completion_history,
         "default_agent_artifact_index_path",
         lambda *_a, **_k: tmp_path / "agent_artifact_index.sqlite",
     )

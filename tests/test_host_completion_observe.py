@@ -7,8 +7,13 @@ from typing import Any
 
 import pytest
 
-from sase.agent import host_completion
-from tests._host_completion_fakes import snapshot
+from sase.agent import (
+    _host_completion_history,
+    _host_completion_research,
+    _host_completion_verdict,
+    host_completion,
+)
+from tests._host_completion_fakes import patch_projects_root, snapshot
 
 
 def _record(name: str, *, project: str = "demo", clan: str | None = None) -> Any:
@@ -71,24 +76,30 @@ def host(monkeypatch: pytest.MonkeyPatch) -> _Host:
             _record("helper", clan="swarm"),
         ]
     )
-    monkeypatch.setattr(host_completion, "projects_root", lambda: "/projects")
+    patch_projects_root(monkeypatch, "/projects")
     monkeypatch.setattr(host_completion, "find_named_agent", fake.find_one)
     monkeypatch.setattr(host_completion, "find_named_agents", fake.find_many)
     monkeypatch.setattr(
         host_completion, "named_agent_process_alive", lambda agent: agent.name == "beta"
     )
     monkeypatch.setattr(host_completion, "scan_agent_artifact_dirs", fake.scan)
-    monkeypatch.setattr(host_completion, "query_agent_artifact_index", fake.query)
     monkeypatch.setattr(
-        host_completion, "_research_reports_for_dirs", lambda *_a, **_k: ()
+        _host_completion_history, "query_agent_artifact_index", fake.query
     )
     monkeypatch.setattr(
-        host_completion,
-        "_verdict_from_records",
-        lambda records, **_k: host_completion.HostCompletion(
-            verdict="settled",
-            artifacts=tuple(record.artifact_dir for record in records),
-        ),
+        _host_completion_research,
+        "query_artifact_file_associations",
+        lambda **_k: ([], SimpleNamespace(missing=False)),
+    )
+    monkeypatch.setattr(
+        _host_completion_verdict,
+        "agent_scan_wire_to_json_dict",
+        lambda records: [record.artifact_dir for record in records],
+    )
+    monkeypatch.setattr(
+        _host_completion_verdict,
+        "require_rust_binding",
+        lambda _name: lambda dirs: {"verdict": "settled", "artifacts": dirs},
     )
     return fake
 
