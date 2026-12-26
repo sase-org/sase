@@ -34,6 +34,8 @@ class CleanupTarget:
     slot_id: str = ""
     artifacts_dir: str = ""
     generation: str = ""
+    #: An active hijack holds this owner for recovery.
+    held: bool = False
 
     @property
     def destructive(self) -> bool:
@@ -63,6 +65,10 @@ class BeadWorkLaunchSelection:
     @property
     def preserved_names(self) -> tuple[str, ...]:
         return tuple(target.name for target in self.targets if target.preserved)
+
+    @property
+    def held_targets(self) -> tuple[CleanupTarget, ...]:
+        return tuple(target for target in self.targets if target.held)
 
     @property
     def blocked_targets(self) -> tuple[CleanupTarget, ...]:

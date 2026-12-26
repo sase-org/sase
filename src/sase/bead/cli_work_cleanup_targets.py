@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from sase.bead.cli_work_cleanup_holds import held_cleanup_target
 from sase.bead.cli_work_cleanup_types import (
     BeadWorkSlot,
     CleanupAction,
@@ -342,15 +343,10 @@ def _classify_agent_session_owner(
     if any(target.preserved for target in classified):
         preserved = next(target for target in classified if target.preserved)
         return (
-            CleanupTarget(
+            replace(
+                preserved,
                 name=slot.owner_name,
-                action="PRESERVE",
-                current_state=preserved.current_state,
                 detail=f"agent-session member {preserved.name} {preserved.detail}",
-                expected_bead_id=slot.expected_bead_id,
-                slot_id=slot.slot_id,
-                artifacts_dir=preserved.artifacts_dir,
-                generation=preserved.generation,
             ),
         )
     return classified
@@ -402,6 +398,14 @@ def classify_artifact_record(
         membership=membership,
         identity=view.identity,
     )
+    held = held_cleanup_target(
+        slot,
+        owner_name=owner_name,
+        identity=view.identity,
+        artifacts_dir=str(getattr(record, "artifact_dir", "")),
+    )
+    if held is not None:
+        return held
     preserved = _resolve_assignee_conflict(
         slot,
         owner_name=owner_name,
@@ -622,6 +626,11 @@ def _resolve_assignee_conflict(
             f"bead {slot.expected_bead_id} is assigned to {assignee}, which does "
             f"not match the relaunch owner {owner_name}"
         )
+    held = held_cleanup_target(
+        slot, owner_name=owner_name, held_name=assignee, identity=identity
+    )
+    if held is not None:
+        return replace(held, detail=f"retry {assignee} {held.detail}")
     for record in view.records_for_agent_name(assignee):
         if not _record_is_live(record):
             continue

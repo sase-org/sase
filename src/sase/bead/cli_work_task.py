@@ -32,6 +32,7 @@ from sase.bead.cli_work_name_preflight import (
 from sase.bead.cli_work_plan import (
     confirm_cleanup,
     confirm_launch,
+    nothing_to_launch_message,
     print_task_swarm_work_summary,
     print_task_work_summary,
     render_blocked_launch_warning,
@@ -321,22 +322,22 @@ def launch_task_bead_work(
             launch_state="already_running",
         )
 
-    if preview.has_destructive_targets:
+    if preview.has_destructive_targets or selection.held_targets:
         render_task_cleanup_preview(task_id, preview)
-        if not yes_to_all:
-            cleanup_confirmation = confirm_cleanup()
-            if cleanup_confirmation is None:
-                raise TaskBeadWorkError(
-                    "refusing destructive agent cleanup with non-interactive "
-                    "stdin; re-run with --yes-to-all to proceed non-interactively"
-                )
-            if not cleanup_confirmation:
-                print("Aborted.")
-                return TaskWorkResult(
-                    task_id=task_id,
-                    agent_name=claim_assignee,
-                    launch_state="declined",
-                )
+    if preview.has_destructive_targets and not yes_to_all:
+        cleanup_confirmation = confirm_cleanup()
+        if cleanup_confirmation is None:
+            raise TaskBeadWorkError(
+                "refusing destructive agent cleanup with non-interactive "
+                "stdin; re-run with --yes-to-all to proceed non-interactively"
+            )
+        if not cleanup_confirmation:
+            print("Aborted.")
+            return TaskWorkResult(
+                task_id=task_id,
+                agent_name=claim_assignee,
+                launch_state="declined",
+            )
 
     if not selection.has_launches:
         agent_name = _active_task_agent_name(
@@ -345,8 +346,11 @@ def launch_task_bead_work(
             is_research=research_plan is not None,
         )
         print(
-            f"Task {task_id} is already assigned to live agent "
-            f"{agent_name}; no new agent was launched."
+            nothing_to_launch_message(
+                f"Task {task_id}",
+                selection,
+                otherwise=f"is already assigned to live agent {agent_name}",
+            )
         )
         return TaskWorkResult(
             task_id=task_id,
@@ -391,8 +395,11 @@ def launch_task_bead_work(
                     is_research=research_plan is not None,
                 )
                 print(
-                    f"Task {task_id} is already assigned to live agent "
-                    f"{agent_name}; no new agent was launched."
+                    nothing_to_launch_message(
+                        f"Task {task_id}",
+                        selection,
+                        otherwise=f"is already assigned to live agent {agent_name}",
+                    )
                 )
                 return TaskWorkResult(
                     task_id=task_id,

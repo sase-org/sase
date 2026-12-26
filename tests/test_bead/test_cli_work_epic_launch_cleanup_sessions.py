@@ -21,6 +21,7 @@ from sase.bead.cli_work_name_cleanup import ForcedReuseCleanupError
 from sase.bead.model import Status
 from sase.bead.project import BeadProject
 from sase.bead.work import VCSLaunchContext
+from sase.core.agent_identity_facade import AgentIdentitySnapshot
 
 from .cli_work_helpers import (
     FakeLaunchResult,
@@ -437,7 +438,7 @@ def test_select_bead_work_launch_uses_one_registry_snapshot(
 
     monkeypatch.setattr(
         "sase.bead.cli_work_cleanup_selection.load_agent_owner_view",
-        lambda: SimpleNamespace(),
+        lambda: SimpleNamespace(identity=AgentIdentitySnapshot(None)),
     )
     monkeypatch.setattr(
         "sase.agent.names.registered_name_reservation_snapshot",

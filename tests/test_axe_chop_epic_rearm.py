@@ -31,6 +31,7 @@ from tests.test_bead._epic_rearm_helpers import (
     pin_boot,
     write_slot,
 )
+from tests.test_bead._hijack_hold_helpers import hold_agent
 
 
 def test_foreign_boot_epic_rearms_once_and_the_second_pass_submits_nothing(
@@ -57,6 +58,19 @@ def test_foreign_boot_epic_rearms_once_and_the_second_pass_submits_nothing(
     notes = "\n".join(notice.notes)
     assert f"sase bead work {epic.epic_id} --yes-to-all" in notes
     assert f"epic-rearm-{epic.epic_id}" in notes
+
+
+def test_a_held_phase_does_not_keep_the_other_waiters_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    epic, phase_dir, _land_dir = make_reboot_killed_epic_waiters(tmp_path, monkeypatch)
+    hold_agent(phase_dir, epic.phase_id)
+    launches = install_launches(monkeypatch)
+
+    result = arm_and_run(tmp_path / "state")
+
+    assert launches.calls == [(epic.project, epic.epic_id, BOOT_NOW)]
+    assert result.counters["slot_previous_boot"] == 1
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
     from sase.bead.cli_work_cleanup import BeadWorkSlot
     from sase.bead.cli_work_cleanup import CleanupPreview
+    from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection
     from sase.bead.work import EpicWorkPlan
 
 
@@ -126,6 +127,15 @@ def render_cleanup_preview(epic_id: str, preview: CleanupPreview) -> None:
             f"{target.name}{bead}  {target.detail}",
             file=sys.stderr,
         )
+
+
+def nothing_to_launch_message(
+    work: str, selection: BeadWorkLaunchSelection, *, otherwise: str
+) -> str:
+    """Say why *work* launches nothing: held agents, or *otherwise* if none."""
+    held = ", ".join(target.name for target in selection.held_targets)
+    reason = f"has nothing to launch (held for recovery: {held})" if held else otherwise
+    return f"{work} {reason}; no new agents were launched."
 
 
 def render_task_cleanup_preview(task_id: str, preview: CleanupPreview) -> None:

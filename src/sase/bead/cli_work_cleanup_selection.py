@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
+from sase.bead.cli_work_cleanup_holds import held_cleanup_target
 from sase.bead.cli_work_cleanup_targets import (
     classify_slot_owner,
     load_agent_owner_view,
@@ -155,6 +156,16 @@ def select_bead_work_launch(
     blocked_slots: set[str] = set()
 
     for slot in slots:
+        held = held_cleanup_target(
+            slot, owner_name=slot.owner_name, identity=view.identity
+        )
+        if held is not None:
+            owner_present_by_slot[slot.slot_id] = (
+                owner_present_by_slot.get(slot.slot_id, 0) + 1
+            )
+            preserved_slots.add(slot.slot_id)
+            targets.append(held)
+            continue
         owner = owner_by_name.get(slot.owner_name)
         if owner is None:
             records = view.records_for_agent_name(slot.owner_name)

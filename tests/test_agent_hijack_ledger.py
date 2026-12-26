@@ -118,6 +118,18 @@ def test_load_skips_torn_json(hijack_home: Path, tmp_path: Path) -> None:
     assert load_record("torn") is None
 
 
+def test_a_record_that_settles_during_a_listing_hides_no_other(
+    hijack_home: Path, tmp_path: Path
+) -> None:
+    from sase.agent.hijack.ledger import hijack_record_path
+
+    create_record(_requested(tmp_path / "artifacts"))
+    # Listed, but gone by the time its age is read.
+    hijack_record_path("settling").symlink_to(tmp_path / "moved.json")
+
+    assert [record["hijack_id"] for record in list_active_records()] == ["h-1"]
+
+
 def test_atomic_replace_leaves_valid_json(hijack_home: Path, tmp_path: Path) -> None:
     from sase.agent.hijack.ledger import hijack_record_path
 

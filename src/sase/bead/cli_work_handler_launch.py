@@ -42,6 +42,7 @@ from sase.bead.cli_work_plan import (
     confirm_cleanup,
     confirm_launch,
     expected_agent_names,
+    nothing_to_launch_message,
     print_work_plan_summary,
     render_blocked_launch_warning,
     render_cleanup_preview,
@@ -332,27 +333,30 @@ def launch_epic_bead_work(
         render_cleanup_preview(epic_id, preview)
         raise BeadWorkError(format_blocked_cleanup_error(selection.blocked_targets))
 
-    if preview.has_destructive_targets:
+    if preview.has_destructive_targets or selection.held_targets:
         render_cleanup_preview(epic_id, preview)
-        if not yes_to_all:
-            cleanup_confirmation = confirm_cleanup()
-            if cleanup_confirmation is None:
-                raise BeadWorkError(
-                    "refusing destructive agent cleanup with non-interactive "
-                    "stdin; re-run with --yes-to-all to proceed non-interactively"
-                )
-            if not cleanup_confirmation:
-                print("Aborted.")
-                return EpicWorkResult(
-                    epic_id=epic_id,
-                    launch_state="declined",
-                    preserved_agent_names=selection.preserved_names,
-                )
+    if preview.has_destructive_targets and not yes_to_all:
+        cleanup_confirmation = confirm_cleanup()
+        if cleanup_confirmation is None:
+            raise BeadWorkError(
+                "refusing destructive agent cleanup with non-interactive "
+                "stdin; re-run with --yes-to-all to proceed non-interactively"
+            )
+        if not cleanup_confirmation:
+            print("Aborted.")
+            return EpicWorkResult(
+                epic_id=epic_id,
+                launch_state="declined",
+                preserved_agent_names=selection.preserved_names,
+            )
 
     if not selection.has_launches:
         print(
-            f"Epic {epic_id} already has matching active work; no new agents "
-            "were launched."
+            nothing_to_launch_message(
+                f"Epic {epic_id}",
+                selection,
+                otherwise="already has matching active work",
+            )
         )
         return EpicWorkResult(
             epic_id=epic_id,
@@ -393,8 +397,11 @@ def launch_epic_bead_work(
                 )
             if not selection.has_launches:
                 print(
-                    f"Epic {epic_id} already has matching active work; no new "
-                    "agents were launched."
+                    nothing_to_launch_message(
+                        f"Epic {epic_id}",
+                        selection,
+                        otherwise="already has matching active work",
+                    )
                 )
                 return EpicWorkResult(
                     epic_id=epic_id,

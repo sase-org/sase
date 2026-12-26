@@ -447,13 +447,17 @@ def cas_advance_record(
 
 def list_active_records() -> list[dict[str, Any]]:
     """Load every active (unsettled) record, newest mtime first."""
+
+    def modified_at(path: Path) -> float:
+        # A record that settles right now moves away. The others still count.
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
     directory = _hijack_ledger_root()
     try:
-        paths = sorted(
-            directory.glob("*.json"),
-            key=lambda item: item.stat().st_mtime,
-            reverse=True,
-        )
+        paths = sorted(directory.glob("*.json"), key=modified_at, reverse=True)
     except OSError:
         return []
     records: list[dict[str, Any]] = []

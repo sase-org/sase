@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
+from sase.bead.cli_work_cleanup_holds import held_cleanup_target
 from sase.bead.cli_work_cleanup_selection import select_bead_work_launch
 from sase.bead.cli_work_cleanup_types import (
     BeadWorkLaunchSelection,
@@ -120,6 +121,11 @@ def revalidate_bead_work_launch_selection(
         _target_stability_key(target): target for target in previous.targets
     }
     for target in current.targets:
+        if target.preserved:
+            # Its owner is kept and its replacement segment drops, so this is
+            # safe even for a new owner: a waiting agent that started running,
+            # or a held one that was continued since the preview.
+            continue
         prior = previous_targets.get(_target_stability_key(target))
         if prior is None:
             raise ForcedReuseCleanupError(
@@ -140,10 +146,6 @@ def revalidate_bead_work_launch_selection(
                 "bead-work cleanup target changed after preview; rerun to "
                 f"review {target.name}"
             )
-        if prior.destructive and target.preserved:
-            # A waiting owner started running after preview. This is a safe
-            # shrink: the owner is retained and its replacement segment drops.
-            continue
         if target.destructive and target.action != prior.action:
             raise ForcedReuseCleanupError(
                 "bead-work cleanup action changed after preview; rerun to "
@@ -213,6 +215,9 @@ def _fresh_cleanup_target(
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
 
     view = TargetedOwnerLookup(identity=AgentIdentitySnapshot.current())
+    held = held_cleanup_target(slot, owner_name=slot.owner_name, identity=view.identity)
+    if held is not None:
+        return held
     if target.artifacts_dir:
         record = _scan_cleanup_target_artifact(target.artifacts_dir)
         if record is None:
