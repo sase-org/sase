@@ -1574,6 +1574,23 @@ axe:
             agent names; live owners, failures, and re-arms each post one notice. Closed, zombie, stopped, killed, and
             pre-cutoff waiters are skipped. A waiter that crashed in the current boot is never relaunched and gets one
             notice naming the manual command; `sase axe job run epic_rearm -n` reports the counts without writing.
+        - name: reboot_recovery
+          script: sase_job_reboot_recovery
+          timeout: "2m"
+          trigger:
+            provider: fs
+            max_quiet: "60s"
+            paths:
+              - path: reboot
+                glob: "*.json"
+          description: |-
+            Start waiting agents again in their place after this machine restarted
+
+            Goes on from the look that the service host takes when it starts, and settles interrupted launches first.
+            Each waiting or queued agent starts once, under its own name, when the network, its Git login, its
+            provider and its beads are ready. Until then it stays down with the reason and is tried again. Agents that
+            were working are left to you. Posts one summary per restart, with the command for each agent that needs
+            you. Starts nobody while reboot.recover_agents is false; `sase axe job run reboot_recovery -n` only reports.
         - name: escalation_chop
           script: sase_job_escalation_chop
           run_every: "60s"

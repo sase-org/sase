@@ -28,6 +28,9 @@ from sase.core.paths import sase_home
 from sase.core.time import get_timezone
 from sase.scripts._bead_cancel_checks_pass import WORK_SECONDS
 from sase.scripts._bead_task_triage_admission import _ADMISSION_PASS_BUDGET_SECONDS
+from sase.scripts.sase_chop_reboot_recovery import (
+    WORK_SECONDS as RECOVERY_WORK_SECONDS,
+)
 
 from tests._axe_lumberjack_fixtures import streamed_ok
 
@@ -65,6 +68,7 @@ _ALL_GUARDED_CHOPS = (
     ("waits", "bead_claim_checks"),
     ("agent_waits", "wait_checks"),
     ("launch_admission", "approved_launch_admission"),
+    ("waits", "reboot_recovery"),
 )
 
 # Chops that look again sooner than the usual two minutes.
@@ -73,6 +77,8 @@ _MINUTE_QUIET_CHOPS = (
     "bead_cancel_checks",
     # A grant is meant to be admitted within two minutes, even a missed one.
     "approved_launch_admission",
+    # An agent that waits for the network must not wait much longer than that.
+    "reboot_recovery",
 )
 
 
@@ -447,7 +453,12 @@ def test_waits_lane_holds_bead_checks_and_epic_recovery_jobs() -> None:
         "epic_liveness",
         "epic_rearm",
         "escalation_chop",
+        "reboot_recovery",
     ]
+    reboot_recovery = _default_chop("waits", "reboot_recovery")
+    assert reboot_recovery.script == "sase_job_reboot_recovery"
+    # A pass can end with one more slow step.
+    assert reboot_recovery.timeout > 2 * RECOVERY_WORK_SECONDS
     bead_cancel_checks = _default_chop("waits", "bead_cancel_checks")
     assert bead_cancel_checks.script == "sase_job_bead_cancel_checks"
     # Longer than a pass stops agents for, plus the last look.
@@ -474,6 +485,24 @@ def test_agent_auto_restart_job_watches_doorbell_and_lock() -> None:
     assert chop.script == "sase_job_agent_auto_restart"
     assert chop.trigger.get("provider") == "fs"
     assert chop.trigger.get("max_quiet") == "60s"
+
+
+def test_reboot_recovery_goes_on_at_once_while_something_happens() -> None:
+    """A pass that changed the restart state is followed by the next one."""
+    chop = _default_chop("waits", "reboot_recovery")
+    t0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=get_timezone())
+    _fire_and_record("waits", chop, now=t0)
+
+    state = sase_home() / "reboot" / "athena.json"
+    (state.parent / "launches").mkdir(parents=True)
+    state.write_text("{}", encoding="utf-8")
+    changed = _tick("waits", chop, now=t0 + timedelta(seconds=10))
+    assert changed.outcome == "fire" and "changed" in changed.reason
+
+    record_chop_checkpoint_event("waits", chop.name, changed, "observed", now=t0)
+    (state.parent / "launches" / "one.json").write_text("{}", encoding="utf-8")
+    idle = _tick("waits", chop, now=t0 + timedelta(seconds=20))
+    assert idle.outcome == "skip", idle.reason
 
 
 def test_grant_wakes_the_admission_job_and_a_source_report_does_not() -> None:

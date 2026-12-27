@@ -113,6 +113,18 @@ def test_only_untouched_work_starts_by_itself_after_an_unplanned_restart() -> No
     ]
 
 
+def test_nothing_comes_back_while_that_is_switched_off() -> None:
+    (verdict,) = facade.judge_after_restart(
+        [_agent("waiting")],
+        current_boot_id=NEW_BOOT,
+        ended_boot_ids=[OLD_BOOT],
+        repeated=False,
+        recovery_off=True,
+    )
+
+    assert (verdict["verdict"], verdict["reason"]) == ("stay_stopped", "recovery_off")
+
+
 def test_an_agent_that_was_left_to_the_user_is_not_started() -> None:
     [verdict] = _after(_agent("held", left_to_user=True))
     assert (verdict["verdict"], verdict["how"]) == ("hold", "start")

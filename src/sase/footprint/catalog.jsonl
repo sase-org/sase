@@ -1,4 +1,4 @@
-{"count": 3857, "rev": "c9a89fa22503", "schema": "sase.footprint.catalog/1"}
+{"count": 3858, "rev": "00b1ad3dfc99", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -52,6 +52,7 @@
 {"area": "automation", "id": "auto:axe.waits.epic_liveness", "kind": "auto", "label": "Recover eligible stranded epic plans through durable land-only submissions", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.epic_rearm", "kind": "auto", "label": "Relaunch epic waiters a reboot killed through durable bead-work submissions", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.escalation_chop", "kind": "auto", "label": "Reconcile escalation incidents and recover eligible stranded leaves", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
+{"area": "automation", "id": "auto:axe.waits.reboot_recovery", "kind": "auto", "label": "Start waiting agents again in their place after this machine restarted", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "cli", "id": "cli:_root", "kind": "command", "label": "sase", "ns": "cli", "parent": null, "src": null}
 {"area": "cli", "id": "cli:_root#disable_feature", "kind": "option", "label": "Option --disable_feature of cli:_root", "ns": "cli", "parent": "cli:_root", "src": null}
 {"area": "cli", "id": "cli:_root#enable_feature", "kind": "option", "label": "Option --enable_feature of cli:_root", "ns": "cli", "parent": "cli:_root", "src": null}

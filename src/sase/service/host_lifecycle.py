@@ -23,6 +23,7 @@ from sase.service.state import clear_service_host
 
 _STARTUP_LOCK_RETRY_SECONDS = 1.0
 _STARTUP_LOCK_POLL_SECONDS = 0.02
+_RESTART_LOOK_SECONDS = 10.0
 
 
 def run_host(host: Any, reconcile_seconds: float) -> int:
@@ -43,6 +44,7 @@ def run_host(host: Any, reconcile_seconds: float) -> int:
         lock.write_holder_pid()
         _install_signal_handlers(host)
         _settle_orphaned_oneshots_at_startup()
+        _look_after_boot_at_startup()
         host._record_heartbeat()
         host._reconcile_once()
         while host._running:
@@ -98,6 +100,30 @@ def _settle_orphaned_oneshots_at_startup() -> None:
         settle_orphaned_oneshots()
     except Exception as exc:  # noqa: BLE001 - long-lived host must keep running.
         print(f"sase service host oneshot settle error: {exc}", file=sys.stderr)
+
+
+def _look_after_boot_at_startup() -> None:
+    """Find the agents that a restart of the machine cut off, for a short time.
+
+    This comes before any child starts, so that no cleanup job takes the place of
+    an agent that comes back. The ``reboot_recovery`` job goes on from here.
+    """
+    try:
+        from sase.core.process_identity import current_boot_id
+        from sase.reboot.recovery import look_after_boot
+        from sase.reboot.store import RebootStore
+
+        if not current_boot_id():
+            return
+        problem = look_after_boot(RebootStore(), seconds=_RESTART_LOOK_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - long-lived host must keep running.
+        problem = str(exc) or type(exc).__name__
+    if problem is not None:
+        print(
+            f"sase service host: the look for agents that a restart cut off is "
+            f"left to the reboot_recovery job: {problem}",
+            file=sys.stderr,
+        )
 
 
 def _acquire_startup_lock() -> ServiceHostLock | None:

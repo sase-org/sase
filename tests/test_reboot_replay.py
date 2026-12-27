@@ -432,7 +432,12 @@ def test_nothing_starts_while_it_is_switched_off(returns: Returns) -> None:
     returns.monkeypatch.setattr("sase.config.get_reboot_recover_agents", lambda: False)
 
     assert returns.bring(turn).outcome == "left"
-    assert returns.row(turn)["state"] == "pending" and returns.processes() == []
+    row = returns.row(turn)
+    # Its claims are free again, and switching it on later changes nothing.
+    assert (row["state"], row["reason"]) == ("left_alone", "recovery_off")
+    returns.monkeypatch.setattr("sase.config.get_reboot_recover_agents", lambda: True)
+    assert returns.bring(turn).outcome == "left"
+    assert returns.processes() == []
 
 
 def test_a_machine_without_an_owner_waits(returns: Returns) -> None:

@@ -37,12 +37,14 @@ def judge_after_restart(
     current_boot_id: str,
     ended_boot_ids: Sequence[str],
     repeated: bool,
+    recovery_off: bool = False,
     continue_after_unplanned: bool = False,
 ) -> list[_Json]:
     """Say what to do with each agent now, in the given order.
 
     *ended_boot_ids* are the earlier boots being recovered; an agent from any
     other earlier boot stays down. *repeated* comes from the restart record.
+    With *recovery_off*, no agent comes back by itself.
     """
     binding = require_rust_binding("machine_restart_after")
     return list(
@@ -51,6 +53,7 @@ def judge_after_restart(
                 "current_boot_id": current_boot_id,
                 "ended_boot_ids": list(ended_boot_ids),
                 "repeated": repeated,
+                "recovery_off": recovery_off,
                 "continue_after_unplanned": continue_after_unplanned,
                 "agents": [dict(agent) for agent in agents],
             }

@@ -96,8 +96,10 @@ def judge_turns(
     one, so that they are over. *doubts* names the fact about a turn that the
     caller found to be unclear, whatever its files say. Nothing is saved. Ask
     again right before a launch, because a person can stop, cancel or take over
-    an agent at any time.
+    an agent at any time, or switch off that agents come back.
     """
+    from sase.config import get_reboot_recover_agents
+
     if state.record is None:
         raise ValueError("this machine has no restart record")
     reader = _Reader(state)
@@ -113,6 +115,7 @@ def judge_turns(
         current_boot_id=state.boot.boot_id,
         ended_boot_ids=state.ended_boot_ids,
         repeated=state.record["repeated"],
+        recovery_off=not get_reboot_recover_agents(),
         continue_after_unplanned=False,
     )
     return [

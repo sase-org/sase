@@ -78,14 +78,10 @@ def bring_back(
     :class:`~sase.reboot.errors.RebootStoreError` if the saved state is of no
     use. Whatever was launched by then can still be settled.
     """
-    from sase.config import get_reboot_recover_agents
-
     state = store.read()
     row = _row(state, turn_dir)
     if state is None or not _may_start(row):
         return ReturnResult(turn_dir, _standing(row), "no start is due")
-    if not get_reboot_recover_agents():
-        return ReturnResult(turn_dir, "left", "bringing agents back is switched off")
 
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
     if judged.verdict["verdict"] != "start":
@@ -115,6 +111,21 @@ def bring_back(
     except (LaunchError, OSError) as error:
         return _defer(store, state, turn_dir, str(error))
     return _await_return(store, state, turn, launch, seconds)
+
+
+def leave_if_over(store: RebootStore, turn_dir: str) -> ReturnResult | None:
+    """Save it if an agent that was to start must not do so any more.
+
+    That is so once somebody stopped it or canceled its bead, or while bringing
+    agents back is switched off. Returns ``None`` if it can still start.
+    """
+    state = store.read()
+    if state is None or not _may_start(_row(state, turn_dir)):
+        return None
+    (judged,) = judge_turns(state, [state.turns[turn_dir]])
+    if judged.verdict["verdict"] == "start":
+        return None
+    return _leave(store, state, judged)
 
 
 def settle_launches(store: RebootStore) -> list[ReturnResult]:
@@ -491,4 +502,10 @@ def _event(name: str, key: str, **facts: str) -> dict[str, str]:
     return {"event": name, "key": key, **facts}
 
 
-__all__ = ["ReturnOutcome", "ReturnResult", "bring_back", "settle_launches"]
+__all__ = [
+    "ReturnOutcome",
+    "ReturnResult",
+    "bring_back",
+    "leave_if_over",
+    "settle_launches",
+]

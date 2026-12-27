@@ -47,6 +47,8 @@ def scan_for_cut_off_agents(
     """Look for cut-off agents for about *seconds*, and save what was decided.
 
     Notes the running boot first, so every caller sees that a recovery is due.
+    While bringing agents back is switched off, nobody is looked for. The boots
+    then count as handled, so switching it on later brings nobody back from them.
     Raises :class:`~sase.reboot.errors.RebootStoreError` if the saved state is of
     no use, busy, or changed by somebody else. What was saved before that stands.
     """
@@ -72,6 +74,13 @@ class _Scan:
         self._decided = 0
 
     def run(self) -> ScanResult:
+        from sase.config import get_reboot_recover_agents
+
+        if not get_reboot_recover_agents():
+            # The restart still owes an answer about the agents that it knows.
+            if not self._decide(self._owed_turns(), ()):
+                return self._stopped("some agents still have to be decided about")
+            return self._finish(SearchPosition())
         position = self._search()
         if not position.is_done:
             return self._stopped("the search for cut-off agents is not done")
