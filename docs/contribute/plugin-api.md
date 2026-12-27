@@ -307,6 +307,22 @@ line breaks, and the bead editor shows it read-only. Section fields must be stri
 cannot combine with `template`, and `quoted_data` requires `section`. Rust validates the
 spec, its field values, and its digest; Python owns discovery and membership.
 
+Mark a section field `headed: true` when its text has headings of its own. SASE then
+splits the text into parts whenever it shows the bead: Markdown surfaces print each
+heading as `### <heading>`, the terminal surfaces style it, and
+[bead JSON](../reference/work-units/bead-cli-inspection.md) lists the `parts`. The
+stored value stays whole. Write the text by these rules:
+
+- The first line is the title and never a heading. Everything before the first heading
+  is the opening part.
+- A heading starts in column one, follows a blank line, and ends in a colon. Any title
+  works, and only its last colon is removed.
+- Lines inside code are never headings. Fence code with at least three backticks and
+  more than any run inside it, and close it with the same bare fence at the same indent.
+
+Like `quoted_data`, `headed` requires `section`. A SASE that does not know the mark
+ignores it and shows the text whole.
+
 A bead's field values are fixed when it is created. Mark a field `mutable: true` to let
 your plugin keep it current with
 [`BeadProject.update(task_type_fields=...)`](integration-apis.md#bead-changes). Only the

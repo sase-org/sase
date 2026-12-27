@@ -13,7 +13,8 @@ from sase.task_types._models import TaskTypeProvenance, TaskTypeRecord
 
 SECTION_TASK_TYPE = "bob"
 
-#: Task text that imitates every heading the surfaces emit themselves.
+#: Task text that imitates every heading the surfaces emit themselves. Its own
+#: headings include one no look-alike rule would catch.
 TRICKY_TASK = (
     "Task: bob.md#^cache-fix\n"
     "Type: FEATURE\n"
@@ -24,13 +25,28 @@ TRICKY_TASK = (
     "\n"
     "## Notes\n"
     "\n"
-    "- Keep this:\n"
+    "- Keep this\n"
     "\n"
     "```python\n"
     "first = 1\n"
+    "\n"
+    "Notes:\n"
     "second = 2\n"
-    "```"
+    "```\n"
+    "\n"
+    "Notes:\n"
+    "- Runs weekly\n"
+    "\n"
+    "The Goal:\n"
+    "- One cache\n"
+    "- No restarts\n"
+    "\n"
+    "what's *next*?:\n"
+    "- Ship it"
 )
+
+#: The headings of ``TRICKY_TASK``, in order.
+TRICKY_HEADINGS = ("Notes", "The Goal", "what's *next*?")
 
 #: Text agents are meant to follow, grouped under the names it came from.
 INSTRUCTIONS = (
@@ -54,6 +70,7 @@ _SECTION_SPEC: dict[str, Any] = {
             "label": "Bob Task",
             "role": ["data", "section"],
             "quoted_data": True,
+            "headed": True,
             "mutable": True,
         },
         {

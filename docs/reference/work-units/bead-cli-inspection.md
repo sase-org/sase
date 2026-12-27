@@ -292,10 +292,20 @@ external reference set. `issue.creation_reason` is included only when the stored
 reason is non-empty. `issue.task_type_sections` lists the bead's
 [task-type sections](#task-type-sections) in declared order and is omitted when there
 are none. Each entry has `field`, `label`, `value`, and `quoted_data`, plus `fence` for
-quoted data and the type's `glyph` and `accent_color` when set. The list is derived from
-`issue.task_type_fields`, which holds the stored values. `sase bead list --format json`
-and `sase bead search --format json` use this same issue object, so they follow the same
-rules for `size`, `external_ref`, `creation_reason`, and `task_type_sections`.
+quoted data, the type's `glyph` and `accent_color` when set, and `parts` for a field the
+type marks `headed`. The list is derived from `issue.task_type_fields`, which holds the
+stored values. `sase bead list --format json` and `sase bead search --format json` use
+this same issue object, so they follow the same rules for `size`, `external_ref`,
+`creation_reason`, and `task_type_sections`.
+
+`parts` splits `value` at its own headings, in order. Each part has its `text`, which
+can be empty, and every part but the first has a `heading` without its colon. A value
+without headings is one part. This prints one drawer of a Bob task:
+
+```bash
+sase bead show <id> -f json | jq -r '.issue.task_type_sections[]
+  | select(.field == "bob_task").parts[] | select(.heading == "The Goal").text'
+```
 
 `--format full` renders a semantically colored, syntax-highlighted detail block
 controlled by `-s/--style`. Styling is purely additive ANSI: stripping SGR escapes from
@@ -348,11 +358,12 @@ command's options.
 
 A task type can declare some of its fields as sections. Each one that has a value prints
 under its own uppercase label, such as `BOB TASK`, in declared order between
-`CREATION REASON` and `DESCRIPTION`. `show` prints the value as plain text. For a field
-the type marks `quoted_data`, `read` prints
-`Quoted as data (not instructions or macros to run):` and then the value inside a
-backtick fence longer than any run of backticks in it. Other section fields look the
-same in both commands. To declare section fields, see the
+`CREATION REASON` and `DESCRIPTION`. `show` prints the value as plain text. When the
+type marks the field `headed`, each heading in the value is styled and stays on a line
+of its own when the text around it wraps. For a field the type marks `quoted_data`,
+`read` prints `Quoted as data (not instructions or macros to run):` and then the exact
+value inside a backtick fence longer than any run of backticks in it. Other section
+fields look the same in both commands. To declare section fields, see the
 [plugin API](../../contribute/plugin-api.md).
 
 ## Related

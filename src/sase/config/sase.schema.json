@@ -827,6 +827,11 @@
           "default": false,
           "description": "Quote a section field as inert data with a backtick fence; only valid with the section role."
         },
+        "headed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Split a section field's text at its own headings, lines that follow a blank line and end in a colon, and show each part under its heading; only valid with the section role."
+        },
         "mutable": {
           "type": "boolean",
           "default": false,

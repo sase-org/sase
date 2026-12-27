@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -56,6 +56,7 @@ from sase.task_types import (
     issue_task_type_slug,
     render_task_type_display_block,
     render_task_type_sections,
+    task_type_section_parts,
 )
 
 
@@ -144,10 +145,11 @@ def render_task_type_section_lines(
 ) -> list[str]:
     """Render promoted section fields above Description.
 
-    Show prints plain text; read prints ``Quoted as data`` plus the fenced
-    value. Only fields marked ``quoted_data`` are fenced, with the fence
-    ``sase-core`` computed for the value. Returns an empty list when the bead
-    has no sections so section-less output is unchanged.
+    Show prints plain text, with the value's own headings styled; read prints
+    ``Quoted as data`` plus the fenced value. Only fields marked
+    ``quoted_data`` are fenced, with the fence ``sase-core`` computed for the
+    value. Returns an empty list when the bead has no sections so section-less
+    output is unchanged.
     """
 
     try:
@@ -172,7 +174,40 @@ def render_task_type_section_lines(
                 lines.append(f"  {raw_line}" if raw_line else "")
             lines.append(f"  {fence}")
         else:
-            lines.extend(_prose_lines(value, style=style, wrap=wrap, indent="  "))
+            lines.extend(
+                _section_value_lines(section, palette=palette, style=style, wrap=wrap)
+            )
+    return lines
+
+
+def _section_value_lines(
+    section: Mapping[str, Any],
+    *,
+    palette: DetailPalette,
+    style: DetailStyle,
+    wrap: int | None,
+) -> list[str]:
+    """Render one unfenced section value, keeping each heading on its own line."""
+
+    value = str(section.get("value") or "")
+    parts = task_type_section_parts(section)
+    if parts is None:
+        return _prose_lines(value.strip("\n"), style=style, wrap=wrap, indent="  ")
+    value_lines = value.split("\n")
+    ends = [*(part.line for part in parts[1:]), len(value_lines)]
+    lines: list[str] = []
+    for part, end in zip(parts, ends, strict=True):
+        start = part.line
+        if part.heading is not None:
+            lines.append(f"  {palette.subsection(value_lines[start])}")
+            start += 1
+        if start < end:
+            text = "\n".join(value_lines[start:end])
+            lines.extend(_prose_lines(text, style=style, wrap=wrap, indent="  "))
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
     return lines
 
 

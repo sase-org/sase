@@ -267,6 +267,11 @@ def _task_type_sections_for_json(issue: Issue) -> list[dict[str, object]]:
                     and section.get("accent_color")
                     else {}
                 ),
+                **(
+                    {"parts": [dict(part) for part in section["parts"]]}
+                    if section.get("parts")
+                    else {}
+                ),
             }
         )
     return result

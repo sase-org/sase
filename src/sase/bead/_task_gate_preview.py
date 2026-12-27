@@ -77,6 +77,7 @@ def render_task_triage_preview(
     task_type: str = "",
     task_type_fields: Mapping[str, str] | None = None,
     task_type_display: TaskTypeGateDisplay | None = None,
+    split_section_parts: bool = True,
 ) -> str:
     """Render the reviewed Markdown detail shown by ACE and mobile clients.
 
@@ -101,10 +102,15 @@ def render_task_triage_preview(
     notes are blank (the block's own Markdown could be mistaken for part of
     the description). Placing it strictly after Notes keeps it outside the
     marker-delimited region entirely.
+
+    *split_section_parts* is off only while validation checks a preview saved
+    before sections showed their own headings.
     """
     description_text = description.strip() or "_No description._"
     typed_issue = _typed_preview_issue(task_type, task_type_fields or {})
-    sections = render_task_type_sections_markdown(typed_issue)
+    sections = render_task_type_sections_markdown(
+        typed_issue, split_parts=split_section_parts
+    )
     sections_text = f"{sections}\n\n" if sections else ""
     type_body = render_task_type_display_block(typed_issue)
     type_section = f"\n\n{TASK_TYPE_BODY_SEPARATOR}\n\n{type_body}" if type_body else ""

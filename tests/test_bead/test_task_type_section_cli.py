@@ -11,17 +11,22 @@ from sase.bead import cli as bead_cli
 from sase.bead.model import Issue, IssueType
 from sase.bead.project import BeadProject
 from sase.bead.work_sase_swarm import _build_swarm_task_brief
+from sase.bead.cli_detail_sections import render_task_type_section_lines
+from sase.bead.cli_detail_style import DetailPalette, DetailStyle
 from sase.main.bead_fast_path import try_handle_bead_fast_path
+from sase.main.entry import main as sase_main
 from sase.main.parser import create_parser
 from sase.task_types import render_task_type_display_block
 from tests._conftest_environment import redirect_sase_home
 from tests._task_type_section_helpers import (
     INSTRUCTIONS,
     SECTION_TASK_TYPE,
+    TRICKY_HEADINGS,
     TRICKY_TASK,
     install_section_task_type,
     section_issue,
 )
+from tests.test_bead.cli_show_style_test_helpers import strip_sgr
 from tests.test_bead.cli_show_test_helpers import (
     show,
     show_with_format,
@@ -120,6 +125,67 @@ def test_read_fences_quoted_sections_in_the_same_order(
     assert out.count(QUOTED_NOTICE) == 2
 
 
+def _show_lines(
+    issue: Issue, *, style: DetailStyle = DetailStyle.PLAIN, wrap: int | None = None
+) -> list[str]:
+    return render_task_type_section_lines(
+        issue, palette=DetailPalette.for_style(style), style=style, wrap=wrap
+    )
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        TRICKY_TASK,
+        "Title\n\nNotes:\n\nThe Goal:",
+        "```title\nTask: a.md#^b\n\n`x`:\n- One\n\n\nLast:\n\n\nReally last:",
+    ],
+    ids=["tricky", "empty-parts", "backticks-and-extra-blanks"],
+)
+def test_unwrapped_show_is_the_exact_text_in_both_styles(task: str) -> None:
+    issue = section_issue(task_type_fields={"bob_task": task})
+
+    plain = _show_lines(issue)
+    rich = _show_lines(issue, style=DetailStyle.RICH)
+
+    assert plain == [
+        "",
+        "BOB TASK",
+        *(f"  {line}" if line else "" for line in task.split("\n")),
+    ]
+    assert [strip_sgr(line) for line in rich] == plain
+
+
+def test_show_styles_each_heading_and_nothing_that_only_looks_like_one() -> None:
+    issue = section_issue(
+        task_type_fields={"bob_task": TRICKY_TASK, "requested_changes": TRICKY_TASK}
+    )
+    palette = DetailPalette.for_style(DetailStyle.RICH)
+    styled = [f"  {palette.subsection(f'{title}:')}" for title in TRICKY_HEADINGS]
+
+    rich = _show_lines(issue, style=DetailStyle.RICH)
+
+    # `Notes:` inside the code and the unmarked Feedback field stay prose.
+    assert [line for line in rich if line in styled] == styled
+
+
+def test_wrapping_never_joins_or_breaks_a_heading() -> None:
+    long_heading = "What we want " + "very " * 20 + "much"
+    issue = section_issue(
+        task_type_fields={
+            "bob_task": f"{'title ' * 20}\n\n{long_heading}:\n{'text ' * 20}end\n\nLast:"
+        }
+    )
+
+    lines = _show_lines(issue, wrap=60)
+
+    assert f"  {long_heading}:" in lines
+    assert lines[-2:] == ["", "  Last:"]
+    others = [line for line in lines if long_heading not in line]
+    assert max(map(len, others)) <= 60
+    assert len(others) > 6
+
+
 def test_read_leaves_a_section_without_quoted_data_unfenced(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -160,6 +226,47 @@ def test_json_lists_sections_in_declared_order(
         ("bob_task", "Bob Task", TRICKY_TASK, True, "````"),
         ("requested_changes", "Feedback", "Also this.", True, "````"),
         ("agent_instructions", "Instructions", INSTRUCTIONS, False, None),
+    ]
+    headed, *unmarked = sections
+    assert [part.get("heading") for part in headed["parts"]] == [None, *TRICKY_HEADINGS]
+    assert headed["parts"][2] == {
+        "heading": "The Goal",
+        "text": "- One cache\n- No restarts",
+    }
+    assert "heading" not in headed["parts"][0]
+    assert not any("parts" in section for section in unmarked)
+
+
+@pytest.mark.parametrize(
+    "format_args", [["-f", "json"], ["-fjson"], ["--format", "json"], ["--format=json"]]
+)
+def test_search_json_carries_the_parts_from_the_command_line(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    format_args: list[str],
+) -> None:
+    with BeadProject(project_dir) as project:
+        project.create(
+            "Fix the cache",
+            IssueType.TASK,
+            size="small",
+            task_type=SECTION_TASK_TYPE,
+            task_type_fields={"bob_task": TRICKY_TASK},
+        )
+    monkeypatch.setattr(
+        "sys.argv", ["sase", "bead", "search", "No restarts", *format_args]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        sase_main()
+
+    assert exc_info.value.code in (None, 0)
+    [result] = json.loads(capsys.readouterr().out)["results"]
+    [section] = result["issue"]["task_type_sections"]
+    assert [part.get("heading") for part in section["parts"]] == [
+        None,
+        *TRICKY_HEADINGS,
     ]
 
 

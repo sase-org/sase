@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from typing import Any, cast
 
 from sase.notification_gates.kind_validation.bead_snooze_payload import (
@@ -176,7 +177,8 @@ def _validate_bead_snooze_preview(
 
     The agent-authored description and notes are not carried by the payload, so
     they are recovered from the persisted preview by rendering a marker-bearing
-    template and slicing the body the markers delimit.
+    template and slicing the body the markers delimit. A preview saved before
+    sections were split at their own headings matches the flat layout instead.
     """
     from sase.bead.snooze_gate import (
         BEAD_SNOOZE_PREVIEW_PATH,
@@ -187,7 +189,7 @@ def _validate_bead_snooze_preview(
     origin_agent = spec.presentation.get("origin_agent")
     created_by = cast(str, origin_agent or "")
 
-    def render(description: str, notes: str) -> str:
+    def render(description: str, notes: str, *, split_section_parts: bool) -> str:
         return render_bead_snooze_preview(
             bead_id=task.bead_id,
             title=task.title,
@@ -203,13 +205,17 @@ def _validate_bead_snooze_preview(
             task_type=task.task_type,
             task_type_fields=task.task_type_fields,
             task_type_display=task.task_type_display,
+            split_section_parts=split_section_parts,
         )
 
-    matches = preview_matches_renderer(
-        render=render,
-        description_marker="__BEAD_SNOOZE_DESCRIPTION__",
-        notes_marker="__BEAD_SNOOZE_NOTES__",
-        preview_content=preview_content,
+    matches = any(
+        preview_matches_renderer(
+            render=partial(render, split_section_parts=split_section_parts),
+            description_marker="__BEAD_SNOOZE_DESCRIPTION__",
+            notes_marker="__BEAD_SNOOZE_NOTES__",
+            preview_content=preview_content,
+        )
+        for split_section_parts in (True, False)
     )
     if not matches:
         raise GateError(

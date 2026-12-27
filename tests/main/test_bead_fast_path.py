@@ -509,20 +509,25 @@ def test_fast_path_dep_reads_skip_write_guard_but_add_remains_guarded(
     assert guarded == ["fast-path dep", "fast-path dep", "fast-path dep"]
 
 
-def test_fast_path_defers_full_search_to_argparse(monkeypatch) -> None:
+@pytest.mark.parametrize("search_format", ["full", "json"])
+def test_fast_path_defers_full_and_json_search_to_argparse(
+    monkeypatch, search_format: str
+) -> None:
     def fail_context(argv: list[str]):
-        raise AssertionError(f"context should not resolve for full search: {argv}")
+        raise AssertionError(f"context should not resolve for this search: {argv}")
 
     monkeypatch.setattr(bead_fast_path, "_resolve_fast_path_context", fail_context)
 
-    assert try_handle_bead_fast_path(["search", "needle", "--format", "full"]) is None
-    assert (
-        try_handle_bead_fast_path(["search", "needle", "--regex", "--format", "full"])
-        is None
-    )
-    assert try_handle_bead_fast_path(["search", "needle", "--format=full"]) is None
-    assert try_handle_bead_fast_path(["search", "needle", "-f", "full"]) is None
-    assert try_handle_bead_fast_path(["search", "needle", "-ffull"]) is None
+    for format_args in (
+        ["--format", search_format],
+        ["--regex", "--format", search_format],
+        [f"--format={search_format}"],
+        ["-f", search_format],
+        [f"-f{search_format}"],
+        # The last format wins.
+        ["-f", "compact", "-f", search_format],
+    ):
+        assert try_handle_bead_fast_path(["search", "needle", *format_args]) is None
 
 
 def test_fast_path_defers_search_help_to_argparse(monkeypatch) -> None:

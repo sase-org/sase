@@ -18,6 +18,7 @@ from sase.bead_pages.rendering import render_bead_page
 from sase.bead_pages.rendering_identity import MAX_RENDERED_PROSE_CHARS
 from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
+from sase.task_types import render_task_type_sections_markdown
 from tests._task_type_section_helpers import (
     INSTRUCTIONS,
     SECTION_TASK_TYPE,
@@ -123,6 +124,91 @@ def test_gate_validation_round_trips_a_task_that_imitates_the_preview(
     with pytest.raises(GateError) as exc_info:
         create_gate(forged)
     assert exc_info.value.code == code
+
+
+@pytest.mark.parametrize("notes", ["", "Real notes.\n\n### Notes\n\nMore notes."])
+@pytest.mark.parametrize(
+    ("build_spec", "preview_resource", "code"),
+    [
+        (task_triage_spec, _triage_preview_resource, "invalid_task_triage_preview"),
+        (bead_snooze_spec, snooze_preview_resource, "invalid_bead_snooze_preview"),
+    ],
+)
+def test_gate_validation_accepts_previews_from_before_sections_had_parts(
+    gate_home: Path,
+    build_spec: Callable[..., dict[str, Any]],
+    preview_resource: Callable[[dict[str, Any]], dict[str, Any]],
+    code: str,
+    notes: str,
+) -> None:
+    del gate_home
+    fields = {
+        "description": "Real rules.",
+        "notes": notes,
+        "task_type": SECTION_TASK_TYPE,
+        "task_type_fields": {"bob_task": TRICKY_TASK},
+    }
+    typed = section_issue(task_type_fields={"bob_task": TRICKY_TASK})
+    split = render_task_type_sections_markdown(typed)
+    flat = render_task_type_sections_markdown(typed, split_parts=False)
+    assert "### Notes" in split
+    assert "### Notes" not in flat
+
+    def saved(request_id: str, sections: str) -> dict[str, Any]:
+        spec = build_spec(request_id=request_id, **fields)
+        resource = preview_resource(spec)
+        assert resource["content"].count(split) == 1
+        resource["content"] = resource["content"].replace(split, sections)
+        return spec
+
+    assert create_gate(saved("flat", flat)).notification_id is not None
+
+    forgeries = {
+        "flat-forged": flat.replace("No restarts", "Many restarts"),
+        "split-forged": split.replace("No restarts", "Many restarts"),
+        "mixed": split.replace("### The Goal\n\n", "The Goal:  \n"),
+    }
+    for request_id, sections in forgeries.items():
+        assert sections not in (flat, split)
+        with pytest.raises(GateError) as exc_info:
+            create_gate(saved(request_id, sections))
+        assert exc_info.value.code == code
+
+
+def test_page_shows_the_headings_inside_a_section() -> None:
+    page = _page(section_issue(task_type_fields={"bob_task": TRICKY_TASK}))
+
+    # The task's own `## Description` and `## Notes` are escaped.
+    assert _headings(page)[1:6] == [
+        "Bob Task",
+        "Notes",
+        "The Goal",
+        r"what's \*next\*?",
+        "Description",
+    ]
+    assert "### The Goal\n\n- One cache  \n- No restarts\n\n### what's" in page
+
+
+def test_page_parts_share_one_length_limit() -> None:
+    filler = "x" * (MAX_RENDERED_PROSE_CHARS - 1_000)
+    task = f"Title\n\nNotes:\n{filler}\n\nThe Goal:\n{'y' * 2_000}\n\nLast:\nzzz"
+    page = _page(section_issue(task_type_fields={"bob_task": task}))
+
+    shown = MAX_RENDERED_PROSE_CHARS - len("TitleNotesThe Goal") - len(filler)
+    assert page.count("y" * shown) == 1
+    assert "y" * (shown + 1) not in page
+    hidden = 2_000 - shown + len("Lastzzz")
+    assert page.count("more characters") == 1
+    assert f"yyy\n\n… and {hidden} more characters\n\n## Description" in page
+    assert _headings(page)[1:5] == ["Bob Task", "Notes", "The Goal", "Description"]
+
+
+def test_page_hides_headings_past_the_length_limit() -> None:
+    task = f"{'x' * MAX_RENDERED_PROSE_CHARS}\n\nNotes:\nabc\n\nThe Goal:"
+    page = _page(section_issue(task_type_fields={"bob_task": task}))
+
+    assert f"… and {len('NotesabcThe Goal')} more characters" in page
+    assert _headings(page)[1:3] == ["Bob Task", "Description"]
 
 
 def test_page_shows_sections_above_the_description() -> None:

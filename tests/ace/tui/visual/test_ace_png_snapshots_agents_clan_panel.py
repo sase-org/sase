@@ -427,7 +427,11 @@ def _bob_task_card() -> str:
                 "Notes:\n"
                 "- It would be great if we could render and view the plan file right "
                 "there in Obsidian, but a link to the plan file would do.\n"
-                "- image-1.png"
+                "- image-1.png\n\n"
+                "The Goal:\n"
+                "- Approve a plan without leaving Obsidian\n\n"
+                "what's next?:\n"
+                "- Do the same for questions"
             ),
             "sase_block": (
                 "#research_swarm(gemini=true, plan=true):: Can you do some research "

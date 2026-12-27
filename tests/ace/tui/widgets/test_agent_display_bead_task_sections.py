@@ -149,9 +149,66 @@ def test_section_tint_is_quiet_and_keeps_task_text_at_full_contrast() -> None:
     assert _styles_at(header, "1. [ ] Delete the expansion rule") == set()
     assert _styles_at(header, "the rule was added by accident") == set()
     assert _styles_at(header, "The alias is still there.") == set()
+    # The type says where these are; neither has to look like a heading.
+    assert_span_covers(header, "The Goal:", "bold")
+    assert _styles_at(header, "what's next, once this lands?:") == {"bold"}
+    assert _styles_at(header, "- Every commit title stays exactly") == set()
     # Prose past the opening block and code are never mistaken for structure.
     assert _styles_at(header, "Note:") == set()
     assert _styles_at(header, "Requirements:\nlead_types") == set()
+
+
+def _headed(text: str) -> AgentHeader:
+    return _full(_plan_free_bead_summary(bob_issue(fields={"bob_task": text})))
+
+
+def test_headed_section_styles_only_its_real_headings() -> None:
+    header = _headed("Title\nRequirements:\n- One\n\n Indented:\n\nReal one:\n- Two")
+
+    assert _styles_at(header, "Requirements:") == set()
+    assert _styles_at(header, " Indented:") == set()
+    assert _styles_at(header, "Real one:") == {"bold"}
+
+
+def test_headed_section_without_headings_ignores_lines_that_look_like_one() -> None:
+    header = _headed("Title\nRequirements:\n- One")
+
+    assert _styles_at(header, "Requirements:") == set()
+
+
+def test_only_the_built_in_retired_section_is_dim() -> None:
+    header = _headed(
+        "Title\n\nRetired requirements:\n1. [-] Old\n\nRetired ideas:\n- Kept"
+    )
+
+    assert _styles_at(header, "Retired requirements:") == {"bold dim"}
+    assert _styles_at(header, "1. [-] Old") == {"dim"}
+    assert _styles_at(header, "Retired ideas:") == {"bold"}
+    assert _styles_at(header, "- Kept") == set()
+
+
+def test_a_heading_ends_code_that_was_never_closed() -> None:
+    summary = _plan_free_bead_summary(
+        bob_issue(
+            fields={
+                "bob_task": f"Title\n\nNotes:\n```\n- a\n\nThe Goal:\n- {'b ' * 60}"
+            }
+        )
+    )
+    header = _full(summary)
+
+    assert _styles_at(header, "The Goal:") == {"bold"}
+    rows = bead_field_lines(header, "Bob Task", width=80)
+    values = [row[BEAD_FIELD_LABEL_WIDTH + 2 :].rstrip() for row in rows]
+    # Code never takes a hanging indent, so this one shows the line is prose again.
+    assert values[-1].startswith("  b")
+
+
+def test_folded_lane_keeps_the_headings_it_still_shows() -> None:
+    header = bead_header(_redo_summary())
+
+    assert "The Goal:" not in header.plain
+    assert_span_covers(header, "Requirements:", "bold")
 
 
 @pytest.mark.parametrize(
@@ -196,8 +253,8 @@ def test_more_lines_row_sits_outside_the_rail() -> None:
     header = bead_header(_redo_summary())
     rows = bead_field_lines(header, "Bob Task", width=80)
 
-    assert_span_covers(header, "+6 more lines (zz to show)", COLOR_TRUNCATION)
-    assert rows[-1].strip() == "+6 more lines (zz to show)"
+    assert_span_covers(header, "+12 more lines (zz to show)", COLOR_TRUNCATION)
+    assert rows[-1].strip() == "+12 more lines (zz to show)"
 
 
 def test_empty_description_row_is_omitted_only_with_sections() -> None:

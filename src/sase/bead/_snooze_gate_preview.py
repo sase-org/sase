@@ -45,6 +45,7 @@ def render_bead_snooze_preview(
     task_type: str = "",
     task_type_fields: Mapping[str, str] | None = None,
     task_type_display: TaskTypeGateDisplay | None = None,
+    split_section_parts: bool = True,
 ) -> str:
     """Render the woken task's detail, snooze block first.
 
@@ -66,6 +67,7 @@ def render_bead_snooze_preview(
         task_type=task_type,
         task_type_fields=task_type_fields,
         task_type_display=task_type_display,
+        split_section_parts=split_section_parts,
     )
 
 

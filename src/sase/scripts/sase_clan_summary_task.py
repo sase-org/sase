@@ -170,7 +170,12 @@ def _render_task_summary(issue: Issue, *, tribe: str, page_url: str | None) -> s
     sections = resolve_bead_sections(issue)
     if sections:
         requests = tuple(
-            _request(section.label, section.lines, section.accent_color)
+            _request(
+                section.label,
+                section.lines,
+                section.accent_color,
+                headings=section.headings,
+            )
             for section in sections
         )
         shows_swarm = False
@@ -246,9 +251,15 @@ def _sectionless_requests(issue: Issue) -> tuple[tuple[_Request, ...], bool]:
     return tuple(requests), shows_swarm
 
 
-def _request(label: str, lines: tuple[str, ...], accent_color: str) -> _Request:
+def _request(
+    label: str,
+    lines: tuple[str, ...],
+    accent_color: str,
+    *,
+    headings: tuple[int, ...] | None = None,
+) -> _Request:
     rows = railed_section_rows(
-        tinted_section_lines(lines, accent_color=accent_color),
+        tinted_section_lines(lines, accent_color=accent_color, headings=headings),
         accent_color=accent_color,
         console=summary_console(_SUMMARY_WIDTH),
         width=_SUMMARY_WIDTH,

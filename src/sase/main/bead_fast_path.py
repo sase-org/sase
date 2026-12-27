@@ -38,6 +38,7 @@ _MUTATING_VERBS = frozenset(
 _AT_PATH_VALUE_VERBS = frozenset({"+1", "close", "note", "snooze", "update"})
 _READ_ONLY_DEP_ACTIONS = frozenset({"list", "tree"})
 _READ_ONLY_REF_ACTIONS = frozenset({"list"})
+_PYTHON_SEARCH_FORMATS = frozenset({"full", "json"})
 # Every verb below has a dedicated Python handler and no arm in the Rust
 # bead CLI dispatcher (``crates/sase_core/src/bead/cli/dispatch.rs``), so
 # the Rust core always declines them. Keep this set in sync with that
@@ -89,7 +90,7 @@ def try_handle_bead_fast_path(argv: list[str]) -> int | None:
     # fall through whenever argv might name a file (or the ``@@`` escape).
     if argv[0] in _AT_PATH_VALUE_VERBS and _argv_requests_at_path(argv):
         return None
-    if argv[0] in {"list", "read", "show"} or _search_uses_full_format(argv):
+    if argv[0] in {"list", "read", "show"} or _search_uses_python_format(argv):
         return None
 
     return execute_bead_cli(argv)
@@ -550,14 +551,21 @@ def _update_uses_python_note_surface(argv: list[str]) -> bool:
     return False
 
 
-def _search_uses_full_format(argv: list[str]) -> bool:
+def _search_uses_python_format(argv: list[str]) -> bool:
+    """Return whether a search asks for a format only Python renders.
+
+    Rust prints compact rows. Its JSON would hold the stored issue alone,
+    without the task-type sections derived for display.
+    """
     if not argv or argv[0] != "search":
         return False
 
-    for index, arg in enumerate(argv[1:], start=1):
-        if arg in {"--format", "-f"}:
-            return index + 1 < len(argv) and argv[index + 1] == "full"
-        if arg == "--format=full" or arg == "-ffull":
+    for arg, following in zip(argv[1:], [*argv[2:], ""], strict=True):
+        if arg in {"--format", "-f"} and following in _PYTHON_SEARCH_FORMATS:
+            return True
+        if arg.startswith(("--format=", "-f")) and (
+            arg.removeprefix("--format=").removeprefix("-f") in _PYTHON_SEARCH_FORMATS
+        ):
             return True
     return False
 

@@ -8,7 +8,9 @@ from .body import (
     render_task_type_display_block,
     render_task_type_sections,
     render_task_type_sections_markdown,
+    section_heading_markdown,
     task_type_is_installed,
+    task_type_section_parts,
 )
 from .fields import (
     UNTYPED_TASK_TYPE,
@@ -82,8 +84,10 @@ __all__ = [
     "required_task_type_field_names",
     "reset_task_type_registry_cache",
     "resolve_created_task_type",
+    "section_heading_markdown",
     "task_type_fields_search_text",
     "task_type_is_installed",
+    "task_type_section_parts",
     "task_type_snapshot_entry",
     "validate_task_type_spec",
 ]

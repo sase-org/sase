@@ -9,8 +9,9 @@ use it.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from rich.cells import cell_len
 from rich.console import Console
@@ -18,7 +19,7 @@ from rich.text import Text
 
 from sase.bead.model import Issue
 from sase.task_type_presentation import task_type_presentation
-from sase.task_types import render_task_type_sections
+from sase.task_types import render_task_type_sections, task_type_section_parts
 
 _RAIL = "│ "
 
@@ -31,6 +32,7 @@ _LOCATOR_LINE_RE = re.compile(
 # only join: a word that ends in one closes a sentence, so the line is prose.
 _HEADING_RE = re.compile(r"[A-Z][a-z]+(?: \w+(?:[.-]+\w+)*){0,3}:$")
 _RETIRED_HEADING_RE = re.compile(r"Retired\b")
+_RETIRED_HEADING = "Retired requirements:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,8 @@ class BeadSectionSummary:
     label: str
     lines: tuple[str, ...]
     accent_color: str
+    #: Indexes of the headings in ``lines``. ``None`` leaves only their look to go by.
+    headings: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,10 +70,22 @@ def resolve_bead_sections(issue: Issue) -> tuple[BeadSectionSummary, ...]:
     accent_color = task_type_presentation(issue.task_type).accent_color
     sections = []
     for section in rendered:
-        lines = bead_section_lines(str(section.get("value") or ""), title=issue.title)
-        if lines:
-            label = str(section.get("label") or section.get("field") or "")
-            sections.append(BeadSectionSummary(label, lines, accent_color))
+        lines = _split_lines(str(section.get("value") or ""))
+        shown = _shown_lines(lines, title=issue.title)
+        if shown:
+            headings = _heading_lines(section)
+            if headings is not None:
+                headings = tuple(
+                    index - shown.start for index in headings if index in shown
+                )
+            sections.append(
+                BeadSectionSummary(
+                    str(section.get("label") or section.get("field") or ""),
+                    tuple(lines[shown.start : shown.stop]),
+                    accent_color,
+                    headings,
+                )
+            )
     return tuple(sections)
 
 
@@ -80,11 +96,38 @@ def bead_section_lines(value: str, *, title: str) -> tuple[str, ...]:
     A stored title that was shortened no longer matches, which keeps the full
     wording visible here.
     """
-    text = _strip_blank_edges(value)
-    first, _, rest = text.partition("\n")
-    if first.strip() == title.strip() and (body := _strip_blank_edges(rest)):
-        text = body
-    return tuple(text.split("\n")) if text else ()
+    lines = _split_lines(value)
+    shown = _shown_lines(lines, title=title)
+    return tuple(lines[shown.start : shown.stop])
+
+
+def _split_lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _shown_lines(lines: Sequence[str], *, title: str) -> range:
+    """Return which lines are left without blank edges and a repeated title."""
+    written = [index for index, line in enumerate(lines) if line.strip()]
+    if not written:
+        return range(0)
+    start = written[0]
+    if len(written) > 1 and lines[start].strip() == title.strip():
+        start = written[1]
+    return range(start, written[-1] + 1)
+
+
+def _heading_lines(section: Mapping[str, Any]) -> tuple[int, ...] | None:
+    """Return the headings' indexes in the split value, when the parts tell."""
+    parts = task_type_section_parts(section)
+    if parts is None:
+        return None
+    raw_lines = str(section.get("value") or "").split("\n")
+    return tuple(
+        # Count again: splitting also breaks lines at a lone carriage return.
+        len(_split_lines("\n".join(raw_lines[: part.line])))
+        for part in parts
+        if part.heading is not None
+    )
 
 
 def normalize_bead_notes(text: str | None) -> str | None:
@@ -95,28 +138,18 @@ def normalize_bead_notes(text: str | None) -> str | None:
     return normalized or None
 
 
-def _strip_blank_edges(text: str) -> str:
-    """Drop blank edge lines while keeping the first line's indentation."""
-    if normalize_bead_notes(text) is None:
-        return ""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    while not lines[0].strip():
-        lines.pop(0)
-    while not lines[-1].strip():
-        lines.pop()
-    return "\n".join(lines)
-
-
 def tinted_section_lines(
     lines: Sequence[str],
     *,
     accent_color: str,
+    headings: Sequence[int] | None = None,
 ) -> Iterator[BeadSectionLine]:
     """Style structure quietly and leave the request itself at full contrast.
 
     Every line comes back verbatim: only spans are added. Metadata is styled
     in the opening block alone, so prose such as ``Note: ...`` further down
-    keeps its contrast.
+    keeps its contrast. *headings* holds the indexes of the heading lines; when
+    it is ``None``, lines that look like headings count as such.
     """
     # Loaded at its use sites: only drawing needs it, and this module is on the
     # TUI's startup import path.
@@ -126,8 +159,16 @@ def tinted_section_lines(
     preamble = True
     retired = False
     after_blank = True
-    for line in lines:
+    for index, line in enumerate(lines):
         text = Text(line)
+        if headings is not None and index in headings:
+            # A known heading is never code, whatever a fence above it left open.
+            retired = line == _RETIRED_HEADING
+            text.stylize("bold dim" if retired else "bold")
+            fence = None
+            preamble = after_blank = False
+            yield BeadSectionLine(text)
+            continue
         base_style = "dim" if retired else ""
         fenced, fence = advance_fence(line, fence)
         if fenced:
@@ -135,7 +176,7 @@ def tinted_section_lines(
             yield BeadSectionLine(text, literal=True)
             preamble = after_blank = False
             continue
-        if _HEADING_RE.match(line):
+        if headings is None and _HEADING_RE.match(line):
             if after_blank:
                 retired = _RETIRED_HEADING_RE.match(line) is not None
             text.stylize("bold dim" if retired else "bold")

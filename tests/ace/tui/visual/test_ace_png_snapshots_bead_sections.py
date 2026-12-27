@@ -27,13 +27,13 @@ _TASK = """\
 Task: bob.md#^no-clean-chore-type-expand · in bob ‹ dev ‹ root
 Type: CLEAN · Created: 2026-06-25
 
-Remove the clean/chore type lead expansion configuration.
-
 Requirements:
-
 - Delete the snippet
   - and its tests
-- Keep the feature and fix leads"""
+- Keep the feature and fix leads
+
+what's next?:
+- Drop the snippet from the docs"""
 
 
 def _sectioned_task() -> Issue:

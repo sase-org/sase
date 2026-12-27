@@ -64,6 +64,50 @@ def test_section_lines_keep_indentation_and_drop_blank_edges() -> None:
     assert summary.sections[0].lines == ("  indented",)
 
 
+def _headings(summary: BeadSummary) -> list[str] | None:
+    section = summary.sections[0]
+    if section.headings is None:
+        return None
+    return [section.lines[index] for index in section.headings]
+
+
+def test_headings_keep_their_place_when_the_repeated_title_goes() -> None:
+    expected = [
+        "Requirements:",
+        "Retired requirements:",
+        "Notes:",
+        "The Goal:",
+        "what's next, once this lands?:",
+    ]
+    shown_whole = _summary(title="Another title")
+
+    assert _headings(_summary()) == expected
+    assert _headings(shown_whole) == expected
+    assert shown_whole.sections[0].lines[0] == REDO_TITLE
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (f"\n\n{REDO_TITLE}\n\n\nNotes:\n\n\nThe Goal:\n\n", ["Notes:", "The Goal:"]),
+        (
+            f"{REDO_TITLE}\n\nNotes:\n- a\rb\n- c\r\n\nThe Goal:",
+            ["Notes:", "The Goal:"],
+        ),
+        (f"{REDO_TITLE}\nOnly prose.\nNotes:\n- One", []),
+    ],
+    ids=["blank-lines", "carriage-returns", "no-headings"],
+)
+def test_headings_are_found_in_untidy_text(value: str, expected: list[str]) -> None:
+    assert _headings(_summary(fields={"bob_task": value})) == expected
+
+
+def test_only_the_marked_field_knows_its_headings() -> None:
+    summary = _summary(fields={"requested_changes": "Again.\n\nNotes:\n- One"})
+
+    assert _headings(summary) is None
+
+
 def test_blank_fields_and_unknown_types_have_no_sections() -> None:
     assert _summary(fields={"bob_task": " \n\t"}).sections == ()
     assert _summary(task_type="not_installed").sections == ()

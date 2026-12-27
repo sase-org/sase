@@ -62,6 +62,27 @@ def test_detail_and_copied_markdown_lead_with_the_sections() -> None:
     assert f"\n\n{expected}\n" in bead_preview_markdown(issue, None, project="alpha")
 
 
+def test_every_markdown_surface_shows_the_headings_inside_a_section() -> None:
+    issue = section_issue(
+        task_type_fields={
+            "bob_task": "Fix it\n\nThe Goal:\n- One cache\n\nwhat's next?:\n- Ship it"
+        }
+    )
+    expected = (
+        "## Bob Task\n\nFix it\n\n"
+        "### The Goal\n\n- One cache\n\n"
+        "### what's next?\n\n- Ship it"
+    )
+    actions = _IssueActions(issue)
+    actions._beads_issue_create()
+    [modal] = actions.screens
+
+    assert bead_body_markdown(issue).startswith(f"{expected}\n\n## Description")
+    assert expected in bead_preview_markdown(issue, None, project="alpha")
+    assert bead_description_markdown(issue).startswith(f"{expected}\n\n## Description")
+    assert modal._issue.body == expected
+
+
 def test_detail_omits_an_empty_description_only_when_sections_exist() -> None:
     assert bead_body_markdown(section_issue(description="")) == _SECTIONS
     assert bead_body_markdown(Issue("alpha-1", "Plain")) == (

@@ -129,6 +129,12 @@ def test_redo_card_shows_every_part_in_order() -> None:
     assert "│   1.1. [ ] Keep `feat` and `fix` leads working" in parsed.plain
     assert "│ lead_types: [clean, chore]" in lines
     assert "│ The alias is still there. Drop it completely." in lines
+    for heading in ("The Goal:", "what's next, once this lands?:"):
+        start = parsed.plain.index(f"│ {heading}\n") + len("│ ")
+        assert any(
+            span.start <= start < span.end and str(span.style) == "bold"
+            for span in parsed.spans
+        )
     assert lines[order[2] + 1 :] == [
         "#1 2026-07-01",
         "   Attachments mirrored from the Bob task.",
@@ -335,7 +341,7 @@ def test_a_shrinking_budget_drops_optional_parts_then_cuts_the_request(
         "Swarm": "Swarm: #research_swarm",
         "+1 evidence": "+1 EVIDENCE",
         "notes": "NOTES · 1",
-        "request": "│ - 2026-12-21 — the rule was added by accident",
+        "request": "│ - Drop the alias from the docs",
     }
     dropped_counts: list[int] = []
 

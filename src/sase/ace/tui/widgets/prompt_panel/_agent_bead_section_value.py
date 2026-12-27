@@ -60,7 +60,11 @@ class BeadSectionValue:
         if self.digest:
             lines = lines[:BEAD_SECTION_DIGEST_LINES]
         return tuple(
-            tinted_section_lines(lines, accent_color=self.section.accent_color)
+            tinted_section_lines(
+                lines,
+                accent_color=self.section.accent_color,
+                headings=self.section.headings,
+            )
         )
 
 

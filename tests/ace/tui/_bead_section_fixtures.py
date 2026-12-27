@@ -34,7 +34,13 @@ Retired requirements:
 3. [-] Keep a compatibility alias for the old lead names
 
 Notes:
-- 2026-12-21 — the rule was added by accident"""
+- 2026-12-21 — the rule was added by accident
+
+The Goal:
+- Every commit title stays exactly as it was typed
+
+what's next, once this lands?:
+- Drop the alias from the docs and every changelog that names it"""
 REDO_FEEDBACK = """\
 The alias is still there. Drop it completely.
 
@@ -82,6 +88,7 @@ class _BobTaskTypes:
                         "required": False,
                         "role": ["data", "section"],
                         "quoted_data": quoted,
+                        "headed": name == "bob_task",
                         "help": f"{label} text.",
                     }
                     for name, label, quoted in (

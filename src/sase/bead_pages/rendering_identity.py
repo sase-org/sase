@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from sase.agents_sync.rendering_markdown import md_cell, md_code, md_escape
@@ -41,6 +42,8 @@ from sase.task_types import (
     preserve_markdown_line_breaks,
     render_task_type_display_block,
     render_task_type_sections,
+    section_heading_markdown,
+    task_type_section_parts,
 )
 from sase.sdd.plan_refs import PLAN_REFERENCE_KIND, PLAN_REFERENCE_PREFIX
 
@@ -184,10 +187,8 @@ def render_prose_sections(
     )
     lines: list[str] = []
     for section in render_task_type_sections(issue):
-        # Bounding escapes top-level fences and headings before it can cut
-        # one in half, so a truncated section never swallows what follows.
-        value = preserve_markdown_line_breaks(_bounded_prose(section["value"]))
-        lines.extend(["", f"## {md_escape(section['label'])}", "", value])
+        lines.extend(["", f"## {md_escape(section['label'])}", ""])
+        lines.append(_bounded_section(section))
     description = issue.description
     body = render_task_type_display_block(issue)
     if description.strip() or body:
@@ -547,14 +548,54 @@ def _render_instant(value: str) -> str:
     return label
 
 
-def _bounded_prose(value: str) -> str:
-    normalized = value.replace("\r\n", "\n").replace("\r", "\n").strip()
-    hidden = max(0, len(normalized) - MAX_RENDERED_PROSE_CHARS)
-    visible = normalized[:MAX_RENDERED_PROSE_CHARS].rstrip() if hidden else normalized
-    safe_lines = [_neutralize_structural_line(line) for line in visible.splitlines()]
+def _bounded_section(section: Mapping[str, Any]) -> str:
+    """Render a section's parts within one length limit that they share."""
+    parts = task_type_section_parts(section)
+    titled = (
+        [(None, str(section["value"]))]
+        if parts is None
+        else [(part.heading, part.text) for part in parts]
+    )
+    blocks: list[str] = []
+    room = MAX_RENDERED_PROSE_CHARS
+    hidden = 0
+    for heading, raw_text in titled:
+        text = _normalized_prose(raw_text)
+        heading_length = len(heading or "")
+        if hidden or heading_length > room:
+            hidden += heading_length + len(text)
+            continue
+        room -= heading_length
+        if heading is not None:
+            blocks.append(section_heading_markdown(heading))
+        # Escaping top-level fences and headings keeps a cut one from
+        # swallowing what follows.
+        if visible := _neutralized_prose(text[:room].rstrip()):
+            blocks.append(preserve_markdown_line_breaks(visible))
+        hidden = max(0, len(text) - room)
+        room = max(0, room - len(text))
     if hidden:
-        safe_lines.extend(["", f"… and {hidden} more characters"])
-    return "\n".join(safe_lines)
+        blocks.append(_hidden_prose_line(hidden))
+    return "\n\n".join(blocks)
+
+
+def _bounded_prose(value: str) -> str:
+    normalized = _normalized_prose(value)
+    visible = _neutralized_prose(normalized[:MAX_RENDERED_PROSE_CHARS].rstrip())
+    hidden = max(0, len(normalized) - MAX_RENDERED_PROSE_CHARS)
+    return f"{visible}\n\n{_hidden_prose_line(hidden)}" if hidden else visible
+
+
+def _normalized_prose(value: str) -> str:
+    return value.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _neutralized_prose(value: str) -> str:
+    return "\n".join(_neutralize_structural_line(line) for line in value.splitlines())
+
+
+def _hidden_prose_line(hidden: int) -> str:
+    return f"… and {hidden} more characters"
 
 
 def _neutralize_structural_line(line: str) -> str:

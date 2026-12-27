@@ -293,7 +293,9 @@ def test_beads_show_bridge_returns_sections_and_omits_empty_typed_fields(
             IssueType.TASK,
             size="small",
             task_type="bob",
-            task_type_fields={"bob_task": "Do it\n```\ncode\n```"},
+            task_type_fields={
+                "bob_task": "Do it\n```\ncode\n```\n\nThe Goal:\n- One cache\n\nwhat's next?:"
+            },
         )
     seed_known_projects(tmp_path, {"alpha": alpha_dir})
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
@@ -310,11 +312,18 @@ def test_beads_show_bridge_returns_sections_and_omits_empty_typed_fields(
         {
             "field": "bob_task",
             "label": "Bob Task",
-            "value": "Do it\n```\ncode\n```",
+            "value": (
+                "Do it\n```\ncode\n```\n\nThe Goal:\n- One cache\n\nwhat's next?:"
+            ),
             "quoted_data": True,
             "fence": "````",
             "glyph": "◈",
             "accent_color": "#D7AFFF",
+            "parts": [
+                {"text": "Do it\n```\ncode\n```"},
+                {"heading": "The Goal", "text": "- One cache"},
+                {"heading": "what's next?", "text": ""},
+            ],
         }
     ]
     untyped = show(epic.id)
