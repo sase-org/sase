@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -119,9 +120,11 @@ def _write_bootstrap_agent_meta(
     # while booting still knows its bead.
     from sase.agent.launch_bead import consume_launch_bead_env
     from sase.agent.launch_unit import consume_launch_unit_env
+    from sase.agent.runner_start import consume_runner_start_env
 
     agent_meta.update(consume_launch_bead_env())
     agent_meta.update(consume_launch_unit_env())
+    agent_meta.update(consume_runner_start_env())
 
     pid = os.getpid()
     agent_meta.update(
@@ -356,6 +359,12 @@ def _load_submitted_prompt(state: RunnerRunState) -> None:
         write_submitted_prompt_artifact(state.artifacts_dir, state.submitted_prompt)
     except OSError as e:
         print(f"Warning: Failed to write submitted_prompt.md: {e}", file=sys.stderr)
+        return
+    if RUNNER_CODE_REFRESHED_ENV in os.environ:
+        # The rest of the start file is from the first boot and stays valid.
+        from sase.agent.runner_start import update_runner_start_prompt
+
+        update_runner_start_prompt(state.artifacts_dir, state.submitted_prompt)
 
 
 def _wait_flags(info: AgentInfo) -> tuple[bool, bool]:
@@ -607,6 +616,8 @@ def bootstrap_agent_run(state: RunnerRunState) -> RunnerBootstrap:
         )
 
     recovery_bootstrap_ack = _enforce_strict_recovery_bootstrap(state, info)
+    if RUNNER_CODE_REFRESHED_ENV not in os.environ:
+        _complete_start_file(state, info, persisted_meta)
 
     return RunnerBootstrap(
         info=info,
@@ -620,6 +631,34 @@ def bootstrap_agent_run(state: RunnerRunState) -> RunnerBootstrap:
             inherited_commit_finalizer_baseline is True
         ),
         recovery_bootstrap_ack=recovery_bootstrap_ack,
+    )
+
+
+def _complete_start_file(
+    state: RunnerRunState, info: AgentInfo, boot_meta: Mapping[str, Any]
+) -> None:
+    """Make this run repeatable now that its one-shot inputs are used up.
+
+    This comes last: until everything the boot took from the environment is on
+    disk, a second boot would miss some of it.
+    """
+    from sase.agent.runner_start import RUNNER_START_ID_FIELD, complete_runner_start
+
+    complete_runner_start(
+        state.artifacts_dir,
+        start_id=boot_meta.get(RUNNER_START_ID_FIELD),
+        arguments={
+            "cl_name": state.cl_name,
+            "project_file": state.project_file,
+            "output_path": state.output_path,
+            "workspace_num": state.workspace_num,
+            "workflow_name": state.workflow_name,
+            "timestamp": state.timestamp,
+            "update_target": state.update_target,
+            "is_home_mode": state.is_home_mode,
+        },
+        prompt=state.submitted_prompt,
+        local_macros=info.local_macros,
     )
 
 

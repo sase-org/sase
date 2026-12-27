@@ -35,8 +35,13 @@ Already-audited inputs that need no behavior change:
   ``claim_registered_name()`` accepts same-owner claims regardless of
   ``explicit``.
 
+- ``SASE_AGENT_RUNNER_START_ID``: preserved as ``runner_start_id``. The start
+  file it names (``sase.agent.runner_start``) is complete after the first pass.
+
 Anyone adding a new ``consume_*_from_env()`` / ``os.environ.pop(...)`` in the
-bootstrap path must extend one of the two handoff lists above.
+bootstrap path must extend one of the two handoff lists above, and sort the
+variable in ``sase.agent._runner_start_values``: a reboot sends the runner through
+the same refreshed pass, without the environment that a re-exec keeps.
 
 The temporary prompt file crosses the re-exec verbatim: the live ``%auto``
 reconcile is not applied here (no ``sase.*`` import may run between the

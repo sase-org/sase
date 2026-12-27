@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+from sase.agent.runner_start import update_runner_start_prompt
 from sase.history.prompt_store import PromptHistoryLoadError, rewrite_prompt_text_exact
 
 from ._directive_persistence_models import AgentDirectivePersistenceResult
@@ -56,6 +57,7 @@ def persist_prompt_artifacts(
         submitted_prompt = None
     if submitted_path is not None and submitted_prompt == old_prompt:
         _write_text_atomic(submitted_path, new_prompt)
+        update_runner_start_prompt(artifacts_path, new_prompt)
         submitted_updated = True
 
     try:

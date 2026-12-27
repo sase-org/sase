@@ -5,12 +5,18 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sase.agent.hijack.spawn_guard import SpawnLatchGuard
+    from sase.core.agent_launch_wire import (
+        AgentLaunchPreparedWire,
+        AgentLaunchRequestWire,
+    )
+    from sase.linked_repos import LinkedRepoResolution
 
 from sase.agent.launch_types import AgentLaunchResult
 from sase.detach_scope import detach_scope
@@ -241,6 +247,107 @@ def _preallocated_workspace_env(
     }
 
 
+def launch_linked_repos(
+    *,
+    project_file: str,
+    workspace_dir: str,
+    workspace_num: int,
+    deferred_workspace: bool,
+) -> LinkedRepoResolution:
+    """Resolve the linked repos of a launch from the current configuration."""
+    from sase.linked_repos import (
+        LinkedRepoResolution,
+        resolve_linked_repos_for_project,
+    )
+
+    if deferred_workspace:
+        return LinkedRepoResolution(())
+    return resolve_linked_repos_for_project(
+        project_file=project_file,
+        workspace_dir=workspace_dir,
+        workspace_num=workspace_num,
+        materialize=False,
+    )
+
+
+def prepare_runner_process(
+    request: AgentLaunchRequestWire,
+    *,
+    output_root: str,
+    vcs_ref: tuple[str, str] | None,
+) -> AgentLaunchPreparedWire:
+    """Shape *request* into a process of the installed interpreter and runner."""
+    from sase.core.agent_launch_facade import prepare_agent_launch
+    from sase.core.paths import get_sase_managed_tmpdir
+
+    return prepare_agent_launch(
+        request,
+        python_executable=sys.executable,
+        runner_script=_get_runner_script(),
+        sase_tmpdir=get_sase_managed_tmpdir("launch-prompts"),
+        output_root=output_root,
+        preallocated_env=_preallocated_workspace_env(
+            vcs_ref,
+            workspace_num=request.workspace_num,
+            workspace_dir=request.workspace_dir,
+        ),
+    )
+
+
+def runner_process_env(
+    ambient: Mapping[str, str],
+    prepared: AgentLaunchPreparedWire,
+    *,
+    workspace_dir: str,
+    workspace_num: int,
+    timestamp: str,
+    extra_env: dict[str, str],
+    chop_launch_env: Mapping[str, str] | None,
+    linked_repos: LinkedRepoResolution,
+) -> dict[str, str]:
+    """Return the environment of a runner that is started from *ambient*.
+
+    What *ambient* says about the process that launches it is left out.
+    """
+    from sase.linked_repos import apply_linked_repo_env
+    from sase.sdd.env import set_sdd_dir_env
+
+    env = dict(ambient)
+    _remove_inherited_sase_codex_home(env)
+    _remove_inherited_workspace_preallocation_env(env)
+    _remove_inherited_agent_identity_env(env)
+    _remove_inherited_chop_context_env(env)
+    _remove_inherited_proc_operation_env(env)
+    _remove_inherited_executor_ownership_env(env)
+    _remove_inherited_multi_agent_prompt_env(env)
+    _remove_inherited_swarm_macros_env(env)
+    _remove_inherited_sase_plan_env(env)
+    _remove_inherited_launch_submission_env(env)
+    _remove_inherited_model_alias_overrides(env, extra_env)
+    _remove_inherited_linked_repo_env(env)
+    _restore_host_path_env(env)
+    managed_scratch_env = _managed_agent_scratch_env(
+        safe_name=prepared.safe_name,
+        workspace_num=workspace_num,
+        timestamp=timestamp,
+    )
+    env.update(managed_scratch_env)
+    env.update(prepared.env_delta)
+    if chop_launch_env is not None:
+        # Continuations do not repeat the original proposal's extra_env, so
+        # explicitly restore only the four durable linkage variables.
+        env.update(chop_launch_env)
+    apply_linked_repo_env(env, linked_repos)
+    _overwrite_project_dir_env(env, workspace_dir)
+    # Re-apply so a deliberately empty override (Cargo's env semantics)
+    # is not lost if the launch wire omitted blank values.
+    env.update(extra_env)
+    _apply_launch_cargo_env(env, extra_env=extra_env)
+    env[SASE_LAUNCH_SCRATCH_KEY_ENV] = managed_scratch_env[SASE_LAUNCH_SCRATCH_KEY_ENV]
+    set_sdd_dir_env(env, workspace_dir=workspace_dir, workspace_num=workspace_num)
+    return env
+
+
 def spawn_agent_subprocess(
     *,
     cl_name: str,
@@ -310,8 +417,13 @@ def spawn_agent_subprocess(
         extract_chop_launch_env,
         record_chop_agent_launch_from_env,
     )
+    from sase.agent.runner_start import (
+        confirm_runner_start,
+        runner_start_dir,
+        save_runner_start,
+        undo_runner_start,
+    )
     from sase.core.agent_launch_facade import (
-        prepare_agent_launch,
         safe_launch_name,
         spawn_prepared_agent_process,
     )
@@ -319,7 +431,7 @@ def spawn_agent_subprocess(
         AGENT_LAUNCH_WIRE_SCHEMA_VERSION,
         AgentLaunchRequestWire,
     )
-    from sase.core.paths import get_sase_managed_tmpdir, sharded_path
+    from sase.core.paths import sharded_path
     from sase.running_field import (
         WorkspaceClaimError,
         claim_workspace,
@@ -341,7 +453,7 @@ def spawn_agent_subprocess(
     # Resolve runner script path without importing the module (its top-level
     # code calls signal.signal() which fails from non-main threads).
     with timer.stage("runner_script_resolution"):
-        runner_script = _get_runner_script()
+        _get_runner_script()
 
     # Compute the output shard root in Python because sharding is still a
     # host-side policy. Rust owns the deterministic filename/path assembly.
@@ -351,20 +463,11 @@ def spawn_agent_subprocess(
         output_root = os.path.dirname(output_path_hint)
 
     with timer.stage("linked_repo_resolution"):
-        from sase.linked_repos import (
-            LinkedRepoResolution,
-            resolve_linked_repos_for_project,
-        )
-
-        linked_resolution = (
-            LinkedRepoResolution(())
-            if deferred_workspace
-            else resolve_linked_repos_for_project(
-                project_file=project_file,
-                workspace_dir=workspace_dir,
-                workspace_num=workspace_num,
-                materialize=False,
-            )
+        linked_resolution = launch_linked_repos(
+            project_file=project_file,
+            workspace_dir=workspace_dir,
+            workspace_num=workspace_num,
+            deferred_workspace=deferred_workspace,
         )
 
     request = AgentLaunchRequestWire(
@@ -389,18 +492,11 @@ def spawn_agent_subprocess(
     )
 
     with timer.stage("launch_prepare", prompt_len=len(prompt)):
-        prepared = prepare_agent_launch(
-            request,
-            python_executable=sys.executable,
-            runner_script=runner_script,
-            sase_tmpdir=get_sase_managed_tmpdir("launch-prompts"),
-            output_root=output_root,
-            preallocated_env=_preallocated_workspace_env(
-                vcs_ref,
-                workspace_num=workspace_num,
-                workspace_dir=workspace_dir,
-            ),
+        prepared = prepare_runner_process(
+            request, output_root=output_root, vcs_ref=vcs_ref
         )
+    # Without interpreter and script, and before a scope is wrapped around it.
+    runner_arguments = list(prepared.argv[2:])
     with timer.stage("detach_scope"):
         # Imported lazily to keep the TUI startup closure lean.
         from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_PREFIX
@@ -426,49 +522,15 @@ def spawn_agent_subprocess(
 
     # Build subprocess environment (copy to avoid mutating os.environ)
     with timer.stage("env_shape"):
-        subprocess_env = dict(os.environ)
-        _remove_inherited_sase_codex_home(subprocess_env)
-        _remove_inherited_workspace_preallocation_env(subprocess_env)
-        _remove_inherited_agent_identity_env(subprocess_env)
-        _remove_inherited_chop_context_env(subprocess_env)
-        _remove_inherited_proc_operation_env(subprocess_env)
-        _remove_inherited_executor_ownership_env(subprocess_env)
-        _remove_inherited_multi_agent_prompt_env(subprocess_env)
-        _remove_inherited_swarm_macros_env(subprocess_env)
-        _remove_inherited_sase_plan_env(subprocess_env)
-        _remove_inherited_launch_submission_env(subprocess_env)
-        _remove_inherited_model_alias_overrides(subprocess_env, extra_env)
-        _remove_inherited_linked_repo_env(subprocess_env)
-        _restore_host_path_env(subprocess_env)
-        managed_scratch_env = _managed_agent_scratch_env(
-            safe_name=prepared.safe_name,
-            workspace_num=workspace_num,
-            timestamp=timestamp,
-        )
-        subprocess_env.update(managed_scratch_env)
-        subprocess_env.update(prepared.env_delta)
-        if chop_launch_env is not None:
-            # Continuations do not repeat the original proposal's extra_env, so
-            # explicitly restore only the four durable linkage variables.
-            subprocess_env.update(chop_launch_env)
-        from sase.linked_repos import apply_linked_repo_env
-
-        apply_linked_repo_env(subprocess_env, linked_resolution)
-        _overwrite_project_dir_env(subprocess_env, workspace_dir)
-        if extra_env:
-            # Re-apply so a deliberately empty override (Cargo's env semantics)
-            # is not lost if the launch wire omitted blank values.
-            subprocess_env.update(extra_env)
-        _apply_launch_cargo_env(subprocess_env, extra_env=extra_env)
-        subprocess_env[SASE_LAUNCH_SCRATCH_KEY_ENV] = managed_scratch_env[
-            SASE_LAUNCH_SCRATCH_KEY_ENV
-        ]
-        from sase.sdd.env import set_sdd_dir_env
-
-        set_sdd_dir_env(
-            subprocess_env,
+        subprocess_env = runner_process_env(
+            os.environ,
+            prepared,
             workspace_dir=workspace_dir,
             workspace_num=workspace_num,
+            timestamp=timestamp,
+            extra_env=extra_env,
+            chop_launch_env=chop_launch_env,
+            linked_repos=linked_resolution,
         )
 
     resolved_project_name = project_name or (
@@ -628,12 +690,29 @@ def spawn_agent_subprocess(
             )
             raise
 
-    with timer.stage("subprocess_spawn"):
-        pid = spawn_prepared_agent_process(
-            prepared,
-            env=subprocess_env,
-            claim_callback=_guarded_claim_spawned_child,
+    with timer.stage("runner_start_save"):
+        start_dir = runner_start_dir(project_file, timestamp, is_home_mode=is_home_mode)
+        subprocess_env.update(
+            save_runner_start(
+                start_dir,
+                arguments=runner_arguments,
+                deferred_workspace=deferred_workspace,
+                vcs_ref=vcs_ref,
+                values={**(chop_launch_env or {}), **extra_env},
+            )
         )
+
+    with timer.stage("subprocess_spawn"):
+        try:
+            pid = spawn_prepared_agent_process(
+                prepared,
+                env=subprocess_env,
+                claim_callback=_guarded_claim_spawned_child,
+            )
+        except BaseException:
+            undo_runner_start(start_dir)
+            raise
+    confirm_runner_start(start_dir, subprocess_env)
 
     if chop_launch_env is not None:
         with timer.stage("chop_registry_record"):

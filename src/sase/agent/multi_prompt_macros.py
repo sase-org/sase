@@ -111,25 +111,8 @@ def local_macros_for_segment(
     return {name: xp for name, xp in local_macros.items() if name in needed}
 
 
-def serialize_local_macros(
-    macros: dict[str, Macro],
-    *,
-    directory: str | os.PathLike[str] | None = None,
-) -> str:
-    """Serialize local macros to a temp JSON file.
-
-    Returns the path to the temp file. By default the managed handoff tmp
-    directory is used; callers that need the file to outlive that directory's
-    retention horizon can provide a durable directory.
-    """
-    target_directory: str | os.PathLike[str]
-    if directory is None:
-        from sase.core.paths import get_sase_managed_tmpdir
-
-        target_directory = get_sase_managed_tmpdir("handoff")
-    else:
-        target_directory = directory
-        os.makedirs(target_directory, exist_ok=True)
+def local_macros_payload(macros: Mapping[str, Macro]) -> dict[str, object]:
+    """Return local macros as the JSON object that a local-macros file holds."""
 
     def serialize_macro(xp: Macro) -> dict[str, object]:
         return {
@@ -172,7 +155,37 @@ def serialize_local_macros(
             },
         }
 
-    data: dict[str, object] = {name: serialize_macro(xp) for name, xp in macros.items()}
+    return {name: serialize_macro(xp) for name, xp in macros.items()}
+
+
+def serialize_local_macros(
+    macros: dict[str, Macro],
+    *,
+    directory: str | os.PathLike[str] | None = None,
+) -> str:
+    """Serialize local macros to a temp JSON file.
+
+    Returns the path to the temp file. By default the managed handoff tmp
+    directory is used; callers that need the file to outlive that directory's
+    retention horizon can provide a durable directory.
+    """
+    return write_local_macros_payload(local_macros_payload(macros), directory=directory)
+
+
+def write_local_macros_payload(
+    data: Mapping[str, object],
+    *,
+    directory: str | os.PathLike[str] | None = None,
+) -> str:
+    """Write what :func:`local_macros_payload` returned to a temp JSON file."""
+    target_directory: str | os.PathLike[str]
+    if directory is None:
+        from sase.core.paths import get_sase_managed_tmpdir
+
+        target_directory = get_sase_managed_tmpdir("handoff")
+    else:
+        target_directory = directory
+        os.makedirs(target_directory, exist_ok=True)
 
     fd, path = tempfile.mkstemp(
         suffix=".json",
@@ -186,11 +199,15 @@ def serialize_local_macros(
 
 def deserialize_local_macros(path: str) -> dict[str, Macro]:
     """Read a local-macros JSON file and reconstruct Macro objects."""
-    from sase.macro.models import InputArg, InputChoice, InputType
-    from sase.macro.tags import parse_tags
-
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
+    return local_macros_from_payload(data)
+
+
+def local_macros_from_payload(data: Mapping[str, Any]) -> dict[str, Macro]:
+    """Reconstruct the Macro objects behind :func:`local_macros_payload`."""
+    from sase.macro.models import InputArg, InputChoice, InputType
+    from sase.macro.tags import parse_tags
 
     def deserialize_macro(entry: dict[str, Any]) -> Macro:
         inputs = []

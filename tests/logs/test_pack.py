@@ -108,3 +108,25 @@ class TestBuildPack:
 
         manifest = json.loads((pack_path / "manifest.json").read_text())
         assert manifest["file_count"] >= 7
+
+    def test_start_files_stay_out_of_the_pack(self, tmp_path: Path) -> None:
+        sase_dir = tmp_path / "sase_home"
+        run = "projects/proj/artifacts/ace-run/202603/15/20260315120000"
+        turn = sase_dir / run
+        turn.mkdir(parents=True)
+        for name in (
+            "agent_meta.json",
+            "runner_start.json",
+            ".runner_start.json.lock",
+            ".runner_start.json.abc.tmp",
+        ):
+            (turn / name).write_text("{}")
+
+        start = datetime(2026, 3, 14, 0, 0, 0, tzinfo=get_timezone())
+        end = datetime(2026, 3, 16, 23, 59, 59, tzinfo=get_timezone())
+        with patch.dict("os.environ", {"SASE_HOME": str(sase_dir)}):
+            pack_dir = build_pack(start, end, "-2d..0d")
+
+        packed = [path.name for path in Path(pack_dir).rglob("*") if path.is_file()]
+        assert "agent_meta.json" in packed
+        assert not [name for name in packed if "runner_start" in name]

@@ -27,6 +27,7 @@ from sase.agent._user_kill_intent import (
     user_kill_intent_source,
 )
 from sase.agent.launch_types import AgentLaunchResult
+from sase.agent.runner_start import undo_runner_start
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ def record_launch_rollback(artifacts_dir: str | None, *, pid: int, reason: str) 
     if not artifacts_dir:
         log.warning("Undoing the launch of pid %s, which has no artifacts", pid)
         return False
+    undo_runner_start(artifacts_dir)
     saved = ensure_user_kill_intent(
         artifacts_dir, pid=pid, source=_LAUNCH_ROLLBACK_SOURCE, reason=reason
     )
@@ -67,8 +69,13 @@ def forget_launch_rollback(artifacts_dir: str) -> None:
     directory. The request was meant for the earlier process, which is gone.
     Raises ``OSError`` if the request cannot be removed.
     """
-    if user_kill_intent_source(artifacts_dir) == _LAUNCH_ROLLBACK_SOURCE:
+    if has_launch_rollback(artifacts_dir):
         user_kill_intent_path(artifacts_dir).unlink(missing_ok=True)
+
+
+def has_launch_rollback(artifacts_dir: str | Path) -> bool:
+    """Return whether the launch into *artifacts_dir* was undone."""
+    return user_kill_intent_source(artifacts_dir) == _LAUNCH_ROLLBACK_SOURCE
 
 
 def launch_result_artifacts_dir(result: AgentLaunchResult) -> str | None:
@@ -146,6 +153,7 @@ def _review_artifacts_dir(project_file: str, suffix: str) -> Path | None:
 
 __all__ = [
     "forget_launch_rollback",
+    "has_launch_rollback",
     "launch_result_artifacts_dir",
     "record_launch_rollback",
     "record_review_agent_stop",

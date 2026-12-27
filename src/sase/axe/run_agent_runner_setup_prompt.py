@@ -7,8 +7,10 @@ launch-deferred fork set), and the launch-time prompt helpers.
 import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from sase.core.atomic_json import write_text_atomic
 from sase.core.revival_inputs import capture_revival_inputs
 from sase.macro.models import Macro
 from sase.macro.workflow_models import Workflow
@@ -230,8 +232,7 @@ def write_submitted_prompt_artifact(artifacts_dir: str, submitted_prompt: str) -
     from sase.legacy_xprompt_names import SUBMITTED_PROMPT_FILENAME
 
     path = os.path.join(artifacts_dir, SUBMITTED_PROMPT_FILENAME)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(submitted_prompt)
+    write_text_atomic(Path(path), submitted_prompt)
     return path
 
 

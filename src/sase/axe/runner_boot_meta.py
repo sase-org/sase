@@ -24,6 +24,7 @@ RUNNER_BOOT_META_KEYS: tuple[str, ...] = (
     "launch_bead_id",
     "launch_bead_close_event",
     "launch_unit",
+    "runner_start_id",
 )
 
 

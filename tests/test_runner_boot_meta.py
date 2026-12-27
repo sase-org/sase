@@ -12,6 +12,7 @@ import pytest
 
 from sase.agent.launch_bead import launch_bead_env
 from sase.agent.launch_unit import launch_unit_env
+from sase.agent.runner_start import RUNNER_START_ID_ENV
 from sase.axe import run_agent_markers, run_agent_runner_bootstrap
 from sase.axe.runner_boot_meta import RUNNER_BOOT_META_KEYS
 from sase.env_contracts import SASE_LAUNCH_SCRATCH_KEY_ENV
@@ -42,6 +43,7 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
                 "launch_bead_id": "sase-9",
                 "launch_bead_close_event": "sase-9:000002:issue_closed",
                 "launch_unit": "req/unit-1/abc",
+                "runner_start_id": "0123abcd",
             }
         ),
         encoding="utf-8",
@@ -63,6 +65,7 @@ def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
     launch_env = {
         **launch_bead_env("sase-9", "event-1"),
         **launch_unit_env("req", "unit-1", "abc"),
+        RUNNER_START_ID_ENV: "0123abcd",
     }
     for name, value in launch_env.items():
         monkeypatch.setenv(name, value)

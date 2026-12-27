@@ -5,6 +5,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from sase.agent.runner_start import RUNNER_START_FILENAME
 from sase.core.paths import sase_projects_dir, sase_subdir
 from sase.core.time import get_timezone
 
@@ -76,7 +77,12 @@ def build_pack(start: datetime, end: datetime, range_spec: str) -> str:
             # Preserve project/workflow/timestamp hierarchy
             rel = art_dir.relative_to(sase_projects_dir())
             dest = artifacts_dest / rel
-            shutil.copytree(art_dir, dest, dirs_exist_ok=True)
+            shutil.copytree(
+                art_dir,
+                dest,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(f"*{RUNNER_START_FILENAME}*"),
+            )
             file_count += 1
 
     # -- axe lumberjack state (preserve per-lumberjack structure) --
