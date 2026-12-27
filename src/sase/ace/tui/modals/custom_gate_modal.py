@@ -11,10 +11,12 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingsMap
 from textual.containers import Container, VerticalScroll
+from textual.content import Content
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
+from sase.core.question_copy_facade import QuestionCopyCandidate
 from sase.notification_gates.debug import GateDebugContext
 from sase.notification_gates.models import GateError, validate_color
 from sase.notification_gates.presentation import GateChip
@@ -40,7 +42,10 @@ from .gate_branch_controls import (
     GateBranchData,
     gate_declares_inputs,
 )
+from .gate_copy_items import join_gate_notes
+from .gate_copying import GATE_COPY_BINDING, GateCopyingMixin
 from .gate_primary_footer import primary_action_badge
+from .question_pane_cues import build_question_prose_text
 
 
 _CUSTOM_GATE_STATIC_BINDINGS = [
@@ -51,6 +56,12 @@ _CUSTOM_GATE_STATIC_BINDINGS = [
     ("ctrl+u", "scroll_up", "Scroll up"),
     ("g", "scroll_to_top", "Top"),
     ("G", "scroll_to_bottom", "Bottom"),
+]
+# The copy key counts as taken even though it is bound separately, so a gate
+# action that asked for ``y`` moves to a free key instead of shadowing it.
+_GATE_ACTION_TAKEN_BINDINGS = [
+    *_CUSTOM_GATE_STATIC_BINDINGS,
+    (GATE_COPY_BINDING.key, GATE_COPY_BINDING.action, GATE_COPY_BINDING.description),
 ]
 _DEFAULT_GATE_KEYMAPS = GateModalKeymaps(**load_builtin_gate_defaults())
 _COMPACT_SCROLL_MIN_ROWS = 6
@@ -74,6 +85,8 @@ class CustomGateModalData:
     actions: GateActionsData = GateActionsData()
     chip: GateChip | None = None
     password_warning: bool = False
+    copy_candidates: tuple[QuestionCopyCandidate, ...] = ()
+    preview_copy_blocked: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +99,10 @@ class CustomGateModalResult:
 
 
 class CustomGateModal(
-    GateActionsMixin, CopyModeForwardingMixin, ModalScreen[CustomGateModalResult | None]
+    GateActionsMixin,
+    CopyModeForwardingMixin,
+    GateCopyingMixin,
+    ModalScreen[CustomGateModalResult | None],
 ):
     """Review and answer a custom notification gate from its branch model."""
 
@@ -99,6 +115,7 @@ class CustomGateModal(
 
     BINDINGS = [
         *_CUSTOM_GATE_STATIC_BINDINGS,
+        GATE_COPY_BINDING,
         *build_gate_modal_bindings(_DEFAULT_GATE_KEYMAPS),
         *build_gate_numbered_branch_bindings(),
     ]
@@ -110,22 +127,25 @@ class CustomGateModal(
         debug_context: GateDebugContext | None = None,
         gate_keymaps: GateModalKeymaps | None = None,
         action_runner: GateActionRunner | None = None,
+        copy_bundle_key: str | None = None,
     ) -> None:
         super().__init__()
         self._data = data
         self._debug_context = debug_context
         self._gate_keymaps = gate_keymaps or _DEFAULT_GATE_KEYMAPS
+        self._init_gate_copying(self._gate_keymaps, copy_bundle_key)
         self._init_gate_actions(
             data.actions,
             action_runner,
             taken_keys=gate_modal_taken_keys(
-                _CUSTOM_GATE_STATIC_BINDINGS, self._gate_keymaps
+                _GATE_ACTION_TAKEN_BINDINGS, self._gate_keymaps
             ),
         )
         self._compact_scroll_max_height: int | None = None
         self._bindings = BindingsMap(
             [
                 *_CUSTOM_GATE_STATIC_BINDINGS,
+                *self._gate_copy_bindings(),
                 *build_gate_modal_bindings(self._gate_keymaps),
                 *build_gate_numbered_branch_bindings(),
                 *self._gate_action_bindings(),
@@ -185,7 +205,12 @@ class CustomGateModal(
                 classes="gate-review-password-warning",
             )
         yield Static("Context", classes="gate-review-section-title")
-        yield Static(self._notes(), id="custom-gate-notes")
+        yield Static(
+            self._notes(),
+            id="custom-gate-notes",
+            classes="-has-copy-cue" if self._data.copy_candidates else None,
+        )
+        yield from self._compose_gate_copy_cue()
         if self._data.attachments:
             yield Static("Attachments", classes="gate-review-section-title")
             yield Static(
@@ -260,6 +285,7 @@ class CustomGateModal(
         """Re-render the preview pane after an accepted edit action."""
         if self._data.preview_text is None:
             return
+        self._keep_reviewed_preview(content)
         self.query_one("#custom-gate-preview", Static).update(
             markdown_document_syntax(content)
         )
@@ -365,16 +391,12 @@ class CustomGateModal(
         text.append(f"@{presented}", style="bold #87D7FF")
         return text
 
-    def _notes(self) -> Text:
-        text = Text()
+    def _notes(self) -> Text | Content:
         if not self._data.notes:
-            text.append("No notes were provided.", style="dim italic")
-            return text
-        for index, note in enumerate(self._data.notes):
-            if index:
-                text.append("\n")
-            text.append(note)
-        return text
+            return Text("No notes were provided.", style="dim italic")
+        return build_question_prose_text(
+            join_gate_notes(self._data.notes), (), frozenset()
+        )
 
     def _password_warning_text(self) -> Text:
         text = Text()
@@ -410,7 +432,7 @@ class CustomGateModal(
         ):
             text.append(f"{key_display_name(keys.open_inputs)} note/inputs  ")
         text.append_text(self.gate_action_hints())
-        text.append("d debug  q cancel")
+        text.append(f"{self._gate_copy_hint()}d debug  q cancel")
         return text
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from sase.ace.testing import AcePage
@@ -13,10 +15,12 @@ from sase.ace.tui.modals.gate_action_controls import GateActionsData
 from sase.ace.tui.modals.gate_branch_controls import GateBranchData
 from sase.notification_gates.model_operations import GateOperation
 from sase.notification_gates.models import GateGroup, GateOption
+from tests.ace.tui._gate_copy_helpers import mac_gate_data
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
     wait_for_startup,
+    wait_for_svg_contains,
     wait_for_visual_idle,
 )
 from tests.ace.tui.visual.png_diff import AcePngSnapshotFixture
@@ -431,4 +435,54 @@ async def test_custom_gate_password_warning_png_snapshot(
         ),
         snapshot_name="custom_gate_password_warning_120x40",
         title="ACE custom gate system password warning",
+    )
+
+
+async def test_custom_gate_copy_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch, agents=[])
+    async with AcePage(
+        query='"visual"',
+        size=(120, 40),
+        patches=patches(),
+    ) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        gate = mac_gate_data(preview_name="memory.log", preview_text="log\n")
+        page.app.push_screen(
+            CustomGateModal(
+                replace(
+                    gate,
+                    preview_copy_blocked=(
+                        "Only the first 128 KiB of this file is shown"
+                    ),
+                )
+            )
+        )
+        await page.expect_modal("CustomGateModal")
+        await wait_for_visual_idle(page)
+        await page.press("y")
+        await page.expect_modal("GateCopyModal")
+        await wait_for_svg_contains(page, "Copy from gate")
+        await wait_for_visual_idle(page)
+        ace_png_visual.assert_page_png(
+            page,
+            "custom_gate_copy_panel_120x40",
+            title="ACE gate copy panel — five found values, cut preview",
+        )
+
+
+async def test_custom_gate_copy_cue_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _snapshot_modal(
+        ace_png_visual,
+        monkeypatch,
+        data=mac_gate_data(),
+        snapshot_name="custom_gate_copy_cue_120x40",
+        title="ACE compact custom gate with copy cue and inline code",
     )

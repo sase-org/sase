@@ -2042,6 +2042,21 @@ SudoRequestModal #sudo-request-context {
     margin-bottom: 1;
 }
 
+/* The copy cue belongs to the notes above it, so it takes over their margin. */
+CustomGateModal #custom-gate-copy-cue {
+    width: auto;
+    height: 1;
+    margin-bottom: 1;
+}
+
+CustomGateModal #custom-gate-copy-cue:hover {
+    background: $boost;
+}
+
+CustomGateModal #custom-gate-notes.-has-copy-cue {
+    margin-bottom: 0;
+}
+
 CustomGateModal #custom-gate-password-warning {
     height: auto;
     margin-bottom: 1;
@@ -11524,7 +11539,8 @@ QuestionCopyModal {
     align: center middle;
 }
 
-QuestionCopyModal > #copy-as-container {
+QuestionCopyModal > #copy-as-container,
+GateCopyModal > #copy-as-container {
     width: 100;
     max-width: 92%;
     height: auto;
@@ -11576,7 +11592,8 @@ QuestionCopyModal #copy-as-footer {
     text-overflow: ellipsis;
 }
 
-QuestionCopyModal.-narrow > #copy-as-container {
+QuestionCopyModal.-narrow > #copy-as-container,
+GateCopyModal.-narrow > #copy-as-container {
     width: 94%;
     max-height: 92%;
     padding: 1;

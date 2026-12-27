@@ -1,4 +1,4 @@
-{"count": 3855, "rev": "ead290464106", "schema": "sase.footprint.catalog/1"}
+{"count": 3856, "rev": "77689ede18d2", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3730,6 +3730,7 @@
 {"area": "modals", "id": "view:modal.enum_choice_picker", "kind": "modal", "label": "Enum choice picker dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/enum_choice_picker_modal.py:EnumChoicePickerModal"}
 {"area": "modals", "id": "view:modal.existing_definition_finder", "kind": "modal", "label": "Existing definition finder dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/existing_definition_finder_modal.py:ExistingDefinitionFinderModal"}
 {"area": "modals", "id": "view:modal.gate_action_output", "kind": "modal", "label": "Gate action output dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/gate_action_output_modal.py:GateActionOutputModal"}
+{"area": "modals", "id": "view:modal.gate_copy", "kind": "modal", "label": "Gate copy dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/gate_copy_modal.py:GateCopyModal"}
 {"area": "modals", "id": "view:modal.gate_debug", "kind": "modal", "label": "Gate debug dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/gate_debug_modal.py:GateDebugModal"}
 {"area": "modals", "id": "view:modal.gate_input_panel", "kind": "modal", "label": "Gate input panel dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/gate_input_panel.py:GateInputPanel"}
 {"area": "modals", "id": "view:modal.gate_retry", "kind": "modal", "label": "Gate retry dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/gate_retry_modal.py:GateRetryModal"}

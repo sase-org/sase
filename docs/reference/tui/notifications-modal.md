@@ -211,6 +211,48 @@ declared snippet without opening the panel.
 global note, or while the app's `%` copy mode is active types or forwards `y` instead
 of opening the panel.
 
+### Gate copy panel
+
+Inside the custom-gate modal, `y` opens a copy panel for that gate. The same modal
+reviews custom, task-triage, bead-snooze, flag-triage, stale-bead cleanup, and
+required-plugin gates, so all six kinds have it. Copying never answers or cancels the
+gate: the highlighted decision, toggled add-ons, typed note, and scroll position are
+unchanged when the panel closes.
+
+`FOUND IN NOTES` lists up to five values detected in the gate's notes, using the same
+rules as `FOUND IN TEXT` on a question. The author of the gate does not have to do
+anything for them to appear. Values are not looked for in the preview document.
+
+When something was found, one line under **Context** says so, such as
+`Copy · 5 found · y`. Click it to open the panel. With nothing found the line is hidden,
+and `y` still opens the panel for the notes. Backtick text in the notes is styled as
+inline code; the characters shown do not change.
+
+| Key inside the panel                | Copies                                                      |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `1`–`9`, `0`, then `b`…`z`*         | one found value, exactly                                    |
+| `t`                                 | the notes as shown, joined with newlines                    |
+| `p`                                 | the preview document, when the gate has one                 |
+| `Enter` / click                     | the highlighted row; the panel starts on the notes          |
+| `j`/`k`, `↑`/`↓`, `ctrl+n`/`ctrl+p` | move                                                        |
+| `q` / `Esc`                         | close; nothing is copied and the gate keeps waiting         |
+
+\* Value keys skip `a j k o p q t y`.
+
+**Copy keys work only inside the panel.** On the gate itself `1`–`9` submit a decision,
+so press `y` first, every time.
+
+`p` copies the current text after an accepted edit. It is disabled, with the reason in
+its row, when the preview was cut at 128 KiB, could not be read, or contains invalid
+UTF-8, so a partial document is never copied as if it were whole. Found values gain a
+`✓` once copied, for the life of the TUI process.
+
+A gate action that asks for `y` is given another key, which its button and the footer
+show. If [`ace.keymaps.gate`](global-controls.md#remapping-gate-modal-keys) binds `y` to
+a gate control, that binding wins: the `y` hints disappear and the line under Context
+still opens the panel with a click. While the app's `%` copy mode is active, `y` goes to
+the app.
+
 ## Related
 
 - [TUI hub](index.md) — all TUI reference pages.

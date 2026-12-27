@@ -10,12 +10,12 @@ from sase.core.question_copy_facade import (
     display_question_copy_items,
 )
 
-from ..actions.clipboard import schedule_copy_delivery
-from ..actions.clipboard._delivery import CopyDeliveryOutcome
 from .copy_as_types import CopyAsRow
+from .copy_panel_mixin import CopyPanelMixin
 from .question_copy_items import (
     QuestionCopySnapshot,
     build_question_copy_context,
+    marked_text_for_target,
     snippet_toast_label,
     toast_label_for_target,
 )
@@ -26,82 +26,35 @@ from .question_pane_cues import (
     pane_keys_for_items,
 )
 
-if TYPE_CHECKING:
-    from textual.screen import ModalScreen as _MixinBase
-else:
-    _MixinBase = object
 
-
-class UserQuestionCopyingMixin(_MixinBase):
+class UserQuestionCopyingMixin(CopyPanelMixin):
     """Open the copy panel and dispatch its rows through ordered delivery."""
+
+    COPY_TASK_NAME = "sase-copy-question-panel"
 
     if TYPE_CHECKING:
         _questions: list[dict[str, Any]]
         _current_idx: int
         _input_mode: str | None
-        _copy_bundle_key: str | None
-        _local_copied_texts: set[str]
 
         def _save_current_answer(self) -> None: ...
         def _build_qa_markdown(self, include_copy_items: bool = ...) -> str: ...
 
-    def _question_copy_bundle_key(self) -> str | None:
-        """Return the progress-map key for this modal, if any."""
-        return getattr(self, "_copy_bundle_key", None)
-
     def _question_copied_texts(self) -> set[str]:
         """Return the live copied-text set for this question bundle."""
-        key = self._question_copy_bundle_key()
-        if key is None:
-            local = getattr(self, "_local_copied_texts", None)
-            if local is None:
-                local = set()
-                self._local_copied_texts = local  # type: ignore[attr-defined]
-            return local
-        try:
-            app = self.app  # type: ignore[attr-defined]
-        except Exception:
-            return set()
-        progress = getattr(app, "_question_copy_progress", None)
-        if progress is None:
-            progress = {}
-            try:
-                app._question_copy_progress = progress  # type: ignore[attr-defined]
-            except Exception:
-                return set()
-        texts = progress.get(key)
-        if texts is None:
-            texts = set()
-            progress[key] = texts
-        return texts
+        return self._copied_texts()
 
-    def _question_copy_blocked(self) -> bool:
+    def _copy_blocked(self) -> bool:
         """Return True when digits/clicks must not copy (input or % copy mode)."""
-        if getattr(self, "_input_mode", None):
-            return True
-        try:
-            app = self.app  # type: ignore[attr-defined]
-            if bool(getattr(app, "_copy_mode_active", False)):
-                return True
-        except Exception:
-            pass
-        return False
+        return bool(getattr(self, "_input_mode", None)) or super()._copy_blocked()
 
-    def _mark_question_copied(self, texts: set[str], *, flash: bool = False) -> None:
-        """Record copied snippet texts for this question bundle."""
-        if not texts:
-            return
-        key = self._question_copy_bundle_key()
-        if key is None:
-            local = self._question_copied_texts()
-            local.update(texts)
-        else:
-            self._question_copied_texts().update(texts)
+    def _copied_texts_changed(self, texts: set[str], *, flash: bool) -> None:
+        """Repaint the prose chips and shelf, flashing just-copied cards."""
         self._refresh_question_pane_cues()
         if not flash:
             return
         try:
-            shelf = self.query_one("#user-question-copy-shelf", QuestionCopyShelf)  # type: ignore[attr-defined]
+            shelf = self.query_one("#user-question-copy-shelf", QuestionCopyShelf)
             shelf.flash(texts)
         except Exception:
             return
@@ -198,28 +151,20 @@ class UserQuestionCopyingMixin(_MixinBase):
 
     def action_open_copy_panel(self) -> None:
         """Open the copy-from-question panel for the current question."""
-        if self._question_copy_blocked():
+        if self._copy_blocked():
             return
         self._save_current_answer()
         snapshot = self._build_question_copy_snapshot()
         context = build_question_copy_context(snapshot)
 
-        def on_dismiss(row: CopyAsRow | None) -> None:
-            if row is None:
-                return
-            if row.disabled_reason is not None:
-                self.notify(row.disabled_reason, severity="warning")
-                return
-            self._dispatch_question_copy_row(row, snapshot)
-
-        try:
-            self.app.push_screen(QuestionCopyModal(context), callback=on_dismiss)  # type: ignore[attr-defined]
-        except Exception:
-            return
+        self._push_copy_panel(
+            QuestionCopyModal(context),
+            lambda row: self._dispatch_question_copy_row(row, snapshot),
+        )
 
     def action_copy_snippet(self, index: int) -> None:
         """Copy declared snippet ``index`` (0-based) from a direct digit key."""
-        if self._question_copy_blocked():
+        if self._copy_blocked():
             return
         try:
             question = self._questions[self._current_idx]
@@ -229,13 +174,13 @@ class UserQuestionCopyingMixin(_MixinBase):
         if not 0 <= index < len(display.items):
             return
         item = display.items[index]
-        self._deliver_question_copy(item.text, snippet_toast_label(item), {item.text})
+        self._deliver_copy(item.text, snippet_toast_label(item), {item.text})
 
     def on_question_copy_shelf_snippet_clicked(
         self, event: QuestionCopyShelf.SnippetClicked
     ) -> None:
         """Copy the clicked shelf card and return focus to the options list."""
-        if self._question_copy_blocked():
+        if self._copy_blocked():
             return
         try:
             question = self._questions[self._current_idx]
@@ -245,7 +190,7 @@ class UserQuestionCopyingMixin(_MixinBase):
         if not 0 <= event.index < len(display.items):
             return
         item = display.items[event.index]
-        self._deliver_question_copy(item.text, snippet_toast_label(item), {item.text})
+        self._deliver_copy(item.text, snippet_toast_label(item), {item.text})
         try:
             from textual.widgets import SelectionList
 
@@ -259,49 +204,11 @@ class UserQuestionCopyingMixin(_MixinBase):
         """Copy one dismissed panel row through the ordered delivery seam."""
         value = row.value if row.value is not None else row.preview
         label = toast_label_for_target(row.target, snapshot, row)
-        if row.target.startswith("snippet:"):
-            marked = {row.target[len("snippet:") :]}
-        elif row.target.startswith("detected:"):
-            marked = {row.target[len("detected:") :]}
-        elif row.target == "all":
+        if row.target == "all":
             marked = {item.text for item in snapshot.items}
         else:
-            marked = set()
-        self._deliver_question_copy(value, label, marked)
-
-    def _deliver_question_copy(self, value: str, label: str, marked: set[str]) -> None:
-        """Schedule ordered delivery and mark/flash on a verified outcome."""
-        task = schedule_copy_delivery(
-            self,
-            value,
-            copied_label=label,
-            task_name="sase-copy-question-panel",
-            ordered=True,
-        )
-        if task is None:
-            return
-
-        def _mark_outcome(completed: Any) -> None:
-            try:
-                outcome = completed.result()
-            except Exception:
-                return
-            if outcome is not CopyDeliveryOutcome.VERIFIED and (
-                outcome is not CopyDeliveryOutcome.OSC52_ONLY
-            ):
-                return
-            try:
-                mounted = self.is_mounted  # type: ignore[attr-defined]
-            except Exception:
-                mounted = True
-            if not mounted:
-                return
-            self._mark_question_copied(marked, flash=True)
-
-        try:
-            task.add_done_callback(_mark_outcome)
-        except Exception:
-            pass
+            marked = marked_text_for_target(row.target)
+        self._deliver_copy(value, label, marked)
 
 
 __all__ = ["UserQuestionCopyingMixin"]

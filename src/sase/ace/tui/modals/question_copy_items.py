@@ -2,7 +2,8 @@
 
 ``user_question_modal.py`` is close to the ``toobig`` limit, so all row
 construction, key allocation, and truncation lives here where it can be
-unit-tested without a TUI.
+unit-tested without a TUI. The public row, key, and preview helpers also build
+the gate copy panel (``gate_copy_items.py``), so the two panels stay alike.
 """
 
 from __future__ import annotations
@@ -23,6 +24,9 @@ SNIPPETS_SECTION_ID = "snippets"
 FOUND_IN_TEXT_SECTION_ID = "found-in-text"
 QUESTION_SECTION_ID = "question"
 
+_SNIPPET_TARGET_PREFIX = "snippet:"
+_DETECTED_TARGET_PREFIX = "detected:"
+
 _ROW_PREVIEW_MAX_CHARS = 48
 _TOAST_VALUE_MAX_CHARS = 48
 
@@ -32,14 +36,16 @@ assert not (set(SNIPPET_KEY_POOL) & RESERVED_PANEL_KEYS), (
 assert len(SNIPPET_KEY_POOL) == 29
 
 
-def _allocate_snippet_keys(count: int) -> tuple[str, ...]:
+def allocate_copy_keys(
+    count: int, pool: tuple[str, ...] = SNIPPET_KEY_POOL
+) -> tuple[str, ...]:
     """Return stable keys, leaving overflow rows reachable by navigation."""
     if count < 0:
         raise ValueError("count must be non-negative")
-    return SNIPPET_KEY_POOL[:count] + ("",) * max(0, count - len(SNIPPET_KEY_POOL))
+    return pool[:count] + ("",) * max(0, count - len(pool))
 
 
-def _first_line_summary(value: str) -> tuple[str, int]:
+def first_line_summary(value: str) -> tuple[str, int]:
     """Return the first non-empty line and the count of remaining lines."""
     lines = value.split("\n")
     first = ""
@@ -56,7 +62,7 @@ def _first_line_summary(value: str) -> tuple[str, int]:
     return first, max(0, remaining)
 
 
-def _truncate_preview_text(text: str, max_chars: int = _ROW_PREVIEW_MAX_CHARS) -> str:
+def truncate_preview_text(text: str, max_chars: int = _ROW_PREVIEW_MAX_CHARS) -> str:
     """Truncate one line for a palette row preview.
 
     Path-like values (starting with ``/`` or ``~/``) are middle-truncated so
@@ -88,8 +94,8 @@ def _truncate_preview_text(text: str, max_chars: int = _ROW_PREVIEW_MAX_CHARS) -
 
 def _row_preview_for_value(value: str) -> tuple[str, str | None]:
     """Return ``(preview, badge)`` for one exact copy value."""
-    first, remaining = _first_line_summary(value)
-    preview = _truncate_preview_text(first)
+    first, remaining = first_line_summary(value)
+    preview = truncate_preview_text(first)
     badge = f"+{remaining} lines" if remaining else None
     return preview, badge
 
@@ -119,8 +125,8 @@ def snippet_toast_label(item: QuestionCopyItem) -> str:
     """Return the clipboard toast label for one snippet."""
     if item.label:
         return item.label
-    first, _ = _first_line_summary(item.text)
-    return _truncate_preview_text(first, _TOAST_VALUE_MAX_CHARS)
+    first, _ = first_line_summary(item.text)
+    return truncate_preview_text(first, _TOAST_VALUE_MAX_CHARS)
 
 
 @dataclass(frozen=True)
@@ -155,7 +161,8 @@ def _subtitle(snapshot: QuestionCopySnapshot) -> str:
     return f"{position} · {tail}"
 
 
-def _footer(item_keys: tuple[str, ...], declared_count: int) -> str:
+def copy_panel_footer(item_keys: tuple[str, ...], declared_count: int = 0) -> str:
+    """Return the panel footer for its value keys and declared snippets."""
     parts: list[str] = []
     copy_keys = tuple(key for key in item_keys if key)
     if copy_keys:
@@ -166,19 +173,56 @@ def _footer(item_keys: tuple[str, ...], declared_count: int) -> str:
     return " · ".join(parts)
 
 
-def _unknown_key_message(item_keys: tuple[str, ...], declared_count: int) -> str:
+def unknown_copy_key_message(
+    item_keys: tuple[str, ...], fixed_keys: tuple[str, ...]
+) -> str:
+    """Return the toast that lists every key the open panel accepts."""
     keys = [key for key in item_keys if key]
-    if declared_count >= 2:
-        keys.append("a")
-    keys.extend(["t", "o", "y"])
+    keys.extend(fixed_keys)
     return f"Unknown copy key — use {', '.join(keys)}"
+
+
+def build_detected_copy_rows(
+    keys: tuple[str, ...],
+    candidates: tuple[QuestionCopyCandidate, ...],
+    copied: frozenset[str],
+) -> list[CopyAsRow]:
+    """Return one ``FOUND IN …`` row per automatically detected value."""
+    rows: list[CopyAsRow] = []
+    for key, candidate in zip(keys, candidates, strict=True):
+        first, remaining = first_line_summary(candidate.text)
+        preview = truncate_preview_text(first)
+        if remaining:
+            preview += f"  +{remaining} lines"
+        rows.append(
+            CopyAsRow(
+                key=key,
+                key_display=key or " ",
+                target=f"{_DETECTED_TARGET_PREFIX}{candidate.text}",
+                label="",
+                section=FOUND_IN_TEXT_SECTION_ID,
+                marker="✓" if candidate.text in copied else None,
+                badge=candidate.kind,
+                value=candidate.text,
+                preview=preview,
+            )
+        )
+    return rows
+
+
+def marked_text_for_target(target: str) -> set[str]:
+    """Return the snippet or found value a copied row should check off."""
+    for prefix in (_SNIPPET_TARGET_PREFIX, _DETECTED_TARGET_PREFIX):
+        if target.startswith(prefix):
+            return {target[len(prefix) :]}
+    return set()
 
 
 def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext:
     """Build the sectioned palette context for one question snapshot."""
     items = snapshot.items
-    snippet_keys = _allocate_snippet_keys(len(items))
-    detected_keys = _allocate_snippet_keys(len(items) + len(snapshot.detected_items))[
+    snippet_keys = allocate_copy_keys(len(items))
+    detected_keys = allocate_copy_keys(len(items) + len(snapshot.detected_items))[
         len(items) :
     ]
     all_item_keys = snippet_keys + detected_keys
@@ -192,7 +236,7 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
             CopyAsRow(
                 key=key,
                 key_display=key,
-                target=f"snippet:{item.text}",
+                target=f"{_SNIPPET_TARGET_PREFIX}{item.text}",
                 label=item.label or "",
                 section=SNIPPETS_SECTION_ID,
                 marker="✓" if item.text in copied else None,
@@ -217,24 +261,9 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
             )
         )
 
-    for key, candidate in zip(detected_keys, snapshot.detected_items, strict=True):
-        first, remaining = _first_line_summary(candidate.text)
-        preview = _truncate_preview_text(first)
-        if remaining:
-            preview += f"  +{remaining} lines"
-        rows.append(
-            CopyAsRow(
-                key=key,
-                key_display=key or " ",
-                target=f"detected:{candidate.text}",
-                label="",
-                section=FOUND_IN_TEXT_SECTION_ID,
-                marker="✓" if candidate.text in copied else None,
-                badge=candidate.kind,
-                value=candidate.text,
-                preview=preview,
-            )
-        )
+    rows.extend(
+        build_detected_copy_rows(detected_keys, snapshot.detected_items, copied)
+    )
 
     all_copied = bool(items) and all(item.text in copied for item in items)
     if total >= 2:
@@ -252,7 +281,7 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
             )
         )
 
-    question_first, _ = _first_line_summary(snapshot.question_text)
+    question_first, _ = first_line_summary(snapshot.question_text)
     rows.append(
         CopyAsRow(
             key="t",
@@ -261,7 +290,7 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
             label="Question text",
             section=QUESTION_SECTION_ID,
             value=snapshot.question_text,
-            preview=_truncate_preview_text(question_first),
+            preview=truncate_preview_text(question_first),
         )
     )
 
@@ -301,7 +330,7 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
                 label="Highlighted option",
                 section=QUESTION_SECTION_ID,
                 value=display,
-                preview=_truncate_preview_text(display),
+                preview=truncate_preview_text(display),
             )
         )
 
@@ -349,8 +378,10 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
             ),
             CopyAsSection(id=QUESTION_SECTION_ID, title="QUESTION", dim=True),
         ),
-        footer=_footer(all_item_keys, total),
-        unknown_key_message=_unknown_key_message(all_item_keys, total),
+        footer=copy_panel_footer(all_item_keys, total),
+        unknown_key_message=unknown_copy_key_message(
+            all_item_keys, ("a", "t", "o", "y") if total >= 2 else ("t", "o", "y")
+        ),
         initial_row_key=initial,
         key_width=3,
         label_width=label_width or None,
@@ -365,8 +396,8 @@ def toast_label_for_target(
     row: CopyAsRow | None = None,
 ) -> str:
     """Return the clipboard toast label for a dismissed copy row."""
-    if target.startswith("snippet:"):
-        text = target[len("snippet:") :]
+    if target.startswith(_SNIPPET_TARGET_PREFIX):
+        text = target[len(_SNIPPET_TARGET_PREFIX) :]
         for item in snapshot.items:
             if item.text == text:
                 return snippet_toast_label(item)
@@ -395,7 +426,14 @@ __all__ = [
     "SNIPPETS_SECTION_ID",
     "SNIPPET_KEY_POOL",
     "QuestionCopySnapshot",
+    "allocate_copy_keys",
+    "build_detected_copy_rows",
     "build_question_copy_context",
+    "copy_panel_footer",
+    "first_line_summary",
+    "marked_text_for_target",
     "snippet_toast_label",
     "toast_label_for_target",
+    "truncate_preview_text",
+    "unknown_copy_key_message",
 ]

@@ -79,6 +79,17 @@ class GateActionRunner(Protocol):
         ...
 
 
+def gate_keymap_keys(keymaps: object) -> set[str]:
+    """Return every single-character key the reviewer's gate keymap uses."""
+    return {
+        piece
+        for value in vars(keymaps).values()
+        if isinstance(value, str)
+        for piece in (part.strip() for part in value.split(","))
+        if len(piece) == 1
+    }
+
+
 def gate_modal_taken_keys(
     static_bindings: Sequence[tuple[str, str, str]], keymaps: object
 ) -> set[str]:
@@ -90,13 +101,7 @@ def gate_modal_taken_keys(
     """
     taken = {GateActionControls.DISCARD_DRAFT_KEY}
     taken.update(key for key, _action, _description in static_bindings)
-    for value in vars(keymaps).values():
-        if not isinstance(value, str):
-            continue
-        for part in value.split(","):
-            piece = part.strip()
-            if len(piece) == 1:
-                taken.add(piece)
+    taken.update(gate_keymap_keys(keymaps))
     return taken
 
 
@@ -377,6 +382,7 @@ class GateActionsMixin:
 
 __all__ = [
     "GateActionRunner",
+    "gate_keymap_keys",
     "gate_modal_taken_keys",
     "GateActionsMixin",
     "GateCommandOutcome",

@@ -70,7 +70,7 @@ def _patch_delivery(
         return asyncio.ensure_future(_done())
 
     monkeypatch.setattr(
-        "sase.ace.tui.modals.user_question_modal_copying.schedule_copy_delivery",
+        "sase.ace.tui.modals.copy_panel_mixin.schedule_copy_delivery",
         _fake_schedule,
     )
     return captured

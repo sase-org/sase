@@ -15,12 +15,12 @@ from sase.ace.tui.modals.question_copy_items import (
     RESERVED_PANEL_KEYS,
     SNIPPET_KEY_POOL,
     QuestionCopySnapshot,
-    _allocate_snippet_keys,
+    allocate_copy_keys as _allocate_snippet_keys,
     build_question_copy_context,
-    _first_line_summary,
+    first_line_summary as _first_line_summary,
     _row_preview_for_value,
     toast_label_for_target,
-    _truncate_preview_text,
+    truncate_preview_text as _truncate_preview_text,
 )
 from sase.ace.tui.modals.question_copy_modal import QuestionCopyModal
 from sase.ace.tui.modals.question_copy_shelf import _QuestionCopyCard, QuestionCopyShelf
@@ -539,7 +539,7 @@ async def test_failed_delivery_sets_no_checkmark(
         return task
 
     monkeypatch.setattr(
-        "sase.ace.tui.modals.user_question_modal_copying.schedule_copy_delivery",
+        "sase.ace.tui.modals.copy_panel_mixin.schedule_copy_delivery",
         _fake_schedule,
     )
     app = _QuestionApp(_spotlight_questions(), copy_bundle_key="/tmp/bundle-fail")

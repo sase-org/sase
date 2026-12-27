@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ...modals import CustomGateModalData
+    from sase.core.question_copy_facade import QuestionCopyCandidate
     from sase.notifications import Notification
 
+
+log = logging.getLogger(__name__)
 
 _TEXT_PREVIEW_SUFFIXES = frozenset(
     {
@@ -28,6 +33,18 @@ _TEXT_PREVIEW_SUFFIXES = frozenset(
     }
 )
 _MAX_PREVIEW_BYTES = 128 * 1024
+
+_PREVIEW_CUT = f"Only the first {_MAX_PREVIEW_BYTES // 1024} KiB of this file is shown"
+_PREVIEW_UNREADABLE = "This file could not be read"
+_PREVIEW_NOT_UTF8 = "This file contains invalid UTF-8, so its text was altered"
+
+
+@dataclass(frozen=True)
+class _PreviewText:
+    """Preview text plus why it may not be copied as the whole document."""
+
+    text: str
+    copy_blocked: str | None = None
 
 
 def handle_custom_gate(app: object, notification: Notification) -> bool:
@@ -75,6 +92,7 @@ def handle_custom_gate(app: object, notification: Notification) -> bool:
                 gate_keymaps=getattr(
                     getattr(app, "_keymap_registry", None), "gate", None
                 ),
+                copy_bundle_key=str(notification.action_data.get("bundle_path")),
                 action_runner=NotificationGateActionRunner(
                     app=app,
                     notification=notification,
@@ -129,7 +147,9 @@ def _load_custom_gate_modal_data(notification: Notification) -> CustomGateModalD
         default_feedback=adapter.default_feedback,
     )
     preview_path = _preview_path(notification)
-    preview_text = _read_text_preview(preview_path)
+    preview = _read_text_preview(preview_path)
+    preview_text = None if preview is None else preview.text
+    notes = tuple(notification.notes)
     attachments = tuple(dict.fromkeys(Path(path).name for path in notification.files))
     summary = gate_summary_from_notification(notification)
     return CustomGateModalData(
@@ -137,7 +157,7 @@ def _load_custom_gate_modal_data(notification: Notification) -> CustomGateModalD
         title=adapter.display_title,
         sender=notification.sender,
         icon=notification_icon(notification.action, notification.icon),
-        notes=tuple(notification.notes),
+        notes=notes,
         attachments=attachments,
         preview_name=None if preview_path is None else preview_path.name,
         preview_text=preview_text,
@@ -151,7 +171,23 @@ def _load_custom_gate_modal_data(notification: Notification) -> CustomGateModalD
             preview_text,
             gate,
         ),
+        copy_candidates=_detect_copy_candidates(notes),
+        preview_copy_blocked=None if preview is None else preview.copy_blocked,
     )
+
+
+def _detect_copy_candidates(
+    notes: tuple[str, ...],
+) -> tuple[QuestionCopyCandidate, ...]:
+    """Find copyable values in the notes; a detector failure finds nothing."""
+    from ...modals.gate_copy_items import join_gate_notes
+    from sase.core.question_copy_facade import detect_question_copy_candidates
+
+    try:
+        return detect_question_copy_candidates(join_gate_notes(notes), ())
+    except Exception:
+        log.warning("Could not look for copyable values in a gate", exc_info=True)
+        return ()
 
 
 def _preview_path(notification: Notification) -> Path | None:
@@ -165,20 +201,23 @@ def _preview_path(notification: Notification) -> Path | None:
     return None
 
 
-def _read_text_preview(path: Path | None) -> str | None:
+def _read_text_preview(path: Path | None) -> _PreviewText | None:
+    """Read the preview for display and say whether it is the whole file."""
     if path is None or path.suffix.lower() not in _TEXT_PREVIEW_SUFFIXES:
         return None
     try:
         with path.open("rb") as stream:
             value = stream.read(_MAX_PREVIEW_BYTES + 1)
     except OSError as exc:
-        return f"[Preview unavailable: {exc}]"
+        return _PreviewText(f"[Preview unavailable: {exc}]", _PREVIEW_UNREADABLE)
     if len(value) > _MAX_PREVIEW_BYTES:
-        value = value[:_MAX_PREVIEW_BYTES]
-        suffix = b"\n\n[Preview truncated]"
-    else:
-        suffix = b""
-    return (value + suffix).decode("utf-8", errors="replace")
+        text = value[:_MAX_PREVIEW_BYTES].decode("utf-8", errors="replace")
+        return _PreviewText(f"{text}\n\n[Preview truncated]", _PREVIEW_CUT)
+    try:
+        return _PreviewText(value.decode("utf-8"))
+    except UnicodeDecodeError:
+        text = value.decode("utf-8", errors="replace")
+        return _PreviewText(text, _PREVIEW_NOT_UTF8)
 
 
 _PASSWORD_TARGET_RE = re.compile(r"\b(?:sudo|root|system|admin(?:istrator)?)\b", re.I)

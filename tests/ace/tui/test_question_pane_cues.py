@@ -295,7 +295,7 @@ async def test_mark_copied_updates_shelf_progress_and_chip() -> None:
         content = prose.content
         assert isinstance(content, Content)
         assert _style_at(content, url_at) == _UNCOPIED_CHIP
-        modal._mark_question_copied({"chrome://settings/performance"})
+        modal._mark_copied({"chrome://settings/performance"})
         await pilot.pause()
         shelf = modal.query_one("#user-question-copy-shelf", QuestionCopyShelf)
         assert "1/2 copied" in _chrome_plain(shelf.border_subtitle)
