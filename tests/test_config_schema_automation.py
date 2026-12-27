@@ -1,14 +1,15 @@
-"""Config schema coverage for Axe chops and Telegram commands."""
+"""Config schema coverage for Axe chops and Telegram settings."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+import yaml
 from jsonschema import Draft7Validator
 from jsonschema.exceptions import ValidationError
 
-from tests._config_schema_helpers import schema
+from tests._config_schema_helpers import REPO_ROOT, schema
 
 
 def _validate(config: dict[str, Any]) -> None:
@@ -468,3 +469,114 @@ def test_config_schema_rejects_invalid_telegram_command_timeout(
                 }
             }
         )
+
+
+def _telegram_group() -> dict[str, Any]:
+    return {
+        "chat_id": "-1001234567890",
+        "owner_id": "1234567890",
+        "default": "athena",
+        "machines": {
+            "athena": {"bot": "sase_athena_bot"},
+            "apollo": {"bot": "sase_apollo_bot"},
+            "mac": {
+                "bot": "sase_mac_bot",
+                "machine_name": "kellys_mbp",
+                "host": "kellys-macbook-pro",
+            },
+        },
+    }
+
+
+def test_config_schema_accepts_telegram_group() -> None:
+    _validate({"telegram": {"group": _telegram_group()}})
+
+
+def test_config_schema_accepts_telegram_group_beside_commands() -> None:
+    _validate({"telegram": {"commands": {}, "group": _telegram_group()}})
+
+
+def test_telegram_group_has_no_default() -> None:
+    assert "default" not in schema()["properties"]["telegram"]["properties"]["group"]
+    defaults = yaml.safe_load(
+        (REPO_ROOT / "src/sase/default_config.yml").read_text(encoding="utf-8")
+    )
+    assert "group" not in defaults["telegram"]
+
+
+@pytest.mark.parametrize("missing", ["chat_id", "owner_id", "default", "machines"])
+def test_config_schema_requires_telegram_group_fields(missing: str) -> None:
+    group = _telegram_group()
+    del group[missing]
+
+    with pytest.raises(ValidationError):
+        _validate({"telegram": {"group": group}})
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("chat_id", -1001234567890),
+        ("chat_id", "1234567890"),
+        ("chat_id", "@sase_group"),
+        ("chat_id", ""),
+        ("owner_id", 1234567890),
+        ("owner_id", "-1234567890"),
+        ("owner_id", "bbugyi"),
+        ("owner_id", ""),
+        ("default", "Athena"),
+        ("default", "all"),
+        ("default", ""),
+        ("machines", {}),
+        ("machines", ["athena", "apollo"]),
+        ("topic_id", "7"),
+    ],
+)
+def test_config_schema_rejects_invalid_telegram_group_values(
+    key: str, value: Any
+) -> None:
+    with pytest.raises(ValidationError):
+        _validate({"telegram": {"group": {**_telegram_group(), key: value}}})
+
+
+@pytest.mark.parametrize("name", ["athena", "apollo2", "kellys_mbp", "allan"])
+def test_config_schema_accepts_telegram_group_machine_names(name: str) -> None:
+    group = _telegram_group()
+    group["default"] = name
+    group["machines"] = {name: {"bot": "sase_athena_bot"}}
+
+    _validate({"telegram": {"group": group}})
+
+
+@pytest.mark.parametrize("name", ["Apollo", "kellys-mbp", "@apollo", "a b", "", "all"])
+def test_config_schema_rejects_invalid_telegram_group_machine_names(name: str) -> None:
+    group = _telegram_group()
+    group["machines"][name] = {"bot": "sase_other_bot"}
+
+    with pytest.raises(ValidationError):
+        _validate({"telegram": {"group": group}})
+
+
+@pytest.mark.parametrize(
+    "machine",
+    [
+        {},
+        {"machine_name": "apollo", "host": "apollo"},
+        {"bot": "@sase_apollo_bot"},
+        {"bot": "bot"},
+        {"bot": ""},
+        {"bot": "sase_apollo_bot", "machine_name": "kellys-mbp"},
+        {"bot": "sase_apollo_bot", "machine_name": ""},
+        {"bot": "sase_apollo_bot", "host": "kellys-macbook-pro.example.ts.net"},
+        {"bot": "sase_apollo_bot", "host": "Kelly's MacBook Pro"},
+        {"bot": "sase_apollo_bot", "host": ""},
+        {"bot": "sase_apollo_bot", "token": "secret"},
+        "sase_apollo_bot",
+    ],
+)
+def test_config_schema_rejects_invalid_telegram_group_machines(machine: Any) -> None:
+    group = _telegram_group()
+    group["machines"]["apollo"] = machine
+
+    with pytest.raises(ValidationError):
+        _validate({"telegram": {"group": group}})

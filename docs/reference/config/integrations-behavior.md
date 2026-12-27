@@ -65,6 +65,44 @@ rather than relying on a project working directory.
 Run `sase doctor -C integrations.telegram_commands` after editing the map; unresolved
 command heads produce a warning with the affected names.
 
+### Telegram group
+
+`telegram.group` puts several machines in one private Telegram group, where each machine
+speaks as its own bot. Without it, or on a machine that is not listed, the bot keeps
+using its private chat. There is no default.
+
+```yaml
+telegram:
+  group:
+    chat_id: "-1001234567890"
+    owner_id: "1234567890"
+    default: athena
+    machines:
+      athena: { bot: sase_athena_bot }
+      apollo: { bot: sase_apollo_bot }
+      mac:
+        bot: sase_mac_bot
+        machine_name: work_laptop
+        host: work-macbook-pro
+```
+
+`chat_id`, `owner_id`, `default`, and `machines` are required, and unknown keys are
+refused. Quote both IDs, because they must be strings. Only messages and button taps
+from `owner_id` count.
+
+Each key under `machines` is the tag that picks the machine: a message that starts with
+`@apollo` runs on `apollo`. Keys use lowercase letters, digits, and underscores, and
+`all` is reserved for `@all`. `default` names the listed machine that acts on messages
+without a tag.
+
+Every machine needs its own `bot`, written without the leading `@`. `machine_name` is
+the SASE machine name (`id.machine_name`), and `host` is the first part of the machine's
+Tailscale DNS name. Both default to the key, so set them only when the names differ.
+
+Keep the section in user configuration that all the machines share, so they agree on the
+names. As with commands, the integration ignores project-local configuration here. Bot
+tokens do not belong in this section.
+
 Source: `src/sase/default_config.yml`, `src/sase/doctor/checks_integrations.py`
 
 <a id="mobilegateway"></a>

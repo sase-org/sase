@@ -4043,6 +4043,63 @@
               }
             }
           }
+        },
+        "group": {
+          "type": "object",
+          "description": "One private Telegram group shared by several machines, each speaking as its own bot. Omit it to keep each machine's bot in its private chat; a machine that is not listed also stays there.",
+          "additionalProperties": false,
+          "required": ["chat_id", "owner_id", "default", "machines"],
+          "properties": {
+            "chat_id": {
+              "type": "string",
+              "description": "Quoted Telegram ID of the group. Group IDs are negative; a supergroup ID starts with -100.",
+              "pattern": "^-[1-9][0-9]*$"
+            },
+            "owner_id": {
+              "type": "string",
+              "description": "Quoted Telegram user ID of the only account whose messages and button taps count.",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "default": {
+              "type": "string",
+              "description": "Machine that acts on messages without a machine tag. Must be one of the keys under machines.",
+              "pattern": "^[a-z0-9_]+$",
+              "not": { "enum": ["all"] }
+            },
+            "machines": {
+              "type": "object",
+              "description": "Machines in the group keyed by tag name, so the key apollo answers to @apollo. The name all is reserved for @all.",
+              "minProperties": 1,
+              "propertyNames": {
+                "description": "A machine tag containing only lowercase letters, digits, and underscores.",
+                "pattern": "^[a-z0-9_]+$",
+                "not": { "enum": ["all"] }
+              },
+              "additionalProperties": {
+                "type": "object",
+                "description": "The bot and names that identify one machine in the group.",
+                "additionalProperties": false,
+                "required": ["bot"],
+                "properties": {
+                  "bot": {
+                    "type": "string",
+                    "description": "Username of this machine's own bot, without the leading @.",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{4,31}$"
+                  },
+                  "machine_name": {
+                    "type": "string",
+                    "description": "SASE machine name (id.machine_name) of this machine. Defaults to the machine's key.",
+                    "pattern": "^[a-z_]+$"
+                  },
+                  "host": {
+                    "type": "string",
+                    "description": "Tailscale name of this machine, the first part of its DNS name. Defaults to the machine's key.",
+                    "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
