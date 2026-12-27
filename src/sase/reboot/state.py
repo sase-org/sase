@@ -46,6 +46,12 @@ class Turn:
     """The token of the process that was cut off, not of one that replaced it."""
     bead_id: str | None = None
     epic_id: str | None = None
+    claim: str | None = None
+    """The workspace claim that the restart found, as its row in the project file.
+
+    It is empty if the turn had none. If the claim has changed since then,
+    somebody else decides about the workspace, and the agent does not start.
+    """
 
     @property
     def boot_id(self) -> str | None:
@@ -126,6 +132,17 @@ class RebootState:
             (*self.unhandled_boot_ids, *(self.turns[key].boot_id for key in owed))
         )
         return tuple(b for b in boot_ids if b and b != self.boot.boot_id)
+
+    def agent_row(self, key: str) -> _Json:
+        """Return what the newest restart that decided about an agent says.
+
+        This is empty if no restart knows the agent.
+        """
+        row = None if self.record is None else self.record["agents"].get(key)
+        carried = self.carried.get(key)
+        if carried is not None and (row is None or row.get("after") is None):
+            return carried.agent
+        return row or {}
 
     @property
     def has_active_restart(self) -> bool:

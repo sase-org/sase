@@ -52,11 +52,9 @@ def agents(machine: Machine, tmp_path: Path) -> Agents:
 
 
 def _start_launch(machine: Machine, key: Path, launch_id: str) -> None:
-    record = machine.state().record
-    assert record is not None
-    event = {"event": "agent_starting", "key": str(key), "launch_id": launch_id}
-    with machine.store.change(record["restart_id"]) as change:
-        change.advance([event])
+    machine.advance(
+        {"event": "agent_starting", "key": str(key), "launch_id": launch_id}
+    )
 
 
 # --- Who is found -----------------------------------------------------------

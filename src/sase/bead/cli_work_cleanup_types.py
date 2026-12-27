@@ -34,7 +34,8 @@ class CleanupTarget:
     slot_id: str = ""
     artifacts_dir: str = ""
     generation: str = ""
-    #: An active hijack holds this owner for recovery.
+    #: This owner is held for recovery: by an active hijack, or by a restart that
+    #: is bringing it back.
     held: bool = False
 
     @property

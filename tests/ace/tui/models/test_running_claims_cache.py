@@ -69,9 +69,12 @@ def test_stale_claim_cleanup_invalidates_running_claims_cache(
         _cl_name: str | None,
         *,
         caller_tag: str,
+        expected_pid: int,
+        artifacts_timestamp: str,
     ) -> None:
         nonlocal releases
         del caller_tag
+        assert (expected_pid, artifacts_timestamp) == (123, "20260917120000")
         releases += 1
 
     monkeypatch.setattr(running_loaders, "get_claimed_workspaces", get_claims)
@@ -79,7 +82,7 @@ def test_stale_claim_cleanup_invalidates_running_claims_cache(
     monkeypatch.setattr(
         running_loaders,
         "_stale_claim_is_releasable",
-        lambda _project_file, _claim: True,
+        lambda _project_file, _claim, _restart: True,
     )
     monkeypatch.setattr(running_loaders, "release_workspace", release)
 

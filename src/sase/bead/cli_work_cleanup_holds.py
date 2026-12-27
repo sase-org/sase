@@ -2,7 +2,9 @@
 
 A hijack stops an agent but keeps its workspace, so its ``done.json`` reads as
 finished while its work is not. Only the hijack ledger tells the two apart.
-Relaunching such a slot would delete the held agent and run its phase twice.
+An agent that a restart is bringing back reads as dead until it runs again, and
+only the restart record tells that it will. Relaunching such a slot would delete
+the agent and run its phase twice.
 """
 
 from __future__ import annotations
@@ -47,6 +49,43 @@ def held_cleanup_target(
         expected_bead_id=slot.expected_bead_id,
         slot_id=slot.slot_id,
         artifacts_dir=str(record.get("artifacts_dir") or artifacts_dir),
+        held=True,
+    )
+
+
+def returning_cleanup_target(
+    slot: BeadWorkSlot,
+    *,
+    owner_name: str,
+    artifacts_dir: str,
+    process_identity: str,
+    generation: str = "",
+) -> CleanupTarget | None:
+    """Return a ``PRESERVE`` target when a restart is bringing this owner back.
+
+    Somebody who does not want to wait can stop the agent first. An agent that
+    the restart left to the user is not kept, because replacing it is up to them.
+    """
+    from sase.agent.cut_off import turn_is_over
+    from sase.reboot.claims import RestartClaims
+
+    if not artifacts_dir:
+        return None
+    owner = RestartClaims().owner(artifacts_dir, process_identity)
+    if owner != "restart" or turn_is_over(artifacts_dir):
+        return None
+    return CleanupTarget(
+        name=owner_name,
+        action="PRESERVE",
+        current_state="RETURNING",
+        detail=(
+            "comes back by itself after the restart; to start over instead, stop "
+            f"it first with `sase agent kill {shlex.quote(owner_name)}`"
+        ),
+        expected_bead_id=slot.expected_bead_id,
+        slot_id=slot.slot_id,
+        artifacts_dir=artifacts_dir,
+        generation=generation,
         held=True,
     )
 
@@ -106,4 +145,4 @@ def _hold_detail(state: str, agent_name: str) -> str:
     return f"held for recovery; {recover}"
 
 
-__all__ = ["held_cleanup_target"]
+__all__ = ["held_cleanup_target", "returning_cleanup_target"]

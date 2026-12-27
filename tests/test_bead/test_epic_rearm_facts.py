@@ -161,6 +161,7 @@ def test_slot_facts_carry_every_contract_field(epic: dict[str, Any]) -> None:
         "user_kill_intent": False,
         "started_at": STARTED_EPOCH + 30.0,
         "observed_alive_after_cutoff": False,
+        "restart_key": None,
     }
     phase = slots[phase_id]
     assert phase["role"] == SLOT_ROLE_PHASE

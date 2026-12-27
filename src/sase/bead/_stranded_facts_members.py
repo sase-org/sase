@@ -66,7 +66,8 @@ def member_facts(record: AgentArtifactRecordWire) -> dict[str, Any]:
         "staged_delivered": staged_delivered,
         "inactive_stage": inactive_stage,
         "handoff_inflight": _handoff_inflight(record.artifact_dir),
-        "recovery_in_flight": recovery_in_flight(record.artifact_dir),
+        "recovery_in_flight": recovery_in_flight(record.artifact_dir)
+        or (not process_live and _restart_brings_back(record)),
         "workspace_retention": _workspace_retention_unresolved(record.artifact_dir),
         "turn_state": turn_state,
         "followup_pending": followup_pending,
@@ -77,6 +78,18 @@ def member_facts(record: AgentArtifactRecordWire) -> dict[str, Any]:
         "ended_at": _ended_at(record),
     }
     return facts
+
+
+def _restart_brings_back(record: AgentArtifactRecordWire) -> bool:
+    """Return whether a dead member only waits for a restart to start it again.
+
+    Its bead still has an owner, so nothing else may be launched for it.
+    """
+    from sase.reboot.claims import may_come_back
+
+    if record.has_done_marker or record.agent_meta is None:
+        return False
+    return may_come_back(record.artifact_dir, record.agent_meta.process_identity or "")
 
 
 def epoch(value: str | int | float | None) -> float | None:

@@ -19,6 +19,7 @@ def cleanup_orphaned_workspace_claims(
 
     This catches orphaned workspace claims that weren't cleaned up during revert,
     such as when a mentor claims a workspace but hasn't registered in MENTORS yet.
+    An agent that a restart can still bring back keeps its claim until then.
 
     Args:
         all_patches: All Patches in the project
@@ -37,6 +38,10 @@ def cleanup_orphaned_workspace_claims(
         return 0
     project_file = all_patches[0].file_path
 
+    from sase.agent.cut_off import judge_dead_claim
+    from sase.reboot.claims import RestartClaims
+
+    restart = RestartClaims()
     claims = get_claimed_workspaces(project_file)
     released_count = 0
 
@@ -51,13 +56,21 @@ def cleanup_orphaned_workspace_claims(
         if claim.pid is not None and is_process_running(claim.pid):
             continue
 
+        if judge_dead_claim(project_file, claim, restart)[1] == "reserve":
+            continue
+
         # Release the orphaned workspace claim
-        release_workspace(
+        released = release_workspace(
             project_file,
             claim.workspace_num,
             claim.workflow,
             claim.cl_name,
+            # The claim may have a new owner since it was read.
+            expected_pid=claim.pid,
+            artifacts_timestamp=claim.artifacts_timestamp,
         )
+        if not released.success:
+            continue
         released_count += 1
 
         if log_fn:

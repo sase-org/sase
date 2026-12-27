@@ -44,6 +44,8 @@ class Machine:
             store_module, "current_boot_time_utc", lambda: self._booted_at
         )
         monkeypatch.setattr("time.time", lambda: self.now)
+        # Whoever only asks the store finds the same file.
+        monkeypatch.setattr("socket.gethostname", lambda: "athena")
 
     @property
     def store(self) -> RebootStore:
@@ -71,6 +73,13 @@ class Machine:
 
     def scan(self, *, seconds: float = 60.0) -> ScanResult:
         return scan_for_cut_off_agents(self.store, seconds=seconds)
+
+    def advance(self, *events: dict[str, Any]) -> None:
+        """Apply *events* to the newest restart."""
+        record = self.state().record
+        assert record is not None
+        with self.store.change(record["restart_id"]) as change:
+            change.advance(events)
 
     def rows(self) -> dict[str, dict[str, Any]]:
         """Return the agents in the newest restart record, by name."""

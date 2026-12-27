@@ -271,6 +271,12 @@ service:
       # wrong; machine overlays enable this where the gateway is wanted.
       enabled: false
 
+# What becomes of agents that a restart of this machine cut off.
+reboot:
+  # Bring waiting and queued agents back by themselves. When this is false, SASE
+  # starts none of them, not even by relaunching a whole epic.
+  recover_agents: true
+
 disk:
   pressure:
     # Proportional free-space thresholds layered on top of the absolute doctor

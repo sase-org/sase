@@ -6,6 +6,9 @@ The owner pre-pass prefers the agent artifact index so idle ticks skip
 pre-pass widens to full history at most once an hour. A full filesystem
 walk runs only when the index is unusable or ``SASE_CHOP_SCAN_FULL_WALK=1``
 selects the legacy path.
+
+A dead owner that a restart can still bring back is neither released nor
+tombstoned. Its bead stays claimed until the restart is done with it.
 """
 
 from __future__ import annotations
@@ -216,6 +219,16 @@ def _claim_owner_is_alive(record: _ClaimArtifact) -> bool:
     return record.is_alive
 
 
+def _may_come_back(record: _ClaimArtifact) -> bool:
+    """Return whether a restart can still bring a dead owner back.
+
+    The answer can change while a bead store refreshes, so it is never reused.
+    """
+    from sase.reboot.claims import may_come_back
+
+    return may_come_back(record.artifact_dir, record.process_identity)
+
+
 def _read_claimed_issues(beads_dir: Path) -> list[Issue] | None:
     """List CLAIMED issues from an already-refreshed leased store.
 
@@ -240,6 +253,7 @@ def _release_targets_from_snapshot(
             or owner.bead_id != issue.id
             or owner.bead_claim_promoted is not False
             or _claim_owner_is_alive(owner)
+            or _may_come_back(owner)
         ):
             continue
         targets.append((issue.id, issue.assignee))
@@ -379,7 +393,7 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
         if _claim_owner_is_alive(record):
             if not record.has_bead_claim_marker:
                 acquire_candidates.append(record)
-        else:
+        elif not _may_come_back(record):
             release_candidates.append(record)
 
     if not release_candidates and not acquire_candidates:
@@ -447,6 +461,8 @@ def _run(runtime: BuiltinChopRuntime) -> ChopResultBuilder:
         if record.project_name not in read_projects:
             continue
         if (record.project_name, record.agent_name) in release_errors:
+            continue
+        if _may_come_back(record):
             continue
         _write_reconcile_tombstone(record, runtime.log)
 

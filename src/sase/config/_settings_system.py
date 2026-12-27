@@ -420,6 +420,13 @@ def get_agent_scope_teardown_spare_process_patterns() -> list[str]:
     return list(DEFAULT_AGENT_SCOPE_TEARDOWN_SPARE_PROCESS_PATTERNS)
 
 
+def get_reboot_recover_agents() -> bool:
+    """Return whether agents that a restart cut off come back by themselves."""
+    reboot = _merged_config().get("reboot", {})
+    value = reboot.get("recover_agents") if isinstance(reboot, dict) else None
+    return value if isinstance(value, bool) else True
+
+
 def get_gate_turn_reclaim_grace_seconds() -> int:
     """Return the grace period before a missed gate-turn deadline is lost."""
     try:
@@ -499,4 +506,5 @@ __all__ = [
     "get_managed_tmp_pressure_recovery_available_bytes",
     "get_managed_tmp_pressure_target_bytes",
     "get_managed_tmp_run_artifact_horizon_seconds",
+    "get_reboot_recover_agents",
 ]

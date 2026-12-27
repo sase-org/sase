@@ -7,7 +7,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from sase.bead.cli_work_cleanup_holds import held_cleanup_target
+from sase.bead.cli_work_cleanup_holds import (
+    held_cleanup_target,
+    returning_cleanup_target,
+)
 from sase.bead.cli_work_cleanup_types import (
     BeadWorkSlot,
     CleanupAction,
@@ -414,6 +417,9 @@ def classify_artifact_record(
     )
     if preserved is not None:
         return preserved
+    returning = _returning_target(slot, record, owner_name=owner_name)
+    if returning is not None:
+        return returning
 
     try:
         current_state = _record_current_state(record)
@@ -454,6 +460,19 @@ def classify_artifact_record(
         slot_id=slot.slot_id,
         artifacts_dir=artifacts_dir,
         generation=generation,
+    )
+
+
+def _returning_target(
+    slot: BeadWorkSlot, record: AgentArtifactRecordWire, *, owner_name: str
+) -> CleanupTarget | None:
+    meta = getattr(record, "agent_meta", None)
+    return returning_cleanup_target(
+        slot,
+        owner_name=owner_name,
+        artifacts_dir=str(getattr(record, "artifact_dir", "")),
+        process_identity=getattr(meta, "process_identity", None) or "",
+        generation=str(getattr(record, "timestamp", "")),
     )
 
 
@@ -632,6 +651,13 @@ def _resolve_assignee_conflict(
     if held is not None:
         return replace(held, detail=f"retry {assignee} {held.detail}")
     for record in view.records_for_agent_name(assignee):
+        returning = _returning_target(slot, record, owner_name=assignee)
+        if returning is not None:
+            return replace(
+                returning,
+                name=owner_name,
+                detail=f"retry {assignee} {returning.detail}",
+            )
         if not _record_is_live(record):
             continue
         return CleanupTarget(

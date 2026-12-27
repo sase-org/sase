@@ -9,6 +9,12 @@ owns the eligibility contract; Python only collects facts.
 Collection fails closed: an unreadable bead store, work plan, zombie report,
 or agent index makes the epic ``epic_unknown``, never ``rearm``.
 
+A restart brings the waiting agents of an epic back one by one. The re-arm is
+only the fallback for those that were launched before SASE saved how to start
+them again. So the facts include what the restart records say about the epic, and
+the reducer leaves the whole epic alone while a restart is busy with it, and for
+good once a restart dealt with any of its agents.
+
 A slot is one of the epic's expected agent names (every phase agent, the
 land agent, and the legacy land name ``<epic>``), resolved to its artifact
 records through the agent owner view. Records whose metadata names a
@@ -37,6 +43,7 @@ from sase.core.epic_rearm_facade import (
 
 if TYPE_CHECKING:
     from sase.bead.cli_work_cleanup_targets import OwnerRecordLookup
+    from sase.reboot.claims import RestartClaims
 
 SLOT_ROLE_PHASE = "phase"
 SLOT_ROLE_LAND = "land"
@@ -285,6 +292,15 @@ def _epic_statuses(project: str, epic_ids: list[str]) -> dict[str, str]:
     }
 
 
+def _add_restart_keys(epic: dict[str, Any], restart: RestartClaims) -> None:
+    """Name the agents of *epic* that the restart records know."""
+    for slot in epic["slots"]:
+        slot["restart_key"] = restart.key(slot["artifact_dir"])
+    keys = restart.epic_keys(epic["project_id"], epic["epic_id"])
+    keys += [slot["restart_key"] for slot in epic["slots"] if slot["restart_key"]]
+    epic["restart_keys"] = list(dict.fromkeys(keys))
+
+
 def _collect_epic_rearm_facts(
     project: str,
     epic_ids: Iterable[str],
@@ -310,6 +326,12 @@ def _collect_epic_rearm_facts(
     zombie_states: dict[str, str] | None = {}
     if include_zombie and wanted:
         zombie_states = _zombie_states(project)
+    from sase.reboot.claims import RestartClaims
+
+    # Read before the slots, so that an agent that comes back in between is
+    # still seen as one that the restart is busy with.
+    restart = RestartClaims()
+    restarts = restart.history()
     observed = {_path_key(path) for path in observed_dirs}
     rearmed = set(already_rearmed)
     reader = _SlotReader(project, owner_view=owner_view)
@@ -339,11 +361,13 @@ def _collect_epic_rearm_facts(
                 "slots": slots,
             }
         )
+        _add_restart_keys(epics[-1], restart)
     return {
         "schema_version": EPIC_REARM_WIRE_SCHEMA_VERSION,
         "current_boot_id": current_boot_id,
         "cutoff": cutoff,
         "guard": guard,
+        "restarts": restarts,
         "epics": epics,
     }
 
@@ -386,7 +410,8 @@ def check_rearm_guard(project: str, epic_id: str, boot_id: str) -> EpicRearmVerd
     Returns the ``rearm`` verdict. Raises :class:`RecoveryGuardError` when
     the current boot is not *boot_id*, when the facts cannot be collected or
     evaluated, or when the guard-mode verdict is anything but ``rearm`` (a
-    live owner, a closed or unknown epic, no dead previous-boot waiter left).
+    live owner, a closed or unknown epic, no dead previous-boot waiter left, or
+    a restart that is busy with the epic or dealt with it).
     Guard mode ignores the cutoff and the already-rearmed mark, and does not
     read the zombie report.
     """

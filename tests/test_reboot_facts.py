@@ -287,6 +287,69 @@ def test_a_claim_that_changed_hands_blocks_a_start(
     assert _verdict(machine, turn) == missing("liveness")
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda text: text.replace("#12", "#15"), id="moved"),
+        pytest.param(lambda text: text.replace("ace(run)", "other"), id="other-work"),
+        pytest.param(lambda text: text.rstrip() + " | PINNED\n", id="pinned"),
+        pytest.param(lambda text: text.split("  #12")[0], id="released"),
+        pytest.param(lambda text: text + "  #15" + text.split("  #12")[1], id="twice"),
+    ],
+)
+def test_a_start_needs_the_claim_that_the_restart_found(
+    machine: Machine, agents: Agents, change: Callable[[str], str]
+) -> None:
+    waiting = agents.waiting("waiting")
+    machine.restart("b")
+    assert machine.scan().complete
+    found = machine.state().turns[str(waiting)]
+    assert found.claim == f"#12 | {PID} | ace(run) | proj | {waiting.name}"
+    [judged] = judge_turns(machine.state(), [found])
+    assert judged.verdict["verdict"] == "start"
+
+    claims = project_file_of(waiting)
+    claims.write_text(change(claims.read_text(encoding="utf-8")), encoding="utf-8")
+
+    [judged] = judge_turns(machine.state(), [found])
+    assert judged.verdict["verdict"] == "needs_user"
+    assert judged.verdict["missing_fact"] == "liveness"
+
+
+def test_agents_on_the_shared_slot_keep_their_own_claims(
+    machine: Machine, agents: Agents
+) -> None:
+    first = agents.waiting("first", workspace=0)
+    second = agents.waiting("second", workspace=0)
+    at_home = agents.waiting("at-home", project="home", workspace=None)
+    machine.restart("b")
+    machine.scan()
+
+    claims = {key: turn.claim for key, turn in machine.state().turns.items()}
+    assert claims == {
+        str(first): f"#0 | {PID} | ace(run) | proj | {first.name}",
+        str(second): f"#0 | {PID} | ace(run) | proj | {second.name}",
+        str(at_home): "",
+    }
+
+
+def test_a_working_agent_whose_claim_was_freed_is_not_asked_about_again(
+    machine: Machine, agents: Agents
+) -> None:
+    working = agents.working("working")
+    machine.restart("b")
+    machine.scan()
+    write_json(working / "done.json", {"outcome": "killed"})
+    _drop_claims(working)
+
+    [judged] = judge_turns(machine.state(), [machine.state().turns[str(working)]])
+
+    assert (judged.verdict["verdict"], judged.verdict["reason"]) == (
+        "unchanged",
+        "finished",
+    )
+
+
 @pytest.mark.parametrize("whole_session", [False, True])
 def test_a_hijack_on_record_is_a_stop(
     machine: Machine, agents: Agents, whole_session: bool

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
@@ -71,6 +71,9 @@ from .._timestamps import (
     parse_timestamp_from_workflow_name,
 )
 from ..agent import Agent, AgentType
+
+if TYPE_CHECKING:
+    from sase.reboot.claims import RestartClaims
 
 RunningAgentOrigin = Literal["local", "remote"]
 _RUNNING_CLAIMS_CACHE_MAX_ENTRIES = 512
@@ -221,13 +224,18 @@ def _release_stale_running_claim(project_file: str, claim: WorkspaceClaim) -> No
             claim.workflow,
             claim.cl_name,
             caller_tag="ace-agents-loader",
+            # The claim may have a new owner since it was read.
+            expected_pid=claim.pid,
+            artifacts_timestamp=claim.artifacts_timestamp,
         )
         _RUNNING_CLAIMS_CACHE.invalidate(project_file)
     except Exception:
         pass
 
 
-def _stale_claim_is_releasable(project_file: str, claim: WorkspaceClaim) -> bool:
+def _stale_claim_is_releasable(
+    project_file: str, claim: WorkspaceClaim, restart: "RestartClaims"
+) -> bool:
     """Return whether a dead-PID claim's workspace is genuinely free.
 
     A pending gate turn keeps its killed creator's PID in the RUNNING row
@@ -237,9 +245,9 @@ def _stale_claim_is_releasable(project_file: str, claim: WorkspaceClaim) -> bool
     after a restart.
     """
     if claim.workflow != GATE_WORKSPACE_CLAIM_WORKFLOW:
-        from sase.agent.cut_off import dead_claim_action, dead_claim_run
+        from sase.agent.cut_off import judge_dead_claim
 
-        return dead_claim_action(dead_claim_run(project_file, claim)) == "release"
+        return judge_dead_claim(project_file, claim, restart)[1] == "release"
     return gate_claim_is_releasable(project_file, claim)
 
 
@@ -312,12 +320,16 @@ def resolve_running_field_claims(
     project_files: list[str],
 ) -> list[ResolvedRunningFieldClaim]:
     """Resolve local RUNNING claims, including owner-side stale cleanup."""
+    from sase.reboot.claims import RestartClaims
+
+    # It reads nothing before the first dead claim.
+    restart = RestartClaims()
     records: list[ResolvedRunningFieldClaim] = []
     for project_file in project_files:
         claims = _RUNNING_CLAIMS_CACHE.get(project_file)
         for claim in claims:
             if not _claim_pid_is_live(claim.pid):
-                if _stale_claim_is_releasable(project_file, claim):
+                if _stale_claim_is_releasable(project_file, claim, restart):
                     _release_stale_running_claim(project_file, claim)
                 # A held pending gate-turn claim still contributes no row:
                 # the gate-turn member renders from its own artifact record.

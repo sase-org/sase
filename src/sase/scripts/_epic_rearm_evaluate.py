@@ -52,8 +52,17 @@ _REARMED_SETTLEMENTS = frozenset(
 )
 #: Reducer skip reasons that cannot change for the covered dirs in this boot.
 _SETTLING_SKIP_REASONS = frozenset(
-    {"epic_closed", "pre_cutoff", "already_rearmed", "no_previous_boot_waiters"}
+    {
+        "epic_closed",
+        "pre_cutoff",
+        "already_rearmed",
+        "no_previous_boot_waiters",
+        "recovery_off",
+        "left_to_restart",
+    }
 )
+#: A restart still decides about agents of the epic. Its claim stays unspent.
+_WAITS_FOR_RESTART = "restart_active"
 #: Epic reasons the reducer gives before it classifies slots: nothing settles.
 _UNCLASSIFIED_EPIC_REASONS = frozenset(
     {"no_boot_id", "epic_unknown", "zombie_deferred"}
@@ -214,6 +223,9 @@ def _handle_verdict(
     run.state.deferrals.pop(key, None)
     # An unposted crash notice keeps the epic unsettled, so the next pass retries.
     crashes_recorded = _post_crashes(run, group, verdict, proc_failed=proc_failed)
+    if verdict.reason == _WAITS_FOR_RESTART:
+        run.counts.deferred += 1
+        return
     if proc_failed:
         if crashes_recorded and not run.dry_run:
             run.state.settled[key] = replace(

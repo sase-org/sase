@@ -1,4 +1,4 @@
-{"count": 3856, "rev": "77689ede18d2", "schema": "sase.footprint.catalog/1"}
+{"count": 3857, "rev": "c9a89fa22503", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3030,6 +3030,7 @@
 {"area": "config.procs", "id": "config:procs.log_lock_orphan_max_removals", "kind": "config", "label": "Log lock orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_horizon_seconds", "kind": "config", "label": "Runtime orphan horizon seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_max_removals", "kind": "config", "label": "Runtime orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.reboot", "id": "config:reboot.recover_agents", "kind": "config", "label": "Recover agents", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.repos", "id": "config:repos.linked", "kind": "config", "label": "Linked", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_max_seconds", "kind": "config", "label": "Deference max seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_seconds_per_step", "kind": "config", "label": "Deference seconds per step", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

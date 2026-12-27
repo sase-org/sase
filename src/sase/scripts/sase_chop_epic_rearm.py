@@ -8,6 +8,11 @@ re-arm reducer which epics may be relaunched, and submits one durable
 through the shared recovery claim. Bead work re-checks the verdict before it
 touches anything, and relaunches the waiters under their original names.
 
+A restart brings back by itself every waiter that SASE knows how to start again
+in place. This job is the fallback for older waiters. It leaves an epic alone
+while a restart is busy with it, and does not touch it again once a restart
+brought any of its agents back or left one to the user.
+
 The first pass only arms a cutoff. Waiters that started before it are
 history unless a later pass saw them alive (decision ``cutoff_basis =
 observed``). Each re-arm, live-owner skip, and failure posts exactly one

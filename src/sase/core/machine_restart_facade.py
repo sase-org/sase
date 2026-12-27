@@ -140,6 +140,32 @@ def outstanding_agents(record: Mapping[str, Any]) -> list[str]:
     return list(require_rust_binding("machine_restart_outstanding")(dict(record)))
 
 
+def restart_claim_owners(
+    turns: Sequence[Mapping[str, Any]],
+    *,
+    current_boot_id: str,
+    unhandled_boot_ids: Sequence[str],
+) -> list[str]:
+    """Say who decides about the claims of each turn whose process is gone.
+
+    The answers are ``restart``, ``user`` and ``nobody``, in the given order.
+    *unhandled_boot_ids* are the ended boots whose agents are still being looked
+    for. A turn has the ``boot_id`` of its process, the ``agent`` row that the
+    newest restart keeps about it, and whether that is about the
+    ``same_process``.
+    """
+    binding = require_rust_binding("machine_restart_claims")
+    return list(
+        binding(
+            {
+                "current_boot_id": current_boot_id,
+                "unhandled_boot_ids": list(unhandled_boot_ids),
+                "turns": [dict(turn) for turn in turns],
+            }
+        )
+    )
+
+
 def _optional_dict(value: Mapping[str, Any] | None) -> _Json | None:
     return None if value is None else dict(value)
 
@@ -151,5 +177,6 @@ __all__ = [
     "judge_before_restart",
     "open_restart_for_boot",
     "outstanding_agents",
+    "restart_claim_owners",
     "restart_is_active",
 ]

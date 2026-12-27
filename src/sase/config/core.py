@@ -131,6 +131,7 @@ from sase.config._settings import (
     get_managed_tmp_pressure_recovery_available_bytes,
     get_managed_tmp_pressure_target_bytes,
     get_managed_tmp_run_artifact_horizon_seconds,
+    get_reboot_recover_agents,
     get_markdown_print_width,
     get_max_agent_pipe_chain,
     get_monitor_evidence_limits,

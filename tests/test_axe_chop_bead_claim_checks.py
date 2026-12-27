@@ -42,6 +42,7 @@ def test_artifact_scan_records_claim_marker_presence(
                     bead_id="sase-1.1",
                     pid=123,
                     stopped_at=None,
+                    process_identity=None,
                 ),
             )
         ]

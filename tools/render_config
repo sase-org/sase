@@ -139,6 +139,7 @@ FAMILIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "monitor",
             "pager",
             "procs",
+            "reboot",
             "service",
             "tasks",
             "tool_runs",

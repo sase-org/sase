@@ -57,6 +57,7 @@ class ClaimArtifact:
     has_bead_claim_marker: bool
     has_reconcile_tombstone: bool = False
     is_alive: bool = False
+    process_identity: str = ""
 
 
 def _read_json_dict(path: Path) -> dict[str, Any] | None:
@@ -93,6 +94,7 @@ def claim_artifact_from_record(record: AgentArtifactRecordWire) -> ClaimArtifact
         has_bead_claim_marker=(artifact_dir / BEAD_CLAIM_MARKER).exists(),
         has_reconcile_tombstone=(artifact_dir / BEAD_CLAIM_RECONCILED_MARKER).exists(),
         is_alive=agent_record_is_alive(record),
+        process_identity=meta.process_identity or "",
     )
 
 

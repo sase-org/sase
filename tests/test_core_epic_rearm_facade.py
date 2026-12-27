@@ -124,7 +124,7 @@ def test_unarmed_cutoff_reports_every_reason_at_zero_or_more() -> None:
     assert report.counts["epic_pre_cutoff"] == 1
     assert report.counts["epic_no_boot_id"] == 0
     assert report.counts["slot_pre_cutoff"] == 1
-    assert len(report.counts) == 19
+    assert len(report.counts) == 22
 
 
 def test_guard_mode_ignores_cutoff_and_rearm_record() -> None:
@@ -139,6 +139,16 @@ def test_guard_mode_ignores_cutoff_and_rearm_record() -> None:
 
     assert unguarded.verdicts[0].reason == "pre_cutoff"
     assert guarded.verdicts[0].action == facade.EPIC_REARM_ACTION_REARM
+
+
+def test_a_restart_that_still_looks_for_agents_defers_the_epic() -> None:
+    payload = _payload(_epic("e", _waiter("e.land", "land")))
+    payload["restarts"] = {"recovers": True, "scan_complete": False}
+
+    (verdict,) = facade.evaluate_epic_rearm(payload).verdicts
+
+    assert verdict.action == facade.EPIC_REARM_ACTION_SKIP
+    assert verdict.reason == "restart_active"
 
 
 def test_binding_rejections_surface_as_value_error() -> None:

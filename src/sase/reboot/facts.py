@@ -145,11 +145,14 @@ class _Reader:
         self._hijacks = _read_hijacks()
 
     def look_at(self, turn: Turn) -> _Look:
+        from sase.agent.cut_off import turn_is_gone
+
         running = read_turn_records(turn.turn_dir)
+        is_gone = turn_is_gone(turn.turn_dir)
         launched = running
         if turn.artifacts_dir != turn.turn_dir:
             launched = read_turn_records(turn.artifacts_dir)
-        row = self._row(turn.turn_dir)
+        row = self._state.agent_row(turn.turn_dir)
         stop, hijacked = self._stops(turn, running, launched)
         started = _started(running, launched)
         start_saved, launch_undone = _saved_start(launched)
@@ -157,9 +160,18 @@ class _Reader:
             "key": turn.turn_dir,
             "work": "unknown" if running.has_other_owner else "agent",
             "remote": _is_remote(running),
-            "liveness": self._liveness(turn, running, hijacked=hijacked is True),
+            "liveness": (
+                "dead"
+                if is_gone
+                else self._liveness(
+                    turn,
+                    running,
+                    hijacked=hijacked is True,
+                    may_start=not running.ended and not started,
+                )
+            ),
             # A hijack also leaves a result, which only says that it happened.
-            "finished": False if hijacked else running.ended,
+            "finished": is_gone or (False if hijacked else running.ended),
             "boot_id": running.boot_id,
             "stop_requested": True if launch_undone else stop,
             "pause": _pause(row, hijacked),
@@ -177,41 +189,47 @@ class _Reader:
             bead=_launch_bead(running, launched),
         )
 
-    def _row(self, key: str) -> Mapping[str, Any]:
-        """Return what the newest restart that decided about the agent says."""
-        record = self._state.record or {}
-        row = record["agents"].get(key)
-        carried = self._state.carried.get(key)
-        if carried is not None and (row is None or row.get("after") is None):
-            return carried.agent
-        return row or {}
-
     def _with_newest_process(self, turn: Turn, running: TurnRecords) -> Turn:
         """Return *turn* with the process that an ended boot cut off last.
 
         A process of this boot replaced that one, and is not who to recover.
+        The claim is the one from when the turn was first looked at.
         """
+        if turn.claim is None:
+            turn = replace(turn, claim=self._claim_row(turn))
         if running.boot_id in (None, self._state.boot.boot_id):
             return turn
         return replace(turn, pid=running.pid, process_identity=running.process_identity)
 
     # --- Its process and claim ----------------------------------------------
 
-    def _liveness(self, turn: Turn, running: TurnRecords, *, hijacked: bool) -> str:
+    def _liveness(
+        self, turn: Turn, running: TurnRecords, *, hijacked: bool, may_start: bool
+    ) -> str:
         pid, boot_id = running.pid, running.boot_id
         if pid is None or boot_id is None:
             return "unknown"
         if boot_id == self._state.boot.boot_id:
             return _liveness_in_this_boot(pid, running.process_identity)
-        if self._project_claims(turn) is None:
-            taken_over = None
-        else:
-            claim = self._claim(turn)
-            taken_over = claim is not None and claim.pid != pid
-        if taken_over is not False and not hijacked:
+        row = self._claim_row(turn)
+        claim = self._claim(turn)
+        taken_over = row is None or (claim is not None and claim.pid != pid)
+        if may_start and turn.claim is not None:
+            # A start needs the very claim that the restart found. Somebody may
+            # have released or pinned it since.
+            taken_over = taken_over or row != turn.claim
+        if taken_over and not hijacked:
             # A new owner changes the claim before it writes to the turn.
             return "unknown"
         return "dead"
+
+    def _claim_row(self, turn: Turn) -> str | None:
+        """Return the row of the claim, empty without one, or ``None`` if there is
+        no telling which it is."""
+        if self._project_claims(turn) is None:
+            return None
+        rows = [claim.to_line().strip() for claim in self._claims_of(turn)]
+        return None if len(rows) > 1 else "".join(rows)
 
     def _own_workspace(self, turn: Turn) -> bool | None:
         if self._project_claims(turn) is None:
@@ -221,11 +239,17 @@ class _Reader:
 
     def _claim(self, turn: Turn) -> WorkspaceClaim | None:
         """Return the claim of the launch, which later turns of it keep."""
+        return next(iter(self._claims_of(turn)), None)
+
+    def _claims_of(self, turn: Turn) -> list[WorkspaceClaim]:
+        # Agents that wait without a workspace share slot 0. The time of the
+        # launch tells them apart.
         timestamp = Path(turn.artifacts_dir).name
-        for claim in self._project_claims(turn) or ():
-            if claim.artifacts_timestamp == timestamp:
-                return claim
-        return None
+        return [
+            claim
+            for claim in self._project_claims(turn) or ()
+            if claim.artifacts_timestamp == timestamp
+        ]
 
     def _project_claims(self, turn: Turn) -> list[WorkspaceClaim] | None:
         project_file = turn.project_file

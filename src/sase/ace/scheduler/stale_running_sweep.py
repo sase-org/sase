@@ -1,10 +1,11 @@
 """Stale RUNNING entry sweep for the axe scheduler."""
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sase.core.paths import sase_projects_dir
+from sase.core.process_identity import current_boot_time_utc
 from sase.core.time import local_now
 from sase.running_field import (
     WorkspaceClaim,
@@ -30,7 +31,11 @@ from ._stale_running_shared import (
     settle_stale_retention_record,
     staged_origin_retains_claim,
 )
-from ._stale_running_cut_off import keep_dead_claim, settle_noted_runs
+from ._stale_running_cut_off import (
+    keep_dead_claim,
+    reserved_for_restart,
+    settle_noted_runs,
+)
 from .stale_running_leak import repair_leaked_monitor_claim
 
 _CLAIM_TIMESTAMP_FORMATS = ("%Y%m%d%H%M%S", "%Y%m%d_%H%M%S", "%y%m%d_%H%M%S")
@@ -109,6 +114,20 @@ def _held_claim_exceeds_ttl(
         return False
     current = _now() if now is None else now
     return current - parsed > timedelta(days=ttl_days)
+
+
+def _reserved_claim_exceeds_ttl(ttl_days: int) -> bool:
+    """Return whether the machine is up for longer than a claim may be held.
+
+    A claim that a restart reserves counts from that restart. The agent may have
+    been waiting for weeks before it.
+    """
+    booted_at = current_boot_time_utc()
+    return (
+        ttl_days > 0
+        and booted_at is not None
+        and datetime.now(UTC) - booted_at > timedelta(days=ttl_days)
+    )
 
 
 def _monitor_claim_is_releasable(
@@ -197,8 +216,8 @@ def cleanup_stale_running_entries(
     projects (including legacy archived/closed states) still need cleanup.
 
     An agent that was cut off left no result, so the sweep writes it first. One
-    that was still waiting when the machine went down keeps its claim, because
-    it can start again (see :mod:`sase.agent.cut_off`).
+    that a restart can still bring back keeps its claim, pinned or not (see
+    :mod:`sase.agent.cut_off` and :mod:`sase.reboot.claims`).
 
     Args:
         log_fn: Optional logging function (message, style).
@@ -218,6 +237,7 @@ def cleanup_stale_running_entries(
         GATE_WORKSPACE_CLAIM_WORKFLOW,
         gate_claim_is_releasable,
     )
+    from sase.reboot.claims import RestartClaims
 
     if skip_monitor_claims:
         # The caller already committed to leaving monitor claims alone, and
@@ -233,7 +253,8 @@ def cleanup_stale_running_entries(
     released_count = 0
     held_ttl_days: int | None = None
 
-    settle_noted_runs(log_fn)
+    restart = RestartClaims()
+    settle_noted_runs(restart, log_fn)
 
     # Reconcile every resolving record once per sweep, whoever holds the
     # claim, then drain pending settlement repairs even when no resolving
@@ -276,6 +297,18 @@ def cleanup_stale_running_entries(
             is_gate_claim = claim.workflow == GATE_WORKSPACE_CLAIM_WORKFLOW
             if is_monitor_claim and skip_monitor_claims:
                 continue
+
+            if (
+                not (is_monitor_claim or is_gate_claim)
+                and claim.artifacts_timestamp
+                and not is_process_running(claim.pid)
+                and reserved_for_restart(project_file, claim, restart, log_fn)
+            ):
+                # Nothing may hold a workspace forever, so this ends as well.
+                if held_ttl_days is None:
+                    held_ttl_days = _held_claim_ttl_days()
+                if not _reserved_claim_exceeds_ttl(held_ttl_days):
+                    continue
 
             # Already-leaked epic-launch monitor claims settle before the
             # pinned-hold TTL would release them: publish their stray
@@ -335,9 +368,9 @@ def cleanup_stale_running_entries(
                 if not _gate_claim_exceeds_held_ttl(project_file, claim, held_ttl_days):
                     continue
             elif not (is_monitor_claim or is_gate_claim) and keep_dead_claim(
-                project_file, claim, log_fn
+                project_file, claim, restart, log_fn
             ):
-                # Nothing may hold a workspace forever, so this ends as well.
+                # This hold has to end some day, too.
                 if held_ttl_days is None:
                     held_ttl_days = _held_claim_ttl_days()
                 if not _held_claim_exceeds_ttl(

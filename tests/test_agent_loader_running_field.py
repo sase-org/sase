@@ -70,7 +70,13 @@ def test_load_agents_from_running_field_releases_dead_claim() -> None:
 
     assert agents == []
     release.assert_called_once_with(
-        project_file, 11, claim.workflow, "my_feature", caller_tag="ace-agents-loader"
+        project_file,
+        11,
+        claim.workflow,
+        "my_feature",
+        caller_tag="ace-agents-loader",
+        expected_pid=claim.pid,
+        artifacts_timestamp=claim.artifacts_timestamp,
     )
 
 
@@ -164,7 +170,13 @@ def test_load_agents_from_running_field_releases_settled_gate_claim() -> None:
 
     assert agents == []
     release.assert_called_once_with(
-        project_file, 10, "ace-gate", "my_feature", caller_tag="ace-agents-loader"
+        project_file,
+        10,
+        "ace-gate",
+        "my_feature",
+        caller_tag="ace-agents-loader",
+        expected_pid=claim.pid,
+        artifacts_timestamp=claim.artifacts_timestamp,
     )
 
 
@@ -241,4 +253,6 @@ def test_load_agents_from_running_field_releases_dead_lease_claim() -> None:
         claim.workflow,
         "bead_claim_checks:demo",
         caller_tag="ace-agents-loader",
+        expected_pid=claim.pid,
+        artifacts_timestamp=claim.artifacts_timestamp,
     )

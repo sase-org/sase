@@ -72,9 +72,35 @@ def _agent_liveness_fact(
             }
     return {
         "kind": "agent",
-        "pid_alive": _pid_alive(armer),
+        "pid_alive": _pid_alive(armer) or _survives_a_restart(marker_path),
         "done_marker_present": False,
     }
+
+
+def _survives_a_restart(marker_path: object) -> bool:
+    """Return whether a restart took the armer's process but not the armer.
+
+    It comes back in the same directory with a new PID, which the hold does not
+    know. The hold still ends at its own TTL. It fails open here as well: a
+    restart state that cannot be read keeps no hold alive.
+    """
+    if not isinstance(marker_path, str) or not marker_path:
+        return False
+    # Deferred for the same reason as in `_pid_alive`.
+    from sase.agent.cut_off import read_meta, turn_is_over
+    from sase.agent.names import is_process_alive
+    from sase.core.process_identity import identity_from_previous_boot
+    from sase.reboot.claims import RestartClaims
+
+    directory = Path(marker_path).parent
+    meta = read_meta(directory)
+    if not meta or turn_is_over(directory):
+        return False
+    process = str(meta.get("process_identity") or "")
+    if not identity_from_previous_boot(process):
+        return is_process_alive(meta, directory)
+    restart = RestartClaims()
+    return restart.is_readable and restart.owner(directory, process) == "restart"
 
 
 def _cli_liveness_fact(armer: Mapping[str, Any]) -> dict[str, Any]:

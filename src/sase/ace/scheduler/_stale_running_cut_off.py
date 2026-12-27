@@ -12,16 +12,15 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.cut_off import (
     CutOffRun,
     agent_had_started,
     cut_off_notes,
-    dead_claim_action,
-    dead_claim_run,
     forget_cut_off_note,
     has_cut_off_note,
+    judge_dead_claim,
     read_meta,
     stop_was_requested,
     turn_has_outcome,
@@ -35,14 +34,17 @@ from sase.running_field import WorkspaceClaim
 
 from ..hooks.processes import is_process_running
 
+if TYPE_CHECKING:
+    from sase.reboot.claims import RestartClaims
+
 LogFn = Callable[[str, str | None], None]
 
 
-def settle_noted_runs(log_fn: LogFn | None = None) -> None:
+def settle_noted_runs(restart: RestartClaims, log_fn: LogFn | None = None) -> None:
     """Settle every noted run that no restart can bring back."""
     for run in cut_off_notes():
         try:
-            if _still_undecided(run):
+            if _still_undecided(run, restart):
                 continue
             if _can_be_settled(run):
                 _settle(run, log_fn)
@@ -52,18 +54,39 @@ def settle_noted_runs(log_fn: LogFn | None = None) -> None:
                 log_fn(f"Could not settle cut-off agent {run.turn_dir}: {exc}", "red")
 
 
+def reserved_for_restart(
+    project_file: str,
+    claim: WorkspaceClaim,
+    restart: RestartClaims,
+    log_fn: LogFn | None = None,
+) -> bool:
+    """Return whether a restart can still bring the agent of a dead claim back."""
+    try:
+        return judge_dead_claim(project_file, claim, restart)[1] == "reserve"
+    except Exception as exc:  # noqa: BLE001 - the next sweep asks again.
+        if log_fn:
+            log_fn(
+                "Could not tell whether the agent in workspace "
+                f"#{claim.workspace_num} comes back: {exc}",
+                "red",
+            )
+        return True
+
+
 def keep_dead_claim(
-    project_file: str, claim: WorkspaceClaim, log_fn: LogFn | None = None
+    project_file: str,
+    claim: WorkspaceClaim,
+    restart: RestartClaims,
+    log_fn: LogFn | None = None,
 ) -> bool:
     """Return whether the claim of a dead agent has to stay for now.
 
     An agent that died without a word gets its result here first.
     """
     try:
-        run = dead_claim_run(project_file, claim)
-        action = dead_claim_action(run)
+        run, action = judge_dead_claim(project_file, claim, restart)
         if action != "settle" or run is None:
-            return action == "keep"
+            return action in ("keep", "reserve")
         if has_cut_off_note(run):
             # The machine may still be going down.
             return True
@@ -79,8 +102,12 @@ def keep_dead_claim(
         return True
 
 
-def _still_undecided(run: CutOffRun) -> bool:
-    """Return whether the runner is still exiting, or the machine going down."""
+def _still_undecided(run: CutOffRun, restart: RestartClaims) -> bool:
+    """Return whether it is too early to say what becomes of *run*.
+
+    Its runner may still be exiting, the machine may be going down, or the
+    recovery after a restart may not have looked at it yet.
+    """
     if (
         run.pid is not None
         and is_process_running(run.pid)
@@ -88,7 +115,7 @@ def _still_undecided(run: CutOffRun) -> bool:
     ):
         return True
     if identity_from_previous_boot(run.process_identity):
-        return False
+        return restart.owner(run.turn_dir, run.process_identity) == "restart"
     age = time.time() - (run.signalled_at or 0.0)
     return 0 <= age < CUT_OFF_GRACE_SECONDS
 
@@ -221,4 +248,4 @@ def _settle_follow_ups(run: CutOffRun) -> None:
         pass
 
 
-__all__ = ["keep_dead_claim", "settle_noted_runs"]
+__all__ = ["keep_dead_claim", "reserved_for_restart", "settle_noted_runs"]

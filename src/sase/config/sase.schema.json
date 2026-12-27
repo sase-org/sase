@@ -6030,6 +6030,18 @@
         }
       }
     },
+    "reboot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What becomes of agents that a restart of this machine cut off.",
+      "properties": {
+        "recover_agents": {
+          "type": "boolean",
+          "default": true,
+          "description": "Bring waiting and queued agents back by themselves after a restart. When this is false, SASE starts none of them, not even by relaunching a whole epic."
+        }
+      }
+    },
     "disk": {
       "type": "object",
       "description": "Disk-pressure thresholds and disk-owner diagnostics.",

@@ -29,6 +29,7 @@ from sase.core.process_identity import (
 )
 
 if TYPE_CHECKING:
+    from sase.reboot.claims import RestartClaims
     from sase.running_field import WorkspaceClaim
 
 log = logging.getLogger(__name__)
@@ -36,8 +37,9 @@ log = logging.getLogger(__name__)
 _SCHEMA_VERSION = 1
 
 #: What to do with the workspace claim of a dead agent: free it, first write the
-#: result that its runner did not, or keep it for the recovery after a restart.
-DeadClaimAction = Literal["release", "settle", "keep"]
+#: result that its runner did not, keep it for now, or reserve it because a
+#: restart can still bring the agent back.
+DeadClaimAction = Literal["release", "settle", "keep", "reserve"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +75,27 @@ def stop_was_requested(*artifacts_dirs: str | Path | None) -> bool:
 def turn_has_outcome(artifacts_dir: str | Path) -> bool:
     """Return whether a turn already has its result, which then stands."""
     return (Path(artifacts_dir) / "done.json").exists()
+
+
+def turn_is_gone(artifacts_dir: str | Path) -> bool:
+    """Return whether somebody replaced a turn or threw it away."""
+    try:
+        Path(artifacts_dir).stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def turn_is_over(artifacts_dir: str | Path) -> bool:
+    """Return whether a turn ended or was told to, so that nothing resumes it."""
+    return (
+        turn_is_gone(artifacts_dir)
+        or turn_has_outcome(artifacts_dir)
+        or stop_was_requested(artifacts_dir)
+        or bool(read_meta(artifacts_dir).get("stopped_at"))
+    )
 
 
 def agent_had_started(meta: Mapping[str, Any]) -> bool:
@@ -141,12 +164,33 @@ def _read_note(path: Path) -> CutOffRun | None:
 # --- Dead claims ------------------------------------------------------------
 
 
-def dead_claim_run(project_file: str, claim: WorkspaceClaim) -> CutOffRun | None:
-    """Return the unfinished run behind the claim of a dead process.
+def judge_dead_claim(
+    project_file: str, claim: WorkspaceClaim, restart: RestartClaims
+) -> tuple[CutOffRun | None, DeadClaimAction]:
+    """Say what the claim of a dead agent needs, and whose run it is.
 
-    ``None`` means that nothing is left to do for the agent: it has a result,
-    somebody stopped it, or the claim is not an agent's.
+    An agent that a restart can still bring back needs its claim at the same
+    place. So does one that was waiting when a machine without an account of its
+    restarts went down. One that was already working loses it, as always.
     """
+    directory = _turn_of_claim(project_file, claim)
+    if directory is None or turn_is_over(directory):
+        return None, "release"
+    run = _dead_claim_run(project_file, claim, directory)
+    # A launch under way changes the owner of the claim before the turn says so.
+    owner = restart.owner(directory, "" if run is None else run.process_identity)
+    if owner in ("restart", "user"):
+        return run, "reserve"
+    if run is None or identity_boot_id(run.process_identity) is None:
+        return run, "release"
+    if identity_from_previous_boot(run.process_identity):
+        can_start = owner is None and not agent_had_started(read_meta(directory))
+        return run, "keep" if can_start else "release"
+    return run, _action_in_this_boot(run)
+
+
+def _turn_of_claim(project_file: str, claim: WorkspaceClaim) -> Path | None:
+    """Return the turn that a claim was made for, if it names one."""
     from sase.core.agent_artifact_paths import (
         ACE_RUN_WORKFLOW_DIR,
         resolve_agent_artifact_timestamp_path,
@@ -154,18 +198,17 @@ def dead_claim_run(project_file: str, claim: WorkspaceClaim) -> CutOffRun | None
 
     if not claim.artifacts_timestamp:
         return None
-    directory = resolve_agent_artifact_timestamp_path(
+    return resolve_agent_artifact_timestamp_path(
         Path(project_file).parent.name, ACE_RUN_WORKFLOW_DIR, claim.artifacts_timestamp
     )
+
+
+def _dead_claim_run(
+    project_file: str, claim: WorkspaceClaim, directory: Path
+) -> CutOffRun | None:
+    """Return the run in *directory*, if the process of *claim* was running it."""
     meta = read_meta(directory)
-    if (
-        not meta
-        or meta.get("pid") != claim.pid
-        or meta.get("stopped_at")
-        or meta.get("monitor_id")
-        or turn_has_outcome(directory)
-        or stop_was_requested(directory)
-    ):
+    if not meta or meta.get("pid") != claim.pid or meta.get("monitor_id"):
         return None
     identity = meta.get("process_identity")
     return CutOffRun(
@@ -178,18 +221,8 @@ def dead_claim_run(project_file: str, claim: WorkspaceClaim) -> CutOffRun | None
     )
 
 
-def dead_claim_action(run: CutOffRun | None) -> DeadClaimAction:
-    """Say what the claim of a dead agent needs.
-
-    An agent that was still waiting when the machine went down can start again
-    at the same place, so its claim is kept. One that was already working loses
-    it, as always.
-    """
-    if run is None or identity_boot_id(run.process_identity) is None:
-        return "release"
+def _action_in_this_boot(run: CutOffRun) -> DeadClaimAction:
     meta = read_meta(run.artifacts_dir)
-    if identity_from_previous_boot(run.process_identity):
-        return "release" if agent_had_started(meta) else "keep"
     if not agent_had_started(meta) and not has_cut_off_note(run):
         from sase.bead.epic_rearm import SLOT_ROLE_OTHER, epic_slot_identity
 
@@ -213,12 +246,13 @@ __all__ = [
     "CutOffRun",
     "agent_had_started",
     "cut_off_notes",
-    "dead_claim_action",
-    "dead_claim_run",
     "forget_cut_off_note",
     "has_cut_off_note",
+    "judge_dead_claim",
     "read_meta",
     "save_cut_off_note",
     "stop_was_requested",
     "turn_has_outcome",
+    "turn_is_gone",
+    "turn_is_over",
 ]

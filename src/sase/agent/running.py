@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.agent.names import NamedAgent, find_named_agent, is_process_alive
 from sase.agent.running_listing import (
     _DONE_AGENTS_CAP_PER_PROJECT as _DONE_AGENTS_CAP_PER_PROJECT,
@@ -178,6 +179,10 @@ def kill_located_agent(
             if cl_name is None:
                 cl_name = _read_cl_name_from_artifacts(artifacts_path)
         else:
+            # There is nothing to signal, but a restart must not bring it back.
+            write_user_kill_intent(
+                artifacts_path, pid=meta_pid or 0, source=source, reason=reason
+            )
             if not is_home:
                 _release_workspace_claim(project_file, timestamp)
             _remove_agent_state_markers(

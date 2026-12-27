@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from sase.agent.cut_off import stop_was_requested
 from sase.agent.names._common import NamedAgent
 from sase.agent.running import kill_named_agent
 from tests._agent_names_fixtures import make_agent
@@ -263,6 +264,8 @@ def test_kill_named_agent_dead_meta_pid_cleans_up_stale_waiting_agent(
     assert result.status == "not_running"
     assert result.changed is True
     request_kill.assert_not_called()
+    # Without a word about the kill, a restart could bring the agent back.
+    assert stop_was_requested(artifacts_dir)
     assert not (artifacts_dir / "waiting.json").exists()
     update_index.assert_called_once_with(artifacts_dir)
 

@@ -140,6 +140,13 @@ dash means the schema has no finite allowed-value list.
 | <a id="procs-log_lock_orphan_horizon_seconds"></a>`procs.log_lock_orphan_horizon_seconds` | integer | `86400`                    | —              | Age horizon before the hourly proc log-lock owner may remove orphaned .log.lock files. Lock files with a live log sibling, a referencing proc row, or a fresh mtime are always kept.    |
 | <a id="procs-log_lock_orphan_max_removals"></a>`procs.log_lock_orphan_max_removals`       | integer | `2000`                     | —              | Maximum orphaned proc log lock files removed in one owner pass.                                                                                                                         |
 
+## `reboot`
+
+| Config key                                                | Type    | Default                           | Allowed values | Description                                                                                                                                             |
+| --------------------------------------------------------- | ------- | --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="reboot"></a>`reboot`                               | object  | {`recover_agents`} (values below) | —              | What becomes of agents that a restart of this machine cut off.                                                                                          |
+| <a id="reboot-recover_agents"></a>`reboot.recover_agents` | boolean | `true`                            | —              | Bring waiting and queued agents back by themselves after a restart. When this is false, SASE starts none of them, not even by relaunching a whole epic. |
+
 ## `service`
 
 | Config key                                                                                       | Type            | Default                                 | Allowed values                        | Description                                                                                                                                                                                                    |
