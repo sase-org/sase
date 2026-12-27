@@ -27,11 +27,11 @@ file_hooks:
       sidecars: [research]
       path_globs: ["20*/**/*.md", "!20*/*__*.md", "!20*/*/*__*.md"]
       agent_name_globs:
-        - "!research.*.cdx"
-        - "!research.*.cld"
-        - "!research.*.grk"
-        - "!research.*.mus"
-        - "!research.*.gem"
+        - "!*.cdx"
+        - "!*.cld"
+        - "!*.grk"
+        - "!*.mus"
+        - "!*.gem"
       ops: [ADD]
       producers: [commit, sdd, finalizer]
     timeout: 120s
@@ -71,9 +71,9 @@ Matching semantics:
   except.” Dotfiles are eligible.
 - **Agent-name matching.** `filters.agent_name_globs` match the resolved SASE agent
   name. Positives are OR-ed and `!` vetoes, exactly as for paths. Agent names contain no
-  `/`, so `*` spans the whole name (`research.*.cld` matches `research.7.cld`). An event
-  with no resolvable agent name matches a negative-only list, but never a list
-  containing any positive pattern.
+  `/`, so `*` spans the whole name, dots included (`*.cld` matches `sase-25a.cld`,
+  `dev-7.2.cld`, and `research.7.cld`). An event with no resolvable agent name matches a
+  negative-only list, but never a list containing any positive pattern.
 - **Attribution.** The agent name is resolved in the producing process from
   `$SASE_ARTIFACTS_DIR/agent_meta.json`'s `name`, falling back to `$SASE_AGENT_NAME`, so
   a commit made outside a SASE agent has no agent name.

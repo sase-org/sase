@@ -24,6 +24,8 @@ from tests.test_bead.cli_work_helpers import FakeLaunchResult
 
 #: The input description of the first plugin whose planner owns the bead.
 _PLANNER_OWNED = "it is the planner"
+#: The input description of the first plugin that names a swarm after its bead.
+_NAMED_AFTER_BEAD = "named under the bead's own ID"
 
 
 def _real_swarm() -> Any:
@@ -86,16 +88,27 @@ class _Named(FakeLaunchResult):
         self.agent_name = agent_name
 
 
-def _require_planner_owned_bead() -> None:
-    """Skip only for a plugin that documents the older lead-owned contract.
+def _bead_id_description() -> str:
+    """What the installed macro says about ``bead_id``.
 
-    The check reads the installed macro's own ``bead_id`` description, never
-    the launch under test: a wrong owner there must fail, not skip.
+    Checks for an older plugin read this, never the launch under test: a wrong
+    owner or clan name there must fail, not skip or pass as the older contract.
     """
     bead_input = next(arg for arg in _real_swarm().inputs if arg.name == "bead_id")
-    described = " ".join((bead_input.description or "").split())
-    if _PLANNER_OWNED not in described:
+    return " ".join((bead_input.description or "").split())
+
+
+def _require_planner_owned_bead() -> None:
+    """Skip only for a plugin that documents the older lead-owned contract."""
+    if _PLANNER_OWNED not in _bead_id_description():
         pytest.skip("installed research_swarm predates planner-owned beads")
+
+
+def _expected_clan(task_id: str) -> str:
+    """The bead ID, or the prefixed name that an older plugin documents."""
+    if _NAMED_AFTER_BEAD in _bead_id_description():
+        return task_id
+    return f"research.{task_id.replace('.', '_')}"
 
 
 def _without_force_reuse(text: str) -> str:
@@ -121,7 +134,7 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         )
         proj.update(task.id, status=Status.READY.value)
         task_id = task.id
-    clan = f"research.{task_id.replace('.', '_')}"
+    clan = _expected_clan(task_id)
     owner = f"{clan}.plan"
 
     with BeadProject(project_dir) as proj:

@@ -104,13 +104,14 @@ The clan's [launch-time summary](../agents/agent-clans.md#launch-time-clan-summa
 a card of the task: its title, request, notes, attachments, and page link.
 
 **Swarm owner.** One member owns the task: its assignee, and the only one with
-`SASE_BEAD_ID`. The macro chooses it by binding the bead in that member's `%id`. For
-`#research_swarm` on task `<slug>` (the ID with dots replaced by underscores), the owner
-is the lead, `research.<slug>.final`, or the planner, `research.<slug>.plan`, when
-`plan=true`. An epic the planner proposes then nests under the task, and an approved
-tale's coder inherits it. When a retry finds the task still assigned to the lead of an
-earlier planning swarm, it moves the task to the planner. If that lead, its linker, or
-its planner is still running, the retry launches nothing and keeps the assignment.
+`SASE_BEAD_ID`. The macro chooses it by binding the bead in that member's `%id`.
+`#research_swarm` names its clan after the task, dots included, so the owner is the
+lead, `<task-id>.final`, or the planner, `<task-id>.plan`, when `plan=true`. An epic the
+planner proposes then nests under the task as `<task-id>.1`, which makes its agents
+[neighbors](../agents/agent-sessions.md) of the swarm, and an approved tale's coder
+inherits it. When a retry finds the task still assigned to the lead of an earlier
+planning swarm, it moves the task to the planner. If that lead, its linker, or its
+planner is still running, the retry launches nothing and keeps the assignment.
 
 **One ID, two shapes.** A task can run as a single worker named `<task-id>` and later as
 a swarm, or the reverse, and the swarm's clan may also be named `<task-id>`. A launch

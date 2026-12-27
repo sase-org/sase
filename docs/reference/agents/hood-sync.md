@@ -15,10 +15,12 @@ launched agents or copied into numbered workspaces.
 ## Privacy and configuration
 
 One publication includes every locally owned active, waiting, terminal, failed, and
-dismissed run in the committing agent's publication hood. Research names publish by
-swarm (for example, `research.9o`); other names use their top-level hood. Active prompts
-can therefore appear before a transcript exists; later syncs can refresh the stable run
-with terminal state, commits, or a readable chat. Portable metadata and session/clan
+dismissed run in the committing agent's publication hood, which is its top-level hood. A
+research swarm named after its bead, such as `sase-25a`, therefore publishes together
+with the epic below that bead. Older swarms named `research.<swarm>` are the exception:
+each publishes as its own shard (for example, `research.9o`). Active prompts can
+therefore appear before a transcript exists; later syncs can refresh the stable run with
+terminal state, commits, or a readable chat. Portable metadata and session/clan
 relationships are included as well. Creating or pushing the sidecar publishes that data
 to everyone who can read the configured remote.
 
