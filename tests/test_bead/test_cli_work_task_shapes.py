@@ -13,7 +13,9 @@ from sase.agent.multi_prompt import split_segments_protecting_fences
 from sase.bead.cli_work_task import TaskBeadWorkError
 from sase.bead.model import Status
 from sase.macro.directives import extract_prompt_directives
+from tests.test_bead._epic_rearm_helpers import BOOT_OLD, pin_boot
 from tests.test_bead._hijack_hold_helpers import hold_agent
+from tests.test_bead._restart_helpers import Restart
 from tests.test_bead._task_shape_helpers import (
     ROLES,
     SWARM_BLOCK,
@@ -181,6 +183,42 @@ def test_replacing_a_swarm_still_needs_confirmation(
     with pytest.raises(TaskBeadWorkError, match="--yes-to-all"):
         cli.launch(yes_to_all=False)
     _assert_untouched(cli, kept, "")
+
+
+# --- A restart brings its agents back ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("block", "clan"),
+    [(SWARM_BLOCK, None), (WORKER_BLOCK, ""), (WORKER_BLOCK, "research.")],
+    ids=["worker", "swarm", "older swarm"],
+)
+def test_no_other_shape_starts_beside_an_agent_that_comes_back(
+    shape_cli: _Factory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+    clan: str | None,
+) -> None:
+    cli = shape_cli(block)
+    task = cli.task_id
+    if clan is None:
+        kept = [cli.agent(task, state="waiting", bead_id=task)]
+        owner = task
+    else:
+        kept = cli.swarm(f"{clan}{task}", live={"final": "waiting"})
+        owner = f"{clan}{task}.final"
+    returning = kept[ROLES.index("final") if clan is not None else 0]
+    cli.assign(owner)
+    # Its process went down with the machine, so it looks dead until it is back.
+    cli.amend(returning, process_identity=f"{BOOT_OLD}:1")
+    pin_boot(monkeypatch)
+    Restart(monkeypatch)
+
+    result = cli.launch()
+    assert (result.launch_state, result.agent_name) == ("already_running", owner)
+    assert owner in capsys.readouterr().out
+    _assert_untouched(cli, kept, owner)
 
 
 # --- The swarm runs again ---------------------------------------------------
