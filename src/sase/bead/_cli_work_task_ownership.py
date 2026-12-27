@@ -33,7 +33,7 @@ class ClanGeneration:
     generation: str
     records: tuple[AgentArtifactRecordWire, ...]
     #: Sessions and one-turn members, as other agents and beads name them.
-    member_names: frozenset[str]
+    member_names: frozenset[str] = frozenset()
 
 
 def record_task_ownership(
@@ -42,31 +42,124 @@ def record_task_ownership(
     """Return whether *record* was launched for exactly *task_id*.
 
     Every swarm member records its launch bead. Older records have only the
-    bead they were assigned to, which one member of a swarm has.
+    bead they were assigned to, which one member of a swarm has. When a record
+    has both, they must agree: one that was launched for the task but works on a
+    bead below it is not the task's to replace.
     """
     meta = record.agent_meta
     if meta is None:
         return "unknown"
-    if meta.launch_bead_id:
-        return "owned" if meta.launch_bead_id == task_id else "foreign"
     assigned = meta.bead_id or meta.phase_bead_id or meta.epic_bead_id
-    if not assigned:
+    named = {bead for bead in (meta.launch_bead_id, assigned) if bead}
+    if not named:
         return "unknown"
-    return "owned" if assigned == task_id else "foreign"
+    return "owned" if named == {task_id} else "foreign"
 
 
 def group_task_ownership(
     records: Iterable[AgentArtifactRecordWire], task_id: str
 ) -> TaskOwnership:
-    """Return the ownership of one session or clan generation as a whole.
+    """Return the ownership of a group that is known to have run together.
 
-    A member without evidence belongs with the others. One that was launched
-    for another bead makes the group someone else's.
+    That is one session, or one recorded clan generation. A member without
+    evidence belongs with the others. One that was launched for another bead
+    makes the group someone else's.
     """
     seen = {record_task_ownership(record, task_id) for record in records}
     if "foreign" in seen:
         return "foreign"
     return "owned" if "owned" in seen else "unknown"
+
+
+def generation_ownership(group: ClanGeneration, task_id: str) -> TaskOwnership:
+    """Return the ownership of one clan generation as a whole.
+
+    Without a recorded generation nothing says that its members ran together, so
+    no member can vouch for another: each has to prove its own ownership.
+    """
+    if group.generation:
+        return group_task_ownership(group.records, task_id)
+    by_member: dict[str, list[AgentArtifactRecordWire]] = {}
+    for record in group.records:
+        by_member.setdefault(member_name(record) or record.artifact_dir, []).append(
+            record
+        )
+    seen = {group_task_ownership(turns, task_id) for turns in by_member.values()}
+    if "foreign" in seen:
+        return "foreign"
+    return "unknown" if "unknown" in seen or not seen else "owned"
+
+
+def agent_task_ownership(
+    view: AgentOwnerView, records: Iterable[AgentArtifactRecordWire], task_id: str
+) -> TaskOwnership:
+    """Return the ownership of one agent, judged by all of its turns.
+
+    An agent that names no bead itself is the task's when its recorded clan
+    generation is.
+    """
+    turns = tuple(records)
+    own = group_task_ownership(turns, task_id)
+    if own != "unknown":
+        return own
+    seen = {
+        generation_ownership(group, task_id)
+        for group in _generations_of(view, turns)
+        if group.generation
+    }
+    if "foreign" in seen:
+        return "foreign"
+    return "owned" if seen == {"owned"} else "unknown"
+
+
+def _generations_of(
+    view: AgentOwnerView, records: Iterable[AgentArtifactRecordWire]
+) -> tuple[ClanGeneration, ...]:
+    """Return every clan generation that has one of *records* in it."""
+    turns = tuple(records)
+    dirs = {normalized_path_key(record.artifact_dir) for record in turns}
+    clans = {
+        _name_key(view, record.agent_meta.agent_clan): record.agent_meta.agent_clan
+        for record in turns
+        if record.agent_meta is not None and record.agent_meta.agent_clan
+    }
+    return tuple(
+        group
+        for clan in clans.values()
+        for group in clan_generations(view, clan)
+        if not dirs.isdisjoint(
+            normalized_path_key(record.artifact_dir) for record in group.records
+        )
+    )
+
+
+def agent_records(
+    view: AgentOwnerView, record: AgentArtifactRecordWire
+) -> tuple[AgentArtifactRecordWire, ...]:
+    """Return *record* with the other turns of its session."""
+    session = None if record.agent_meta is None else record.agent_meta.agent_session
+    if not session:
+        return (record,)
+    return _distinct((record, *worker_records(view, session)))
+
+
+def vouching_records(
+    view: AgentOwnerView, record: AgentArtifactRecordWire, task_id: str
+) -> tuple[AgentArtifactRecordWire, ...]:
+    """Return the records that the ownership of *record* rests on.
+
+    That is the record itself when it names the task, and otherwise also what
+    its session and its clan generation say.
+    """
+    if record_task_ownership(record, task_id) == "owned":
+        return (record,)
+    turns = agent_records(view, record)
+    return _distinct(
+        (
+            *turns,
+            *(mate for group in _generations_of(view, turns) for mate in group.records),
+        )
+    )
 
 
 def worker_records(
@@ -106,9 +199,8 @@ def _clan_generation_group(
     names: set[str] = set()
     turns = list(records)
     for record in records:
-        meta = record.agent_meta
-        session = None if meta is None else meta.agent_session
-        name = session or record_agent_name(record)
+        session = None if record.agent_meta is None else record.agent_meta.agent_session
+        name = member_name(record)
         if name:
             names.add(name)
         if not session:
@@ -128,7 +220,10 @@ def is_task_clan_generation(
 ) -> bool:
     """Whether *records* are all members of the task's own clan *generation*."""
     members = tuple(records)
-    return group_task_ownership(members, task.task_id) == "owned" and all(
+    group = ClanGeneration(
+        task.clan, generation if isinstance(generation, str) else "", members
+    )
+    return generation_ownership(group, task.task_id) == "owned" and all(
         record.agent_meta is not None
         and record.agent_meta.agent_clan == task.clan
         and record.agent_meta.agent_clan_generation == generation
@@ -136,16 +231,49 @@ def is_task_clan_generation(
     )
 
 
+def targeted_task_ownership(
+    record: AgentArtifactRecordWire,
+    scanned: Iterable[AgentArtifactRecordWire],
+    task_id: str,
+) -> TaskOwnership:
+    """Return the ownership of *record* when only *scanned* was read.
+
+    A mate from the same recorded clan generation can vouch for it, as in
+    :func:`agent_task_ownership`.
+    """
+    own = record_task_ownership(record, task_id)
+    meta = record.agent_meta
+    if own != "unknown" or meta is None or not _clan_generation(record):
+        return own
+    return group_task_ownership(
+        (
+            mate
+            for mate in scanned
+            if mate.agent_meta is not None
+            and mate.agent_meta.agent_clan == meta.agent_clan
+            and _clan_generation(mate) == _clan_generation(record)
+        ),
+        task_id,
+    )
+
+
+def task_records(
+    view: AgentOwnerView, task_id: str
+) -> tuple[AgentArtifactRecordWire, ...]:
+    """Return every turn that says itself that it was launched for *task_id*."""
+    return _distinct(
+        record
+        for record in view.records_by_artifact_dir.values()
+        if record_task_ownership(record, task_id) == "owned"
+    )
+
+
 def task_clan_names(view: AgentOwnerView, task_id: str) -> tuple[str, ...]:
     """Return the clans that have a member launched for exactly *task_id*."""
     names: dict[str, str] = {}
-    for record in view.records_by_artifact_dir.values():
+    for record in task_records(view, task_id):
         meta = record.agent_meta
-        if (
-            meta is not None
-            and meta.agent_clan
-            and record_task_ownership(record, task_id) == "owned"
-        ):
+        if meta is not None and meta.agent_clan:
             names.setdefault(_name_key(view, meta.agent_clan), meta.agent_clan)
     return tuple(names[key] for key in sorted(names))
 
@@ -165,12 +293,36 @@ def ownership_evidence(record: AgentArtifactRecordWire) -> str:
         meta.agent_clan_generation,
         meta.launch_bead_id,
         meta.bead_id,
+        meta.phase_bead_id,
+        meta.epic_bead_id,
     )
     return "\x1f".join(fact or "" for fact in facts)
 
 
 def same_agent_name(view: AgentOwnerView, left: str, right: str) -> bool:
     return _name_key(view, left) == _name_key(view, right)
+
+
+def retries_agent(view: AgentOwnerView, name: str, source: str) -> bool:
+    """Whether *name* was made for a retry of *source*, or for a retry of one.
+
+    Only the retry suffix counts. ``<task>.1.2`` lies under the task's name too,
+    but it is an agent of the epic below the task.
+    """
+    from sase.agent.names import retry_source_name
+
+    previous = retry_source_name(name)
+    while previous is not None:
+        if same_agent_name(view, previous, source):
+            return True
+        previous = retry_source_name(previous)
+    return False
+
+
+def member_name(record: AgentArtifactRecordWire) -> str | None:
+    """Return the session of a turn, and otherwise the agent's own name."""
+    meta = record.agent_meta
+    return (None if meta is None else meta.agent_session) or record_agent_name(record)
 
 
 def _clan_generation(record: AgentArtifactRecordWire) -> str:
@@ -194,12 +346,20 @@ def _distinct(
 __all__ = [
     "ClanGeneration",
     "TaskOwnership",
+    "agent_records",
+    "agent_task_ownership",
     "clan_generations",
+    "generation_ownership",
     "group_task_ownership",
     "is_task_clan_generation",
+    "member_name",
     "ownership_evidence",
     "record_task_ownership",
+    "retries_agent",
     "same_agent_name",
+    "targeted_task_ownership",
     "task_clan_names",
+    "task_records",
+    "vouching_records",
     "worker_records",
 ]

@@ -6,21 +6,26 @@ alone, so without this the others would lose the bead, and canceling it would
 leave them running. The tribe that the swarm was launched in goes along for the
 same reason: a relaunched member only joins its clan, so no prompt names it.
 
-Only ``sase run`` asks here, for launches that the TUI submits. ``sase agent
-restart``, automatic retries, the hijack start-over and ``sase bead work`` pass
+``sase run`` asks here for launches that the TUI submits, and a phone retry asks
+for the agent it names. ``sase agent restart``, automatic retries, the hijack start-over and ``sase bead work`` pass
 both on themselves.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sase.agent.launch_guard import LaunchUnitInput
 
 _logger = logging.getLogger(__name__)
+
+_LOOKUP_FAILED = (
+    "Could not find the launch bead of a relaunched agent, or the tribe of its "
+    "clan; starting it without them"
+)
 
 _SegmentEnvs = list[dict[str, str] | None]
 
@@ -56,6 +61,29 @@ def with_relaunched_launch_beads(
     ]
 
 
+def retried_agent_segment_envs(
+    prompt: str, index: int, *, meta: Mapping[str, Any], project: str | None
+) -> _SegmentEnvs | None:
+    """Return the environments for *prompt*, whose segment *index* retries *meta*'s agent.
+
+    Like :func:`with_relaunched_launch_beads` for a caller that already knows the
+    agent: *meta* is its metadata and *project* owns it. The other segments get
+    nothing. ``None`` means that there is nothing to hand on.
+    """
+    segments = _launched_segments(prompt, None)
+    if index >= len(segments):
+        return None
+    try:
+        directive = _named_agent(segments[index])
+        env = {} if directive is None else _handed_on_env(directive, meta, project)
+    except Exception:  # noqa: BLE001 - a launch must not depend on this read.
+        _logger.warning(_LOOKUP_FAILED, exc_info=True)
+        return None
+    if not env:
+        return None
+    return [env if position == index else None for position in range(len(segments))]
+
+
 def _launched_segments(
     prompt: str, launch_units: Sequence[LaunchUnitInput] | None
 ) -> list[str]:
@@ -75,30 +103,18 @@ def _replaced_agent_env(segment: str) -> dict[str, str]:
     try:
         return _find_replaced_agent_env(segment)
     except Exception:  # noqa: BLE001 - a launch must not depend on this read.
-        _logger.warning(
-            "Could not find the launch bead of a relaunched agent, or the tribe "
-            "of its clan; starting it without them",
-            exc_info=True,
-        )
+        _logger.warning(_LOOKUP_FAILED, exc_info=True)
         return {}
 
 
 def _find_replaced_agent_env(segment: str) -> dict[str, str]:
-    from sase.agent.launch_validation import iter_explicit_launch_name_directives
-
-    directive = next(iter(iter_explicit_launch_name_directives(segment)), None)
-    if directive is None or directive.name_template:
-        return {}
-    # The runner records a bead that the prompt names.
-    names_bead = bool(directive.bead_id)
-    if names_bead and directive.clan is None:
+    directive = _named_agent(segment)
+    if directive is None or (directive.bead_id and directive.clan is None):
         return {}
     replaced = _replaced_agent_name(directive)
     if replaced is None:
         return {}
 
-    from sase.agent.clan_membership import continued_clan_tribe_env
-    from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.agent.names import find_named_agent
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.finalizers.commit_expectation_facts import project_name_for_artifacts_dir
@@ -106,12 +122,33 @@ def _find_replaced_agent_env(segment: str) -> dict[str, str]:
     agent = find_named_agent(replaced, include_dead=True)
     if agent is None:
         return {}
-    meta = read_live_agent_meta(agent.artifacts_dir)
-    project = project_name_for_artifacts_dir(agent.artifacts_dir)
+    return _handed_on_env(
+        directive,
+        read_live_agent_meta(agent.artifacts_dir),
+        project_name_for_artifacts_dir(agent.artifacts_dir),
+    )
+
+
+def _named_agent(segment: str) -> Any | None:
+    """Return the ``%id`` of *segment* when it names one concrete agent."""
+    from sase.agent.launch_validation import iter_explicit_launch_name_directives
+
+    directive = next(iter(iter_explicit_launch_name_directives(segment)), None)
+    return None if directive is None or directive.name_template else directive
+
+
+def _handed_on_env(
+    directive: Any, meta: Mapping[str, Any], project: str | None
+) -> dict[str, str]:
+    """Return what *meta*'s agent hands on to the launch that *directive* names."""
+    from sase.agent.clan_membership import continued_clan_tribe_env
+    from sase.agent.launch_bead import relaunched_launch_bead_env
+
     if project is None or not _stays_in_clan(directive, meta.get("agent_clan")):
         return {}
     return {
-        **({} if names_bead else relaunched_launch_bead_env(meta, project)),
+        # The runner records a bead that the prompt names.
+        **({} if directive.bead_id else relaunched_launch_bead_env(meta, project)),
         **continued_clan_tribe_env(meta),
     }
 
@@ -148,4 +185,4 @@ def _stays_in_clan(directive: Any, clan: object) -> bool:
     )
 
 
-__all__ = ["with_relaunched_launch_beads"]
+__all__ = ["retried_agent_segment_envs", "with_relaunched_launch_beads"]

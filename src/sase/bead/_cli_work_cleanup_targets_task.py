@@ -28,12 +28,18 @@ from sase.bead._cli_work_cleanup_targets_views import (
 )
 from sase.bead._cli_work_task_ownership import (
     ClanGeneration,
+    agent_records,
+    agent_task_ownership,
     clan_generations,
+    generation_ownership,
     group_task_ownership,
+    member_name,
     ownership_evidence,
     record_task_ownership,
+    retries_agent,
     same_agent_name,
     task_clan_names,
+    task_records,
     worker_records,
 )
 from sase.bead.cli_work_cleanup_types import (
@@ -87,6 +93,8 @@ def _replaced_swarm_targets(
     if foreign is not None:
         return (foreign,)
     members_by_name = {name for item in generations for name in item.member_names}
+    # A swarm's owner that is gone still leaves its name on the bead.
+    members_by_name |= _owner_names(slot.owner_name)
     if not _assignee_is_known(assignee, members_by_name, task, view):
         return (_foreign_assignee(slot, assignee, task),)
     members = _owned_targets(
@@ -127,7 +135,7 @@ def _replaced_worker_targets(
     if not records:
         if owner.get("bundle_path") and not owner.get("container_kind"):
             return (
-                _blocked(
+                blocked_target(
                     slot,
                     f"agent '{slot.owner_name}' is only stored as a dismissed "
                     "agent, so nothing proves that it was launched for bead "
@@ -137,7 +145,7 @@ def _replaced_worker_targets(
         return None
     if group_task_ownership(records, task.task_id) != "owned":
         return (
-            _blocked(
+            blocked_target(
                 slot,
                 f"agent '{slot.owner_name}' does not say that it was launched for "
                 f"bead {task.task_id}, so a swarm cannot take its name",
@@ -172,25 +180,21 @@ def classify_former_assignee(
     question. ``None`` means that the ordinary rules apply to the assignee.
     """
     assignee = slot.owner_name
+    leads_swarm = assignee.endswith(_SWARM_OWNER_SUFFIXES)
     records = worker_records(view, assignee)
+    if not records:
+        return () if leads_swarm else None
+    # An agent of the epic below this task has a related bead. That says nothing
+    # about this one, whether or not its clan is recorded.
+    if agent_task_ownership(view, records, task.task_id) != "owned":
+        return (_unproven_assignee(slot, task),)
     clans = {
         record.agent_meta.agent_clan
         for record in records
         if record.agent_meta is not None and record.agent_meta.agent_clan
     }
-    if not assignee.endswith(_SWARM_OWNER_SUFFIXES):
-        # A member of the epic below this task has a related bead, which is
-        # enough for the ordinary rules but not to replace it.
-        if clans and group_task_ownership(records, task.task_id) == "foreign":
-            return (_unproven_assignee(slot, task),)
+    if not leads_swarm or not clans:
         return None
-    if not records:
-        return ()
-    if not clans:
-        in_new_clan = bool(task.clan) and assignee.startswith(f"{task.clan}.")
-        if in_new_clan or group_task_ownership(records, task.task_id) != "unknown":
-            return None
-        return (_unproven_assignee(slot, task),)
     if task.clan and any(same_agent_name(view, clan, task.clan) for clan in clans):
         return None
     dirs = {str(record.artifact_dir) for record in records}
@@ -198,36 +202,132 @@ def classify_former_assignee(
         for generation in clan_generations(view, clan):
             if dirs.isdisjoint(str(item.artifact_dir) for item in generation.records):
                 continue
-            if group_task_ownership(generation.records, task.task_id) != "owned":
+            ownership = generation_ownership(generation, task.task_id)
+            if ownership == "owned":
+                continue
+            # Members of an older swarm that nothing ties together stay as they
+            # are, unless one still runs and might be this task's.
+            if ownership == "foreign" or running_only(
+                clan, generation.records, "clan", task, view
+            ):
                 return (_unproven_assignee(slot, task),)
     return ()
 
 
+def former_assignee_is_proven(
+    slot: BeadWorkSlot, *, task: TaskLaunch, view: AgentOwnerView
+) -> bool:
+    """Whether a settled former assignee may stay on the bead during the cleanup.
+
+    :func:`classify_former_assignee` has checked one that still has records. One
+    without any is this task's only when its name is that of the owner in a swarm
+    that is.
+    """
+    if worker_records(view, slot.owner_name):
+        return True
+    return any(
+        slot.owner_name in _owner_names(clan)
+        and bool(generations := clan_generations(view, clan))
+        and all(
+            generation_ownership(group, task.task_id) == "owned"
+            for group in generations
+        )
+        for clan in {task.clan, task.task_id} - {""}
+    )
+
+
+def _owner_names(clan: str) -> set[str]:
+    return {f"{clan}{suffix}" for suffix in _SWARM_OWNER_SUFFIXES}
+
+
 def other_running_targets(
-    *, task: TaskLaunch, handled_clan: str | None, view: AgentOwnerView
+    *,
+    task: TaskLaunch,
+    slots: Iterable[BeadWorkSlot],
+    handled_clan: str | None,
+    view: AgentOwnerView,
 ) -> tuple[CleanupTarget, ...]:
-    """Return the running agents of this task that the new launch does not cover.
+    """Return the running agents of this task that no slot covers.
 
     Finds them by the bead they were launched for, so it works without an
     assignee. *handled_clan* is the clan whose members have slots already.
     """
+    slot_names = tuple(slot.owner_name for slot in slots)
     targets: list[CleanupTarget] = []
     for clan in task_clan_names(view, task.task_id):
-        if any(
-            known and same_agent_name(view, clan, known)
-            for known in (task.clan, handled_clan)
-        ):
+        if handled_clan and same_agent_name(view, clan, handled_clan):
+            continue
+        if task.clan and same_agent_name(view, clan, task.clan):
+            targets.extend(_unslotted_owners(clan, slot_names, task, view))
             continue
         for generation in clan_generations(view, clan):
-            if group_task_ownership(generation.records, task.task_id) == "owned":
-                targets.extend(
-                    _running_only(clan, generation.records, "clan", task, view)
-                )
-    if task.clan and not same_agent_name(view, task.clan, task.task_id):
-        worker = worker_records(view, task.task_id)
-        if group_task_ownership(worker, task.task_id) == "owned":
-            targets.extend(_running_only(task.task_id, worker, "session", task, view))
+            targets.extend(_running_elsewhere(generation, task, view))
+    for record in task_records(view, task.task_id):
+        name = member_name(record)
+        if (
+            name is None
+            or any(_has_clan(turn) for turn in agent_records(view, record))
+            or any(same_agent_name(view, name, known) for known in slot_names)
+        ):
+            continue
+        targets.extend(running_only(name, (record,), "session", task, view))
     return tuple(targets)
+
+
+def _running_elsewhere(
+    generation: ClanGeneration, task: TaskLaunch, view: AgentOwnerView
+) -> tuple[CleanupTarget, ...]:
+    """Return what still runs for *task* in a swarm under another name."""
+    if generation_ownership(generation, task.task_id) == "owned":
+        return running_only(generation.clan, generation.records, "clan", task, view)
+    running = running_only(
+        generation.clan,
+        (
+            record
+            for record in generation.records
+            if record_task_ownership(record, task.task_id) == "owned"
+        ),
+        "clan",
+        task,
+        view,
+    )
+    if not running or generation_ownership(generation, task.task_id) == "unknown":
+        return running
+    slot = _own_slot(generation.clan, task)
+    names = ", ".join(sorted({target.name for target in running}))
+    return (
+        blocked_target(
+            slot,
+            f"{names} is running for bead {task.task_id}, but clan "
+            f"'{generation.clan}' (generation {generation.generation or 'unknown'}) "
+            "also has agents of other beads",
+        ),
+    )
+
+
+def _unslotted_owners(
+    clan: str, slot_names: tuple[str, ...], task: TaskLaunch, view: AgentOwnerView
+) -> tuple[CleanupTarget, ...]:
+    """Return a running lead or planner that this swarm's recipe leaves out.
+
+    It still delivers the bead. A researcher that is left out does not, and the
+    new members simply join it.
+    """
+    return tuple(
+        target
+        for record in task_records(view, task.task_id)
+        if (name := member_name(record)) is not None
+        and leads_clan(name, clan)
+        and not any(
+            same_agent_name(view, name, known) or retries_agent(view, name, known)
+            for known in slot_names
+        )
+        for target in running_only(name, (record,), "clan", task, view)
+    )
+
+
+def _has_clan(record: AgentArtifactRecordWire) -> bool:
+    return record.agent_meta is not None and bool(record.agent_meta.agent_clan)
 
 
 def clan_stays_populated(
@@ -259,12 +359,12 @@ def mark_other_form(
     """
     if task is None or not task.clan or slot.task_role not in ("former", "swarm"):
         return target
-    if target.action == "KILL" and not _leads_clan(target.name, task.clan):
+    if target.action == "KILL" and not leads_clan(target.name, task.clan):
         target = replace(target, action="PRESERVE")
     return replace(target, other_form=True) if target.preserved else target
 
 
-def _leads_clan(name: str, clan: str) -> bool:
+def leads_clan(name: str, clan: str) -> bool:
     """Whether *name* is the lead or planner of *clan*, or one of its turns.
 
     ``<clan>.r0`` is not: when the clan is named after the task, that is a retry
@@ -275,7 +375,7 @@ def _leads_clan(name: str, clan: str) -> bool:
     return name.startswith(prefix) and role in {"final", "plan"}
 
 
-def _classify_owned_record(
+def classify_owned_record(
     slot: BeadWorkSlot,
     record: AgentArtifactRecordWire,
     *,
@@ -301,6 +401,7 @@ def _classify_owned_record(
     return replace(
         target,
         evidence=ownership_evidence(record),
+        whole_group=True,
         other_form=target.preserved,
     )
 
@@ -311,12 +412,10 @@ def fresh_owned_target(
     *,
     slot: BeadWorkSlot,
     view: OwnerRecordLookup,
-) -> CleanupTarget | None:
-    """Reclassify an approved target, or ``None`` when its ownership changed."""
-    if ownership_evidence(record) != target.evidence:
-        return None
+) -> CleanupTarget:
+    """Reclassify an approved target that goes with the rest of its group."""
     meta = record.agent_meta
-    return _classify_owned_record(
+    return classify_owned_record(
         slot,
         record,
         owner_name=target.name,
@@ -337,32 +436,38 @@ def _owned_targets(
         name = record_agent_name(record) or slot.owner_name
         try:
             targets.append(
-                _classify_owned_record(
+                classify_owned_record(
                     slot, record, owner_name=name, membership=membership, view=view
                 )
             )
         except ForcedReuseCleanupError as exc:
-            targets.append(replace(_blocked(slot, str(exc)), name=name))
+            targets.append(replace(blocked_target(slot, str(exc)), name=name))
     return tuple(targets)
 
 
-def _running_only(
+def running_only(
     owner_name: str,
     records: Iterable[AgentArtifactRecordWire],
     membership: str,
     task: TaskLaunch,
     view: AgentOwnerView,
 ) -> tuple[CleanupTarget, ...]:
-    slot = BeadWorkSlot(
+    return tuple(
+        target
+        for target in _owned_targets(
+            _own_slot(owner_name, task), records, membership=membership, view=view
+        )
+        if not target.destructive
+    )
+
+
+def _own_slot(owner_name: str, task: TaskLaunch) -> BeadWorkSlot:
+    """Return a slot for an agent that no segment of this launch replaces."""
+    return BeadWorkSlot(
         slot_id=f"{task.task_id}:{owner_name}",
         owner_name=owner_name,
         expected_bead_id=task.task_id,
         launch_name=None,
-    )
-    return tuple(
-        target
-        for target in _owned_targets(slot, records, membership=membership, view=view)
-        if not target.destructive
     )
 
 
@@ -380,14 +485,14 @@ def _foreign_clan_target(
     slot: BeadWorkSlot, generations: tuple[ClanGeneration, ...], *, task: TaskLaunch
 ) -> CleanupTarget | None:
     for generation in generations:
-        if group_task_ownership(generation.records, task.task_id) == "owned":
+        if generation_ownership(generation, task.task_id) == "owned":
             continue
         others = sorted(
             record_agent_name(record) or "unnamed"
             for record in generation.records
             if record_task_ownership(record, task.task_id) != "owned"
         )
-        return _blocked(
+        return blocked_target(
             slot,
             f"clan '{slot.owner_name}' (generation {generation.generation or 'unknown'})"
             f" does not belong to bead {task.task_id} alone: {', '.join(others)}",
@@ -403,24 +508,25 @@ def _assignee_is_known(
 ) -> bool:
     """Whether the bead's *assignee* leaves the replaced agents free to go.
 
-    That is nobody, the task's own worker, one of *members*, a retry of either,
-    or the owner of an earlier swarm, which has a slot of its own.
+    That is nobody, the task's own worker, or one of *members*. Any other agent
+    must have been launched for the task, and one that left no records must at
+    least be named as a retry of one of these.
     """
     if not assignee:
         return True
-    from sase.core.agent_identity_facade import agent_name_ancestors
-
-    lineage = (assignee, *agent_name_ancestors(assignee, view.identity))
     known = (task.task_id, *members)
-    return assignee.endswith(_SWARM_OWNER_SUFFIXES) or any(
-        same_agent_name(view, name, item) for name in lineage for item in known
-    )
+    if any(same_agent_name(view, assignee, name) for name in known):
+        return True
+    records = worker_records(view, assignee)
+    if records:
+        return agent_task_ownership(view, records, task.task_id) == "owned"
+    return any(retries_agent(view, assignee, name) for name in known)
 
 
 def _foreign_assignee(
     slot: BeadWorkSlot, assignee: str, task: TaskLaunch
 ) -> CleanupTarget:
-    return _blocked(
+    return blocked_target(
         slot,
         f"bead {task.task_id} is assigned to {assignee}, which does not match "
         f"the owner '{slot.owner_name}' that this launch would replace",
@@ -428,14 +534,14 @@ def _foreign_assignee(
 
 
 def _unproven_assignee(slot: BeadWorkSlot, task: TaskLaunch) -> CleanupTarget:
-    return _blocked(
+    return blocked_target(
         slot,
         f"bead {task.task_id} is assigned to {slot.owner_name}, but nothing "
         "proves that this agent and its clan were launched for the bead",
     )
 
 
-def _blocked(slot: BeadWorkSlot, detail: str) -> CleanupTarget:
+def blocked_target(slot: BeadWorkSlot, detail: str) -> CleanupTarget:
     return CleanupTarget(
         name=slot.owner_name,
         action="BLOCKED",
@@ -447,10 +553,15 @@ def _blocked(slot: BeadWorkSlot, detail: str) -> CleanupTarget:
 
 
 __all__ = [
+    "blocked_target",
     "clan_stays_populated",
     "classify_former_assignee",
+    "classify_owned_record",
     "classify_task_slot_owner",
+    "former_assignee_is_proven",
     "fresh_owned_target",
+    "leads_clan",
     "mark_other_form",
     "other_running_targets",
+    "running_only",
 ]

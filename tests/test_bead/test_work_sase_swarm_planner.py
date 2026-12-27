@@ -59,10 +59,13 @@ class _PlannerCli:
             )
 
     def member(self, suffix: str, *, bound: bool = False, **fields: Any) -> None:
+        """Write a member that only its clan generation ties to the bound one."""
         write_bead_agent_meta(
             self.home,
             f"{self.clan}.{suffix}",
             bead_id=self.task_id if bound else None,
+            agent_clan=self.clan,
+            agent_clan_generation="g-study",
             **fields,
         )
 
@@ -185,6 +188,22 @@ def test_cli_retry_never_takes_the_bead_from_a_live_former_swarm(
         # The old assignment and every old artifact stay until it is safe.
         assert planner_cli.saved() == (Status.IN_PROGRESS, former)
         assert sorted(planner_cli.home.rglob("agent_meta.json")) == kept
+    assert planner_cli.calls == []
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_cli_retry_refuses_a_member_that_only_has_the_name(
+    planner_cli: _PlannerCli, done: bool
+) -> None:
+    clan = planner_cli.clan
+    planner_cli.assign(f"{clan}.final")
+    planner_cli.member("final", bound=True, done=True)
+    namesake = write_bead_agent_meta(planner_cli.home, f"{clan}.alpha", done=done)
+
+    with pytest.raises(TaskBeadWorkError, match="does not say that it was launched"):
+        planner_cli.launch()
+    assert (namesake / "agent_meta.json").exists()
+    assert planner_cli.saved() == (Status.IN_PROGRESS, f"{clan}.final")
     assert planner_cli.calls == []
 
 

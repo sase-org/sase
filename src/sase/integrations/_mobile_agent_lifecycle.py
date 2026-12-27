@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ._mobile_agent_common import (
     MOBILE_AGENT_SCHEMA_VERSION,
@@ -23,7 +23,6 @@ from ._mobile_agent_deps import (
     KillResult,
     allocate_retry_name,
     kill_named_agent,
-    rewrite_retry_prompt_name,
 )
 from ._mobile_agent_launch import launch_mobile_prompt
 from ._mobile_agent_state import (
@@ -35,6 +34,9 @@ from ._mobile_agent_state import (
     read_prompt_file,
 )
 from ._mobile_agent_summary import find_mobile_agent_summary
+
+if TYPE_CHECKING:
+    from sase.agent.relaunch_source import RetryLaunch
 
 
 def _mobile_source_tab(source: Any) -> str | None:
@@ -88,21 +90,17 @@ def retry_mobile_agent(request: dict[str, Any]) -> dict[str, Any]:
     source_name = required_bridge_str(request.get("name"), "name")
     context = resolve_mobile_retry_context(source_name)
     prompt = retry_prompt_from_context(context, request)
+    # Killing the source can remove what this reads, and a prompt that cannot be
+    # retried must not cost the agent.
+    retry = _prepare_mobile_retry(context, prompt, edited=_has_prompt_override(request))
 
     if request.get("kill_source_first") is True:
         result = kill_named_agent(source_name, exact_name=True)
         if not result.success and result.reason == "permission_denied":
             raise_lifecycle_error(result)
 
-    from sase.plan_chain import agent_session_base
-
-    retry_source_name = (
-        agent_session_base(context["agent_name"]) or context["agent_name"]
-    )
-    retry_name = allocate_retry_name(retry_source_name)
-    retry_prompt = rewrite_retry_prompt_name(prompt, retry_name)
     launch = launch_mobile_prompt(
-        retry_prompt,
+        retry.prompt,
         {
             **request,
             "name": None,
@@ -111,12 +109,36 @@ def retry_mobile_agent(request: dict[str, Any]) -> dict[str, Any]:
         source_agent_name=context["agent_name"],
         retry_of_agent=context["agent_name"],
         project_context=project_context_from_kill_or_launch_context(context),
+        segment_extra_env=retry.segment_envs,
     )
     return {
         "schema_version": MOBILE_AGENT_SCHEMA_VERSION,
         "source_agent": context["agent_name"],
         "launch": launch,
     }
+
+
+def _prepare_mobile_retry(
+    context: dict[str, Any], prompt: str, *, edited: bool
+) -> RetryLaunch:
+    """Name the retry, and read what its source hands on from its recorded facts."""
+    from sase.agent.relaunch_source import (
+        RetryPromptError,
+        prepare_retry_launch,
+        read_relaunch_source,
+    )
+
+    source = read_relaunch_source(
+        context["agent_name"],
+        optional_str(context.get("artifact_dir")),
+        stored_prompt=None if edited else prompt,
+    )
+    try:
+        return prepare_retry_launch(
+            prompt, source, allocate_name=allocate_retry_name, edited=edited
+        )
+    except RetryPromptError as exc:
+        raise MobileAgentBridgeError(str(exc)) from exc
 
 
 def fork_mobile_agent(request: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +200,11 @@ def resolve_mobile_retry_context(name: str) -> dict[str, Any]:
         return killed
 
     raise MobileAgentNotFoundError(f"No retry context found for agent '{name}'")
+
+
+def _has_prompt_override(request: dict[str, Any]) -> bool:
+    override = optional_str(request.get("prompt_override"))
+    return bool(override and override.strip())
 
 
 def retry_prompt_from_context(context: dict[str, Any], request: dict[str, Any]) -> str:

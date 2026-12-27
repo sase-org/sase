@@ -45,7 +45,7 @@ def classify_slot_owner(
             view=view,
         )
 
-    records = _concrete_records_for_owner(slot.owner_name, owner, view)
+    records = slot_owner_records(slot.owner_name, owner, view)
     if not records:
         return (
             classify_stale_registry_owner(
@@ -104,11 +104,12 @@ def classify_slot_owner(
     return tuple(targets)
 
 
-def _concrete_records_for_owner(
+def slot_owner_records(
     owner_name: str,
     owner: dict[str, object],
     view: AgentOwnerView,
 ) -> tuple[AgentArtifactRecordWire, ...]:
+    """Return the artifacts that *owner*'s registry entry and its name lead to."""
     records_by_key: dict[str, AgentArtifactRecordWire] = {}
     owner_record = _record_for_owner(owner, view)
     if owner_record is not None:

@@ -147,6 +147,28 @@ def rewrite_prompt_clan_member_name(
     return set_prompt_directive(rewritten, {"id"}, replacement)
 
 
+def join_prompt_clan(prompt: str, clan: str) -> str:
+    """Return *prompt*, which names a member of *clan*, with that membership.
+
+    For a prompt whose ``%id`` has the member's full dotted name and no clan.
+    Existing ``bead=`` metadata survives; a ``tribe=`` belongs to the clan.
+    """
+    from sase.macro.directives import extract_prompt_directives
+
+    _, directives = extract_prompt_directives(prompt)
+    name = directives.name or ""
+    member_id = name.removeprefix(f"{clan}.")
+    if not member_id or member_id == name:
+        raise ValueError(
+            f"Cannot join agent '{name}' to clan '{clan}': expected the "
+            f"'{clan}.<suffix>' hood."
+        )
+    parts = [format_directive_arg(member_id), f"clan={format_directive_arg(clan)}"]
+    if directives.bead_id:
+        parts.append(f"bead={format_directive_arg(directives.bead_id)}")
+    return set_prompt_directive(prompt, {"id"}, f"%id({', '.join(parts)})")
+
+
 def rewrite_prompt_agent_session_member_name(
     prompt: str,
     agent_session_name: str,

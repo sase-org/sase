@@ -14,9 +14,15 @@ from sase.bead.cli_work_cleanup_targets import (
     classify_former_assignee,
     classify_slot_owner,
     classify_task_slot_owner,
+    former_assignee_is_proven,
     load_agent_owner_view,
     mark_other_form,
     other_running_targets,
+    ownership_facts,
+    running_retry_target,
+    unproven_slot_owner,
+    with_linked_turns,
+    with_ownership_evidence,
 )
 from sase.bead.cli_work_cleanup_types import (
     BeadWorkLaunchSelection,
@@ -123,7 +129,8 @@ def select_bead_work_launch(
     """Classify current owners and compute the relaunch subset.
 
     With *task*, an owner that runs the same bead in another shape stops the
-    whole launch: nothing is launched and nothing is cleaned up.
+    whole launch: nothing is launched and nothing is cleaned up. Whatever such a
+    launch replaces must be proven to be the task's.
     """
     from sase.agent.names import registered_name_reservation_snapshot
 
@@ -180,7 +187,15 @@ def select_bead_work_launch(
             targets.extend(former)
             blocked_slots.update(target.slot_id for target in former)
         if settled_formers and not blocked_slots:
-            slots = _allow_former_assignees(slots, settled_formers)
+            slots = _allow_former_assignees(
+                slots,
+                settled_formers,
+                proven=frozenset(
+                    slot.owner_name
+                    for slot in settled_formers
+                    if former_assignee_is_proven(slot, task=task, view=view)
+                ),
+            )
         handled_clan = next(
             (
                 slot.owner_name
@@ -191,7 +206,9 @@ def select_bead_work_launch(
             None,
         )
         targets.extend(
-            other_running_targets(task=task, handled_clan=handled_clan, view=view)
+            other_running_targets(
+                task=task, slots=slots, handled_clan=handled_clan, view=view
+            )
         )
 
     for slot in slots:
@@ -204,8 +221,25 @@ def select_bead_work_launch(
             owner_present_by_slot[slot.slot_id] = (
                 owner_present_by_slot.get(slot.slot_id, 0) + 1
             )
+            owner = owner_by_name.get(slot.owner_name)
+            refusal = (
+                None
+                if task is None or owner is None or slot.task_role == "swarm"
+                else unproven_slot_owner(slot, owner, task=task, view=view)
+            )
+            if refusal is not None:
+                blocked_slots.add(slot.slot_id)
+                targets.append(refusal)
+                continue
             preserved_slots.add(slot.slot_id)
             targets.append(mark_other_form(slot, held, task))
+            continue
+        retry = (
+            None if task is None else running_retry_target(slot, task=task, view=view)
+        )
+        if retry is not None:
+            preserved_slots.add(slot.slot_id)
+            targets.append(retry)
             continue
         owner = owner_by_name.get(slot.owner_name)
         if owner is None:
@@ -252,6 +286,18 @@ def select_bead_work_launch(
                     bead_assignees=bead_assignees,
                     view=view,
                 )
+                if (
+                    task is not None
+                    and classified is not None
+                    and not any(target.blocked for target in classified)
+                    and (
+                        refusal := unproven_slot_owner(
+                            slot, owner, task=task, view=view
+                        )
+                    )
+                    is not None
+                ):
+                    classified = (refusal,)
         except ForcedReuseCleanupError as exc:
             classified = (
                 CleanupTarget(
@@ -296,6 +342,16 @@ def select_bead_work_launch(
             + ", ".join(collisions)
         )
 
+    ownership: tuple[tuple[str, str], ...] = ()
+    if task is not None:
+        targets = list(
+            with_ownership_evidence(
+                with_linked_turns(targets, task=task, view=view), view
+            )
+        )
+        blocked_slots.update(target.slot_id for target in targets if target.blocked)
+        ownership = ownership_facts(targets, task=task, view=view)
+
     launch_names: set[str] = set()
     seen_slot_ids: set[str] = set()
     for slot in slots:
@@ -317,6 +373,7 @@ def select_bead_work_launch(
             and task.clan
             and clan_stays_populated(task.clan, targets, view)
         ),
+        ownership=ownership,
     )
 
 
@@ -325,10 +382,13 @@ def _is_clan_owner(owner: dict[str, object] | None) -> bool:
 
 
 def _allow_former_assignees(
-    slots: tuple[BeadWorkSlot, ...], formers: set[BeadWorkSlot]
+    slots: tuple[BeadWorkSlot, ...],
+    formers: set[BeadWorkSlot],
+    *,
+    proven: frozenset[str],
 ) -> tuple[BeadWorkSlot, ...]:
     """Let the other slots keep a verified former assignee on the bead."""
-    names = tuple(sorted(slot.owner_name for slot in formers))
+    names = tuple(sorted(proven))
     return tuple(
         slot
         if slot in formers
@@ -345,8 +405,12 @@ def _allow_former_assignees(
 def _distinct_targets(
     targets: Iterable[CleanupTarget],
 ) -> tuple[CleanupTarget, ...]:
-    """Drop a running owner that two slots found."""
-    by_owner = {(target.name, target.artifacts_dir): target for target in targets}
+    """Drop a running owner that two slots found, but not what stops the launch."""
+    by_owner: dict[tuple[str, str], CleanupTarget] = {}
+    for target in targets:
+        key = (target.name, target.artifacts_dir)
+        if key not in by_owner or target.other_form:
+            by_owner[key] = target
     return tuple(by_owner.values())
 
 
@@ -371,6 +435,7 @@ def _select_preserved_slots_from_registry(
         classify_artifact_record,
         is_task_clan_generation,
         lookup_registry_entry_without_rebuild,
+        targeted_task_ownership,
     )
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
     from sase.core.agent_scan_facade import scan_agent_artifact_dirs
@@ -461,6 +526,13 @@ def _select_preserved_slots_from_registry(
         )
         if matched is None:
             return None
+        if task is not None:
+            ownership = targeted_task_ownership(matched, snapshot.records, task.task_id)
+            # A worker may hold the task's own name without naming the bead.
+            if ownership == "foreign" or (
+                ownership == "unknown" and slot.task_role != "worker"
+            ):
+                return None
         try:
             classified = classify_artifact_record(
                 slot,

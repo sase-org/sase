@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from sase.bead._cli_work_cleanup_targets_views import normalized_path_key
 from sase.bead.cli_work_cleanup_holds import held_cleanup_target
 from sase.bead.cli_work_cleanup_selection import select_bead_work_launch
 from sase.bead.cli_work_cleanup_types import (
@@ -53,6 +54,7 @@ def prepare_selected_bead_work_force_reuse(
             format_blocked_cleanup_error(selection.blocked_targets)
         )
 
+    _verify_ownership_facts(selection)
     # Verify every destructive target before wiping any of them: a stale
     # target discovered mid-loop must not leave earlier targets already
     # wiped with nothing relaunched in their place.
@@ -78,9 +80,11 @@ def prepare_selected_bead_work_force_reuse(
                     timer=timer,
                 )
 
+    # A task launch never removes a turn that its preview did not list.
+    listed_only = selection.task is not None
     try:
         if timer is None:
-            _apply_cleanup_targets(destructive_targets)
+            _apply_cleanup_targets(destructive_targets, listed_only=listed_only)
         else:
             with timer.stage(
                 "process_cleanup",
@@ -88,7 +92,9 @@ def prepare_selected_bead_work_force_reuse(
                 total_owners=len(destructive_targets),
                 action="batch",
             ):
-                _apply_cleanup_targets(destructive_targets, timer=timer)
+                _apply_cleanup_targets(
+                    destructive_targets, listed_only=listed_only, timer=timer
+                )
     except ForcedReuseCleanupBatchError as exc:
         if not exc.completed_names:
             raise
@@ -152,6 +158,11 @@ def revalidate_bead_work_launch_selection(
                 "bead-work cleanup action changed after preview; rerun to "
                 f"review {target.name}"
             )
+        if target.destructive and target.evidence != prior.evidence:
+            raise ForcedReuseCleanupError(
+                "bead-work cleanup target changed its owner after preview; rerun "
+                f"to review {target.name}"
+            )
     return current
 
 
@@ -165,6 +176,30 @@ def _target_stability_key(
         target.artifacts_dir,
         target.generation,
     )
+
+
+def _verify_ownership_facts(selection: BeadWorkLaunchSelection) -> None:
+    """Refuse a task's cleanup when anything that proves its ownership changed.
+
+    A member can depend on what another one records, so checking only the targets
+    is not enough.
+    """
+    if not selection.ownership or not selection.destructive_targets:
+        return
+    from sase.bead.cli_work_cleanup_targets import ownership_evidence
+
+    current = {
+        normalized_path_key(record.artifact_dir): ownership_evidence(record)
+        for record in _scan_cleanup_target_artifacts(
+            [artifacts_dir for artifacts_dir, _facts in selection.ownership]
+        )
+    }
+    for artifacts_dir, facts in selection.ownership:
+        if current.get(normalized_path_key(artifacts_dir)) != facts:
+            raise ForcedReuseCleanupError(
+                f"the owner recorded at {artifacts_dir} changed after the cleanup "
+                "was reviewed; rerun to review it again"
+            )
 
 
 def _verify_cleanup_target_still_selected(
@@ -217,6 +252,7 @@ def _fresh_cleanup_target(
         classify_stale_registry_owner,
         fresh_owned_target,
         lookup_registry_entry_without_rebuild,
+        ownership_evidence,
     )
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
 
@@ -228,11 +264,13 @@ def _fresh_cleanup_target(
         record = _scan_cleanup_target_artifact(target.artifacts_dir)
         if record is None:
             return None
+        if target.evidence and ownership_evidence(record) != target.evidence:
+            return None
         membership: Literal["registry", "session"] = (
             "session" if slot.owner_name != target.name else "registry"
         )
         try:
-            if target.evidence:
+            if target.whole_group:
                 return fresh_owned_target(target, record, slot=slot, view=view)
             return classify_artifact_record(
                 slot,
@@ -265,21 +303,29 @@ def _fresh_cleanup_target(
 def _scan_cleanup_target_artifact(
     artifacts_dir: str,
 ) -> AgentArtifactRecordWire | None:
+    records = _scan_cleanup_target_artifacts([artifacts_dir])
+    return records[0] if records else None
+
+
+def _scan_cleanup_target_artifacts(
+    artifacts_dirs: list[str],
+) -> tuple[AgentArtifactRecordWire, ...]:
     from sase.core.agent_scan_facade import scan_agent_artifact_dirs
     from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
     from sase.core.paths import sase_projects_dir
 
     snapshot = scan_agent_artifact_dirs(
         sase_projects_dir(),
-        [artifacts_dir],
+        artifacts_dirs,
         AgentArtifactScanOptionsWire(include_prompt_step_markers=False),
     )
-    return snapshot.records[0] if snapshot.records else None
+    return tuple(snapshot.records)
 
 
 def _apply_cleanup_targets(
     targets: Sequence[CleanupTarget],
     *,
+    listed_only: bool = False,
     timer: LaunchTimingRecorder | None = None,
 ) -> None:
     wipe_names = tuple(
@@ -290,7 +336,7 @@ def _apply_cleanup_targets(
         for target in targets
         if target.action == "RELEASE"
     )
-    approved = _approved_wipe_dirs(targets)
+    approved = _approved_wipe_paths(targets) if listed_only else {}
     if timer is None:
         _apply_cleanup_batches(wipe_names, release_targets, approved)
         return
@@ -300,18 +346,21 @@ def _apply_cleanup_targets(
             _apply_cleanup_batches(wipe_names, release_targets, approved)
 
 
-def _approved_wipe_dirs(
+def _approved_wipe_paths(
     targets: Sequence[CleanupTarget],
 ) -> dict[str, frozenset[str]]:
-    """Return what each target with proven ownership may remove.
+    """Return what each target of a task launch may remove.
 
-    A wipe also follows retry and parent links. For these targets it must stop
-    at the turns that this cleanup lists.
+    A wipe also follows retry and parent links. Here it must stop at the turns
+    and the stored copies that the cleanup lists.
     """
     listed = frozenset(
-        target.artifacts_dir for target in targets if target.artifacts_dir
+        path
+        for target in targets
+        for path in (target.artifacts_dir, target.bundle_path)
+        if path
     )
-    return {target.name: listed for target in targets if target.evidence}
+    return {target.name: listed for target in targets}
 
 
 def _apply_cleanup_batches(

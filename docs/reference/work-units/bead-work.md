@@ -123,13 +123,24 @@ that changes the shape applies these rules before it cleans up or reassigns anyt
 | Finished swarm `<task-id>`                 | one worker           | Every member is listed and removed, the clan name is released, then the worker starts.                              |
 | Finished swarm with another name           | either               | The old agents stay.                                                                                                |
 | Any of these with an agent that still runs | the other shape      | Nothing starts and nothing changes; the task is reported as already running.                                        |
+| A running retry of the worker or the lead  | either               | The same, also when the task has no assignee.                                                                       |
 | Swarm with the same clan                   | the same swarm again | An ordinary retry: running members stay, and the relaunched ones join their clan with the tribe the macro declares. |
 
 Here an agent that waits, waits for a person at a gate, or is held for recovery counts
 as running. Agents are matched by the bead they were launched for, not by name, so the
-agents of an epic below the task (`<task-id>.1.…`) are never touched. A clan, worker, or
-assignee that nothing ties to exactly this task blocks the launch, even with
-`--yes-to-all`. So does a cleanup that would reach a turn it did not list.
+agents of an epic below the task (`<task-id>.1.…`) are never touched.
+
+A launch replaces an agent only with proof that it is this task's. These block it, even
+with `--yes-to-all`, before anything is stopped, removed, or reassigned:
+
+- A clan, worker, swarm member, or assignee that nothing ties to exactly this task. A
+  member that names no bead counts when another member of the same recorded clan
+  generation does. Without a recorded generation, each member must name the task itself.
+- An agent whose launch bead and assigned bead differ.
+- A running agent of this task whose clan generation also has agents of other beads.
+- A cleanup that would remove an agent it did not list, through a retry or parent link.
+  Finished retries of a replaced agent are listed and go with it.
+- Any change to these facts between the preview and the cleanup.
 
 **Single worker.** A block without a dispatch macro launches one worker named
 `<task-id>`. The block can supply a worker macro and select a model with `%model` or a

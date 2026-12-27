@@ -33,6 +33,10 @@ The implementation is split across repos:
   fixed-operation bridge facades used by the Rust gateway to list/launch/kill/retry/fork
   agents and to expose Patch, macro, bead, and update helpers. The sibling
   `_mobile_agent_*` and `_mobile_helper_*` modules are internal implementation details.
+  A retried clan member joins its clan generation again under the retry name and keeps
+  the bead it was launched for and the tribe its clan was launched in. A
+  `prompt_override` that names another clan, or takes the agent out of its clan, is
+  followed, and then nothing is carried over.
 - `../sase-core/crates/sase_gateway` owns the Rust HTTP server, wire records,
   pairing/token storage, audit log, SSE event stream, and committed API contract
   snapshot.

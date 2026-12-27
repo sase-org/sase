@@ -147,7 +147,8 @@ def classify_stale_registry_owner(
         if state == "done"
         else "interrupted"
     )
-    path = owner.get("bundle_path") or owner.get("artifacts_dir")
+    bundle_path = owner.get("bundle_path")
+    path = bundle_path or owner.get("artifacts_dir")
     detail = (
         f"for bead {slot.expected_bead_id} at {path}"
         if isinstance(path, str) and path
@@ -160,6 +161,7 @@ def classify_stale_registry_owner(
         detail=detail,
         expected_bead_id=slot.expected_bead_id,
         slot_id=slot.slot_id,
+        bundle_path=bundle_path if isinstance(bundle_path, str) else "",
     )
 
 

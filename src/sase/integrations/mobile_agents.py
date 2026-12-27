@@ -59,7 +59,6 @@ from ._mobile_agent_deps import (
     launch_agents_from_cwd,
     list_all_agents,
     list_running_agents,
-    rewrite_retry_prompt_name,
 )
 from ._mobile_agent_launch import (
     artifact_dir_for_launch as _artifact_dir_for_launch,

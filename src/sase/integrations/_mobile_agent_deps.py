@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, TypeVar
 
 from sase.agent.launcher import AgentLaunchResult
 from sase.agent.launcher import launch_agents_from_cwd as _real_launch_agents_from_cwd
 from sase.agent.names import allocate_retry_name as _real_allocate_retry_name
-from sase.agent.retry_prompt import rewrite_retry_prompt_name
 from sase.agent.running import KillResult, RunningAgentInfo
 from sase.agent.running import kill_named_agent as _real_kill_named_agent
 from sase.agent.running import list_all_agents as _real_list_all_agents
@@ -35,14 +34,18 @@ def launch_agents_from_cwd(
     prompt: str,
     *,
     origin: PromptOrigin | None = None,
+    segment_extra_env: Sequence[dict[str, str] | None] | None = None,
 ) -> list[AgentLaunchResult]:
     """Launch *prompt* through the real launcher (or patched test override).
 
-    The ``origin`` prompt-history marker is forwarded to the real launcher;
-    test overrides keep the legacy single-argument contract.
+    The ``origin`` prompt-history marker and what a retry hands on to each
+    segment go to the real launcher; test overrides keep the legacy
+    single-argument contract.
     """
     func = _facade_override("launch_agents_from_cwd", _real_launch_agents_from_cwd)
     if func is _real_launch_agents_from_cwd:
+        if segment_extra_env is not None:
+            return func(prompt, origin=origin, segment_extra_env=segment_extra_env)
         return func(prompt, origin=origin)
     return func(prompt)
 

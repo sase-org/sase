@@ -51,9 +51,14 @@ class CleanupTarget:
     held: bool = False
     #: This owner runs the same task in another shape, so nothing may launch.
     other_form: bool = False
-    #: What proved that the task owns this target. When set, the wipe needs the
-    #: same proof again and may not reach any turn that was not approved.
+    #: What this target's metadata said about its owner when a task launch chose
+    #: it. The wipe needs the same facts again.
     evidence: str = ""
+    #: This target goes with the rest of its session or clan. The bead's assignee
+    #: was checked for that whole group, and none of it may be waiting.
+    whole_group: bool = False
+    #: The stored copy of a dismissed agent, when that is all there is of it.
+    bundle_path: str = ""
 
     @property
     def destructive(self) -> bool:
@@ -78,6 +83,9 @@ class BeadWorkLaunchSelection:
     task: TaskLaunch | None = None
     #: The task's clan keeps members, so the launched ones join it.
     joins_clan: bool = False
+    #: For a task: each artifact directory that this decision rests on, with its
+    #: ownership facts. They must still hold when the cleanup starts.
+    ownership: tuple[tuple[str, str], ...] = ()
 
     @property
     def destructive_targets(self) -> tuple[CleanupTarget, ...]:

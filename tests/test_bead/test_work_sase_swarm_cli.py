@@ -88,7 +88,13 @@ def test_cli_partial_relaunch_and_rollback_use_declared_lead_ownership(
     monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
     fake_home = project_dir / "home"
     fake_home.mkdir()
-    write_bead_agent_meta(fake_home, f"{clan}.alpha", bead_id=None, done=False)
+    write_bead_agent_meta(
+        fake_home,
+        f"{clan}.alpha",
+        done=False,
+        agent_clan=clan,
+        extra_meta={"launch_bead_id": task_id},
+    )
     monkeypatch.setattr(Path, "home", lambda: fake_home)
 
     with BeadProject(project_dir) as proj:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ._directive_edit_identity import (
     demote_prompt_clan_declaration,
+    join_prompt_clan,
     prompt_declares_clan,
     rewrite_prompt_clan_member_name,
     rewrite_prompt_agent_session_member_name,
@@ -39,6 +40,7 @@ __all__ = [
     "demote_prompt_clan_declaration",
     "format_model_directive",
     "inherited_agent_tab",
+    "join_prompt_clan",
     "prompt_declares_clan",
     "rewrite_prompt_clan_member_name",
     "rewrite_prompt_agent_session_member_name",

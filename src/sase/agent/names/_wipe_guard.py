@@ -61,14 +61,15 @@ def unapproved_removal_refusal(
 
     A closure follows shared names and retry and parent links, so it can grow
     past the turns that somebody reviewed. A dismissed agent counts as approved
-    when it is the stored copy of an approved turn.
+    when it is the stored copy of an approved turn, or when *approved_dirs* names
+    that copy itself because nothing else is left of the agent.
     """
     approved = {Path(path).expanduser().resolve(strict=False) for path in approved_dirs}
     for path in sorted(plan.artifact_dirs - approved):
         if path.is_dir():
             return _unapproved(target_name, path)
     suffixes = {path.name for path in approved}
-    for path in sorted(plan.bundle_paths):
+    for path in sorted(plan.bundle_paths - approved):
         bundle = read_json_object(path)
         if bundle is None or bundle.get("raw_suffix") in suffixes:
             continue

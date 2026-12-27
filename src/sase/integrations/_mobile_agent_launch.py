@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,7 @@ def launch_mobile_prompt(
     source_agent_name: str | None = None,
     retry_of_agent: str | None = None,
     project_context: MobileProjectContext | None = None,
+    segment_extra_env: Sequence[dict[str, str] | None] | None = None,
 ) -> dict[str, Any]:
     planned_name = planned_name_for_prompt(prompt)
     if request.get("dry_run") is True:
@@ -80,7 +82,9 @@ def launch_mobile_prompt(
 
     try:
         with mobile_launch_cwd(project_context):
-            results = launch_agents_from_cwd(prompt, origin="typed")
+            results = launch_agents_from_cwd(
+                prompt, origin="typed", segment_extra_env=segment_extra_env
+            )
     except Exception as exc:
         raise MobileAgentBridgeError(safe_error_message(exc)) from exc
 
