@@ -233,9 +233,7 @@ def test_an_interrupt_starts_one_follow_up_however_the_command_ends(
     if finishes != "never":
         request = world.monitor_run()["_dir"] / "monitor_interrupt.json"
         _wait_for_condition(
-            (lambda: world.note_is_saved(NOTE))
-            if finishes == "when noted"
-            else request.exists,
+            world.note_is_announced if finishes == "when noted" else request.exists,
             LOAD_TOLERANT_TIMEOUT,
             "the interrupt to get going",
         )

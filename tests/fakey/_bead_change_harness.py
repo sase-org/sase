@@ -27,6 +27,7 @@ from sase.agent.launch_types import AgentLaunchResult
 from sase.bead.model import BeadTier, IssueType
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
+from sase.core.bead_changes_facade import read_change_signal
 from sase.env_contracts import SASE_HOST_PATH_SNAPSHOT_ENV
 from sase.sdd.store import ensure_beads_sidecar_clone, write_sdd_store_record
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
@@ -434,6 +435,13 @@ class BeadChangeHarness(CanaryHarness):
         """Return whether the person's own clone holds *text* yet."""
         streams = self.primary / "sase" / "repos" / "beads" / "events" / "streams"
         return any(text in path.read_text("utf-8") for path in streams.glob("*.jsonl"))
+
+    def note_is_announced(self) -> bool:
+        """Return whether a follow-up that starts now leads with the note.
+
+        It goes by the bead's change signal, which comes after the push.
+        """
+        return bool(read_change_signal(self.bead))
 
     def shown(self) -> str:
         """Return what the person sees on the bead."""

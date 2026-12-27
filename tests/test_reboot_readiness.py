@@ -252,6 +252,8 @@ def test_only_a_provider_with_a_login_needs_the_network(
 ) -> None:
     network["up"] = False
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    # Not every machine that runs the tests has fakey on its PATH.
+    monkeypatch.setenv("SASE_FAKEY_PATH", os.environ["SASE_CLAUDE_PATH"])
 
     assert Readiness().of_provider("claude") == "the network is down"
     assert Readiness().of_provider("fakey") is None
