@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from sase.workspace_provider._rescue_store import (
@@ -37,6 +37,53 @@ from sase.workspace_provider._snapshot_model import (
 )
 
 
+@dataclass(frozen=True)
+class _SnapshotObjects:
+    """Trees and pack membership computed from the checkout alone."""
+
+    env: dict[str, str]
+    worktree_tree: str
+    index_tree: str | None
+    base: dict[str, object]
+    shas: set[str]
+
+
+def prepare_snapshot_objects(
+    repo_root: Path, state: SourceState, scratch: Path
+) -> _SnapshotObjects:
+    """Build the expected Git objects without writing to the source repository."""
+    object_dir = scratch / "objects"
+    object_dir.mkdir(parents=True, exist_ok=True)
+    (object_dir / "info").mkdir(exist_ok=True)
+    (object_dir / "pack").mkdir(exist_ok=True)
+    env = snapshot_env(object_dir=object_dir, alternate_dirs=(state.object_dir,))
+    worktree_entries = collect_worktree_entries(repo_root, state, env=env)
+    worktree_tree = write_tree(
+        repo_root,
+        worktree_entries,
+        object_dir=object_dir,
+        alternate_dirs=(state.object_dir,),
+        tmp_index=scratch / ".tmp-worktree-index",
+    )
+    index_tree = build_index_tree(
+        repo_root,
+        state,
+        object_dir=object_dir,
+        tmp_index=scratch / ".tmp-index",
+    )
+    validate_index_objects(repo_root, state, env=env)
+    base, committed_shas = base_commit_objects(repo_root, state=state, env=env)
+    shas = object_shas(
+        repo_root,
+        state=state,
+        index_tree=index_tree,
+        worktree_tree=worktree_tree,
+        committed_shas=committed_shas,
+        env=env,
+    )
+    return _SnapshotObjects(env, worktree_tree, index_tree, base, shas)
+
+
 def capture_into(
     repo_root: Path,
     *,
@@ -49,44 +96,17 @@ def capture_into(
     safe_label: str,
     reason: str,
 ) -> SnapshotRecord:
-    object_dir = rescue_dir / "objects"
-    object_dir.mkdir(parents=True, exist_ok=True)
-    (object_dir / "info").mkdir(exist_ok=True)
-    (object_dir / "pack").mkdir(exist_ok=True)
-    env = snapshot_env(object_dir=object_dir, alternate_dirs=(state.object_dir,))
-    worktree_entries = collect_worktree_entries(repo_root, state, env=env)
-    worktree_tree = write_tree(
-        repo_root,
-        worktree_entries,
-        object_dir=object_dir,
-        alternate_dirs=(state.object_dir,),
-        tmp_index=rescue_dir / ".tmp-worktree-index",
-    )
-    index_tree = build_index_tree(
-        repo_root,
-        state,
-        object_dir=object_dir,
-        tmp_index=rescue_dir / ".tmp-index",
-    )
+    objects = prepare_snapshot_objects(repo_root, state, rescue_dir)
+    worktree_tree, index_tree = objects.worktree_tree, objects.index_tree
     unmerged = any(entry.stage != 0 for entry in state.entries)
     index_stage_path = rescue_dir / SNAPSHOT_INDEX_STAGE_NAME
     index_stage_path.write_bytes(state.ls_files_z)
-    validate_index_objects(repo_root, state, env=env)
     operation_markers = _copy_operation_markers(state, rescue_dir)
-    base, committed_shas = base_commit_objects(repo_root, state=state, env=env)
-    shas = object_shas(
-        repo_root,
-        state=state,
-        index_tree=index_tree,
-        worktree_tree=worktree_tree,
-        committed_shas=committed_shas,
-        env=env,
-    )
-    account_pack_objects(repo_root, shas, env=env)
+    account_pack_objects(repo_root, objects.shas, env=objects.env)
     pack_path = rescue_dir / SNAPSHOT_PACK_NAME
-    write_pack(repo_root, shas, pack_path, env=env)
-    verify_pack(pack_path, required_shas=shas)
-    _cleanup_capture_temps(rescue_dir, object_dir)
+    write_pack(repo_root, objects.shas, pack_path, env=objects.env)
+    verify_pack(pack_path, required_shas=objects.shas)
+    _cleanup_capture_temps(rescue_dir, rescue_dir / "objects")
     if not pack_path.is_file() or pack_path.stat().st_size == 0:
         raise PreservationError("snapshot pack is missing after capture")
     if not index_stage_path.is_file():
@@ -105,7 +125,7 @@ def capture_into(
         "head": state.head,
         "source_fingerprint": asdict(state.fingerprint),
         "base_tree": state.base_tree,
-        "base": base,
+        "base": objects.base,
         "index_tree": index_tree,
         "worktree_tree": worktree_tree,
         "unmerged": unmerged,

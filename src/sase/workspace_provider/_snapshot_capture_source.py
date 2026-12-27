@@ -150,15 +150,21 @@ def _empty_unborn_fingerprint() -> dict[str, str]:
 def snapshot_source_fingerprint(repo_root: str | Path) -> dict[str, str]:
     """Return a stable read-only fingerprint for deciding whether to reuse a snapshot."""
     repo = Path(repo_root)
-    if _is_proven_empty_unborn(repo):
+    source = read_snapshot_source(repo)
+    if source is None:
         return _empty_unborn_fingerprint()
-    before = read_source_state(repo).fingerprint
+    before = source.fingerprint
     after = read_source_state(repo).fingerprint
     if before != after:
         raise PreservationError(
             "source checkout changed while checking its fingerprint"
         )
     return asdict(after)
+
+
+def read_snapshot_source(repo: Path) -> SourceState | None:
+    """Read one side of a comparison. Only a proven empty unborn repo lacks HEAD."""
+    return None if _is_proven_empty_unborn(repo) else read_source_state(repo)
 
 
 def _snapshot_git_repo(
@@ -180,7 +186,7 @@ def _snapshot_git_repo(
             "preserved; commit or remove the work before launch eviction"
         )
     state = read_source_state(repo_root)
-    if not _has_work(repo_root, state):
+    if not has_snapshot_work(repo_root, state):
         return None
     _refuse_nested_repositories(repo_root, state)
     safe_label = sanitize_label(label or repo_root.name)
@@ -253,10 +259,13 @@ def read_source_state(repo_root: Path) -> SourceState:
         if branch_result.returncode == 0
         else None
     )
-    status = require_git(
-        run_git_bytes(repo_root, "status", "--porcelain=v1", "-z", "-uall"),
-        "git status",
-    )
+    status_result = run_git_bytes(repo_root, "status", "--porcelain=v1", "-z", "-uall")
+    status = require_git(status_result, "git status")
+    # Git can exit successfully while skipping an unreadable directory.
+    if status_result.stderr:
+        raise PreservationError(
+            f"git status was incomplete: {status_result.stderr.decode(errors='replace').strip()}"
+        )
     ls_files = require_git(
         run_git_bytes(repo_root, "ls-files", "-z", "--stage"),
         "git ls-files --stage",
@@ -280,6 +289,9 @@ def read_source_state(repo_root: Path) -> SourceState:
         if index_path.is_file() or os.path.lexists(index_path)
         else b""
     )
+    # Git diffs omit assume-unchanged and skip-worktree paths. Fingerprint
+    # their bytes just like untracked files so a later edit invalidates proof.
+    hidden = sorted(special_index_paths(repo_root))
     fingerprint = SourceFingerprint(
         head=head,
         index_digest=digest_bytes(index_bytes),
@@ -287,7 +299,9 @@ def read_source_state(repo_root: Path) -> SourceState:
         ls_files_digest=digest_bytes(ls_files),
         diff_cached_digest=digest_bytes(diff_cached),
         diff_worktree_digest=digest_bytes(diff_worktree),
-        untracked_digest=_digest_untracked(repo_root, untracked),
+        untracked_digest=_digest_untracked(
+            repo_root, untracked + b"\0".join(map(os.fsencode, hidden))
+        ),
     )
     return SourceState(
         fingerprint=fingerprint,
@@ -341,7 +355,7 @@ def _digest_untracked(repo_root: Path, paths_z: bytes) -> str:
     return digest.hexdigest()
 
 
-def _has_work(repo_root: Path, state: SourceState) -> bool:
+def has_snapshot_work(repo_root: Path, state: SourceState) -> bool:
     for rel in status_paths(state.status_z):
         if not is_managed_sidecar_rel(rel):
             return True

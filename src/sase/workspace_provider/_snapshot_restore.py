@@ -23,6 +23,7 @@ from sase.workspace_provider._snapshot_model import (
     _DIR_OPERATION_MARKERS,
     _FILE_OPERATION_MARKERS,
 )
+from sase.workspace_provider._utils_git import non_interactive_git_env
 
 
 def restore_git_snapshot(manifest_path: str | Path, dest: str | Path) -> None:
@@ -36,7 +37,7 @@ def restore_git_snapshot(manifest_path: str | Path, dest: str | Path) -> None:
     """
     manifest_file = Path(manifest_path)
     dest_repo = Path(dest)
-    manifest = _load_manifest(manifest_file)
+    manifest = load_snapshot_manifest(manifest_file)
     rescue_dir = manifest_file.parent
     dest_repo.mkdir(parents=True, exist_ok=True)
     if not (dest_repo / ".git").exists() and not (dest_repo / ".git").is_file():
@@ -98,6 +99,7 @@ def _fetch_published_base(dest_repo: Path, manifest: dict[str, object]) -> None:
             "--no-tags",
             url,
             *missing,
+            env=non_interactive_git_env(),
         )
         missing = _missing_commits(dest_repo, boundaries)
         if not missing:
@@ -112,6 +114,7 @@ def _fetch_published_base(dest_repo: Path, manifest: dict[str, object]) -> None:
             "--no-tags",
             url,
             refspec,
+            env=non_interactive_git_env(),
         )
         missing = _missing_commits(dest_repo, boundaries)
         if not missing:
@@ -134,7 +137,7 @@ def _missing_commits(dest_repo: Path, commits: list[str]) -> list[str]:
     return missing
 
 
-def _load_manifest(manifest_path: Path) -> dict[str, object]:
+def load_snapshot_manifest(manifest_path: Path) -> dict[str, object]:
     if manifest_path.name != RESCUE_MANIFEST_NAME:
         raise PreservationError(
             f"restore expected {RESCUE_MANIFEST_NAME}, got {manifest_path.name}"
@@ -143,7 +146,7 @@ def _load_manifest(manifest_path: Path) -> dict[str, object]:
         loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise PreservationError(f"could not read snapshot manifest: {exc}") from exc
-    if loaded.get("kind") != SNAPSHOT_KIND:
+    if not isinstance(loaded, dict) or loaded.get("kind") != SNAPSHOT_KIND:
         raise PreservationError("manifest is not a verified snapshot")
     for key in ("head", "worktree_tree", "snapshot_id"):
         if not loaded.get(key):

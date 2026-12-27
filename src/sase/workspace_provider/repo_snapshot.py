@@ -37,6 +37,7 @@ class RepoSnapshot:
             repo=str(record.get("repo") or ""),
             reference=str(record.get("reference") or ""),
             fingerprint=str(record.get("fingerprint") or ""),
+            manifest=str(record.get("manifest") or "") or None,
         )
 
     def as_record(self) -> dict[str, Any]:
@@ -45,7 +46,12 @@ class RepoSnapshot:
             "repo": self.repo,
             "reference": self.reference,
             "fingerprint": self.fingerprint,
+            **({"manifest": self.manifest} if self.manifest is not None else {}),
         }
+
+    def matches_source(self, fingerprint: Mapping[str, str]) -> bool:
+        """Whether the checkout matches. The payload still needs readback."""
+        return self.fingerprint == _fingerprint_token(fingerprint)
 
     @property
     def is_missing(self) -> bool:

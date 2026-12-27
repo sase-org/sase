@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 
 from sase.workspace_provider._snapshot_git import require_git, run_git_bytes
@@ -196,10 +196,12 @@ def object_shas(
     if index_tree is not None:
         index_objects = _tree_objects(repo_root, index_tree, env=env)
     work_index_objects = worktree_objects | index_objects
-    unmerged_blobs = {
+    # With conflicts there is no index tree. A regular staged entry can
+    # differ from BOTH the worktree and HEAD even alongside a conflict.
+    stage_blobs = {
         entry.sha
         for entry in state.entries
-        if entry.stage != 0 and entry.mode != "160000"
+        if index_tree is None and entry.mode != "160000"
     }
     tree_gitlinks = _gitlink_shas(
         repo_root,
@@ -209,7 +211,7 @@ def object_shas(
     all_gitlinks = tree_gitlinks | {
         entry.sha for entry in state.entries if entry.mode == "160000"
     }
-    changed_objects = work_index_objects | unmerged_blobs
+    changed_objects = work_index_objects | stage_blobs
     pack_shas = set(committed_shas) | (changed_objects - head_objects)
     pack_shas.add(worktree_tree)
     if index_tree is not None:
@@ -361,22 +363,26 @@ def verify_pack(pack_path: Path, *, required_shas: set[str]) -> None:
     ``git index-pack`` outside a repository aborts (SIGSEGV on this host), so
     verification unpacks into a throwaway git dir and checks required objects.
     """
-    verify_dir = pack_path.parent / ".verify-git"
-    try:
-        verify_dir.mkdir()
+    if not pack_path.is_file() or pack_path.is_symlink():
+        raise PreservationError(f"snapshot pack is missing or invalid: {pack_path}")
+    _account_bytes(0, pack_path.stat().st_size, SNAPSHOT_PACK_NAME)
+    with TemporaryDirectory(prefix="sase-verify-pack-") as scratch:
+        verify_dir = Path(scratch)
         require_git(
-            run_git_bytes(verify_dir, "init", "--bare"),
+            run_git_bytes(verify_dir, "init", "--bare", "--template="),
             "git init --bare",
         )
-        require_git(
+        trailing = require_git(
             run_git_bytes(
                 verify_dir,
                 "unpack-objects",
                 "-q",
                 input_bytes=pack_path.read_bytes(),
             ),
-            "git unpack-objects",
+            "git unpack-objects (snapshot pack)",
         )
+        if trailing:
+            raise PreservationError("unexpected bytes after snapshot pack")
         details = _batch_check_objects(
             verify_dir, required_shas, env=None, label="packed snapshot object"
         )
@@ -385,8 +391,6 @@ def verify_pack(pack_path: Path, *, required_shas: set[str]) -> None:
                 raise PreservationError(
                     f"snapshot pack object {sha} has unexpected type {kind}"
                 )
-    finally:
-        shutil.rmtree(verify_dir, ignore_errors=True)
 
 
 def _account_bytes(total: int, added: int, label: str) -> int:

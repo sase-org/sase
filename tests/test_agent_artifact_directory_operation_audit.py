@@ -390,13 +390,6 @@ _REVIEWED_DIR_OPERATION_CONTEXTS: dict[str, DirOpReview] = {
             "allocated for this capture and is not an agent artifact directory."
         ),
     ),
-    "src/sase/workspace_provider/_snapshot_capture_payload_objects.py:verify_pack": DirOpReview(
-        exemption=(
-            "Creates a throwaway bare Git repository inside this capture's unique "
-            "rescue directory, verifies the pack there, and removes only that "
-            "verification repository in finally; it never touches agent artifacts."
-        ),
-    ),
     "src/sase/workspace_provider/_snapshot_capture_source.py:_discard_incomplete": DirOpReview(
         exemption=(
             "Removes only rescue directories recorded as allocated by the current "

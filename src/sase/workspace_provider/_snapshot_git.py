@@ -30,7 +30,7 @@ def run_git_bytes(
             cwd=cwd,
             capture_output=True,
             check=False,
-            env=env if env is not None else non_interactive_git_env(),
+            env=env if env is not None else snapshot_env(),
             input=input_bytes,
             timeout=RESCUE_GIT_TIMEOUT_SECONDS,
         )
@@ -50,6 +50,19 @@ def snapshot_env(
     alternate_dirs: Sequence[Path] = (),
 ) -> dict[str, str]:
     env = non_interactive_git_env()
+    # A parent Git process may point at a completely different checkout or
+    # supply the very objects we need to prove are present in a rescue pack.
+    for key in (
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ):
+        env.pop(key, None)
+    # In particular, status must not opportunistically rewrite the index.
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     if index_file is not None:
         env["GIT_INDEX_FILE"] = str(index_file)
     if object_dir is not None:

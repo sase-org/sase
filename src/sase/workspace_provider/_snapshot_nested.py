@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -101,10 +101,7 @@ def discover_nested_git_repos(
     if within:
         search = [Path(path).expanduser() for path in within]
     else:
-        repos = parent / "sase" / "repos"
-        if not os.path.lexists(repos):
-            return ()
-        search = [repos]
+        search = [parent / "sase" / "repos"]
     for start in search:
         _collect_git_roots(start, parent_key, found)
     return tuple(found[key] for key in sorted(found))
@@ -115,27 +112,26 @@ def _collect_git_roots(
     parent_key: Path,
     found: dict[Path, Path],
 ) -> None:
-    if not os.path.lexists(start):
-        return
     try:
-        if start.is_symlink():
+        # Path.is_dir and lexists can hide permission and I/O errors. Only
+        # absence of an optional search root is evidence of no checkouts.
+        try:
+            mode = start.lstat().st_mode
+        except FileNotFoundError:
+            return
+        if not stat.S_ISDIR(mode):
             return
         start_key = start.resolve(strict=False)
-        git_marker = start / ".git"
-        # Path.exists() on 3.12/3.13 raises PermissionError when a parent
-        # directory is unreadable; 3.14's os.path.exists returns False. Either
-        # way an inspectability failure must become PreservationError rather
-        # than omitting an unreadable nested checkout.
-        if start.is_dir() and (git_marker.exists() or os.path.lexists(git_marker)):
+        try:
+            (start / ".git").lstat()
+        except FileNotFoundError:
+            pass
+        else:
             if start_key != parent_key:
                 found[start_key] = start
                 return
-        if not start.is_dir():
-            return
         children = sorted(start.iterdir(), key=lambda path: path.name)
         for child in children:
-            if child.is_symlink() or not child.is_dir():
-                continue
             _collect_git_roots(child, parent_key, found)
     except OSError as exc:
         raise PreservationError(
