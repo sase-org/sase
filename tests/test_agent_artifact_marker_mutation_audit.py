@@ -226,7 +226,11 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
     "src/sase/axe/run_agent_wait_markers.py:write_waiting_marker": Review(
-        mutation_calls=("open", "dump"),
+        mutation_calls=("write_json_marker_atomic",),
+        lifecycle_calls=(_UPDATE_INDEX,),
+    ),
+    "src/sase/axe/run_agent_wait_markers.py:update_waiting_marker": Review(
+        mutation_calls=("write_json_marker_atomic",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
     "src/sase/axe/run_agent_wait_markers.py:_replace_waiting_marker": Review(
@@ -279,13 +283,6 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("mkstemp", "dump", "os.replace", "unlink"),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
-    (
-        "src/sase/core/wait_dependency_resolution/_epic_follow_release.py:"
-        "set_waiting_until"
-    ): Review(
-        mutation_calls=("mkstemp", "dump", "os.replace", "unlink"),
-        lifecycle_calls=(_UPDATE_INDEX,),
-    ),
     "src/sase/axe/run_agent_wait_markers.py:remove_waiting_marker": Review(
         mutation_calls=("unlink",),
         lifecycle_calls=(_UPDATE_INDEX,),
@@ -294,9 +291,14 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("unlink",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
-    "src/sase/axe/run_agent_wait.py:wait_for_dependencies": Review(
-        mutation_calls=("open", "dump", "open", "dump"),
-        lifecycle_calls=(_UPDATE_INDEX,),
+    "src/sase/axe/run_agent_wait.py:_discard_finished_wait_markers": Review(
+        mutation_calls=("unlink",),
+        exemption=(
+            "Unlinks only ready.json, an unprojected rendezvous marker, and "
+            "keeps the queue marker that it reads from waiting.json. A "
+            "leftover dependency marker goes through _remove_wait_markers, "
+            "which refreshes the index."
+        ),
     ),
     "src/sase/axe/run_agent_runner.py:_restore_killed_lean_wait_state": Review(
         mutation_calls=("unlink",),

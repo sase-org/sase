@@ -21,9 +21,7 @@ def _patch_index_updates(side_effect: Callable[[str], None]) -> Iterator[None]:
     """Observe Tier 1 index refreshes from every wait writer.
 
     ``waiting.json`` is published by ``run_agent_wait_markers`` while the wait
-    barrier removes it inline, and the two-stage ``wait_until`` rewrite in
-    the shared release module refreshes through its own binding, so every
-    binding must be intercepted.
+    barrier removes it inline, so both bindings must be intercepted.
     """
     with (
         patch(
@@ -32,11 +30,6 @@ def _patch_index_updates(side_effect: Callable[[str], None]) -> Iterator[None]:
         ),
         patch(
             "sase.axe.run_agent_wait_markers."
-            "update_agent_artifact_index_for_marker_mutation",
-            side_effect=side_effect,
-        ),
-        patch(
-            "sase.core.wait_dependency_resolution._epic_follow_release."
             "update_agent_artifact_index_for_marker_mutation",
             side_effect=side_effect,
         ),

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import signal
+import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -97,6 +99,14 @@ def test_lean_release_records_telemetry_and_starts_post_dependency_floor_at_rele
     (waiter / "waiting.json").write_text("{}", encoding="utf-8")
     (waiter / "ready.json").write_text("{}", encoding="utf-8")
     agent_meta = {"pid": 123}
+    now = 104.0
+    markers: list[dict[str, object]] = []
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        markers.append(json.loads((waiter / "waiting.json").read_text("utf-8")))
+        now += seconds
+
     result = {
         "version": 1,
         "outcome": "released",
@@ -106,21 +116,17 @@ def test_lean_release_records_telemetry_and_starts_post_dependency_floor_at_rele
         "released_at": 100.0,
         "killed_at": None,
     }
-    deadlines: list[str] = []
 
     with (
         patch("sase.axe.run_agent_wait.was_killed", return_value=False),
         patch("sase.axe.run_agent_wait.mark_lifecycle_phase"),
-        patch("sase.axe.run_agent_wait.remaining_until", return_value=0.0),
+        patch("sase.axe.run_agent_wait.time.time", side_effect=lambda: now),
+        patch("sase.axe.run_agent_wait.time.sleep", side_effect=sleep),
         patch(
             "sase.axe.run_agent_wait.update_agent_artifact_index_for_marker_mutation"
         ),
         patch(
             "sase.axe.run_agent_wait_markers.update_agent_artifact_index_for_marker_mutation"
-        ),
-        patch(
-            "sase.axe.run_agent_wait.set_waiting_until",
-            side_effect=lambda _path, deadline: deadlines.append(deadline),
         ),
     ):
         blocked = wait_for_dependencies(
@@ -135,7 +141,8 @@ def test_lean_release_records_telemetry_and_starts_post_dependency_floor_at_rele
 
     saved = json.loads((waiter / "agent_meta.json").read_text(encoding="utf-8"))
     assert blocked is True
-    assert deadlines == ["1970-01-01T00:01:55+00:00"]
+    assert now == 115.0
+    assert datetime.fromisoformat(str(markers[0]["wait_until"])).timestamp() == 115.0
     assert saved["wait_release_source"] == "runner_fallback"
     assert saved["wait_dependencies_satisfied_at"] == 99.0
     assert saved["wait_release_latency_s"] == 1.0
@@ -200,8 +207,8 @@ def test_kill_during_resumed_floor_cleans_markers_without_completing_wait(
         "outcome": "released",
         "artifacts_dir": str(waiter),
         "release_source": "ready_json",
-        "dependencies_satisfied_at": 99.0,
-        "released_at": 100.0,
+        "dependencies_satisfied_at": time.time(),
+        "released_at": time.time(),
         "killed_at": None,
     }
     killed = False
@@ -271,8 +278,8 @@ def test_floor_kill_exits_before_refresh_repeat_detection_or_launch(
             "outcome": "released",
             "artifacts_dir": str(artifacts),
             "release_source": "ready_json",
-            "dependencies_satisfied_at": 99.0,
-            "released_at": 100.0,
+            "dependencies_satisfied_at": time.time(),
+            "released_at": time.time(),
             "killed_at": None,
         },
     )
@@ -312,7 +319,6 @@ def test_floor_kill_exits_before_refresh_repeat_detection_or_launch(
         patch("sase.axe.run_agent_wait.mark_lifecycle_phase"),
         patch("sase.axe.run_agent_wait.remaining_until", side_effect=[1.0, 0.0]),
         patch("sase.axe.run_agent_wait.time.sleep", side_effect=kill_after_floor_sleep),
-        patch("sase.axe.run_agent_wait.set_waiting_until"),
         patch("sase.axe.run_agent_wait.record_wait_completed_at") as record_completed,
         patch(
             "sase.axe.run_agent_wait.update_agent_artifact_index_for_marker_mutation"

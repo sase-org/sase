@@ -44,7 +44,6 @@ if TYPE_CHECKING:
         apply_wait_epic_follow_patch as apply_wait_epic_follow_patch,
         armed_wait_epic_targets as armed_wait_epic_targets,
         resolve_wait_release as resolve_wait_release,
-        set_waiting_until as set_waiting_until,
     )
 
 # The epic-follow release pulls the directive and agent-meta lock modules;
@@ -59,7 +58,6 @@ _LAZY_EXPORTS = {
         "sase.core.wait_dependency_resolution._epic_follow_release"
     ),
     "resolve_wait_release": "sase.core.wait_dependency_resolution._epic_follow_release",
-    "set_waiting_until": "sase.core.wait_dependency_resolution._epic_follow_release",
 }
 
 
@@ -108,7 +106,6 @@ __all__ = [
     "select_dirs_with_cache",
     "select_scope_rows",
     "stat_agent_meta",
-    "set_waiting_until",
     "submitted_plan_artifact",
     "submitted_plan_artifact_for_dir",
 ]

@@ -195,6 +195,29 @@ def test_persist_agent_directive_update_writes_waiting_marker_and_meta(
     assert waiting["wait_for_hoods"] == ["sase-11l"]
 
 
+def test_waiting_marker_edit_drops_the_release_of_the_old_dependencies(
+    tmp_path: Path,
+) -> None:
+    waiting = {
+        "waiting_for": ["old"],
+        "wait_duration": 300,
+        "wait_until": "2026-07-25T12:05:00+00:00",
+        "dependency_release": {"released_at": 1784980800.0, "source": "ready_json"},
+    }
+    (tmp_path / "waiting.json").write_text(json.dumps(waiting), encoding="utf-8")
+
+    persist_agent_directive_update(
+        AgentDirectivePersistenceSpec(
+            artifacts_dir=tmp_path,
+            waiting_marker=waiting_marker_patch_for_token(wait_names=("new",)),
+        )
+    )
+
+    edited = json.loads((tmp_path / "waiting.json").read_text())
+    assert edited["waiting_for"] == ["new"]
+    assert not {"dependency_release", "wait_until", "wait_duration"} & set(edited)
+
+
 def test_waiting_marker_edit_preserves_priority_unless_explicitly_updated(
     tmp_path: Path,
 ) -> None:

@@ -44,8 +44,6 @@ from tests.test_wait_epic_follow_release_decisions import (
 from tests.test_wait_epic_follow_release_persistence import (
     test_apply_patch_compare_and_set_abort_leaves_file_unchanged,
     test_apply_patch_persists_follows_beads_and_deps,
-    test_set_waiting_until_missing_marker_is_noop,
-    test_set_waiting_until_preserves_follows_and_derived_beads,
     test_wait_epic_follows_wire_round_trip,
 )
 
@@ -75,8 +73,6 @@ __all__ = [
     "test_release_paths_agree_on_unarmed_snapshot",
     "test_run_now_writes_unwait_ready_without_release_decision",
     "test_several_recorded_epics_append_in_reducer_order",
-    "test_set_waiting_until_missing_marker_is_noop",
-    "test_set_waiting_until_preserves_follows_and_derived_beads",
     "test_skip_mode_blocks_launch_skipped",
     "test_stale_reservation_blocks_with_resume_command",
     "test_stale_view_withholds_promotion",

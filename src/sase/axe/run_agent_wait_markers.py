@@ -8,7 +8,7 @@ to the TUI and to the runner-slot queue; ``agent_meta.json`` records the durable
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from sase.axe.run_agent_wait_ready import (
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
+from sase.core.atomic_json import write_json_marker_atomic
 
 
 def read_json_dict(path: Path) -> dict[str, Any] | None:
@@ -94,6 +95,12 @@ _DEPENDENCY_WAIT_FIELDS = (
 )
 
 
+#: ``waiting.json`` field that says when and how the dependencies were released.
+#: Only a wait with a time floor carries it, because only that one goes on
+#: afterwards. See ``run_agent_wait_progress``.
+DEPENDENCY_RELEASE_FIELD = "dependency_release"
+
+
 def waiting_payload_has_dependencies(payload: Mapping[str, Any]) -> bool:
     """Return True when a ``waiting.json`` payload parks on dependencies."""
     for key in _DEPENDENCY_WAIT_FIELDS:
@@ -123,16 +130,55 @@ def write_waiting_marker(
     artifacts_dir: str,
     waiting_data: dict[str, Any],
 ) -> None:
-    """Publish ``waiting.json`` and refresh the Tier 1 artifact index."""
+    """Publish ``waiting.json`` and refresh the Tier 1 artifact index.
+
+    The marker is all that a later boot knows about the wait and the place in
+    the queue, so it must survive a loss of power, and never half-written.
+    """
     payload = dict(waiting_data)
     payload.pop("wait_runners", None)
     payload.pop("wait_runners_explicit", None)
-    waiting_path = os.path.join(artifacts_dir, "waiting.json")
-    with open(waiting_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+    write_json_marker_atomic(
+        Path(artifacts_dir) / "waiting.json",
+        payload,
+        mkdir_parents=False,
+        sync_parent=True,
+    )
     update_agent_artifact_index_for_marker_mutation(artifacts_dir)
     if waiting_payload_has_dependencies(payload):
         touch_project_refresh_pulse_for_artifacts_dir(artifacts_dir)
+
+
+def update_waiting_marker(
+    artifacts_dir: str,
+    change: Callable[[dict[str, Any]], None],
+) -> dict[str, Any] | None:
+    """Change ``waiting.json`` in place and return it, or None if there is none.
+
+    *change* gets the marker as it is now, under the locks that every other
+    writer of a parked wait takes, so their edits are kept.
+    """
+    from sase.core.agent_directive_lock import (
+        agent_directive_lock,
+        runner_slot_marker_lock,
+    )
+
+    waiting_path = Path(artifacts_dir) / "waiting.json"
+    if not waiting_path.exists():
+        return None
+    with agent_directive_lock(Path(artifacts_dir)), runner_slot_marker_lock():
+        waiting = read_json_dict(waiting_path)
+        if waiting is None:
+            return None
+        before = dict(waiting)
+        change(waiting)
+        if waiting == before:
+            return waiting
+        write_json_marker_atomic(
+            waiting_path, waiting, mkdir_parents=False, sync_parent=True
+        )
+    update_agent_artifact_index_for_marker_mutation(artifacts_dir)
+    return waiting
 
 
 def publish_ready_marker(

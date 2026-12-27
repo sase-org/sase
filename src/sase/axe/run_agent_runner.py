@@ -69,6 +69,11 @@ from sase.axe.run_agent_runner_signals import (
 )
 from sase.axe.run_agent_runner_scratch import cleanup_launch_scratch
 from sase.axe.run_agent_runner_state import RunnerRunState
+from sase.axe.run_agent_wait_progress import (
+    has_unfinished_wait,
+    resolved_wait_until,
+    save_lean_wait_release,
+)
 from sase.axe.runner_artifacts import all_steps_hidden
 from sase.axe.runner_kill_provenance import (
     record_kill_provenance,
@@ -109,6 +114,7 @@ from sase.env_contracts import (
     SASE_HOST_PATH_SNAPSHOT_ENV,
     SASE_LAUNCH_SUBMITTED_AT_ENV,
 )
+from sase.macro._directive_time import scoped_resolved_wait_until
 from sase.telemetry.metrics import AGENT_KILLS
 from sase.bead.claims import read_bead_claim_marker
 
@@ -185,7 +191,11 @@ def _wait_for_dependencies_phase(
     bootstrap: RunnerBootstrap,
 ) -> bool:
     """Block on this run's declared dependencies; return whether it blocked."""
-    if not bootstrap.has_dependency_wait and state.lean_wait_result is None:
+    if (
+        not bootstrap.has_dependency_wait
+        and state.lean_wait_result is None
+        and not has_unfinished_wait(state.artifacts_dir, state.timestamp)
+    ):
         return False
     info = bootstrap.info
     result = state.lean_wait_result
@@ -399,7 +409,15 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
 
 def _run_agent(state: RunnerRunState) -> None:
     """Bootstrap, wait for admission, then either stop or launch the agent."""
-    bootstrap = bootstrap_agent_run(state)
+    with scoped_resolved_wait_until(resolved_wait_until(state.artifacts_dir)):
+        bootstrap = bootstrap_agent_run(state)
+    # The launch reads the prompt once more, after the time it waits for.
+    with scoped_resolved_wait_until(bootstrap.info.wait_until):
+        _run_bootstrapped_agent(state, bootstrap)
+
+
+def _run_bootstrapped_agent(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
+    """Wait for admission, then either stop or launch the agent."""
     blocking_wait_occurred = _wait_for_dependencies_phase(state, bootstrap)
 
     # Re-exec before repeat-stop detection, runner-slot claiming, or any
@@ -569,6 +587,9 @@ def main() -> None:
                     _restore_killed_lean_wait_state(state, lean_wait_result)
                     raise SystemExit(128 + signal.SIGTERM)
                 state.lean_wait_result = lean_wait_result
+                save_lean_wait_release(
+                    state.artifacts_dir, state.timestamp, lean_wait_result
+                )
             with process_lookup_patience(runner_lookup_patience):
                 _run_agent(state)
         except Exception as e:

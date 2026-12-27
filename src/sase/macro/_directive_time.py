@@ -7,6 +7,9 @@ One day is always 86,400 seconds.
 """
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 
 from sase.core.time import local_now
@@ -16,6 +19,37 @@ from ._exceptions import DirectiveError
 _DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
 _HHMM_RE = re.compile(r"^\d{4}$")
 _YYMMDD_HHMM_RE = re.compile(r"^(\d{6})/(\d{4})$")
+
+_resolved_wait_until: ContextVar[str | None] = ContextVar(
+    "sase_resolved_wait_until", default=None
+)
+
+
+@contextmanager
+def scoped_resolved_wait_until(wait_until: str | None) -> Iterator[None]:
+    """Let the absolute time that names *wait_until* keep that date.
+
+    An agent's prompt is read again after its wait has begun, and often after
+    the time has passed. Without this, ``1430`` would then mean tomorrow and a
+    dated time would be rejected as past.
+    """
+    token = _resolved_wait_until.set(wait_until)
+    try:
+        yield
+    finally:
+        _resolved_wait_until.reset(token)
+
+
+def _resolved_wait_target() -> datetime | None:
+    value = _resolved_wait_until.get()
+    if not value:
+        return None
+    try:
+        target = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    # Authored times are naive. Anything else is a deadline that SASE computed.
+    return target if target.tzinfo is None else None
 
 
 def parse_absolute_time(s: str) -> str | None:
@@ -27,7 +61,8 @@ def parse_absolute_time(s: str) -> str | None:
     - **yymmdd/HHMM** — wait until a specific date and time.
 
     Returns an ISO 8601 string (``YYYY-MM-DDTHH:MM:SS``) or ``None``
-    if *s* does not match either format.
+    if *s* does not match either format. A time that
+    :func:`scoped_resolved_wait_until` names keeps its date.
 
     Raises:
         DirectiveError: If the time is invalid or a dated target is in the past.
@@ -58,7 +93,7 @@ def parse_absolute_time(s: str) -> str | None:
             raise DirectiveError(
                 f"Invalid date/time in '%wait(time={s})' — {exc}"
             ) from exc
-        if target <= local_now():
+        if target <= local_now() and target != _resolved_wait_target():
             raise DirectiveError(f"Target time '%wait(time={s})' is in the past")
         return target.isoformat()
 
@@ -69,6 +104,9 @@ def parse_absolute_time(s: str) -> str | None:
                 f"Invalid time '{s}' in '%wait(time={s})'"
                 f" — hours must be 00-23 and minutes 00-59"
             )
+        resolved = _resolved_wait_target()
+        if resolved is not None and (resolved.hour, resolved.minute) == (hh, mm):
+            return resolved.isoformat()
         now = local_now()
         target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if target <= now:

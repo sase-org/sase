@@ -38,6 +38,14 @@ def marker_runner_condition_state(
         )
         if explicit and type(marker_value) is int and marker_value >= 0:
             return marker_value, True
+        if (
+            marker_queue_capacity_multiplier_state(
+                waiting_data, None, integer_capacity=None
+            )
+            is not None
+        ):
+            # An edit replaced the integer that the prompt asked for.
+            return None, False
     if directive_threshold is not None:
         return directive_threshold, True
     return None, False

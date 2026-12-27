@@ -1,4 +1,4 @@
-"""Release persistence: patch apply, wait-until edits, and wire round trip.
+"""Release persistence: patch apply and wire round trip.
 
 Split from ``tests.test_wait_epic_follow_release``; shared builders live in
 ``tests._wait_epic_follow_release_helpers`` and the original module
@@ -10,10 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from sase.core.wait_dependency_resolution import (
-    apply_wait_epic_follow_patch,
-    set_waiting_until,
-)
+from sase.core.wait_dependency_resolution import apply_wait_epic_follow_patch
 from tests._wait_epic_follow_release_helpers import (
     NOW,
     build_release_index,
@@ -27,8 +24,6 @@ from tests._wait_epic_follow_release_helpers import (
 __all__ = [
     "test_apply_patch_compare_and_set_abort_leaves_file_unchanged",
     "test_apply_patch_persists_follows_beads_and_deps",
-    "test_set_waiting_until_missing_marker_is_noop",
-    "test_set_waiting_until_preserves_follows_and_derived_beads",
     "test_wait_epic_follows_wire_round_trip",
 ]
 
@@ -79,33 +74,6 @@ def test_apply_patch_persists_follows_beads_and_deps(tmp_path: Path) -> None:
     meta = json.loads((waiter / "agent_meta.json").read_text(encoding="utf-8"))
     assert meta["wait_for_beads"] == ["sase-7k"]
     assert meta["wait_epic_follows"][0]["state"] == "following"
-
-
-def test_set_waiting_until_preserves_follows_and_derived_beads(
-    tmp_path: Path,
-) -> None:
-    waiter = make_release_waiter(tmp_path)
-    marker = make_release_marker(
-        ["planner"],
-        ["planner"],
-        wait_for_beads=["sase-7k"],
-        resolved_deps=["planner"],
-        wait_epic_follows=[{"target": "planner", "state": "following"}],
-        wait_until="2026-10-07T12:00:00+00:00",
-    )
-    write_waiting_marker(waiter, marker)
-    set_waiting_until(waiter, "2026-10-08T12:00:00+00:00")
-    stored = json.loads((waiter / "waiting.json").read_text(encoding="utf-8"))
-    assert stored["wait_until"] == "2026-10-08T12:00:00+00:00"
-    assert stored["wait_epic_follows"] == [{"target": "planner", "state": "following"}]
-    assert stored["wait_for_beads"] == ["sase-7k"]
-    assert stored["resolved_deps"] == ["planner"]
-
-
-def test_set_waiting_until_missing_marker_is_noop(tmp_path: Path) -> None:
-    waiter = make_release_waiter(tmp_path)
-    set_waiting_until(waiter, "2026-10-08T12:00:00+00:00")
-    assert not (waiter / "waiting.json").exists()
 
 
 def test_wait_epic_follows_wire_round_trip() -> None:

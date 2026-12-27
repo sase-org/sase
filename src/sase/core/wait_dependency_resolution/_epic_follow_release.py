@@ -405,49 +405,10 @@ def apply_wait_epic_follow_patch(
     return True
 
 
-def set_waiting_until(waiter_dir: str | Path, wait_until: str | None) -> None:
-    """Set only ``wait_until`` on ``waiting.json`` under the directive locks.
-
-    Re-reads the marker so follows, derived beads, and pins written while
-    the runner was parked are preserved. Missing markers are a no-op.
-    """
-    waiter_path = Path(waiter_dir)
-    waiting_path = waiter_path / "waiting.json"
-    with agent_directive_lock(waiter_path):
-        with runner_slot_marker_lock():
-            current = read_json_dict(waiting_path)
-            if current is None:
-                return
-            if wait_until is None:
-                current.pop("wait_until", None)
-            else:
-                current["wait_until"] = wait_until
-            fd, tmp_name = tempfile.mkstemp(
-                prefix=".waiting.json.",
-                suffix=".tmp",
-                dir=waiter_path,
-            )
-            tmp_path = Path(tmp_name)
-            replaced = False
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    json.dump(current, stream, indent=2)
-                os.replace(tmp_path, waiting_path)
-                replaced = True
-            finally:
-                if not replaced:
-                    try:
-                        tmp_path.unlink()
-                    except OSError:
-                        pass
-    update_agent_artifact_index_for_marker_mutation(waiter_path)
-
-
 __all__ = [
     "WaitEpicFollowPatch",
     "WaitReleaseDecision",
     "apply_wait_epic_follow_patch",
     "armed_wait_epic_targets",
     "resolve_wait_release",
-    "set_waiting_until",
 ]

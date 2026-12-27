@@ -350,6 +350,8 @@ def _write_waiting_marker(
     # Serialize with the admission poller's check/refresh critical section so
     # a parked agent cannot overwrite a just-saved threshold with the value it
     # read immediately before the TUI edit.
+    from sase.axe.run_agent_wait_markers import DEPENDENCY_RELEASE_FIELD
+
     with _runner_slot_marker_lock():
         waiting_path = artifacts_path / "waiting.json"
         existing = read_json_object(waiting_path)
@@ -360,6 +362,8 @@ def _write_waiting_marker(
             "wait_for_hoods",
             "wait_duration",
             "wait_until",
+            # A release counts only for the dependencies that it released.
+            DEPENDENCY_RELEASE_FIELD,
         ):
             existing.pop(condition_key, None)
         existing["waiting_for"] = list(patch.waiting_for)
