@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from sase.stats.render.repos import (
-    _RepoCommitRow,
-    RepoHiddenRow,
-    repo_commit_breakdown,
-)
+from sase.stats.render.repos import RepoHiddenRow, repo_commit_breakdown
+from sase.stats.render.repos_breakdown import _RepoCommitRow
 from tests.stats._project_render_fixtures import (
     empty_range_view,
     one_project_view,
