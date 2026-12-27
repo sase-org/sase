@@ -90,12 +90,6 @@ class GateCopyingMixin(CopyPanelMixin):
         self._gate_preview_text = content
         self._gate_preview_blocked = None
 
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Let ``%`` ``y`` through to the app while its copy mode is active."""
-        if action == "open_copy_panel" and self._copy_blocked():
-            return False
-        return super().check_action(action, parameters)
-
     def get_focusable_widget_at(self, x: int, y: int) -> Widget | None:
         """Leave focus on the current decision when the cue is pressed.
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shlex
+from dataclasses import replace
+
 import pytest
 
 from sase.ace.testing import AcePage
@@ -113,3 +116,44 @@ async def test_sudo_request_modal_details_png_snapshot(
         title="ACE sudo request modal details",
         show_details=True,
     )
+
+
+async def test_sudo_request_copy_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_startup_loaders(monkeypatch, agents=[])
+    data = _data()
+    long_command = SudoCommandReviewData(
+        id="pin-release",
+        argv=(
+            "/usr/bin/bash",
+            "-c",
+            "printf 'Package: *\\nPin: release a=stable\\nPin-Priority: 900\\n' "
+            "> /etc/apt/preferences.d/stable && /usr/bin/apt-get update --quiet",
+        ),
+        executable_sha256="sha256-pin",
+    )
+    data = replace(data, commands=(data.commands[0], long_command, data.commands[1]))
+    async with AcePage(
+        query='"visual"',
+        size=(120, 40),
+        patches=patches(),
+    ) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        modal = SudoRequestModal(data)
+        page.app.push_screen(modal)
+        await page.expect_modal("SudoRequestModal")
+        await wait_for_visual_idle(page)
+        modal._mark_copied({shlex.join(data.commands[0].argv)})
+        await page.press("y")
+        await page.expect_modal("GateCopyModal")
+        await wait_for_svg_contains(page, "Copy from sudo request")
+        await wait_for_visual_idle(page)
+        ace_png_visual.assert_page_png(
+            page,
+            "sudo_request_copy_panel_120x40",
+            title="ACE sudo copy panel — first command copied, long one selected",
+        )

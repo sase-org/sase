@@ -168,15 +168,16 @@ than `Gates`. Selecting the notification opens the **Sudo Request** review modal
   environment, timeout, stop and output policies, and the manifest SHA-256.
 - **Denial Feedback** holds an optional note for the requesting agent.
 
-| Key                 | Action                                       |
-| ------------------- | -------------------------------------------- |
-| `Space`             | Toggle the focused command                   |
-| `v`                 | Show or hide details                         |
-| `Enter`             | **Authenticate & run** the selected commands |
-| `d`                 | Deny, sending the feedback note              |
-| `Ctrl+D` / `Ctrl+U` | Scroll half a page                           |
-| `g` / `G`           | Jump to the top / bottom                     |
-| `q` / `Esc`         | Close without answering                      |
+| Key                 | Action                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `Space`             | Toggle the focused command                                                            |
+| `v`                 | Show or hide details                                                                  |
+| `y`                 | Pick a full command to [copy](../tui/notifications-modal.md#copy-keys-on-other-gates) |
+| `Enter`             | **Authenticate & run** the selected commands                                          |
+| `d`                 | Deny, sending the feedback note                                                       |
+| `Ctrl+D` / `Ctrl+U` | Scroll half a page                                                                    |
+| `g` / `G`           | Jump to the top / bottom                                                              |
+| `q` / `Esc`         | Close without answering                                                               |
 
 Inside this modal `d` denies the request. To open [Gate Debug](gate-debug.md), press `d`
 on the notification row instead.

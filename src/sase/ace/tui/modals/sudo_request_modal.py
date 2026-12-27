@@ -21,6 +21,12 @@ from sase.notification_gates.debug import GateDebugContext
 
 from ..util.frontmatter_syntax import markdown_document_syntax
 from .base import CopyModeForwardingMixin
+from .copy_as_types import CopyAsRow
+from .copy_panel_mixin import CopyPanelMixin
+from .gate_copy_items import GATE_COPY_KEY
+from .gate_copy_modal import GateCopyModal
+from .gate_copying import GATE_COPY_BINDING
+from .sudo_copy_items import build_sudo_copy_context
 
 
 @dataclass(frozen=True)
@@ -67,9 +73,13 @@ class SudoRequestModalResult:
 
 
 class SudoRequestModal(
-    CopyModeForwardingMixin, ModalScreen[SudoRequestModalResult | None]
+    CopyModeForwardingMixin,
+    CopyPanelMixin,
+    ModalScreen[SudoRequestModalResult | None],
 ):
     """Review and answer a typed sudo request without collecting credentials."""
+
+    COPY_TASK_NAME = "sase-copy-sudo-panel"
 
     HORIZONTAL_BREAKPOINTS = [
         (0, "-gate-review-narrow"),
@@ -81,6 +91,7 @@ class SudoRequestModal(
         ("q", "cancel", "Cancel"),
         ("space", "toggle_command", "Toggle command"),
         ("v", "toggle_details", "Details"),
+        GATE_COPY_BINDING,
         ("d", "deny", "Deny"),
         ("enter", "run", "Run"),
         ("ctrl+d", "scroll_down", "Scroll down"),
@@ -99,6 +110,8 @@ class SudoRequestModal(
         self._data = data
         self._debug_context = debug_context
         self._show_details = False
+        # Check marks outlive the modal, so they follow the request itself.
+        self._copy_bundle_key = f"sudo:{data.request_id}"
 
     def compose(self) -> ComposeResult:
         with Container(id="sudo-request-container", classes="gate-review-shell"):
@@ -188,6 +201,31 @@ class SudoRequestModal(
     def action_toggle_details(self) -> None:
         self._show_details = not self._show_details
         self._sync_details()
+
+    def _copy_blocked(self) -> bool:
+        """Also stand aside while the feedback box is taking typed keys."""
+        return (
+            isinstance(self.focused, SingleLineVimTextArea) or super()._copy_blocked()
+        )
+
+    def action_open_copy_panel(self) -> None:
+        """Offer every complete command; the checklist stays as it is."""
+        if self._copy_blocked():
+            return
+        commands = tuple(
+            (command.id, shlex.join(command.argv)) for command in self._data.commands
+        )
+
+        def dispatch(row: CopyAsRow) -> None:
+            if row.value is not None:
+                self._deliver_copy(row.value, f"sudo command {row.label}", {row.value})
+
+        self._push_copy_panel(
+            GateCopyModal(
+                build_sudo_copy_context(commands, frozenset(self._copied_texts()))
+            ),
+            dispatch,
+        )
 
     def action_deny(self) -> None:
         self.dismiss(
@@ -328,6 +366,7 @@ class SudoRequestModal(
         text = Text()
         text.append("<space> toggle  ")
         text.append("v details  ")
+        text.append(f"{GATE_COPY_KEY} copy  ")
         text.append("<enter> authenticate & run  ")
         text.append("d deny  q cancel")
         return text

@@ -68,6 +68,16 @@ class CopyPanelMixin(_MixinBase):
         except Exception:
             return False
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Let the panel's key through to whatever currently owns it.
+
+        A gate binds the key with priority, so refusing the action is what lets
+        ``%`` ``y`` reach the app and a typed ``y`` reach a text box.
+        """
+        if action == "open_copy_panel" and self._copy_blocked():
+            return False
+        return super().check_action(action, parameters)
+
     def _mark_copied(self, texts: set[str], *, flash: bool = False) -> None:
         """Record copied texts for this bundle and refresh the form's cues."""
         if not texts:
@@ -95,6 +105,15 @@ class CopyPanelMixin(_MixinBase):
             self.app.push_screen(panel, callback=on_dismiss)
         except Exception:
             return
+
+    def _copy_document(self, text: str | None, label: str, *, missing: str) -> None:
+        """Copy one complete document, or warn with *missing* and copy nothing."""
+        if self._copy_blocked():
+            return
+        if not text:
+            self.notify(missing, severity="warning")
+            return
+        self._deliver_copy(text, label, set())
 
     def _deliver_copy(self, value: str, label: str, marked: set[str]) -> None:
         """Schedule ordered delivery and mark *marked* once it succeeds."""

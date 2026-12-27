@@ -14,6 +14,7 @@ from textual.widgets import Static
 from sase.macro.workflow_executor_types import HITLResult
 
 from .base import CopyModeForwardingMixin
+from .copy_panel_mixin import CopyPanelMixin
 
 _EXTENSION_TO_LEXER: dict[str, str] = {
     ".diff": "diff",
@@ -46,8 +47,21 @@ class WorkflowHITLInput:
     output_types: dict[str, str] = field(default_factory=dict)
 
 
-class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None]):
+def _format_step_output(output: Any) -> str:
+    """Return the text shown, and copied, for a step's output."""
+    if isinstance(output, dict):
+        return dump_yaml(output.get("_data", output), sort_keys=False)
+    return str(output)
+
+
+class WorkflowHITLModal(
+    CopyModeForwardingMixin,
+    CopyPanelMixin,
+    ModalScreen[HITLResult | None],
+):
     """Modal for human-in-the-loop review of workflow step output."""
+
+    COPY_TASK_NAME = "sase-copy-hitl-output"
 
     BINDINGS = [
         ("escape", "cancel", "Cancel"),
@@ -58,6 +72,7 @@ class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None])
         ("x", "reject", "Reject"),
         ("e", "edit", "Edit"),  # Agent steps only
         ("r", "rerun", "Rerun"),  # Bash steps only
+        ("y", "copy_output", "Copy output"),
         ("ctrl+d", "scroll_down", "Scroll down"),
         ("ctrl+u", "scroll_up", "Scroll up"),
     ]
@@ -76,6 +91,7 @@ class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None])
         super().__init__()
         self.input_data = input_data
         self._debug_context = debug_context
+        self._output_text = _format_step_output(input_data.output)
 
     def compose(self) -> ComposeResult:
         """Compose the modal layout."""
@@ -91,7 +107,7 @@ class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None])
             hints += "  [yellow]e[/yellow]=Edit"
         if self.input_data.step_type in ("bash", "python"):
             hints += "  [yellow]r[/yellow]=Rerun"
-        hints += "  [cyan]d[/cyan]=Debug  |  Ctrl+D/U to scroll"
+        hints += "  [cyan]y[/cyan]=Copy  [cyan]d[/cyan]=Debug  |  Ctrl+D/U to scroll"
 
         with Container(id="hitl-container"):
             yield Static(
@@ -107,14 +123,9 @@ class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None])
 
                 # Output section
                 yield Static("[bold]Output:[/bold]", classes="hitl-section-header")
-                if isinstance(self.input_data.output, dict):
-                    display_data = self.input_data.output.get(
-                        "_data", self.input_data.output
-                    )
-                    output_str = dump_yaml(display_data, sort_keys=False)
-                else:
-                    output_str = str(self.input_data.output)
-                syntax = Syntax(output_str, "yaml", theme="monokai", word_wrap=True)
+                syntax = Syntax(
+                    self._output_text, "yaml", theme="monokai", word_wrap=True
+                )
                 yield Static(syntax, id="output-content")
 
                 # File content sections for path-typed fields
@@ -173,6 +184,12 @@ class WorkflowHITLModal(CopyModeForwardingMixin, ModalScreen[HITLResult | None])
     def action_cancel(self) -> None:
         """Cancel/reject the modal."""
         self.dismiss(HITLResult(action="reject", approved=False))
+
+    def action_copy_output(self) -> None:
+        """Copy the text under Output; attached file sections are not part of it."""
+        self._copy_document(
+            self._output_text, "step output", missing="This step has no output to copy"
+        )
 
     def action_debug_view(self) -> None:
         from .gate_debug_modal import show_gate_debug

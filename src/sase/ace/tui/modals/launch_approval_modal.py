@@ -15,6 +15,7 @@ from sase.notification_gates.debug import GateDebugContext
 
 from ..util.frontmatter_syntax import markdown_document_syntax
 from .base import CopyModeForwardingMixin
+from .copy_panel_mixin import CopyPanelMixin
 
 
 def _tag_styled_preview(content: str) -> Text | str:
@@ -55,9 +56,13 @@ class LaunchApprovalResult:
 
 
 class LaunchApprovalModal(
-    CopyModeForwardingMixin, ModalScreen[LaunchApprovalResult | None]
+    CopyModeForwardingMixin,
+    CopyPanelMixin,
+    ModalScreen[LaunchApprovalResult | None],
 ):
     """Modal for reviewing and approving/rejecting an agent launch request."""
+
+    COPY_TASK_NAME = "sase-copy-launch-preview"
 
     BINDINGS = [
         ("escape", "cancel", "Cancel"),
@@ -66,6 +71,7 @@ class LaunchApprovalModal(
         ("enter", "approve", "Approve"),
         ("a", "approve", "Approve"),
         ("r", "reject", "Reject"),
+        ("y", "copy_preview", "Copy preview"),
         ("ctrl+d", "scroll_down", "Scroll down"),
         ("ctrl+u", "scroll_up", "Scroll up"),
         ("g", "scroll_to_top", "Top"),
@@ -83,11 +89,14 @@ class LaunchApprovalModal(
         self._preview_file = preview_file
         self._request_id = request_id
         self._debug_context = debug_context
+        self._exact_preview: str | None = None
+        self._copy_missing_reason = "The launch preview is empty"
 
     def compose(self) -> ComposeResult:
         hints = (
             "[green]Enter/a[/green]=Approve  [red]r[/red]=Reject  "
-            "[cyan]d[/cyan]=Debug  [dim]q[/dim]=Cancel  |  Ctrl+D/U / g / G to scroll"
+            "[cyan]y[/cyan]=Copy  [cyan]d[/cyan]=Debug  [dim]q[/dim]=Cancel  |  "
+            "Ctrl+D/U / g / G to scroll"
         )
         with Container(id="launch-approval-container"):
             yield Static(self._title_markup(), id="launch-approval-title")
@@ -108,6 +117,12 @@ class LaunchApprovalModal(
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+    def action_copy_preview(self) -> None:
+        """Copy the preview file as written, not as humanized for display."""
+        self._copy_document(
+            self._exact_preview, "launch preview", missing=self._copy_missing_reason
+        )
 
     def action_debug_view(self) -> None:
         from .gate_debug_modal import show_gate_debug
@@ -137,9 +152,18 @@ class LaunchApprovalModal(
         return f"[bold cyan]Launch Review[/bold cyan]  [dim]{request}[/dim]"
 
     def _read_preview(self) -> str:
+        """Return the text to show, and keep the file's exact text for ``y``."""
         if not self._preview_file:
+            self._copy_missing_reason = "No launch preview file was attached"
             return "No launch preview file was attached."
         try:
-            return Path(self._preview_file).expanduser().read_text(encoding="utf-8")
+            content = Path(self._preview_file).expanduser().read_bytes()
         except OSError as exc:
+            self._copy_missing_reason = "The launch preview could not be read"
             return f"[Error reading launch preview: {exc}]"
+        try:
+            self._exact_preview = content.decode("utf-8")
+        except UnicodeDecodeError:
+            self._copy_missing_reason = "The launch preview contains invalid UTF-8"
+        shown = content.decode("utf-8", errors="replace")
+        return shown.replace("\r\n", "\n").replace("\r", "\n")

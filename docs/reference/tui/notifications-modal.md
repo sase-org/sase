@@ -253,6 +253,29 @@ a gate control, that binding wins: the `y` hints disappear and the line under Co
 still opens the panel with a click. While the app's `%` copy mode is active, `y` goes to
 the app.
 
+### Copy keys on other gates
+
+Every gate kind has a `y` key. These gates have their own modals, so `y` fits what each
+one shows. It never answers the gate, and in `%` copy mode it goes to the app.
+
+| Gate                                                               | What `y` does                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------------ |
+| [Sudo](../automation/sudo.md#review-ux)                            | opens the copy panel with one full command per row           |
+| [Launch](agent-workflows.md#launch-approval)                       | copies the launch preview file exactly as written            |
+| HITL                                                               | copies the text under **Output**, without any attached files |
+| [Plan and epic plan](agent-workflows.md#plan-approval-keybindings) | copies the plan path; `Y` copies the plan                    |
+| Question                                                           | opens the [question copy panel](#user-question-copy-panel)   |
+
+A sudo row is the complete command, including any part the checklist cuts off, labeled
+with its reviewed command id. It is the command only: the reviewed directory,
+environment, and user are not part of it. The panel starts on the first command not yet
+copied, and copying does not change which commands are selected. In the feedback box `y`
+is typed as usual.
+
+When a launch preview is missing, unreadable, empty, or not valid UTF-8, `y` shows a
+warning and copies nothing. On launch and HITL gates `y` copies at once, so a following
+`Enter` approves the launch or accepts the step.
+
 ## Related
 
 - [TUI hub](index.md) — all TUI reference pages.
