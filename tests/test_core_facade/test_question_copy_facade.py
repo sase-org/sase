@@ -128,3 +128,29 @@ def test_detect_question_copy_candidates_returns_typed_candidates(
         question_copy_facade.QuestionCopyCandidate("--verbose", "code"),
         question_copy_facade.QuestionCopyCandidate("plan:202611/example.md", "ref"),
     )
+
+
+@pytest.mark.parametrize(
+    "question_text",
+    [
+        "Clone git@github.com:bobs-org/sase-bob.git first.",
+        "The failure is at test_directive_edit.py:302 today.",
+    ],
+)
+def test_detect_question_copy_candidates_skips_fragments_of_longer_words(
+    question_text: str,
+) -> None:
+    """The real core never offers ``com:…`` or ``py:302`` from inside a word."""
+    assert question_copy_facade.detect_question_copy_candidates(question_text, ()) == ()
+
+
+def test_detect_question_copy_candidates_keeps_whole_refs() -> None:
+    """The real core still offers refs that start a word."""
+    assert question_copy_facade.detect_question_copy_candidates(
+        "See @plan:202611/example.md (file:explicit:10b0691b870fa1901cc64f06).", ()
+    ) == (
+        question_copy_facade.QuestionCopyCandidate("plan:202611/example.md", "ref"),
+        question_copy_facade.QuestionCopyCandidate(
+            "file:explicit:10b0691b870fa1901cc64f06", "ref"
+        ),
+    )
