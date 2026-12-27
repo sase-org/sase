@@ -1566,14 +1566,17 @@ axe:
           run_every: "60s"
           timeout: "40s"
           description: |-
-            Relaunch epic waiters a reboot killed through durable bead-work submissions
+            Relaunch epics whose waiters a reboot cannot bring back one by one
 
-            Arms a cutoff on its first pass without launching, then groups pending phase and land waiters that died
-            with a previous boot by epic and lets the core re-arm reducer decide. Each eligible epic gets at most one
-            guarded `sase bead work <epic> --yes-to-all` proc per boot (three per 30-second pass) under its original
-            agent names; live owners, failures, and re-arms each post one notice. Closed, zombie, stopped, killed, and
-            pre-cutoff waiters are skipped. A waiter that crashed in the current boot is never relaunched and gets one
-            notice naming the manual command; `sase axe job run epic_rearm -n` reports the counts without writing.
+            The fallback behind reboot_recovery, for epics whose waiting agents an older SASE launched. An epic is
+            deferred while a restart is being dealt with, and left alone once the restart brought back, held, or stopped
+            any of its agents, or while reboot.recover_agents is false. Arms a cutoff on its first pass without
+            launching, then groups pending phase and land waiters that died with a previous boot by epic and lets the
+            core re-arm reducer decide. Each eligible epic gets at most one guarded `sase bead work <epic> --yes-to-all`
+            proc per boot (three per 30-second pass) under its original agent names; live owners, failures, and re-arms
+            each post one notice. Closed, zombie, stopped, killed, and pre-cutoff waiters are skipped. A waiter that
+            crashed in the current boot is never relaunched and gets one notice naming the manual command; `sase axe job
+            run epic_rearm -n` reports the counts without writing.
         - name: reboot_recovery
           script: sase_job_reboot_recovery
           timeout: "2m"
@@ -1636,14 +1639,13 @@ axe:
           description: |-
             Resolve agent wait dependencies and write ready.json when satisfied
 
-            Finds waiting markers through the artifact index (walking every project's ace-run dirs at least every
-            120 s), resolves only live waiters (provably dead runners are skipped and counted in the dead-waiter
-            backlog counter; epic_rearm relaunches epic waiters a reboot killed), and resolves named-agent and
-            closed-bead waits from a scoped
-            filesystem metadata view (identity keys of the live waiters plus each waiter's own row). Unscopable shapes
-            (@tribe names, hoods, fork sources, identity deps, armed epic follows) still use the full artifact view.
-            It writes ready.json only after every dependency is satisfied; invalid or already-ready markers are skipped
-            without blocking other agents.
+            Finds waiting markers through the artifact index (walking every project's ace-run dirs at least every 120
+            s), resolves only live waiters (provably dead runners are skipped and counted in the dead-waiter backlog
+            counter; reboot_recovery brings back those that a reboot cut off), and resolves named-agent and closed-bead
+            waits from a scoped filesystem metadata view (identity keys of the live waiters plus each waiter's own row).
+            Unscopable shapes (@tribe names, hoods, fork sources, identity deps, armed epic follows) still use the full
+            artifact view. It writes ready.json only after every dependency is satisfied; invalid or already-ready
+            markers are skipped without blocking other agents.
     sidecar_sync:
       description: |-
         Fetch and fast-forward opted-in primary sidecar clones

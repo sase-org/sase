@@ -308,6 +308,22 @@ def test_beads_that_stay_behind_are_in_the_way(
     )
 
 
+def test_beads_that_sase_never_moves_are_taken_as_they_are(
+    beads: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase._sidecar_auto_sync import SidecarSyncResult
+
+    monkeypatch.setattr(
+        "sase._sidecar_auto_sync.sync_primary_sidecar_role",
+        lambda project, role, **_options: SidecarSyncResult(
+            project, role, "not_configured", "it is not configured for auto_sync"
+        ),
+    )
+
+    # The clone stays behind, and no later tick would change that.
+    assert Readiness().of_beads("proj") is None
+
+
 def test_beads_that_cannot_be_fetched_are_in_the_way(
     beads: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

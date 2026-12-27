@@ -25,9 +25,9 @@ as `monitoring`) and pick one:
 - Raise the cap briefly: press `Ctrl+R` in Launch Control to set a temporary
   `max_running_agents`. Parked agents react within about two seconds.
 - Kill an unwanted parked agent normally: dead waiter processes are ignored
-  automatically and cannot wedge the queue. Epic waiters that a reboot killed are
-  relaunched for you; see
-  [Reboot re-arm](../reference/automation/scheduler-default-routines.md#epic-rearm).
+  automatically and cannot wedge the queue. Agents that a reboot cut off while they
+  waited come back in their place; see
+  [Reboot recovery](../reference/automation/reboot-recovery.md).
 
 Lowering the cap below current load is safe and never kills running work; admission
 simply pauses until capacity frees up. Confirm the agent leaves `QUEUED` on its next

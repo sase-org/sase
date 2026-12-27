@@ -3,7 +3,9 @@
 Tracks the set of materialized workspace checkouts under a managed
 project root.  The registry lives at ``<root_dir>/registry.json`` and is
 written atomically so concurrent ``sase`` processes never observe a
-half-written file.
+half-written file.  :func:`record_workspace` and :func:`remove_workspace` change
+it under a lock, so agents that get their first checkout at the same moment do
+not drop each other's entries.
 
 The registry is required for ``xdg-state`` and absolute-root policies
 (where managed checkouts live under a project-keyed directory) and is
@@ -13,10 +15,13 @@ sibling-directory behavior without it.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -231,6 +236,17 @@ def save_registry(store: WorkspaceStore, registry: WorkspaceRegistry) -> None:
     _write_registry_file(registry_path(store.root_dir), registry)
 
 
+@contextmanager
+def _registry_lock(store: WorkspaceStore) -> Iterator[None]:
+    """Keep other processes from changing the registry between read and write."""
+    path = Path(f"{registry_path(store.root_dir)}.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Closing the file releases the lock.
+    with path.open("a", encoding="utf-8") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        yield
+
+
 def record_workspace(
     store: WorkspaceStore,
     workspace_path: WorkspacePath,
@@ -244,30 +260,31 @@ def record_workspace(
     set when the entry is new.  The returned registry reflects the
     on-disk state after the write.
     """
-    registry = load_or_init_registry(store)
-    key = str(workspace_path.workspace_num)
-    now = time.time()
-    existing = registry.workspaces.get(key)
-    if existing is None:
-        registry.workspaces[key] = WorkspaceEntry(
-            checkout_dir=workspace_path.checkout_dir,
-            materialization=workspace_path.materialization,
-            role=role,
-            created_at=now,
-            last_used_at=now,
-            pinned=pinned,
-            generation=workspace_path.generation,
-        )
-    else:
-        existing.checkout_dir = workspace_path.checkout_dir
-        existing.materialization = workspace_path.materialization
-        existing.role = role
-        existing.last_used_at = now
-        existing.generation = workspace_path.generation
-        if pinned:
-            existing.pinned = True
+    with _registry_lock(store):
+        registry = load_or_init_registry(store)
+        key = str(workspace_path.workspace_num)
+        now = time.time()
+        existing = registry.workspaces.get(key)
+        if existing is None:
+            registry.workspaces[key] = WorkspaceEntry(
+                checkout_dir=workspace_path.checkout_dir,
+                materialization=workspace_path.materialization,
+                role=role,
+                created_at=now,
+                last_used_at=now,
+                pinned=pinned,
+                generation=workspace_path.generation,
+            )
+        else:
+            existing.checkout_dir = workspace_path.checkout_dir
+            existing.materialization = workspace_path.materialization
+            existing.role = role
+            existing.last_used_at = now
+            existing.generation = workspace_path.generation
+            if pinned:
+                existing.pinned = True
 
-    save_registry(store, registry)
+        save_registry(store, registry)
     return registry
 
 
@@ -277,11 +294,12 @@ def remove_workspace(store: WorkspaceStore, workspace_num: int) -> WorkspaceRegi
     The primary workspace ``#0`` is never removed; callers asking to
     delete it get the registry back unchanged.
     """
-    registry = load_or_init_registry(store)
-    if workspace_num == PRIMARY_WORKSPACE_NUM:
-        return registry
-    registry.workspaces.pop(str(workspace_num), None)
-    save_registry(store, registry)
+    with _registry_lock(store):
+        registry = load_or_init_registry(store)
+        if workspace_num == PRIMARY_WORKSPACE_NUM:
+            return registry
+        registry.workspaces.pop(str(workspace_num), None)
+        save_registry(store, registry)
     return registry
 
 

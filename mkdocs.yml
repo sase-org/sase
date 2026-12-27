@@ -338,6 +338,7 @@ nav:
           - Scheduler:
               - Scheduler: reference/automation/scheduler.md
               - Default routines: reference/automation/scheduler-default-routines.md
+              - Reboot recovery: reference/automation/reboot-recovery.md
               - Housekeeping: reference/automation/scheduler-housekeeping.md
               - Configuration: reference/automation/scheduler-configuration.md
               - Description grammar: reference/automation/scheduler-description-grammar.md

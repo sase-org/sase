@@ -26,6 +26,7 @@ tools, mentors, and sudo requests.
 - [Scheduler](scheduler.md) — scheduler lifecycle, CLI, and host integration.
 - [Default scheduler routines](scheduler-default-routines.md) — built-in routine
   behavior.
+- [Reboot recovery](reboot-recovery.md) — agents that a reboot cut off.
 - [Scheduler housekeeping](scheduler-housekeeping.md) — housekeeping routine details.
 - [Scheduler configuration](scheduler-configuration.md) — global and routine settings.
 - [Scheduler description grammar](scheduler-description-grammar.md) — routine

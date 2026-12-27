@@ -235,6 +235,10 @@ def _refresh_beads(project: str) -> str | None:
     synced = sync_primary_sidecar_role(
         project, BEADS_SIDECAR_ROLE, require_auto_sync_opt_in=False
     )
+    if synced.status == "not_configured":
+        # SASE never moves this clone, so everybody here reads it as it is. The
+        # agent would wait forever otherwise.
+        return None
     return None if classify_git_upstream(root).behind == 0 else synced.detail
 
 

@@ -31,6 +31,7 @@ from sase.axe.run_agent_exec_types import (
 from sase.axe.run_agent_workspace_identity import (
     rebind_agent_workspace_identity_from_output,
 )
+from sase.agent.multi_prompt_macros import local_macros_for_segment
 from sase.agent.staged_handoff import discard_staged_handoff
 from sase.agent.start_refusal import StartRefusedError
 from sase.axe.run_agent_helpers import (
@@ -417,7 +418,11 @@ def _run_execution_loop_bound(
         )
         anon_workflow = create_anonymous_workflow(state.current_prompt)
         if ctx.local_macros:
-            anon_workflow.macros = ctx.local_macros
+            # The prompt was expanded when the agent was admitted, and a workflow
+            # may not define macros that nothing uses.
+            anon_workflow.macros = local_macros_for_segment(
+                state.current_prompt, ctx.local_macros
+            )
 
         pending_successor = state.pending_staged_successor
         if pending_successor is not None:

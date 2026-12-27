@@ -209,9 +209,11 @@ and exits with an error, changing nothing, when it refuses:
   the land agent and nothing else.
 - **Re-arm** (`SASE_RECOVERY_REARM_BOOT_ID`, submitted by
   [`epic_rearm`](../automation/scheduler-default-routines.md#epic-rearm)) relaunches the
-  epic waiters a reboot killed, under their original names. It passes only while the
-  claimed boot is still the current boot and the epic still qualifies: it is open, no
-  agent of the epic is alive, and a waiter that died with a previous boot remains.
+  epic waiters that [reboot recovery](../automation/reboot-recovery.md#epics) cannot
+  bring back, under their original names. It passes only while the claimed boot is still
+  the current boot and the epic still qualifies: it is open, no agent of the epic is
+  alive, a waiter that died with a previous boot remains, and the restart is over and
+  dealt with none of its agents.
 
 A run that carries both variables refuses. Each guard refuses once the other kind's
 launch has a live owner, so the two never both launch one epic. Manual runs set neither

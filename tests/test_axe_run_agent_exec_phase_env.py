@@ -15,6 +15,8 @@ from sase.axe.run_agent_exec import (
     run_execution_loop,
 )
 from sase.axe.run_agent_exec_retry import RetryTracker
+from sase.macro.models import Macro
+from sase.macro.workflow_models import Workflow
 
 from tests._axe_run_agent_exec_helpers import make_exec_ctx
 
@@ -135,6 +137,39 @@ def test_run_execution_loop_publishes_phase_timestamp(
 
     assert observed_timestamp["value"] == "20260408120000"
     assert observed_root_timestamp["value"] == "20260408120000"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "declared"),
+    [("Sum it all up.", []), ("Later: #_ask", ["_ask", "_style"])],
+    ids=["expanded", "still-used"],
+)
+def test_run_execution_loop_declares_only_the_local_macros_in_use(
+    tmp_path: Path, prompt: str, declared: list[str]
+) -> None:
+    """An expanded macro left behind would fail the validation of the workflow."""
+    ctx = make_exec_ctx(tmp_path, is_home_mode=True, project_name="home")
+    ctx.local_macros = {
+        "_ask": Macro(name="_ask", content="Sum it all up. #_style"),
+        "_style": Macro(name="_style", content="Be brief."),
+        "_other": Macro(name="_other", content="For somebody else."),
+    }
+    seen: list[list[str]] = []
+
+    def declare(*_args: object, workflow_obj: Workflow, **_kwargs: object) -> object:
+        seen.append(list(workflow_obj.macros))
+        return SimpleNamespace(response_text="")
+
+    final_result = _AgentExecResult(success=True, current_artifacts_dir=str(tmp_path))
+    with (
+        patch("sase.macro.workflow_runner.execute_workflow", side_effect=declare),
+        patch("sase.axe.run_agent_exec.was_killed", return_value=False),
+        patch("sase.axe.run_agent_exec.reset_killed"),
+        patch("sase.axe.run_agent_exec._finalize_loop", return_value=final_result),
+    ):
+        run_execution_loop(ctx, prompt)
+
+    assert seen == [declared]
 
 
 def test_finalize_loop_restores_original_agent_timestamp(

@@ -77,6 +77,7 @@
 - [Notification tags](https://sase.sh/reference/automation/notification-tags/) — Notification tags and the colors and icons used in notification tabs.
 - [Notification types](https://sase.sh/reference/automation/notification-types/) — Notification payloads, fields, and silent notification behavior.
 - [Notifications](https://sase.sh/reference/automation/notifications/) — View, sort, mute, snooze, and receive notification updates in SASE.
+- [Reboot recovery](https://sase.sh/reference/automation/reboot-recovery/) — What becomes of agents that a reboot or a loss of power cut off, and how to bring back the rest.
 - [Scheduler configuration](https://sase.sh/reference/automation/scheduler-configuration/) — Global scheduler settings and the fields that configure routines.
 - [Default scheduler routines](https://sase.sh/reference/automation/scheduler-default-routines/) — The built-in routines that run background SASE maintenance and automation.
 - [Scheduler description grammar](https://sase.sh/reference/automation/scheduler-description-grammar/) — The grammar and style rules for scheduler routine descriptions.

@@ -148,7 +148,7 @@ class TestAtomicity:
         ]
         assert leftovers == []
 
-    def test_concurrent_writes_do_not_corrupt(self, tmp_path: Path) -> None:
+    def test_concurrent_writes_keep_every_entry(self, tmp_path: Path) -> None:
         store = _make_store(tmp_path)
         load_or_init_registry(store)
 
@@ -161,11 +161,14 @@ class TestAtomicity:
         for t in threads:
             t.join()
 
-        # The file must still parse cleanly regardless of which writer won.
+        # An agent whose entry is lost cannot use the checkout it just made.
         with open(registry_path(store.root_dir), encoding="utf-8") as f:
             raw = json.load(f)
         assert raw["schema_version"] == SCHEMA_VERSION
-        assert str(PRIMARY_WORKSPACE_NUM) in raw["workspaces"]
+        assert raw["workspaces"].keys() == {
+            str(PRIMARY_WORKSPACE_NUM),
+            *map(str, range(10, 20)),
+        }
 
 
 class TestReconciliation:
