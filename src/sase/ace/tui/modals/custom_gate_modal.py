@@ -16,7 +16,7 @@ from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from sase.core.question_copy_facade import QuestionCopyCandidate
+from sase.core.question_copy_facade import QuestionCopyCandidate, QuestionCopyItem
 from sase.notification_gates.debug import GateDebugContext
 from sase.notification_gates.models import GateError, validate_color
 from sase.notification_gates.presentation import GateChip
@@ -85,6 +85,8 @@ class CustomGateModalData:
     actions: GateActionsData = GateActionsData()
     chip: GateChip | None = None
     password_warning: bool = False
+    copy_snippets: tuple[QuestionCopyItem, ...] = ()
+    copy_unavailable: int = 0
     copy_candidates: tuple[QuestionCopyCandidate, ...] = ()
     preview_copy_blocked: str | None = None
 
@@ -208,7 +210,7 @@ class CustomGateModal(
         yield Static(
             self._notes(),
             id="custom-gate-notes",
-            classes="-has-copy-cue" if self._data.copy_candidates else None,
+            classes=None if self._gate_copy_cue() is None else "-has-copy-cue",
         )
         yield from self._compose_gate_copy_cue()
         if self._data.attachments:

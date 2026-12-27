@@ -303,6 +303,7 @@ class GateSpec:
                     "gate_timeout_seconds",
                     "gate_timeout_seconds must be a positive number",
                 )
+        from sase.notification_gates.gate_copy import normalize_gate_copy
         from sase.notification_gates.registry import adapter_for_kind
 
         adapter = adapter_for_kind(kind)
@@ -388,9 +389,12 @@ class GateSpec:
             continuation_mode=continuation,
             gate_timeout_seconds=timeout,
             payload=json_object(data.get("payload", {}), "payload"),
-            presentation=json_object(
-                data.get("presentation", data.get("notification", {})),
-                "presentation",
+            presentation=normalize_gate_copy(
+                kind,
+                json_object(
+                    data.get("presentation", data.get("notification", {})),
+                    "presentation",
+                ),
             ),
             query=query,
             options=options,

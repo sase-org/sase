@@ -1,4 +1,9 @@
-"""Python facade for the Rust question-copy contract."""
+"""Python facade for the Rust question-copy contract.
+
+Questions and custom gates declare copyable values under the same rules.
+``normalize_copy_items`` and ``display_copy_items`` read one ``copy`` array for
+either; the question functions add only question-relative error locations.
+"""
 
 from __future__ import annotations
 
@@ -42,45 +47,35 @@ class QuestionCopyValidationError(ValueError):
         self.message = message
 
 
-def normalize_questions_copy(
-    questions: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Return questions with canonical ``copy`` arrays for creation paths.
+class CopyItemsValidationError(ValueError):
+    """Strict copy-contract error located inside one ``copy`` array."""
 
-    Empty arrays are accepted by the core normalizer and omitted from the
-    returned question object. Questions without ``copy`` are preserved.
+    def __init__(self, location: str, message: str) -> None:
+        super().__init__(f"{location}: {message}")
+        self.location = location
+        self.message = message
+
+
+def normalize_copy_items(value: object) -> list[dict[str, Any]]:
+    """Return the canonical form of one ``copy`` array, whoever declares it.
+
+    Raises :class:`CopyItemsValidationError` with a location such as
+    ``copy[1].text``. An empty array is valid and stays empty.
     """
-    normalize: Any | None = None
-    result: list[dict[str, Any]] = []
-    for question_index, raw_question in enumerate(questions):
-        question = dict(raw_question)
-        if "copy" not in question:
-            result.append(question)
-            continue
-        if normalize is None:
-            normalize = require_rust_binding("normalize_question_copy")
-        try:
-            items = normalize(question["copy"])
-        except ValueError as exc:
-            raise _question_copy_validation_error(question_index, exc) from exc
-        if not isinstance(items, list) or any(
-            not isinstance(item, dict) for item in items
-        ):
-            raise TypeError("normalize_question_copy returned a malformed result")
-        if items:
-            question["copy"] = [dict(item) for item in items]
-        else:
-            question.pop("copy", None)
-        result.append(question)
-    return result
+    normalize = require_rust_binding("normalize_question_copy")
+    try:
+        items = normalize(value)
+    except ValueError as exc:
+        raise _copy_items_validation_error(exc) from exc
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise TypeError("normalize_question_copy returned a malformed result")
+    return [dict(item) for item in items]
 
 
-def display_question_copy_items(
-    question: Mapping[str, Any],
-) -> QuestionCopyDisplay:
-    """Read question copy metadata tolerantly for display surfaces."""
+def display_copy_items(value: object) -> QuestionCopyDisplay:
+    """Read one stored ``copy`` value tolerantly, counting malformed entries."""
     binding = require_rust_binding("display_question_copy")
-    result = binding(question.get("copy"))
+    result = binding(value)
     if not isinstance(result, dict):
         raise TypeError("display_question_copy returned a non-mapping")
     raw_items = result.get("items")
@@ -97,6 +92,39 @@ def display_question_copy_items(
             raise TypeError("display_question_copy returned a malformed label")
         items.append(QuestionCopyItem(text=raw_item["text"], label=label))
     return QuestionCopyDisplay(items=tuple(items), unavailable=unavailable)
+
+
+def normalize_questions_copy(
+    questions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return questions with canonical ``copy`` arrays for creation paths.
+
+    Empty arrays are accepted by the core normalizer and omitted from the
+    returned question object. Questions without ``copy`` are preserved.
+    """
+    result: list[dict[str, Any]] = []
+    for question_index, raw_question in enumerate(questions):
+        question = dict(raw_question)
+        if "copy" in question:
+            try:
+                items = normalize_copy_items(question["copy"])
+            except CopyItemsValidationError as exc:
+                raise QuestionCopyValidationError(
+                    f"question[{question_index}].{exc.location}", exc.message
+                ) from exc
+            if items:
+                question["copy"] = items
+            else:
+                question.pop("copy")
+        result.append(question)
+    return result
+
+
+def display_question_copy_items(
+    question: Mapping[str, Any],
+) -> QuestionCopyDisplay:
+    """Read question copy metadata tolerantly for display surfaces."""
+    return display_copy_items(question.get("copy"))
 
 
 def detect_question_copy_candidates(
@@ -130,28 +158,26 @@ def detect_question_copy_candidates(
     return tuple(candidates)
 
 
-def _question_copy_validation_error(
-    question_index: int,
-    error: ValueError,
-) -> QuestionCopyValidationError:
+def _copy_items_validation_error(error: ValueError) -> CopyItemsValidationError:
     message = str(error)
     _code, separator, detail = message.partition(": ")
     if not separator:
         detail = message
     location, separator, reason = detail.partition(": ")
-    if location == "copy" or location.startswith("copy["):
-        target = f"question[{question_index}].{location}"
-    else:
-        target = f"question[{question_index}].copy"
-    return QuestionCopyValidationError(target, reason if separator else detail)
+    if location != "copy" and not location.startswith("copy["):
+        location = "copy"
+    return CopyItemsValidationError(location, reason if separator else detail)
 
 
 __all__ = [
+    "CopyItemsValidationError",
     "QuestionCopyCandidate",
     "QuestionCopyDisplay",
     "QuestionCopyItem",
     "QuestionCopyValidationError",
     "detect_question_copy_candidates",
+    "display_copy_items",
     "display_question_copy_items",
+    "normalize_copy_items",
     "normalize_questions_copy",
 ]

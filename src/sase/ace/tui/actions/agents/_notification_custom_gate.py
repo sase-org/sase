@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ...modals import CustomGateModalData
-    from sase.core.question_copy_facade import QuestionCopyCandidate
+    from sase.core.question_copy_facade import (
+        QuestionCopyCandidate,
+        QuestionCopyDisplay,
+    )
     from sase.notifications import Notification
 
 
@@ -152,6 +155,7 @@ def _load_custom_gate_modal_data(notification: Notification) -> CustomGateModalD
     notes = tuple(notification.notes)
     attachments = tuple(dict.fromkeys(Path(path).name for path in notification.files))
     summary = gate_summary_from_notification(notification)
+    declared = _declared_copy(envelope)
     return CustomGateModalData(
         request_id=str(envelope.get("request_id") or notification.id),
         title=adapter.display_title,
@@ -170,21 +174,38 @@ def _load_custom_gate_modal_data(notification: Notification) -> CustomGateModalD
             envelope,
             preview_text,
             gate,
+            declared,
         ),
-        copy_candidates=_detect_copy_candidates(notes),
+        copy_snippets=declared.items,
+        copy_unavailable=declared.unavailable,
+        copy_candidates=_detect_copy_candidates(
+            notes, tuple(item.text for item in declared.items)
+        ),
         preview_copy_blocked=None if preview is None else preview.copy_blocked,
     )
 
 
+def _declared_copy(envelope: Mapping[str, object]) -> QuestionCopyDisplay:
+    """Read the author's snippets; a reader failure offers none of them."""
+    from sase.core.question_copy_facade import QuestionCopyDisplay
+    from sase.notification_gates.gate_copy import declared_gate_copy
+
+    try:
+        return declared_gate_copy(envelope)
+    except Exception:
+        log.warning("Could not read the snippets a gate declares", exc_info=True)
+        return QuestionCopyDisplay(items=(), unavailable=0)
+
+
 def _detect_copy_candidates(
-    notes: tuple[str, ...],
+    notes: tuple[str, ...], declared: tuple[str, ...]
 ) -> tuple[QuestionCopyCandidate, ...]:
-    """Find copyable values in the notes; a detector failure finds nothing."""
+    """Find undeclared values in the notes; a detector failure finds nothing."""
     from ...modals.gate_copy_items import join_gate_notes
     from sase.core.question_copy_facade import detect_question_copy_candidates
 
     try:
-        return detect_question_copy_candidates(join_gate_notes(notes), ())
+        return detect_question_copy_candidates(join_gate_notes(notes), declared)
     except Exception:
         log.warning("Could not look for copyable values in a gate", exc_info=True)
         return ()
@@ -238,6 +259,7 @@ def _custom_gate_password_warning_requested(
     envelope: Mapping[str, object],
     preview_text: str | None,
     gate: object,
+    declared: QuestionCopyDisplay | None = None,
 ) -> bool:
     """Return whether custom-gate text appears to ask for a sudo password."""
     kind = envelope.get("kind")
@@ -249,6 +271,7 @@ def _custom_gate_password_warning_requested(
             envelope,
             preview_text,
             gate,
+            declared,
         )
     )
 
@@ -257,6 +280,7 @@ def _password_warning_texts(
     envelope: Mapping[str, object],
     preview_text: str | None,
     gate: object,
+    declared: QuestionCopyDisplay | None,
 ) -> Iterable[str]:
     query = envelope.get("query")
     if isinstance(query, str):
@@ -276,6 +300,10 @@ def _password_warning_texts(
         label = getattr(option, "label", None)
         if isinstance(label, str):
             yield label
+    for item in () if declared is None else declared.items:
+        if item.label:
+            yield item.label
+        yield item.text
     if preview_text:
         yield preview_text
 

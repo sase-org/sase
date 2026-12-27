@@ -170,7 +170,7 @@ Options:
 usage: sase gate show [-h] [ID] [-i REQUEST_ID] [-j] [-k KIND]
 ```
 
-Print what a gate asks for: its branches, each option's declared input fields with their types, defaults, and choices, and every repeatable action it declares. A gate turn also prints its runtime state, workspace claim, and follow-up disposition. Use it to check that a gate you authored asks for what you intended.
+Print what a gate asks for: its branches, each option's declared input fields with their types, defaults, and choices, every repeatable action it declares, and the full text of any values it offers for copying. A gate turn also prints its runtime state, workspace claim, and follow-up disposition. Use it to check that a gate you authored asks for what you intended.
 
 Options:
 

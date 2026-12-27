@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -10,6 +11,8 @@ import pytest
 
 from sase.ace.tui.actions.agents import _notification_custom_gate as loader
 from sase.ace.tui.modals.custom_gate_modal import CustomGateModal
+from sase.core.question_copy_facade import QuestionCopyItem
+from sase.notification_gates.durability import request_sha256
 from sase.notification_gates.service import create_gate
 from sase.notifications.models import Notification
 from sase.notifications.store import load_notifications
@@ -18,10 +21,16 @@ from ._gate_copy_helpers import MAC_GATE_COMMAND, MAC_GATE_NOTES
 from ._notification_custom_gate_helpers import _spec, gate_home_fixture
 
 
-def _notification(notes: tuple[str, ...] = MAC_GATE_NOTES) -> Notification:
+def _notification(
+    notes: tuple[str, ...] = MAC_GATE_NOTES, **presentation_fields: object
+) -> Notification:
     spec = _spec()
     presentation = cast(dict[str, object], spec["presentation"])
-    spec["presentation"] = {**presentation, "notes": list(notes)}
+    spec["presentation"] = {
+        **presentation,
+        "notes": list(notes),
+        **presentation_fields,
+    }
     create_gate(spec)
     return load_notifications()[0]
 
@@ -46,6 +55,92 @@ def test_loader_finds_values_in_notes_and_allows_a_whole_preview(
     assert len(data.copy_candidates) == 5
     assert data.preview_text == "# Guarded work\n\nReview before proceeding.\n"
     assert data.preview_copy_blocked is None
+
+
+def test_loader_lists_declared_snippets_once_and_finds_the_rest(
+    gate_home: Path,
+) -> None:
+    del gate_home
+    data = loader._load_custom_gate_modal_data(
+        _notification(
+            copy=[
+                {"label": "Start the agent", "text": MAC_GATE_COMMAND},
+                "not in the notes",
+            ]
+        )
+    )
+
+    assert data.copy_snippets == (
+        QuestionCopyItem(MAC_GATE_COMMAND, "Start the agent"),
+        QuestionCopyItem("not in the notes"),
+    )
+    assert data.copy_unavailable == 0
+    assert [item.text for item in data.copy_candidates] == [
+        "claude auth status",
+        "claude auth login",
+        "sase tui",
+        "sase agent list -a",
+    ]
+    assert data.password_warning is False
+
+
+@pytest.mark.parametrize(
+    ("stored", "snippets", "unavailable"),
+    [
+        ([{"text": "good"}, {"text": 7}, {"label": "x"}], ("good",), 2),
+        ("not a list", (), 1),
+        ({"text": "x"}, (), 1),
+    ],
+)
+def test_malformed_stored_snippets_never_stop_the_gate_from_loading(
+    gate_home: Path, stored: object, snippets: tuple[str, ...], unavailable: int
+) -> None:
+    del gate_home
+    notification = _notification(copy=["good"])
+    request = Path(notification.action_data["request_path"])
+    envelope = json.loads(request.read_text(encoding="utf-8"))
+    envelope["presentation"]["copy"] = stored
+    envelope["hashes"]["request"] = request_sha256(envelope)
+    request.write_text(json.dumps(envelope), encoding="utf-8")
+
+    data = loader._load_custom_gate_modal_data(notification)
+
+    assert tuple(item.text for item in data.copy_snippets) == snippets
+    assert data.copy_unavailable == unavailable
+    assert len(data.copy_candidates) == 5
+
+
+def test_snippet_reader_failure_still_loads_the_gate(
+    gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del gate_home
+    notification = _notification(copy=["good"])
+
+    def broken(_envelope: object) -> object:
+        raise RuntimeError("reader failed")
+
+    monkeypatch.setattr("sase.notification_gates.gate_copy.declared_gate_copy", broken)
+    data = loader._load_custom_gate_modal_data(notification)
+
+    assert data.copy_snippets == ()
+    assert data.copy_unavailable == 0
+    assert len(data.copy_candidates) == 5
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"text": "Enter your sudo password here"},
+        {"text": "hunter2", "label": "Paste the root password"},
+    ],
+    ids=["text", "label"],
+)
+def test_password_warning_reads_snippet_text_and_labels(
+    gate_home: Path, item: dict[str, str]
+) -> None:
+    del gate_home
+    data = loader._load_custom_gate_modal_data(_notification(copy=[item]))
+    assert data.password_warning is True
 
 
 async def test_detector_failure_still_opens_the_gate(

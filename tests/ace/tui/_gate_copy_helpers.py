@@ -9,6 +9,7 @@ from sase.ace.tui.modals.custom_gate_modal import CustomGateModalData
 from sase.ace.tui.modals.gate_copy_items import join_gate_notes
 from sase.core.question_copy_facade import (
     QuestionCopyCandidate,
+    QuestionCopyItem,
     detect_question_copy_candidates,
 )
 
@@ -35,17 +36,36 @@ MAC_GATE_NOTES = (
 )
 
 
-def with_found_values(gate: CustomGateModalData) -> CustomGateModalData:
-    """Return *gate* with the values the real loader would find in its notes."""
-    return replace(gate, copy_candidates=found_in(gate.notes))
+#: The two values that gate's author could have declared, in paste order.
+MAC_GATE_SNIPPETS = (
+    QuestionCopyItem("claude auth status", "Check sign-in"),
+    QuestionCopyItem(MAC_GATE_COMMAND, "Start the agent"),
+)
 
 
-def found_in(notes: tuple[str, ...]) -> tuple[QuestionCopyCandidate, ...]:
+def with_found_values(
+    gate: CustomGateModalData, snippets: tuple[QuestionCopyItem, ...] = ()
+) -> CustomGateModalData:
+    """Return *gate* with the values the real loader would offer for it."""
+    return replace(
+        gate,
+        copy_snippets=snippets,
+        copy_candidates=found_in(gate.notes, snippets),
+    )
+
+
+def found_in(
+    notes: tuple[str, ...], snippets: tuple[QuestionCopyItem, ...] = ()
+) -> tuple[QuestionCopyCandidate, ...]:
     """Run the shipped detector over the notes as the gate shows them."""
-    return detect_question_copy_candidates(join_gate_notes(notes), ())
+    return detect_question_copy_candidates(
+        join_gate_notes(notes), tuple(item.text for item in snippets)
+    )
 
 
-def mac_gate_data(**overrides: Any) -> CustomGateModalData:
+def mac_gate_data(
+    snippets: tuple[QuestionCopyItem, ...] = (), **overrides: Any
+) -> CustomGateModalData:
     """Return the screenshot gate: two singleton decisions and its real notes."""
     return with_found_values(
         data(
@@ -54,5 +74,6 @@ def mac_gate_data(**overrides: Any) -> CustomGateModalData:
             notes=MAC_GATE_NOTES,
             gate_title="Is the MacBook ready to run agents for @mac tasks?",
             **overrides,
-        )
+        ),
+        snippets,
     )

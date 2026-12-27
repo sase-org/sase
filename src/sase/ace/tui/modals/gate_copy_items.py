@@ -3,7 +3,8 @@
 Rows, keys, and previews come from ``question_copy_items`` so a gate panel
 reads like the question one. Two things differ on purpose: ``p`` belongs to the
 gate's preview document rather than to a value, and nothing the detector found
-is ever preselected, because on a gate the panel opens on the whole notes.
+is ever preselected: the panel opens on the next snippet the author declared, or
+on the whole notes when there is none.
 """
 
 from __future__ import annotations
@@ -13,16 +14,24 @@ from dataclasses import dataclass
 
 from textual.content import Content
 
-from sase.core.question_copy_facade import QuestionCopyCandidate
+from sase.core.question_copy_facade import QuestionCopyCandidate, QuestionCopyItem
 
 from .copy_as_types import CopyAsContext, CopyAsRow, CopyAsSection
 from .question_copy_items import (
+    ALL_SNIPPETS_KEY,
+    ALL_SNIPPETS_TARGET,
     FOUND_IN_TEXT_SECTION_ID,
     SNIPPET_KEY_POOL,
+    SNIPPETS_SECTION_ID,
     allocate_copy_keys,
+    build_all_snippets_copy_rows,
     build_detected_copy_rows,
+    build_snippet_copy_rows,
+    build_unavailable_copy_rows,
     copy_panel_footer,
     first_line_summary,
+    first_uncopied_snippet_key,
+    marked_text_for_target,
     truncate_preview_text,
     unknown_copy_key_message,
 )
@@ -46,6 +55,8 @@ class GateCopySnapshot:
 
     headline: str
     notes_text: str
+    snippets: tuple[QuestionCopyItem, ...] = ()
+    unavailable: int = 0
     found: tuple[QuestionCopyCandidate, ...] = ()
     preview_name: str | None = None
     preview_text: str | None = None
@@ -62,12 +73,18 @@ def join_gate_notes(notes: Sequence[str]) -> str:
     return "\n".join(notes)
 
 
-def build_gate_copy_cue(found: int, key: str | None) -> Content:
-    """Return the one-line cue under Context, such as ``Copy · 5 found · y``."""
-    parts: list[str | tuple[str, str]] = [
-        ("Copy", f"bold {TEAL}"),
-        (f" · {found} found", "$text-muted"),
-    ]
+def build_gate_copy_cue(
+    key: str | None, *, snippets: int = 0, unavailable: int = 0, found: int = 0
+) -> Content | None:
+    """Return the cue under Context, such as ``Copy · 2 snippets · 3 found · y``.
+
+    ``None`` means the gate has no value to offer, so it shows no cue.
+    """
+    counts = _value_counts(snippets, unavailable, found)
+    if not counts:
+        return None
+    parts: list[str | tuple[str, str]] = [("Copy", f"bold {TEAL}")]
+    parts.extend((f" · {count}", "$text-muted") for count in counts)
     if key is not None:
         parts.extend([(" · ", "$text-muted"), (key, f"bold {TEAL}")])
     return Content.assemble(*parts)
@@ -75,15 +92,24 @@ def build_gate_copy_cue(found: int, key: str | None) -> Content:
 
 def build_gate_copy_context(snapshot: GateCopySnapshot) -> CopyAsContext:
     """Build the sectioned palette context for one gate snapshot."""
-    keys = allocate_copy_keys(len(snapshot.found), GATE_VALUE_KEY_POOL)
-    rows = build_detected_copy_rows(keys, snapshot.found, snapshot.copied_texts)
-    rows.append(_notes_row(snapshot.notes_text))
-    fixed_keys = [NOTES_KEY]
+    snippets, copied = snapshot.snippets, snapshot.copied_texts
+    keys = allocate_copy_keys(len(snippets) + len(snapshot.found), GATE_VALUE_KEY_POOL)
+    snippet_keys, found_keys = keys[: len(snippets)], keys[len(snippets) :]
+    all_rows = build_all_snippets_copy_rows(snippets, copied)
+    rows = [
+        *build_snippet_copy_rows(snippet_keys, snippets, copied),
+        *build_unavailable_copy_rows(snapshot.unavailable),
+        *build_detected_copy_rows(found_keys, snapshot.found, copied),
+        *all_rows,
+        _notes_row(snapshot.notes_text),
+    ]
+    fixed_keys = [ALL_SNIPPETS_KEY] if all_rows else []
+    fixed_keys.append(NOTES_KEY)
     if snapshot.preview_text is not None:
         rows.append(_preview_row(snapshot, snapshot.preview_text))
         fixed_keys.append(PREVIEW_KEY)
 
-    initial = next(
+    initial = first_uncopied_snippet_key(snippet_keys, snippets, copied) or next(
         (
             row.key
             for row in rows
@@ -98,12 +124,13 @@ def build_gate_copy_context(snapshot: GateCopySnapshot) -> CopyAsContext:
         rows=tuple(rows),
         title="Copy from gate",
         sections=(
+            CopyAsSection(id=SNIPPETS_SECTION_ID, title="SNIPPETS", dim=True),
             CopyAsSection(
                 id=FOUND_IN_TEXT_SECTION_ID, title="FOUND IN NOTES", dim=True
             ),
             CopyAsSection(id=_GATE_SECTION_ID, title="GATE", dim=True),
         ),
-        footer=copy_panel_footer(keys),
+        footer=copy_panel_footer(keys, len(snippets)),
         unknown_key_message=unknown_copy_key_message(keys, tuple(fixed_keys)),
         initial_row_key=initial,
         key_width=3,
@@ -119,7 +146,16 @@ def gate_copy_toast_label(row: CopyAsRow, snapshot: GateCopySnapshot) -> str:
         return "gate notes"
     if row.target == _PREVIEW_TARGET:
         return snapshot.preview_name or "preview document"
+    if row.target == ALL_SNIPPETS_TARGET:
+        return f"{len(snapshot.snippets)} snippets"
     return row.label or row.preview
+
+
+def gate_copied_texts(row: CopyAsRow, snapshot: GateCopySnapshot) -> set[str]:
+    """Return the values that copying *row* checks off."""
+    if row.target == ALL_SNIPPETS_TARGET:
+        return {item.text for item in snapshot.snippets}
+    return marked_text_for_target(row.target)
 
 
 def _notes_row(notes_text: str) -> CopyAsRow:
@@ -155,15 +191,30 @@ def _preview_row(snapshot: GateCopySnapshot, preview_text: str) -> CopyAsRow:
     )
 
 
+def _value_counts(snippets: int, unavailable: int, found: int) -> list[str]:
+    """Describe what a gate offers, leaving out whatever it has none of."""
+    counts: list[str] = []
+    if snippets:
+        counts.append(
+            f"{snippets} snippet" if snippets == 1 else f"{snippets} snippets"
+        )
+    if unavailable:
+        counts.append(f"{unavailable} unavailable")
+    if found:
+        counts.append(f"{found} found")
+    return counts
+
+
 def _subtitle(snapshot: GateCopySnapshot) -> str:
-    total = len(snapshot.found)
-    if total == 0:
-        tail = "nothing found in the notes"
-    else:
-        tail = f"{total} found"
-        copied = sum(1 for item in snapshot.found if item.text in snapshot.copied_texts)
-        if copied:
-            tail += f", {copied} copied"
+    counts = _value_counts(
+        len(snapshot.snippets), snapshot.unavailable, len(snapshot.found)
+    )
+    texts = [item.text for item in snapshot.snippets]
+    texts.extend(item.text for item in snapshot.found)
+    copied = sum(1 for text in texts if text in snapshot.copied_texts)
+    if copied:
+        counts.append(f"{copied} copied")
+    tail = ", ".join(counts) or "nothing found in the notes"
     return f"{truncate_preview_text(snapshot.headline)} · {tail}"
 
 
@@ -173,6 +224,7 @@ __all__ = [
     "GateCopySnapshot",
     "build_gate_copy_context",
     "build_gate_copy_cue",
+    "gate_copied_texts",
     "gate_copy_toast_label",
     "join_gate_notes",
 ]

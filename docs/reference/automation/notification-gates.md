@@ -181,14 +181,25 @@ paste. An item can be a string or an object with `text` and an optional `label`:
 ```
 
 Items stay in array order. Text is copied byte-for-byte after trailing newlines are
-removed. Creation accepts up to 20 unique items of at most 4 KiB each; control
-characters are rejected except newline and tab. Labels are trimmed, single-line, and at
-most 48 characters. Invalid values fail with an indexed error before the question is
-staged. Copy metadata is omitted from the agent's successor prompt and included in the
-user's Q&A export. See
+removed. Creation accepts up to 20 unique items of 4 KiB each, with no control
+characters except newline and tab. Labels are trimmed, single-line, and at most 48
+characters. Invalid values fail with an indexed error before staging. Copy metadata is
+omitted from the agent's successor prompt and included in the user's Q&A export. See
 [the question copy panel](../tui/notifications-modal.md#user-question-copy-panel) for
-the TUI actions and [the `/sase_questions` skill](../cli/questions.md#sase-questions)
-for the authoring schema and examples.
+TUI actions and [the `/sase_questions` skill](../cli/questions.md#sase-questions) for
+schema and examples.
+
+### Copy items in custom gates
+
+A `custom` gate takes the same items in `presentation.copy`:
+
+```json
+{ "presentation": { "copy": [{ "label": "Sign-in", "text": "claude auth status" }] } }
+```
+
+Errors name the position, such as `presentation.copy[1].text`. Other kinds reject the
+field. The notification store and next agent's prompt omit the items. See
+[the gate copy panel](../tui/notifications-modal.md#gate-copy-panel).
 
 ### Fast decision acceptance
 

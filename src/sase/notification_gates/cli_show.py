@@ -42,6 +42,7 @@ from sase.notification_gates.cli_support import (
     resolve_gate_cli_bundle,
 )
 from sase.notification_gates.debug_artifacts import error_artifacts
+from sase.notification_gates.gate_copy import declared_gate_copy
 from sase.notification_gates.model_operations import GateOperation
 from sase.notification_gates.model_options import GateOption
 from sase.notification_gates.models import GateError
@@ -125,6 +126,7 @@ def _show(kind: str, request_id: str) -> dict[str, Any]:
             _action_payload(operation) for operation in _operations(bundle.envelope)
         ],
         "branches": [list(branch) for branch in gate.branches],
+        "copy": _copy_payload(bundle.envelope),
         "kind": bundle.kind,
         "options": [_option_payload(option) for option in gate.options],
         "policy": _policy_payload(bundle.envelope),
@@ -230,6 +232,15 @@ def _policy_payload(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
     return dict(policy) if isinstance(policy, Mapping) and policy else None
 
 
+def _copy_payload(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the snippets a custom gate declares for its reviewer to copy."""
+    declared = declared_gate_copy(envelope)
+    return {
+        "items": [{"label": item.label, "text": item.text} for item in declared.items],
+        "unavailable": declared.unavailable,
+    }
+
+
 def _operations(envelope: Mapping[str, Any]) -> tuple[GateOperation, ...]:
     raw_operations = envelope.get("operations")
     if not isinstance(raw_operations, list):
@@ -318,6 +329,8 @@ def _print_human_gate(payload: Mapping[str, Any]) -> None:
         console.print(Text("Actions", style="bold"), soft_wrap=True)
         for action in actions:
             _print_action(console, action)
+
+    _print_copy(console, payload["copy"])
 
     acceptance = payload.get("acceptance")
     if isinstance(acceptance, Mapping):
@@ -476,6 +489,30 @@ def _print_action(console: Console, action: Mapping[str, Any]) -> None:
     if action.get("description"):
         console.print(
             Text(f"      {action['description']}", style="dim"), soft_wrap=True
+        )
+
+
+def _print_copy(console: Console, declared: Mapping[str, Any]) -> None:
+    """Print each snippet in full, in the order the reviewer will paste them."""
+    items = declared["items"]
+    unavailable = declared["unavailable"]
+    if not items and not unavailable:
+        return
+    console.print(Text("Copy", style="bold"), soft_wrap=True)
+    for index, item in enumerate(items, start=1):
+        head = Text(f"  {index}. ", style="dim")
+        lines = item["text"].split("\n")
+        if item["label"]:
+            head.append(item["label"], style="bold")
+        else:
+            head.append(lines.pop(0))
+        console.print(head, soft_wrap=True)
+        for line in lines:
+            console.print(Text(f"     {line}"), soft_wrap=True)
+    if unavailable:
+        console.print(
+            Text(f"  ⚑ {unavailable} unavailable: malformed", style="bold yellow"),
+            soft_wrap=True,
         )
 
 

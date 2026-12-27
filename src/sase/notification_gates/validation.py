@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 
 from sase.notification_gates.adapters import GateAdapter
+from sase.notification_gates.gate_copy import validate_gate_copy
 from sase.notification_gates.kind_validation import (
     validate_bead_snooze_spec,
     validate_bead_stale_cleanup_spec,
@@ -212,6 +213,7 @@ def validate_gate_spec(spec: GateSpec, adapter: GateAdapter) -> None:
     normalize_gate_chip(presentation.get("chip"))
     normalize_gate_origin_agent(presentation.get("origin_agent"))
     normalize_gate_snooze_until(presentation.get("snooze_until"))
+    validate_gate_copy(adapter.kind, presentation)
     title = normalize_gate_title(presentation.get("title"))
     if adapter.kind == "custom":
         if title is None:

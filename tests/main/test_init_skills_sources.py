@@ -73,6 +73,8 @@ def _disable_prettier_for_skill_generation(
                 '"panel": "deployments"',
                 '"panel_icon": "🚀"',
                 "`presentation.origin_agent`",
+                "`presentation.copy`",
+                "`y` opens the copy panel",
                 "sase gate create --turn",
                 "sase gate wait",
                 "gate turn",

@@ -15,7 +15,7 @@ from sase.ace.tui.modals.gate_action_controls import GateActionsData
 from sase.ace.tui.modals.gate_branch_controls import GateBranchData
 from sase.notification_gates.model_operations import GateOperation
 from sase.notification_gates.models import GateGroup, GateOption
-from tests.ace.tui._gate_copy_helpers import mac_gate_data
+from tests.ace.tui._gate_copy_helpers import MAC_GATE_SNIPPETS, mac_gate_data
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
@@ -438,9 +438,13 @@ async def test_custom_gate_password_warning_png_snapshot(
     )
 
 
-async def test_custom_gate_copy_panel_png_snapshot(
+async def _snapshot_copy_panel(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    data: CustomGateModalData,
+    snapshot_name: str,
+    title: str,
 ) -> None:
     patch_startup_loaders(monkeypatch, agents=[])
     async with AcePage(
@@ -451,28 +455,43 @@ async def test_custom_gate_copy_panel_png_snapshot(
         await wait_for_startup(page)
         await page.press(page.artifacts_digit("patches"))
         await page.expect_state("artifacts_subtab", "patches")
-        gate = mac_gate_data(preview_name="memory.log", preview_text="log\n")
-        page.app.push_screen(
-            CustomGateModal(
-                replace(
-                    gate,
-                    preview_copy_blocked=(
-                        "Only the first 128 KiB of this file is shown"
-                    ),
-                )
-            )
-        )
+        page.app.push_screen(CustomGateModal(data))
         await page.expect_modal("CustomGateModal")
         await wait_for_visual_idle(page)
         await page.press("y")
         await page.expect_modal("GateCopyModal")
         await wait_for_svg_contains(page, "Copy from gate")
         await wait_for_visual_idle(page)
-        ace_png_visual.assert_page_png(
-            page,
-            "custom_gate_copy_panel_120x40",
-            title="ACE gate copy panel — five found values, cut preview",
-        )
+        ace_png_visual.assert_page_png(page, snapshot_name, title=title)
+
+
+async def test_custom_gate_copy_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _snapshot_copy_panel(
+        ace_png_visual,
+        monkeypatch,
+        data=replace(
+            mac_gate_data(preview_name="memory.log", preview_text="log\n"),
+            preview_copy_blocked="Only the first 128 KiB of this file is shown",
+        ),
+        snapshot_name="custom_gate_copy_panel_120x40",
+        title="ACE gate copy panel — five found values, cut preview",
+    )
+
+
+async def test_custom_gate_copy_snippets_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _snapshot_copy_panel(
+        ace_png_visual,
+        monkeypatch,
+        data=replace(mac_gate_data(MAC_GATE_SNIPPETS), copy_unavailable=1),
+        snapshot_name="custom_gate_copy_snippets_panel_120x40",
+        title="ACE gate copy panel — declared snippets, one malformed, found values",
+    )
 
 
 async def test_custom_gate_copy_cue_png_snapshot(

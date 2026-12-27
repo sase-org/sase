@@ -219,21 +219,27 @@ required-plugin gates, so all six kinds have it. Copying never answers or cancel
 gate: the highlighted decision, toggled add-ons, typed note, and scroll position are
 unchanged when the panel closes.
 
-`FOUND IN NOTES` lists up to five values detected in the gate's notes, using the same
-rules as `FOUND IN TEXT` on a question. The author of the gate does not have to do
-anything for them to appear. Values are not looked for in the preview document.
+`SNIPPETS` lists the values the author of a custom gate
+[declared for copying](../automation/notification-gates.md#copy-items-in-custom-gates),
+in the author's order. A malformed stored entry shows as unavailable.
 
-When something was found, one line under **Context** says so, such as
-`Copy · 5 found · y`. Click it to open the panel. With nothing found the line is hidden,
-and `y` still opens the panel for the notes. Backtick text in the notes is styled as
-inline code; the characters shown do not change.
+`FOUND IN NOTES` lists up to five more values detected in the gate's notes, using the
+same rules as `FOUND IN TEXT` on a question. The author of the gate does not have to do
+anything for them to appear, and a declared value is not repeated. Values are not looked
+for in the preview document.
+
+When there is a value to copy, one line under **Context** says so, such as
+`Copy · 2 snippets · 3 found · y`. Click it to open the panel. With no value the line is
+hidden, and `y` still opens the panel for the notes. Backtick text in the notes is
+styled as inline code; the characters shown do not change.
 
 | Key inside the panel                | Copies                                                      |
 | ----------------------------------- | ----------------------------------------------------------- |
-| `1`–`9`, `0`, then `b`…`z`*         | one found value, exactly                                    |
+| `1`–`9`, `0`, then `b`…`z`*         | one snippet or found value, exactly; snippets come first    |
+| `a` (2 or more snippets)            | all snippets, joined with newlines                          |
 | `t`                                 | the notes as shown, joined with newlines                    |
 | `p`                                 | the preview document, when the gate has one                 |
-| `Enter` / click                     | the highlighted row; the panel starts on the notes          |
+| `Enter` / click                     | the highlighted row; the panel starts on the first uncopied snippet, or on the notes |
 | `j`/`k`, `↑`/`↓`, `ctrl+n`/`ctrl+p` | move                                                        |
 | `q` / `Esc`                         | close; nothing is copied and the gate keeps waiting         |
 
@@ -244,8 +250,8 @@ so press `y` first, every time.
 
 `p` copies the current text after an accepted edit. It is disabled, with the reason in
 its row, when the preview was cut at 128 KiB, could not be read, or contains invalid
-UTF-8, so a partial document is never copied as if it were whole. Found values gain a
-`✓` once copied, for the life of the TUI process.
+UTF-8, so a partial document is never copied as if it were whole. Snippets and found
+values gain a `✓` once copied, for the life of the TUI process.
 
 A gate action that asks for `y` is given another key, which its button and the footer
 show. If [`ace.keymaps.gate`](global-controls.md#remapping-gate-modal-keys) binds `y` to

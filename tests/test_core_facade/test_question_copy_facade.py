@@ -154,3 +154,27 @@ def test_detect_question_copy_candidates_keeps_whole_refs() -> None:
             "file:explicit:10b0691b870fa1901cc64f06", "ref"
         ),
     )
+
+
+def test_neutral_copy_functions_share_the_question_rules() -> None:
+    raw = ["one\n", {"text": "two", "label": " Second "}]
+    canonical = question_copy_facade.normalize_copy_items(raw)
+    assert canonical == [{"text": "one"}, {"text": "two", "label": "Second"}]
+    assert question_copy_facade.normalize_copy_items([]) == []
+    assert question_copy_facade.normalize_questions_copy([{"copy": raw}]) == [
+        {"copy": canonical}
+    ]
+
+    display = question_copy_facade.display_copy_items([*canonical, {"text": 7}])
+    assert [(item.text, item.label) for item in display.items] == [
+        ("one", None),
+        ("two", "Second"),
+    ]
+    assert display.unavailable == 1
+
+
+def test_neutral_copy_errors_carry_only_the_array_position() -> None:
+    with pytest.raises(question_copy_facade.CopyItemsValidationError) as exc_info:
+        question_copy_facade.normalize_copy_items(["ok", {"text": ""}])
+    assert exc_info.value.location == "copy[1].text"
+    assert str(exc_info.value) == f"copy[1].text: {exc_info.value.message}"

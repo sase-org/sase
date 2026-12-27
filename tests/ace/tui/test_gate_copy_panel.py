@@ -39,6 +39,7 @@ from ._custom_gate_modal_helpers import (
 from ._gate_copy_helpers import (
     MAC_GATE_COMMAND,
     MAC_GATE_NOTES,
+    MAC_GATE_SNIPPETS,
     mac_gate_data,
     with_found_values,
 )
@@ -392,3 +393,63 @@ async def test_p_copies_the_edited_document_and_clears_an_old_block(
         await pilot.press("p")
         await wait_for(pilot, lambda: bool(clipboard))
         assert clipboard == ["# Edited\n\nWhole file.\n"]
+
+
+async def test_declared_snippets_are_pasted_in_order_with_y_enter(
+    clipboard: list[str],
+) -> None:
+    results: list[CustomGateModalResult | None] = []
+    gate = mac_gate_data(MAC_GATE_SNIPPETS)
+    async with GateTestApp().run_test(size=(120, 40)) as pilot:
+        modal = await _open(pilot, gate, results)
+        cue = modal.query_one(_CUE, _GateCopyCue)
+        assert (
+            cue.render().plain  # type: ignore[union-attr]
+            == "Copy · 2 snippets · 3 found · y"
+        )
+        # Each ``y`` ``Enter`` takes the next uncopied snippet.
+        for count, item in enumerate(MAC_GATE_SNIPPETS, start=1):
+            await _open_panel(pilot)
+            await pilot.press("enter")
+            await wait_for(pilot, lambda n=count: len(modal._copied_texts()) == n)
+            assert clipboard[-1] == item.text
+        assert clipboard == ["claude auth status", MAC_GATE_COMMAND]
+
+        # With every snippet copied, the panel is back on the whole notes.
+        panel = await _open_panel(pilot)
+        assert panel.context.initial_row_key == "t"
+        await pilot.press("3")
+        await wait_for(pilot, lambda: len(clipboard) == 3)
+        assert clipboard[-1] == "claude auth login"
+        assert results == []
+
+
+async def test_a_copies_every_declared_snippet_and_checks_them_all(
+    clipboard: list[str],
+) -> None:
+    results: list[CustomGateModalResult | None] = []
+    texts = [item.text for item in MAC_GATE_SNIPPETS]
+    async with GateTestApp().run_test(size=(120, 40)) as pilot:
+        modal = await _open(pilot, mac_gate_data(MAC_GATE_SNIPPETS), results)
+        await _open_panel(pilot)
+        await pilot.press("a")
+        await wait_for(pilot, lambda: modal._copied_texts() == set(texts))
+        assert clipboard == ["\n".join(texts)]
+        assert pilot.app.screen is modal
+        assert results == []
+
+
+async def test_only_malformed_snippets_still_show_a_cue_and_open(
+    clipboard: list[str],
+) -> None:
+    gate = replace(
+        data(options=(option("go"),), branches=(("go",),)), copy_unavailable=1
+    )
+    async with GateTestApp().run_test(size=(120, 40)) as pilot:
+        modal = await _open(pilot, gate, [])
+        cue = modal.query_one(_CUE, _GateCopyCue)
+        assert cue.render().plain == "Copy · 1 unavailable · y"  # type: ignore[union-attr]
+        await _open_panel(pilot)
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: bool(clipboard))
+        assert clipboard == ["Review guarded work."]

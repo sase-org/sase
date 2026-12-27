@@ -24,6 +24,9 @@ SNIPPETS_SECTION_ID = "snippets"
 FOUND_IN_TEXT_SECTION_ID = "found-in-text"
 QUESTION_SECTION_ID = "question"
 
+ALL_SNIPPETS_KEY = "a"
+ALL_SNIPPETS_TARGET = "all"
+
 _SNIPPET_TARGET_PREFIX = "snippet:"
 _DETECTED_TARGET_PREFIX = "detected:"
 
@@ -182,6 +185,84 @@ def unknown_copy_key_message(
     return f"Unknown copy key — use {', '.join(keys)}"
 
 
+def build_snippet_copy_rows(
+    keys: tuple[str, ...],
+    items: tuple[QuestionCopyItem, ...],
+    copied: frozenset[str],
+) -> list[CopyAsRow]:
+    """Return one ``SNIPPETS`` row per declared value."""
+    rows: list[CopyAsRow] = []
+    for key, item in zip(keys, items, strict=True):
+        preview, badge = _row_preview_for_value(item.text)
+        rows.append(
+            CopyAsRow(
+                key=key,
+                key_display=key,
+                target=f"{_SNIPPET_TARGET_PREFIX}{item.text}",
+                label=item.label or "",
+                section=SNIPPETS_SECTION_ID,
+                marker="✓" if item.text in copied else None,
+                badge=badge,
+                value=item.text,
+                preview=preview,
+            )
+        )
+    return rows
+
+
+def build_unavailable_copy_rows(unavailable: int) -> list[CopyAsRow]:
+    """Return the disabled row for malformed stored snippets, if there are any."""
+    if unavailable <= 0:
+        return []
+    noun = "snippet" if unavailable == 1 else "snippets"
+    return [
+        CopyAsRow(
+            key="unavailable",
+            key_display=" ",
+            target="unavailable",
+            label=f"{unavailable} {noun} unavailable",
+            section=SNIPPETS_SECTION_ID,
+            preview="malformed copy metadata",
+            disabled_reason=(
+                f"{unavailable} {noun} unavailable — malformed copy metadata"
+            ),
+        )
+    ]
+
+
+def build_all_snippets_copy_rows(
+    items: tuple[QuestionCopyItem, ...], copied: frozenset[str]
+) -> list[CopyAsRow]:
+    """Return the ``a`` row, which exists only for two or more snippets."""
+    total = len(items)
+    if total < 2:
+        return []
+    return [
+        CopyAsRow(
+            key=ALL_SNIPPETS_KEY,
+            key_display=ALL_SNIPPETS_KEY,
+            target=ALL_SNIPPETS_TARGET,
+            label=f"All {total} snippets",
+            section=SNIPPETS_SECTION_ID,
+            marker="✓" if all(item.text in copied for item in items) else None,
+            value="\n".join(item.text for item in items),
+            preview=f"one per line · {total} lines",
+        )
+    ]
+
+
+def first_uncopied_snippet_key(
+    keys: tuple[str, ...],
+    items: tuple[QuestionCopyItem, ...],
+    copied: frozenset[str],
+) -> str | None:
+    """Return the key of the snippet to paste next, or ``None`` when all are."""
+    return next(
+        (key for key, item in zip(keys, items, strict=True) if item.text not in copied),
+        None,
+    )
+
+
 def build_detected_copy_rows(
     keys: tuple[str, ...],
     candidates: tuple[QuestionCopyCandidate, ...],
@@ -229,57 +310,12 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
     total = len(items)
     copied = snapshot.copied_texts
 
-    rows: list[CopyAsRow] = []
-    for key, item in zip(snippet_keys, items, strict=True):
-        preview, badge = _row_preview_for_value(item.text)
-        rows.append(
-            CopyAsRow(
-                key=key,
-                key_display=key,
-                target=f"{_SNIPPET_TARGET_PREFIX}{item.text}",
-                label=item.label or "",
-                section=SNIPPETS_SECTION_ID,
-                marker="✓" if item.text in copied else None,
-                badge=badge,
-                value=item.text,
-                preview=preview,
-            )
-        )
-
-    if snapshot.unavailable > 0:
-        n = snapshot.unavailable
-        noun = "snippet" if n == 1 else "snippets"
-        rows.append(
-            CopyAsRow(
-                key="unavailable",
-                key_display=" ",
-                target="unavailable",
-                label=f"{n} {noun} unavailable",
-                section=SNIPPETS_SECTION_ID,
-                preview="malformed copy metadata",
-                disabled_reason=f"{n} {noun} unavailable — malformed copy metadata",
-            )
-        )
-
+    rows = build_snippet_copy_rows(snippet_keys, items, copied)
+    rows.extend(build_unavailable_copy_rows(snapshot.unavailable))
     rows.extend(
         build_detected_copy_rows(detected_keys, snapshot.detected_items, copied)
     )
-
-    all_copied = bool(items) and all(item.text in copied for item in items)
-    if total >= 2:
-        joined = "\n".join(item.text for item in items)
-        rows.append(
-            CopyAsRow(
-                key="a",
-                key_display="a",
-                target="all",
-                label=f"All {total} snippets",
-                section=SNIPPETS_SECTION_ID,
-                marker="✓" if all_copied else None,
-                value=joined,
-                preview=f"one per line · {total} lines",
-            )
-        )
+    rows.extend(build_all_snippets_copy_rows(items, copied))
 
     question_first, _ = first_line_summary(snapshot.question_text)
     rows.append(
@@ -352,16 +388,7 @@ def build_question_copy_context(snapshot: QuestionCopySnapshot) -> CopyAsContext
 
     label_width = max((len(row.label) for row in rows), default=0)
 
-    if total == 0:
-        initial: str | None = "y"
-    else:
-        initial = None
-        for key, item in zip(snippet_keys, items, strict=True):
-            if item.text not in copied:
-                initial = key
-                break
-        if initial is None:
-            initial = "y"
+    initial = first_uncopied_snippet_key(snippet_keys, items, copied) or "y"
 
     return CopyAsContext(
         group="question",
@@ -404,7 +431,7 @@ def toast_label_for_target(
         if row is not None:
             return row.label or row.preview
         return "snippet"
-    if target == "all":
+    if target == ALL_SNIPPETS_TARGET:
         return f"{len(snapshot.items)} snippets"
     if target == "question":
         return "question text"
@@ -420,6 +447,8 @@ def toast_label_for_target(
 
 
 __all__ = [
+    "ALL_SNIPPETS_KEY",
+    "ALL_SNIPPETS_TARGET",
     "FOUND_IN_TEXT_SECTION_ID",
     "QUESTION_SECTION_ID",
     "RESERVED_PANEL_KEYS",
@@ -427,10 +456,14 @@ __all__ = [
     "SNIPPET_KEY_POOL",
     "QuestionCopySnapshot",
     "allocate_copy_keys",
+    "build_all_snippets_copy_rows",
     "build_detected_copy_rows",
     "build_question_copy_context",
+    "build_snippet_copy_rows",
+    "build_unavailable_copy_rows",
     "copy_panel_footer",
     "first_line_summary",
+    "first_uncopied_snippet_key",
     "marked_text_for_target",
     "snippet_toast_label",
     "toast_label_for_target",

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.content import Content
 from textual.errors import NoWidget
 from textual.message import Message
 from textual.widget import Widget
@@ -20,11 +21,11 @@ from .gate_copy_items import (
     GateCopySnapshot,
     build_gate_copy_context,
     build_gate_copy_cue,
+    gate_copied_texts,
     gate_copy_toast_label,
     join_gate_notes,
 )
 from .gate_copy_modal import GateCopyModal
-from .question_copy_items import marked_text_for_target
 
 if TYPE_CHECKING:
     from .custom_gate_modal import CustomGateModalData
@@ -76,14 +77,19 @@ class GateCopyingMixin(CopyPanelMixin):
         """Return the footer hint for the copy key, when it is bound."""
         return "" if self._gate_copy_key is None else f"{self._gate_copy_key} copy  "
 
+    def _gate_copy_cue(self) -> Content | None:
+        return build_gate_copy_cue(
+            self._gate_copy_key,
+            snippets=len(self._data.copy_snippets),
+            unavailable=self._data.copy_unavailable,
+            found=len(self._data.copy_candidates),
+        )
+
     def _compose_gate_copy_cue(self) -> ComposeResult:
-        """Yield the cue under Context, or nothing when nothing was found."""
-        found = len(self._data.copy_candidates)
-        if found:
-            yield _GateCopyCue(
-                build_gate_copy_cue(found, self._gate_copy_key),
-                id="custom-gate-copy-cue",
-            )
+        """Yield the cue under Context, or nothing when there is no value."""
+        cue = self._gate_copy_cue()
+        if cue is not None:
+            yield _GateCopyCue(cue, id="custom-gate-copy-cue")
 
     def _keep_reviewed_preview(self, content: str) -> None:
         """Make ``p`` copy the complete text the pane shows after an edit."""
@@ -115,6 +121,8 @@ class GateCopyingMixin(CopyPanelMixin):
         snapshot = GateCopySnapshot(
             headline=self._data.gate_title or self._data.title,
             notes_text=join_gate_notes(self._data.notes),
+            snippets=self._data.copy_snippets,
+            unavailable=self._data.copy_unavailable,
             found=self._data.copy_candidates,
             preview_name=self._data.preview_name,
             preview_text=self._gate_preview_text,
@@ -126,7 +134,7 @@ class GateCopyingMixin(CopyPanelMixin):
             self._deliver_copy(
                 row.value if row.value is not None else row.preview,
                 gate_copy_toast_label(row, snapshot),
-                marked_text_for_target(row.target),
+                gate_copied_texts(row, snapshot),
             )
 
         self._push_copy_panel(
