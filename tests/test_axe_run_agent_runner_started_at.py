@@ -14,6 +14,7 @@ from sase.core.runner_slots import running_agent_slot_count
 from sase.linked_repos import LinkedRepoResolution, _ResolvedLinkedRepo
 
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     AGENT_INFO,
     BOOTSTRAP,
     LAUNCH,
@@ -74,7 +75,7 @@ class TestRunStartedAtRecording:
         )
         patches[f"{SETUP_WORKSPACE}.prepare_workspace"] = prepare_workspace
         patches[f"{LAUNCH}.run_execution_loop"] = run_loop
-        gate = patches[f"{RUNNER}.wait_for_runner_slot"]
+        gate = patches[f"{ADMISSION}.wait_for_runner_slot"]
 
         run_main(
             patches,
@@ -283,7 +284,7 @@ class TestRunStartedAtRecording:
         patches[f"{BOOTSTRAP}.extract_directives_and_write_meta"] = MagicMock(
             return_value=AGENT_INFO._replace(wait_duration=1.0)
         )
-        patches[f"{RUNNER}.wait_for_dependencies"] = MagicMock(
+        patches[f"{ADMISSION}.wait_for_dependencies"] = MagicMock(
             side_effect=SystemExit(128 + 15)
         )
         patches[f"{LAUNCH}.run_execution_loop"] = MagicMock()
@@ -324,7 +325,7 @@ class TestRunStartedAtRecording:
         record_run_started_at = MagicMock(return_value="2026-05-12T12:00:00+00:00")
         format_runtime = MagicMock(return_value="4m32s")
         notify = MagicMock()
-        patches[f"{RUNNER}.record_run_started_at"] = record_run_started_at
+        patches[f"{ADMISSION}.record_run_started_at"] = record_run_started_at
         patches[f"{RUNNER}.format_agent_run_runtime"] = format_runtime
         patches[f"{LAUNCH}.run_execution_loop"] = MagicMock(
             return_value=exec_result(artifacts_dir)

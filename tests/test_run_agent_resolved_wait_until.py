@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from sase.axe import run_agent_runner
+from sase.axe import _run_agent_runner_admission, run_agent_runner
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.run_agent_wait_progress import resolved_wait_until
 from sase.core.time import local_now
@@ -104,12 +104,12 @@ def test_the_runner_reads_a_time_that_has_passed(
             wait_until = preprocess_prompt_early(prompt).directives.wait_until
         return SimpleNamespace(info=SimpleNamespace(wait_until=wait_until))
 
-    def launch(_state: RunnerRunState, _bootstrap: object) -> None:
+    def launch(_state: RunnerRunState, _bootstrap: object, **_kwargs: object) -> None:
         read.append(preprocess_prompt_early(prompt).directives.wait_until)
 
     with (
         patch.object(run_agent_runner, "bootstrap_agent_run", side_effect=bootstrap),
-        patch.object(run_agent_runner, "_run_bootstrapped_agent", side_effect=launch),
+        patch.object(run_agent_runner, "admit_bootstrapped_agent", side_effect=launch),
     ):
         run_agent_runner._run_agent(_state(tmp_path))
 
@@ -137,9 +137,9 @@ def test_the_runner_takes_up_a_wait_that_its_prompt_has_lost(
     bootstrap = SimpleNamespace(info=info, agent_meta={}, has_dependency_wait=False)
 
     with patch.object(
-        run_agent_runner, "wait_for_dependencies", return_value=True
+        _run_agent_runner_admission, "wait_for_dependencies", return_value=True
     ) as wait:
-        blocked = run_agent_runner._wait_for_dependencies_phase(
+        blocked = _run_agent_runner_admission._wait_for_dependencies_phase(
             _state(tmp_path),
             bootstrap,  # type: ignore[arg-type]
         )

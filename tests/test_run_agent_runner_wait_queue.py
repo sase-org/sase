@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sase.axe import (
+    _run_agent_runner_admission,
     _run_agent_runner_bootstrap_bead,
     run_agent_runner,
     run_agent_runner_bootstrap,
@@ -212,26 +213,30 @@ def _run_runner_with_wait_result(
         stack.enter_context(
             patch.object(run_agent_runner_launch, "prepare_workspace_if_needed")
         )
-        stack.enter_context(patch.object(run_agent_runner, "bump_spawn_telemetry"))
+        stack.enter_context(
+            patch.object(_run_agent_runner_admission, "bump_spawn_telemetry")
+        )
         wait_for_dependencies = stack.enter_context(
             patch.object(
-                run_agent_runner,
+                _run_agent_runner_admission,
                 "wait_for_dependencies",
                 side_effect=wait_for_dependencies_side_effect,
             )
         )
         refresh_runner_code_after_wait = stack.enter_context(
-            patch.object(run_agent_runner, "refresh_runner_code_after_wait")
+            patch.object(_run_agent_runner_admission, "refresh_runner_code_after_wait")
         )
         stack.enter_context(
             patch.object(
-                run_agent_runner,
+                _run_agent_runner_admission,
                 "wait_for_runner_slot",
                 side_effect=lambda *_args, claim, **_kwargs: claim(),
             )
         )
         stack.enter_context(
-            patch.object(run_agent_runner, "detect_repeat_stop", return_value=None)
+            patch.object(
+                _run_agent_runner_admission, "detect_repeat_stop", return_value=None
+            )
         )
         stack.enter_context(
             patch.object(
@@ -249,7 +254,7 @@ def _run_runner_with_wait_result(
         )
         stack.enter_context(
             patch.object(
-                run_agent_runner,
+                _run_agent_runner_admission,
                 "record_run_started_at",
                 return_value="2026-07-01T01:02:03+00:00",
             )
@@ -298,7 +303,7 @@ def _run_runner_with_wait_result(
         )
         stack.enter_context(
             patch.object(
-                run_agent_runner,
+                _run_agent_runner_admission,
                 "write_done_marker_and_update_index",
                 side_effect=lambda artifact_dir, marker: done_markers.append(
                     (artifact_dir, marker)
@@ -322,7 +327,7 @@ def _run_runner_with_wait_result(
             )
         )
         was_killed = stack.enter_context(
-            patch.object(run_agent_runner, "was_killed", return_value=False)
+            patch.object(_run_agent_runner_admission, "was_killed", return_value=False)
         )
         with pytest.raises(SystemExit) as exc_info:
             run_agent_runner.main()

@@ -98,7 +98,7 @@ import json, os, time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from sase.axe import run_agent_runner
+from sase.axe import _run_agent_runner_admission, run_agent_runner
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.agent import scope_sweep
 
@@ -165,10 +165,10 @@ with (
     patch.object(run_agent_runner, '_defer_start_across_code_swap'),
     patch.object(run_agent_runner, '_build_run_state', return_value=state),
     patch.object(run_agent_runner, 'bootstrap_agent_run', return_value=bootstrap),
-    patch.object(run_agent_runner, 'expand_deferred_launch_macros', side_effect=lambda prompt, *args, **kwargs: prompt),
-    patch.object(run_agent_runner, 'wait_for_runner_slot', side_effect=wait_for_slot),
-    patch.object(run_agent_runner, 'launch_agent_run', side_effect=launch),
-    patch.object(run_agent_runner, 'detect_repeat_stop', return_value=None),
+    patch.object(_run_agent_runner_admission, 'expand_deferred_launch_macros', side_effect=lambda prompt, *args, **kwargs: prompt),
+    patch.object(_run_agent_runner_admission, 'wait_for_runner_slot', side_effect=wait_for_slot),
+    patch.object(_run_agent_runner_admission, 'launch_agent_run', side_effect=launch),
+    patch.object(_run_agent_runner_admission, 'detect_repeat_stop', return_value=None),
     patch.object(run_agent_runner, 'finalize_runner_shutdown'),
     patch.object(run_agent_runner, 'record_completion_metrics'),
     patch.object(run_agent_runner, 'cleanup_launch_scratch'),

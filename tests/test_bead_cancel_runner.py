@@ -31,6 +31,7 @@ from sase.axe.run_agent_exec_staged import (
 from sase.axe.run_agent_exec_staged_recovery import recover_staged_handoff
 from tests._axe_run_agent_exec_helpers import make_exec_ctx
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     AGENT_INFO,
     BOOTSTRAP,
     EXEC,
@@ -98,8 +99,8 @@ def _run_waiter(
     patches[f"{BOOTSTRAP}.extract_directives_and_write_meta"] = MagicMock(
         return_value=AGENT_INFO._replace(wait_beads=["proj-other"])
     )
-    patches[f"{RUNNER}.wait_for_dependencies"] = MagicMock(side_effect=wait)
-    patches[f"{RUNNER}.wait_for_runner_slot"] = queue
+    patches[f"{ADMISSION}.wait_for_dependencies"] = MagicMock(side_effect=wait)
+    patches[f"{ADMISSION}.wait_for_runner_slot"] = queue
     patches[f"{LAUNCH}.run_execution_loop"] = loop
     run_main(patches, tmp_path, env={SASE_LAUNCH_BEAD_ID_ENV: bead_id})
     return queue, loop

@@ -17,6 +17,7 @@ from sase.env_contracts import SASE_LAUNCH_SUBMITTED_AT_ENV
 from sase.linked_repos import LinkedRepoResolution, _ResolvedLinkedRepo
 
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     AGENT_INFO,
     BOOTSTRAP,
     LAUNCH,
@@ -80,9 +81,11 @@ class TestDeferredWorkspaceFlow:
             assert meta["workspace_dir"] == str(real_ws)
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_dependencies
-        patches[f"{RUNNER}.detect_repeat_stop"] = detect_repeat_stop
-        patches[f"{RUNNER}.wait_for_runner_slot"] = MagicMock(side_effect=wait_for_slot)
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_dependencies
+        patches[f"{ADMISSION}.detect_repeat_stop"] = detect_repeat_stop
+        patches[f"{ADMISSION}.wait_for_runner_slot"] = MagicMock(
+            side_effect=wait_for_slot
+        )
         patches[f"{LAUNCH}.claim_deferred_workspace"] = MagicMock(
             side_effect=claim_deferred
         )
@@ -237,9 +240,9 @@ class TestDeferredWorkspaceFlow:
             events.append(("run", ctx.workspace_num, ctx.workspace_dir))
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_deps
-        patches[f"{RUNNER}.refresh_runner_code_after_wait"] = refresh_code
-        patches[f"{RUNNER}.wait_for_runner_slot"] = wait_for_slot
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_deps
+        patches[f"{ADMISSION}.refresh_runner_code_after_wait"] = refresh_code
+        patches[f"{ADMISSION}.wait_for_runner_slot"] = wait_for_slot
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
         patches[f"{LAUNCH}.claim_deferred_workspace"] = claim_deferred
         patches[f"{SETUP_WORKSPACE}.prepare_workspace"] = prepare_ws
@@ -316,9 +319,9 @@ class TestDeferredWorkspaceFlow:
             assert prompt == "injected clan history"
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_deps
-        patches[f"{RUNNER}.expand_deferred_launch_macros"] = expand_fork
-        patches[f"{RUNNER}.wait_for_runner_slot"] = wait_for_slot
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_deps
+        patches[f"{ADMISSION}.expand_deferred_launch_macros"] = expand_fork
+        patches[f"{ADMISSION}.wait_for_runner_slot"] = wait_for_slot
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
         patches[f"{LAUNCH}.claim_deferred_workspace"] = claim_deferred
         patches[f"{LAUNCH}.refresh_linked_repos_for_workspace"] = MagicMock(
@@ -371,9 +374,11 @@ class TestDeferredWorkspaceFlow:
             return exec_result(artifacts_dir)
 
         wait_for_dependencies = MagicMock(side_effect=wait_for_deps)
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_dependencies
-        patches[f"{RUNNER}.detect_repeat_stop"] = MagicMock(return_value=None)
-        patches[f"{RUNNER}.wait_for_runner_slot"] = MagicMock(side_effect=wait_for_slot)
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_dependencies
+        patches[f"{ADMISSION}.detect_repeat_stop"] = MagicMock(return_value=None)
+        patches[f"{ADMISSION}.wait_for_runner_slot"] = MagicMock(
+            side_effect=wait_for_slot
+        )
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
         patches[f"{LAUNCH}.claim_deferred_workspace"] = MagicMock(
             side_effect=claim_deferred
@@ -416,7 +421,7 @@ class TestDeferredWorkspaceFlow:
             events.append(("run", ctx.workspace_num, ctx.workspace_dir))
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_deps
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_deps
         patches[f"{LAUNCH}.claim_deferred_workspace"] = MagicMock(
             side_effect=AssertionError(
                 "home-mode agents must not claim deferred workspaces"

@@ -300,7 +300,7 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
             "which refreshes the index."
         ),
     ),
-    "src/sase/axe/run_agent_runner.py:_restore_killed_lean_wait_state": Review(
+    "src/sase/axe/_run_agent_runner_killed_wait.py:restore_killed_lean_wait_state": Review(
         mutation_calls=("unlink",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),

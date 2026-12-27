@@ -134,8 +134,8 @@ def test_a_stop_that_could_not_reach_the_returning_runner(
     monkeypatch.setattr(run_agent_runner, "bootstrap_agent_run", boot)
     monkeypatch.setattr(
         run_agent_runner,
-        "_run_bootstrapped_agent",
-        lambda *_args: went_on.append(True),
+        "admit_bootstrapped_agent",
+        lambda *_args, **_kwargs: went_on.append(True),
     )
     if is_stopped:
         with pytest.raises(SystemExit) as stopped:

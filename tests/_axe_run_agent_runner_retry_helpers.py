@@ -62,6 +62,7 @@ class WorkflowResult:
 
 
 RUNNER = "sase.axe.run_agent_runner"
+ADMISSION = "sase.axe._run_agent_runner_admission"
 BOOTSTRAP = "sase.axe.run_agent_runner_bootstrap"
 LAUNCH = "sase.axe.run_agent_runner_launch"
 SETUP_WORKSPACE = "sase.axe.run_agent_runner_setup_workspace"
@@ -98,8 +99,9 @@ def base_patches(artifacts_dir: str) -> dict[str, Any]:
         f"{RUNNER}.format_duration": MagicMock(return_value="1s"),
         f"{FINALIZE}.record_stop_time": MagicMock(),
         f"{RUNNER}.was_killed": was_killed_mock,
+        f"{ADMISSION}.was_killed": was_killed_mock,
         f"{RUNNER}.all_steps_hidden": MagicMock(return_value=True),
-        f"{RUNNER}.wait_for_runner_slot": MagicMock(side_effect=pass_runner_slot),
+        f"{ADMISSION}.wait_for_runner_slot": MagicMock(side_effect=pass_runner_slot),
         # Exec module execution loop.
         f"{EXEC}.was_killed": was_killed_mock,
         f"{EXEC}.reset_killed": MagicMock(),
@@ -122,7 +124,7 @@ def base_patches(artifacts_dir: str) -> dict[str, Any]:
         "sase.macro.processor.process_macro_references": MagicMock(
             side_effect=lambda x, **_kwargs: x
         ),
-        f"{RUNNER}.expand_deferred_launch_macros": MagicMock(
+        f"{ADMISSION}.expand_deferred_launch_macros": MagicMock(
             side_effect=lambda prompt, *_args, **_kwargs: prompt
         ),
         "sase.macro.models.create_anonymous_workflow": MagicMock(),

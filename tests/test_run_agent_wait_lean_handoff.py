@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from sase.agent._user_kill_intent import write_user_kill_intent
-from sase.axe import run_agent_runner
+from sase.axe import _run_agent_runner_admission, run_agent_runner
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.run_agent_wait import wait_for_dependencies
 
@@ -314,7 +314,9 @@ def test_floor_kill_exits_before_refresh_repeat_detection_or_launch(
 
     with (
         patch.object(run_agent_runner, "bootstrap_agent_run", return_value=bootstrap),
-        patch.object(run_agent_runner, "was_killed", side_effect=lambda: killed),
+        patch.object(
+            _run_agent_runner_admission, "was_killed", side_effect=lambda: killed
+        ),
         patch("sase.axe.run_agent_wait.was_killed", side_effect=lambda: killed),
         patch("sase.axe.run_agent_wait.mark_lifecycle_phase"),
         patch("sase.axe.run_agent_wait.remaining_until", side_effect=[1.0, 0.0]),
@@ -326,10 +328,14 @@ def test_floor_kill_exits_before_refresh_repeat_detection_or_launch(
         patch(
             "sase.axe.run_agent_wait_markers.update_agent_artifact_index_for_marker_mutation"
         ),
-        patch.object(run_agent_runner, "refresh_runner_code_after_wait") as refresh,
-        patch.object(run_agent_runner, "detect_repeat_stop") as repeat_stop,
-        patch.object(run_agent_runner, "expand_deferred_launch_macros") as expand,
-        patch.object(run_agent_runner, "launch_agent_run") as launch,
+        patch.object(
+            _run_agent_runner_admission, "refresh_runner_code_after_wait"
+        ) as refresh,
+        patch.object(_run_agent_runner_admission, "detect_repeat_stop") as repeat_stop,
+        patch.object(
+            _run_agent_runner_admission, "expand_deferred_launch_macros"
+        ) as expand,
+        patch.object(_run_agent_runner_admission, "launch_agent_run") as launch,
     ):
         with pytest.raises(SystemExit) as exc_info:
             run_agent_runner._run_agent(state)

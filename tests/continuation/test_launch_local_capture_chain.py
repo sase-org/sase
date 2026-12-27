@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from sase.axe.run_agent_exec import LoopState
 from sase.axe.run_agent_exec_types import AgentExecContext
-from sase.axe.run_agent_runner import _admit_and_launch
+from sase.axe._run_agent_runner_admission import _admit_and_launch
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.continuation_capture import (
     persist_agent_delta,
@@ -266,10 +266,15 @@ def test_twenty_launch_agent_monitor_cycles_keep_only_local_authored_text(
                 "sase.macro.loader.get_all_workflows",
                 return_value={"fork": _load_fork_workflow()},
             ),
-            patch("sase.axe.run_agent_runner.wait_for_runner_slot", admit_slot),
-            patch("sase.axe.run_agent_runner.record_run_started_at"),
-            patch("sase.axe.run_agent_runner.bump_spawn_telemetry"),
-            patch("sase.axe.run_agent_runner.launch_agent_run", launch_preparation),
+            patch(
+                "sase.axe._run_agent_runner_admission.wait_for_runner_slot", admit_slot
+            ),
+            patch("sase.axe._run_agent_runner_admission.record_run_started_at"),
+            patch("sase.axe._run_agent_runner_admission.bump_spawn_telemetry"),
+            patch(
+                "sase.axe._run_agent_runner_admission.launch_agent_run",
+                launch_preparation,
+            ),
         ):
             _admit_and_launch(runner_state, bootstrap)
 

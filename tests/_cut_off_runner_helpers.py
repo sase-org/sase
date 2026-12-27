@@ -37,7 +37,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from sase.agent import scope_sweep
-from sase.axe import run_agent_runner, run_agent_wait_slots
+from sase.axe import (
+    _run_agent_runner_admission,
+    run_agent_runner,
+    run_agent_wait_slots,
+)
 from sase.axe.run_agent_exec import run_execution_loop
 from sase.axe.run_agent_exec_types import AgentExecContext
 from sase.axe.run_agent_runner_signals import install_workspace_release_sigterm_handler
@@ -119,16 +123,16 @@ def workflow(*_args, **_kwargs):
 slots = (
     patch.object(run_agent_wait_slots, "_try_claim_runner_slot", side_effect=queue)
     if mode == "queue"
-    else patch.object(run_agent_runner, "wait_for_runner_slot", return_value="now")
+    else patch.object(_run_agent_runner_admission, "wait_for_runner_slot", return_value="now")
 )
 with (
     slots,
     patch.object(run_agent_runner, "_defer_start_across_code_swap"),
     patch.object(run_agent_runner, "bootstrap_agent_run", side_effect=bootstrap),
     patch.object(
-        run_agent_runner, "expand_deferred_launch_macros", side_effect=lambda p, *a, **k: p
+        _run_agent_runner_admission, "expand_deferred_launch_macros", side_effect=lambda p, *a, **k: p
     ),
-    patch.object(run_agent_runner, "launch_agent_run", side_effect=launch),
+    patch.object(_run_agent_runner_admission, "launch_agent_run", side_effect=launch),
     patch.object(scope_sweep, "sweep_own_agent_scope"),
     patch("sase.macro.workflow_runner.execute_workflow", side_effect=workflow),
     patch(

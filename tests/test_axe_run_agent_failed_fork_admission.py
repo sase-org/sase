@@ -24,6 +24,7 @@ from sase.macro.directives import has_deferred_start_directive
 
 from tests._agent_names_fixtures import make_agent as _make_agent
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     BOOTSTRAP,
     LAUNCH,
     RUNNER,
@@ -202,7 +203,7 @@ class TestFailedForkParentAdmission:
             assert ctx.workspace_dir != str(placeholder_ws)
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_dependencies
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_dependencies
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
         patches[f"{LAUNCH}.claim_deferred_workspace"] = MagicMock(
             side_effect=claim_deferred

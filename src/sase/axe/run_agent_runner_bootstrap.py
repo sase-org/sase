@@ -3,7 +3,7 @@
 Everything here runs before the runner blocks on dependencies: artifacts
 directory resolution, prompt loading, telemetry, macro preprocessing, and
 directive extraction. It stops at the point where the runner knows what it is
-waiting for, so ``run_agent_runner`` can own admission control.
+waiting for, so ``_run_agent_runner_admission`` can own admission control.
 
 The focused steps live in private sibling modules:
 

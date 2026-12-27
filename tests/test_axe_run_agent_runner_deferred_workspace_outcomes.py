@@ -9,6 +9,7 @@ from sase.axe.run_agent_repeat_stop import RepeatStopDecision
 from sase.linked_repos import LinkedRepoResolution
 
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     AGENT_INFO,
     BOOTSTRAP,
     LAUNCH,
@@ -38,19 +39,19 @@ class TestDeferredWorkspaceOutcomes:
         patches[f"{BOOTSTRAP}.extract_directives_and_write_meta"] = MagicMock(
             return_value=wait_info
         )
-        patches[f"{RUNNER}.wait_for_dependencies"] = MagicMock()
+        patches[f"{ADMISSION}.wait_for_dependencies"] = MagicMock()
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
-        patches[f"{RUNNER}.detect_repeat_stop"] = MagicMock(
+        patches[f"{ADMISSION}.detect_repeat_stop"] = MagicMock(
             return_value=RepeatStopDecision(producer_name="foo.1", stop_value="1")
         )
-        gate_mock = patches[f"{RUNNER}.wait_for_runner_slot"]
+        gate_mock = patches[f"{ADMISSION}.wait_for_runner_slot"]
 
         set_vars_mock = MagicMock(side_effect=lambda *a, **k: order.append("set_vars"))
         write_done_mock = MagicMock(
             side_effect=lambda *a, **k: order.append("write_done")
         )
-        patches[f"{RUNNER}.set_agent_output_variables"] = set_vars_mock
-        patches[f"{RUNNER}.write_done_marker_and_update_index"] = write_done_mock
+        patches[f"{ADMISSION}.set_agent_output_variables"] = set_vars_mock
+        patches[f"{ADMISSION}.write_done_marker_and_update_index"] = write_done_mock
 
         run_loop = MagicMock(return_value=exec_result(artifacts_dir))
         patches[f"{LAUNCH}.run_execution_loop"] = run_loop
@@ -143,7 +144,7 @@ class TestDeferredWorkspaceOutcomes:
             assert meta["workspace_dir"] == str(real_ws)
             return exec_result(artifacts_dir)
 
-        patches[f"{RUNNER}.wait_for_dependencies"] = wait_for_dependencies
+        patches[f"{ADMISSION}.wait_for_dependencies"] = wait_for_dependencies
         patches[f"{LAUNCH}.resolve_wait_chat_paths"] = MagicMock(return_value=[])
         patches[f"{LAUNCH}.claim_deferred_workspace"] = MagicMock(
             side_effect=claim_deferred

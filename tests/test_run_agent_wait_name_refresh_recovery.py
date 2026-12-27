@@ -226,6 +226,7 @@ def test_generated_bead_waiter_reconciles_registry_only_owner_after_refresh(
         # A refreshed process proceeds from the recovered extraction to one
         # workflow launch. Its completed wait stamp keeps the barrier from
         # resolving dependencies again.
+        from sase.axe import _run_agent_runner_admission
         from sase.axe import run_agent_runner as runner
         from sase.axe.run_agent_runner_bootstrap import RunnerBootstrap
         from sase.axe.run_agent_runner_state import RunnerRunState
@@ -264,16 +265,22 @@ def test_generated_bead_waiter_reconciles_registry_only_owner_after_refresh(
         with (
             patch.dict(os.environ, refresh_env, clear=True),
             patch.object(runner, "bootstrap_agent_run", return_value=bootstrap),
-            patch.object(runner, "detect_repeat_stop", return_value=None),
             patch.object(
-                runner,
+                _run_agent_runner_admission, "detect_repeat_stop", return_value=None
+            ),
+            patch.object(
+                _run_agent_runner_admission,
                 "expand_deferred_launch_macros",
                 side_effect=lambda p, *_a, **_k: p,
             ),
-            patch.object(runner, "wait_for_runner_slot", return_value="started"),
-            patch.object(runner, "record_run_started_at"),
-            patch.object(runner, "_bump_spawn_telemetry"),
-            patch.object(runner, "launch_agent_run") as launch,
+            patch.object(
+                _run_agent_runner_admission,
+                "wait_for_runner_slot",
+                return_value="started",
+            ),
+            patch.object(_run_agent_runner_admission, "record_run_started_at"),
+            patch.object(_run_agent_runner_admission, "_bump_spawn_telemetry"),
+            patch.object(_run_agent_runner_admission, "launch_agent_run") as launch,
             patch(
                 "sase.axe.run_agent_runner_refresh.runner_code_identity",
                 return_value="b" * 40,
@@ -365,6 +372,7 @@ def test_waiter_without_source_update_launches_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unchanged source identity crosses the wait and launches once."""
+    from sase.axe import _run_agent_runner_admission
     from sase.axe import run_agent_runner as runner
     from sase.axe.run_agent_runner_bootstrap import RunnerBootstrap
     from sase.axe.run_agent_runner_state import RunnerRunState
@@ -425,17 +433,27 @@ def test_waiter_without_source_update_launches_once(
 
         with (
             patch.object(runner, "bootstrap_agent_run", return_value=bootstrap),
-            patch.object(runner, "_wait_for_dependencies_phase", return_value=True),
-            patch.object(runner, "detect_repeat_stop", return_value=None),
             patch.object(
-                runner,
+                _run_agent_runner_admission,
+                "_wait_for_dependencies_phase",
+                return_value=True,
+            ),
+            patch.object(
+                _run_agent_runner_admission, "detect_repeat_stop", return_value=None
+            ),
+            patch.object(
+                _run_agent_runner_admission,
                 "expand_deferred_launch_macros",
                 side_effect=lambda p, *_a, **_k: p,
             ),
-            patch.object(runner, "wait_for_runner_slot", return_value="started"),
-            patch.object(runner, "record_run_started_at"),
-            patch.object(runner, "_bump_spawn_telemetry"),
-            patch.object(runner, "launch_agent_run") as launch,
+            patch.object(
+                _run_agent_runner_admission,
+                "wait_for_runner_slot",
+                return_value="started",
+            ),
+            patch.object(_run_agent_runner_admission, "record_run_started_at"),
+            patch.object(_run_agent_runner_admission, "_bump_spawn_telemetry"),
+            patch.object(_run_agent_runner_admission, "launch_agent_run") as launch,
             patch(
                 "sase.axe.run_agent_runner_refresh.runner_code_identity",
                 return_value=runner._STARTUP_CODE_IDENTITY,

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from sase.llm_provider.retry_config import RETRY_STATE_FILENAME, ProviderRetryConfig
 
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     EXEC,
     RETRY,
     RUNNER,
@@ -162,6 +163,7 @@ class TestRetryLoop:
             return execute_mock.call_count >= 1
 
         patches[f"{RUNNER}.was_killed"] = mock_was_killed
+        patches[f"{ADMISSION}.was_killed"] = mock_was_killed
         patches[f"{EXEC}.was_killed"] = mock_was_killed
         patches[f"{RETRY}.was_killed"] = mock_was_killed
         patches[f"{RETRY}.time.sleep"] = MagicMock()

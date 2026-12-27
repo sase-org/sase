@@ -41,6 +41,7 @@ from sase.turns.finish_boundary import (
     is_finishing,
 )
 from tests._axe_run_agent_runner_retry_helpers import (
+    ADMISSION,
     EXEC,
     RETRY,
     RUNNER,
@@ -404,7 +405,7 @@ def test_a_killed_runner_says_whether_the_cancel_stopped_it(
     )
     patches["sase.macro.workflow_runner.execute_workflow"] = MagicMock(side_effect=work)
     patches[f"{RETRY}.time"] = SimpleNamespace(time=time.time, sleep=die)
-    for module in (RUNNER, EXEC, RETRY):
+    for module in (RUNNER, ADMISSION, EXEC, RETRY):
         patches[f"{module}.was_killed"] = was_killed
     run_main(patches, tmp_path)
 

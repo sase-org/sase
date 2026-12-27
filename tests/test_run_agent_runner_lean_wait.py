@@ -14,6 +14,8 @@ import pytest
 
 from sase.agent.cut_off import cut_off_notes
 from sase.axe import (
+    _run_agent_runner_admission,
+    _run_agent_runner_killed_wait,
     run_agent_lean_wait,
     run_agent_runner,
     run_agent_runner_lean_wait as lean_handoff,
@@ -489,15 +491,17 @@ def test_killed_return_restores_state_and_cleans_up_only_if_someone_asked(
     monkeypatch.delenv(SASE_RUNNER_CODE_REFRESHED_ENV, raising=False)
 
     with (
-        patch.object(run_agent_runner, "mark_killed") as mark_killed,
-        patch.object(run_agent_runner, "release_workspace_claim") as release_claim,
+        patch.object(_run_agent_runner_killed_wait, "mark_killed") as mark_killed,
         patch.object(
-            run_agent_runner,
+            _run_agent_runner_killed_wait, "release_workspace_claim"
+        ) as release_claim,
+        patch.object(
+            _run_agent_runner_killed_wait,
             "update_agent_artifact_index_for_marker_mutation",
             side_effect=lambda path: released.setdefault("indexed", str(path)),
         ),
     ):
-        run_agent_runner._restore_killed_lean_wait_state(
+        _run_agent_runner_killed_wait.restore_killed_lean_wait_state(
             state,
             {
                 "killed_at": 120.0,
@@ -610,7 +614,7 @@ def test_main_finishes_killed_lean_return_without_bootstrap_or_launch(
         patch.object(run_agent_runner, "install_sigterm_handler"),
         patch.object(run_agent_runner, "_build_run_state", return_value=state),
         patch.object(run_agent_runner, "_run_agent") as run_agent,
-        patch.object(run_agent_runner, "launch_agent_run") as launch,
+        patch.object(_run_agent_runner_admission, "launch_agent_run") as launch,
         patch.object(
             run_agent_runner,
             "record_kill_provenance",
