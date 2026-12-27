@@ -7,53 +7,16 @@ import os
 import stat
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from sase.core import machine_restart_facade as facade
-from sase.reboot import store as store_module
 from sase.reboot.errors import RebootStateMoved, RebootStoreBusy, RebootStoreError
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
-
-START = 1_800_000_000.0
-DAY = 86_400.0
-
-
-class Machine:
-    """A machine whose boots the test decides."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.boot_id = ""
-        self.now = START
-        self._booted_at: datetime | None = None
-        monkeypatch.setattr(store_module, "current_boot_id", lambda: self.boot_id)
-        monkeypatch.setattr(
-            store_module, "current_boot_time_utc", lambda: self._booted_at
-        )
-        monkeypatch.setattr("time.time", lambda: self.now)
-
-    @property
-    def store(self) -> RebootStore:
-        """A new object each time, as every process has its own."""
-        return RebootStore(host="athena")
-
-    def boot(self, boot_id: str, *, after: float = DAY) -> None:
-        self.now += after
-        self.boot_id = boot_id
-        self._booted_at = datetime.fromtimestamp(self.now, UTC)
-        self.now += 20
-
-    def restart(self, boot_id: str, *, after: float = DAY) -> RebootState:
-        """Boot, and start the service host."""
-        self.boot(boot_id, after=after)
-        return self.store.observe_boot()
-
-    def forget_boot_time(self) -> None:
-        self._booted_at = None
+from tests._reboot_helpers import Machine
 
 
 @pytest.fixture

@@ -113,6 +113,12 @@ def test_only_untouched_work_starts_by_itself_after_an_unplanned_restart() -> No
     ]
 
 
+def test_an_agent_that_was_left_to_the_user_is_not_started() -> None:
+    [verdict] = _after(_agent("held", left_to_user=True))
+    assert (verdict["verdict"], verdict["how"]) == ("hold", "start")
+    assert verdict["reason"] == "left_to_user"
+
+
 def test_a_planned_restart_survives_json_and_brings_its_agent_back() -> None:
     [preview] = facade.judge_before_restart([_working("a", liveness="alive")])
     record = facade.advance_restart(

@@ -51,6 +51,24 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "relies on it is completed; its content does not change."
         ),
     ),
+    "src/sase/reboot/records.py:read_turn_records": PathPassingReview(
+        exemption=(
+            "Read-only: the recovery after a restart reads agent_meta.json and "
+            "running.json to learn which process ran the turn."
+        ),
+    ),
+    "src/sase/reboot/facts.py:_recorded_stops": PathPassingReview(
+        exemption=(
+            "Read-only: waiting.json and done.json are read to learn whether "
+            "somebody stopped or hijacked the turn."
+        ),
+    ),
+    "src/sase/reboot/facts.py:_saved_start": PathPassingReview(
+        exemption=(
+            "Read-only: waiting.json is read to learn whether it is damaged, so "
+            "that a wait nobody can read is not started again."
+        ),
+    ),
     "src/sase/llm_provider/_claude_bead_change_hook.py:_assigned_bead_id": PathPassingReview(
         exemption=(
             "Read-only hook check: agent_meta.json is read only to learn which "

@@ -470,6 +470,31 @@ def list_active_records() -> list[dict[str, Any]]:
     return records
 
 
+def require_active_records() -> list[dict[str, Any]]:
+    """Load every active record, or raise if one of them cannot be read.
+
+    For a caller that would undo a hijack if it missed one. Raises ``OSError``
+    or ``ValueError``.
+    """
+    try:
+        paths = sorted(_hijack_ledger_root().iterdir())
+    except FileNotFoundError:
+        return []
+    records = []
+    for path in paths:
+        if path.suffix != ".json":
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            # It settled right now.
+            continue
+        # Other bookkeeping of hijacks lies beside the records.
+        if isinstance(payload, dict) and payload.get("hijack_id"):
+            records.append(payload)
+    return records
+
+
 def list_recoverable_records() -> list[dict[str, Any]]:
     """Load every record whose hijacked run can still be recovered.
 
@@ -580,6 +605,7 @@ __all__ = [
     "read_hijack_record_payload",
     "release_target_slot",
     "release_target_slot_locked",
+    "require_active_records",
     "target_index_lock_path",
     "target_is_reserved",
     "target_key_for",

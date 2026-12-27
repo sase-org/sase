@@ -20,6 +20,7 @@ from sase.agent.hijack.ledger import (
     load_record_by_workspace,
     mark_stopping_if_requested,
     new_requested_record,
+    require_active_records,
 )
 
 
@@ -180,3 +181,18 @@ def test_mark_stopping_if_requested_is_idempotent(
     assert second is not None
     assert second["state"] == "stopping"
     assert second["revision"] == 1
+
+
+def test_a_strict_read_never_skips_a_damaged_record(
+    hijack_home: Path, tmp_path: Path
+) -> None:
+    assert require_active_records() == []
+    record = create_record(_requested(tmp_path / "artifacts"))
+    ledger = hijack_home / "agent_hijacks"
+    (ledger / "pending_recovery_repairs.json").write_text("{}", encoding="utf-8")
+    assert require_active_records() == [record]
+
+    (ledger / "h-2.json").write_text("", encoding="utf-8")
+    assert list_active_records() == [record]
+    with pytest.raises(ValueError):
+        require_active_records()
