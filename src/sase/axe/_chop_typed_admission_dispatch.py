@@ -509,10 +509,12 @@ def _unit_dispatch_env(
     )
     if unit is not None:
         from sase.agent.launch_admission_beads import unit_launch_bead_env
+        from sase.agent.launch_admission_clans import unit_clan_tribe_env
         from sase.agent.launch_hold import launch_hold_dispatch_env
 
         env.update(launch_hold_dispatch_env(unit, request_id))
         env.update(unit_launch_bead_env(admission_root, unit))
+        env.update(unit_clan_tribe_env(admission_root, unit))
     return env
 
 

@@ -140,6 +140,7 @@ def write_bead_agent_meta(
     agent_clan_generation: str | None = None,
     nameless: bool = False,
     stopped_at: str | None = None,
+    extra_meta: dict[str, Any] | None = None,
 ) -> Path:
     """Write a fake bead-associated agent artifact under ``home``."""
     artifact_dir = (
@@ -174,6 +175,7 @@ def write_bead_agent_meta(
     if agent_clan:
         meta["agent_clan"] = agent_clan
         meta["agent_clan_generation"] = agent_clan_generation or artifact_dir.name
+    meta.update(extra_meta or {})
     (artifact_dir / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     if waiting:
         (artifact_dir / "waiting.json").write_text(

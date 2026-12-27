@@ -42,12 +42,15 @@ from sase.bead.cli_work_task_slots import (
     former_owner_still_running,
     live_former_delivery,
     research_task_work_slots,
+    running_elsewhere_reason,
+    task_launch,
     task_work_slots,
 )
 from sase.bead.model import IssueType, Status
 
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
+    from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import BeadProject
     from sase.bead.work_types import ResearchPromptPlan
@@ -86,13 +89,45 @@ class TaskBeadWorkError(RuntimeError):
 
 def _active_task_agent_name(
     claim_assignee: str,
-    preserved_names: tuple[str, ...],
+    selection: BeadWorkLaunchSelection,
     *,
+    assignee: str,
     is_research: bool,
 ) -> str:
+    if selection.running_elsewhere:
+        return assignee or selection.running_elsewhere[0].name
+    preserved_names = selection.preserved_names
     if is_research:
         return claim_assignee
     return preserved_names[0] if preserved_names else claim_assignee
+
+
+def _already_running_result(
+    task_id: str,
+    claim_assignee: str,
+    selection: BeadWorkLaunchSelection,
+    *,
+    assignee: str,
+    is_research: bool,
+) -> TaskWorkResult:
+    """Report a launch that had nothing to start, and say why."""
+    agent_name = _active_task_agent_name(
+        claim_assignee, selection, assignee=assignee, is_research=is_research
+    )
+    print(
+        nothing_to_launch_message(
+            f"Task {task_id}",
+            selection,
+            otherwise=(
+                running_elsewhere_reason(selection)
+                if selection.running_elsewhere
+                else f"is already assigned to live agent {agent_name}"
+            ),
+        )
+    )
+    return TaskWorkResult(
+        task_id=task_id, agent_name=agent_name, launch_state="already_running"
+    )
 
 
 def _is_legacy_research_task(issue: Any) -> bool:
@@ -274,6 +309,7 @@ def launch_task_bead_work(
             slots=slots,
             directive_names=directive_names,
             bead_assignees=bead_assignees,
+            task=task_launch(task_id, research_plan),
         )
     except ForcedReuseCleanupError as exc:
         raise TaskBeadWorkError(str(exc)) from exc
@@ -286,10 +322,17 @@ def launch_task_bead_work(
         render_blocked_launch_warning(len(selection.blocked_targets))
         if former_live:
             print(former_owner_still_running(task_id, issue.assignee, former_live))
+        elif selection.running_elsewhere:
+            print(
+                f"Task {task_id} {running_elsewhere_reason(selection)}; "
+                "a real launch would start no agent."
+            )
         print("\n--- Task prompt (dry run) ---")
         if selection.has_launches and not former_live:
             dry_query = (
-                research_plan.prompt_for_launch_names(selection.launch_names)
+                research_plan.prompt_for_launch_names(
+                    selection.launch_names, joins_clan=selection.joins_clan
+                )
                 if research_plan is not None
                 else query
             )
@@ -303,7 +346,8 @@ def launch_task_bead_work(
                 if former_live
                 else _active_task_agent_name(
                     claim_assignee,
-                    selection.preserved_names,
+                    selection,
+                    assignee=issue.assignee,
                     is_research=research_plan is not None,
                 )
             ),
@@ -340,22 +384,12 @@ def launch_task_bead_work(
             )
 
     if not selection.has_launches:
-        agent_name = _active_task_agent_name(
+        return _already_running_result(
+            task_id,
             claim_assignee,
-            selection.preserved_names,
+            selection,
+            assignee=issue.assignee,
             is_research=research_plan is not None,
-        )
-        print(
-            nothing_to_launch_message(
-                f"Task {task_id}",
-                selection,
-                otherwise=f"is already assigned to live agent {agent_name}",
-            )
-        )
-        return TaskWorkResult(
-            task_id=task_id,
-            agent_name=agent_name,
-            launch_state="already_running",
         )
 
     if not (yes or yes_to_all):
@@ -389,25 +423,17 @@ def launch_task_bead_work(
                     launch_state="already_running",
                 )
             if not selection.has_launches:
-                agent_name = _active_task_agent_name(
+                return _already_running_result(
+                    task_id,
                     claim_assignee,
-                    selection.preserved_names,
+                    selection,
+                    assignee=issue.assignee,
                     is_research=research_plan is not None,
                 )
-                print(
-                    nothing_to_launch_message(
-                        f"Task {task_id}",
-                        selection,
-                        otherwise=f"is already assigned to live agent {agent_name}",
-                    )
-                )
-                return TaskWorkResult(
-                    task_id=task_id,
-                    agent_name=agent_name,
-                    launch_state="already_running",
-                )
             launch_query = (
-                research_plan.prompt_for_launch_names(selection.launch_names)
+                research_plan.prompt_for_launch_names(
+                    selection.launch_names, joins_clan=selection.joins_clan
+                )
                 if research_plan is not None
                 else query
             )
@@ -522,6 +548,9 @@ def launch_task_bead_work(
             lead_name=research_plan.lead_name,
             launch_names=selection.launch_names,
             close_events=close_events,
+            extra_env=research_plan.tribe_handoff_env(
+                selection.launch_names, joins_clan=selection.joins_clan
+            ),
         )
         if research_plan is not None
         else task_work_segment_env(

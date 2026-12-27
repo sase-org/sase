@@ -8,6 +8,15 @@ from typing import Literal
 
 
 type CleanupAction = Literal["BLOCKED", "PRESERVE", "KILL", "REMOVE", "RELEASE"]
+type TaskSlotRole = Literal["", "worker", "swarm", "former"]
+
+
+@dataclass(frozen=True)
+class TaskLaunch:
+    """The shape one task bead launches in: one worker, or the swarm *clan*."""
+
+    task_id: str
+    clan: str = ""
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,9 @@ class BeadWorkSlot:
     launch_name: str | None
     allow_populated_clan_skip: bool = False
     allowed_bead_assignees: tuple[str, ...] = ()
+    #: Set for a task launch only, on the slots whose owner may have run the task
+    #: in another shape. See ``_cli_work_cleanup_targets_task``.
+    task_role: TaskSlotRole = ""
 
 
 @dataclass(frozen=True)
@@ -37,6 +49,11 @@ class CleanupTarget:
     #: This owner is held for recovery: by an active hijack, or by a restart that
     #: is bringing it back.
     held: bool = False
+    #: This owner runs the same task in another shape, so nothing may launch.
+    other_form: bool = False
+    #: What proved that the task owns this target. When set, the wipe needs the
+    #: same proof again and may not reach any turn that was not approved.
+    evidence: str = ""
 
     @property
     def destructive(self) -> bool:
@@ -58,6 +75,9 @@ class BeadWorkLaunchSelection:
     slots: tuple[BeadWorkSlot, ...]
     targets: tuple[CleanupTarget, ...]
     launch_names: frozenset[str]
+    task: TaskLaunch | None = None
+    #: The task's clan keeps members, so the launched ones join it.
+    joins_clan: bool = False
 
     @property
     def destructive_targets(self) -> tuple[CleanupTarget, ...]:
@@ -70,6 +90,13 @@ class BeadWorkLaunchSelection:
     @property
     def held_targets(self) -> tuple[CleanupTarget, ...]:
         return tuple(target for target in self.targets if target.held)
+
+    @property
+    def running_elsewhere(self) -> tuple[CleanupTarget, ...]:
+        """Owners that run the task in another shape than this launch would."""
+        return tuple(
+            target for target in self.targets if target.preserved and target.other_form
+        )
 
     @property
     def blocked_targets(self) -> tuple[CleanupTarget, ...]:

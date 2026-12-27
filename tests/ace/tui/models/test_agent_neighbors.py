@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from sase.ace.tui.models.agent import Agent
 from sase.ace.tui.models.agent_groups._keys import status_grouping_signature
 from sase.ace.tui.models.agent_hoods import (
     AgentNeighborIndex,
@@ -416,3 +417,37 @@ def test_agent_session_mates_need_prefix_or_dotted_hood_relation() -> None:
     assert index.neighbors_for(1) == ()
     assert index.hood_neighbor_groups_for(2) == (("clan", (3,)),)
     assert index.descendants_for(2) == (4,)
+
+
+def test_a_bead_named_swarm_and_its_epic_are_neighbors() -> None:
+    def clan(name: str) -> Agent:
+        container = _agent(name)
+        container.is_clan_container = True
+        container.agent_clan = name
+        return container
+
+    names = ["sase-9.cdx", "sase-9.1.1", "km.cdx"]
+    clans = ["sase-9", "sase-9.1", "km"]
+    agents = [*map(_agent, names), *map(clan, clans)]
+    index = AgentNeighborIndex.from_visible_rows(
+        [AgentNeighborRow(position, 0, agent) for position, agent in enumerate(agents)]
+    )
+
+    def related(position: int) -> set[str]:
+        identity = agents[position].identity
+        rows = (
+            *index.neighbor_targets_for(identity),
+            *index.ancestor_targets_for(identity),
+            *index.descendant_targets_for(identity),
+        )
+        return {str(row.agent.agent_name) for row in rows}
+
+    assert "sase-9.1.1" in related(0) and "sase-9.cdx" in related(1)
+    assert not {"km", "km.cdx"} & (related(0) | related(1))
+    assert {
+        name: [
+            str(row.agent.agent_name)
+            for row in index.clan_neighbor_targets_for(agents[position].identity)
+        ]
+        for position, name in enumerate(clans, start=len(names))
+    } == {"sase-9": ["sase-9.1"], "sase-9.1": ["sase-9"], "km": []}

@@ -46,6 +46,7 @@ def execute_agent_restart(
     slow call returns; *clock* is an injectable monotonic clock.
     """
     from sase.agent.force_reuse_launch import apply_force_reuse_launch
+    from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.agent.launch_cwd import launch_agents_from_cwd
     from sase.agent.running import dismiss_named_agent, kill_named_agent
@@ -177,11 +178,13 @@ def execute_agent_restart(
             }
             for env in plan.force_reuse_plan.segment_envs
         ]
-        # A restarted agent keeps the bead it was launched for, and a stamped
+        # A restarted agent keeps the bead it was launched for and its clan's
+        # declared tribe, which a prompt that only joins does not name. A stamped
         # one (e.g. a phase relaunched by its bead-ID name) is stamped again
         # from its recorded launch identity.
         relaunch_env = {
             **relaunched_launch_bead_env(plan.meta, plan.project),
+            **continued_clan_tribe_env(plan.meta),
             **relaunch_commit_expectation_env(plan.meta),
         }
         if relaunch_env:

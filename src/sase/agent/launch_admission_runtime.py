@@ -125,12 +125,14 @@ def dispatch_agent_unit(
         return False, None, "not_an_agent_unit", [], {}
     prompt = agent_unit_dispatch_prompt(unit.payload)
     from sase.agent.launch_admission_beads import unit_launch_bead_env
+    from sase.agent.launch_admission_clans import unit_clan_tribe_env
     from sase.agent.launch_provenance import PROMPT_AUTHORSHIP_ENV
     from sase.agent.launch_unit import launch_unit_env
 
     extra_env = {
         **launch_unit_env(request_id, unit.logical_id, fingerprint),
         **unit_launch_bead_env(admission_dir, unit),
+        **unit_clan_tribe_env(admission_dir, unit),
     }
 
     extra_env[PROMPT_AUTHORSHIP_ENV] = "agent" if prompt_authored_by_agent else "human"

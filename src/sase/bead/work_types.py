@@ -63,6 +63,8 @@ class ResearchPromptPlan:
     linker_name: str | None
     segments: tuple[str, ...]
     segment_names: tuple[str, ...]
+    #: The tribe that the recipe declares for the clan.
+    tribe: str | None = None
 
     @property
     def former_lead_name(self) -> str | None:
@@ -82,14 +84,32 @@ class ResearchPromptPlan:
         """Full ``---``-joined multi-segment launch prompt."""
         return "\n---\n".join(self.segments)
 
-    def prompt_for_launch_names(self, launch_names: Collection[str]) -> str:
-        """Return only the segments selected for *launch_names*."""
+    def prompt_for_launch_names(
+        self, launch_names: Collection[str], *, joins_clan: bool = False
+    ) -> str:
+        """Return only the segments selected for *launch_names*.
+
+        With *joins_clan*, the clan still has members from an earlier launch. It
+        cannot be declared again, so its declaring segment joins it instead.
+        """
+        from sase.macro.directive_edit import demote_prompt_clan_declaration
+
         selected = set(launch_names)
         return "\n---\n".join(
-            segment
+            demote_prompt_clan_declaration(segment) if joins_clan else segment
             for segment, name in zip(self.segments, self.segment_names, strict=True)
             if name in selected
         )
+
+    def tribe_handoff_env(
+        self, launch_names: Collection[str], *, joins_clan: bool
+    ) -> dict[str, str]:
+        """Return the declared tribe for a launch in which nobody declares it."""
+        if self.lead_name in launch_names and not joins_clan:
+            return {}
+        from sase.agent.clan_membership import clan_tribe_handoff_env
+
+        return clan_tribe_handoff_env(self.clan, self.tribe)
 
 
 __all__ = [

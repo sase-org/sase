@@ -4,19 +4,34 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection, BeadWorkSlot
+from sase.bead.cli_work_cleanup_types import (
+    BeadWorkLaunchSelection,
+    BeadWorkSlot,
+    TaskLaunch,
+)
 
 if TYPE_CHECKING:
     from sase.bead.work_types import ResearchPromptPlan
 
 
+def task_launch(task_id: str, research_plan: ResearchPromptPlan | None) -> TaskLaunch:
+    """Return the shape that *task_id* launches in."""
+    return TaskLaunch(task_id, "" if research_plan is None else research_plan.clan)
+
+
 def task_work_slots(task_id: str, assignee: str) -> tuple[BeadWorkSlot, ...]:
+    """Return the slots for a launch as one worker named after the task.
+
+    The task's name may belong to the clan of a finished swarm, which the worker
+    then replaces.
+    """
     slots = [
         BeadWorkSlot(
             slot_id=task_id,
             owner_name=task_id,
             expected_bead_id=task_id,
             launch_name=task_id,
+            task_role="worker",
         )
     ]
     if assignee and assignee != task_id:
@@ -26,6 +41,7 @@ def task_work_slots(task_id: str, assignee: str) -> tuple[BeadWorkSlot, ...]:
                 owner_name=assignee,
                 expected_bead_id=task_id,
                 launch_name=task_id,
+                task_role="former",
             )
         )
     return tuple(slots)
@@ -38,11 +54,15 @@ def research_task_work_slots(
 ) -> tuple[BeadWorkSlot, ...]:
     """Return one relaunch slot per swarm member, plus a retried owner's.
 
-    A sibling slot tolerates the bead owner as assignee, and also the former
+    A swarm whose clan is named after the task gets a slot for that name as
+    well, because a single worker may have run the task under it. A sibling slot tolerates the bead owner as assignee, and also the former
     ``.final`` owner when the planner owns the bead now. A slot never lists its
     own name: that shortcut would skip the live-retry check for that owner.
     """
+    shares_task_name = research_plan.clan == task_id
     owners = [research_plan.lead_name]
+    if shares_task_name and assignee == task_id:
+        owners.append(task_id)
     if research_plan.former_lead_name is not None:
         owners.append(research_plan.former_lead_name)
     slots = [
@@ -55,6 +75,19 @@ def research_task_work_slots(
         )
         for name in research_plan.segment_names
     ]
+    if shares_task_name:
+        slots.append(
+            BeadWorkSlot(
+                slot_id=task_id,
+                owner_name=task_id,
+                expected_bead_id=task_id,
+                launch_name=None,
+                allow_populated_clan_skip=True,
+                task_role="swarm",
+            )
+        )
+        if assignee == task_id:
+            return tuple(slots)
     if assignee and assignee not in research_plan.segment_names:
         replaced = (
             research_plan.former_lead_name
@@ -67,9 +100,31 @@ def research_task_work_slots(
                 owner_name=assignee,
                 expected_bead_id=task_id,
                 launch_name=replaced,
+                task_role=(
+                    "" if _retries_a_member(assignee, research_plan) else "former"
+                ),
             )
         )
     return tuple(slots)
+
+
+def _retries_a_member(assignee: str, research_plan: ResearchPromptPlan) -> bool:
+    """Whether *assignee* is a retry of a member that this swarm launches too."""
+    from sase.core.agent_identity_facade import (
+        AgentIdentitySnapshot,
+        agent_name_ancestors,
+        current_owner_agent_name_key,
+    )
+
+    identity = AgentIdentitySnapshot.current()
+    members = {
+        current_owner_agent_name_key(name, identity)
+        for name in research_plan.segment_names
+    }
+    return any(
+        current_owner_agent_name_key(name, identity) in members
+        for name in agent_name_ancestors(assignee, identity)
+    )
 
 
 def _is_former_owner(assignee: str, research_plan: ResearchPromptPlan) -> bool:
@@ -125,9 +180,19 @@ def former_owner_still_running(
     )
 
 
+def running_elsewhere_reason(selection: BeadWorkLaunchSelection) -> str:
+    """Say which agents already run the task in another shape."""
+    names = ", ".join(
+        dict.fromkeys(target.name for target in selection.running_elsewhere)
+    )
+    return f"is already running as {names}"
+
+
 __all__ = [
     "former_owner_still_running",
     "live_former_delivery",
     "research_task_work_slots",
+    "running_elsewhere_reason",
+    "task_launch",
     "task_work_slots",
 ]

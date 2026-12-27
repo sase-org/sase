@@ -304,6 +304,35 @@ def test_ancestor_clan_counts_report_leaves_without_loaded_members() -> None:
     assert view.clan_stranded_member_keys == ()
 
 
+@pytest.mark.parametrize(
+    ("state", "stranded_ids"),
+    [("stranded", ("sase-demo",)), ("working", ()), (None, ())],
+)
+def test_a_swarm_named_after_its_task_shows_that_tasks_state(
+    state: str | None, stranded_ids: tuple[str, ...]
+) -> None:
+    """The clan's name finds the task, and members without a bead add nothing."""
+    researcher = Agent(
+        agent_type=AgentType.RUNNING,
+        cl_name="demo",
+        project_file="/tmp/demo/demo.sase",
+        status="DONE",
+        start_time=datetime(2026, 10, 1, 12, 0),
+        agent_name="sase-demo.cdx",
+        agent_clan="sase-demo",
+        agent_clan_generation="g1",
+    )
+    container = _clan_container(name="sase-demo", members=[researcher])
+    verdicts = () if state is None else (_verdict("sase-demo", state, kind="task"),)
+    stranded_cache._STRANDED_REPORT_CACHE.set("demo", _snapshot(*verdicts), "store")
+
+    view = agent_stranded.agent_stranded_view(container)
+
+    assert view.clan_stranded_ids == stranded_ids
+    assert view.clan_leaf_direct is bool(stranded_ids)
+    assert view.clan_stranded_member_keys == ()
+
+
 def test_direct_phase_leaf_uses_leaf_style_and_counts_stranded_epic() -> None:
     leaf = Agent(
         agent_type=AgentType.RUNNING,

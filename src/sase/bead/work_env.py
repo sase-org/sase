@@ -130,6 +130,7 @@ def research_task_work_segment_env(
     lead_name: str,
     launch_names: Collection[str] | None = None,
     close_events: Mapping[str, str] | None = None,
+    extra_env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, str], ...]:
     """Return launch environments for a multi-segment research-swarm task.
 
@@ -139,7 +140,7 @@ def research_task_work_segment_env(
     canceling the bead reaches the whole swarm. No member stamps a
     project-checkout commit expectation: reports commit to the ``research``
     repository and register as explicit SASE artifacts, and a planner's
-    approved plan stamps its own coder.
+    approved plan stamps its own coder. *extra_env* goes to every member.
     """
     envs: list[dict[str, str]] = []
     selected = None if launch_names is None else set(launch_names)
@@ -149,6 +150,7 @@ def research_task_work_segment_env(
         env: dict[str, str] = {
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
             **launch_bead_env(bead_id, (close_events or {}).get(bead_id)),
+            **(extra_env or {}),
         }
         if name == lead_name:
             env[SASE_BEAD_ID_ENV] = bead_id

@@ -402,6 +402,23 @@ def _parent_runner_claim_owner_key(
     return owner_key if isinstance(owner_key, str) and owner_key else None
 
 
+def _parent_clan_launch_tribe(
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan,
+) -> str | None:
+    """Return the tribe the parent's launch declared for the clan both are in.
+
+    A parent from the same launch batch may not have written its metadata yet,
+    so the launcher's own record of it comes first.
+    """
+    from sase.agent.clan_membership import AGENT_CLAN_TRIBE_FIELD, clan_tribe_name
+
+    planned = getattr(agent_session_attach_plan, "parent_agent_clan_tribe", None)
+    if planned:
+        return clan_tribe_name(planned)
+    parent_meta = _read_parent_agent_meta(agent_session_attach_plan) or {}
+    return clan_tribe_name(parent_meta.get(AGENT_CLAN_TRIBE_FIELD))
+
+
 def _qualify_agent_identity_metadata(agent_meta: dict[str, Any]) -> None:
     """Normalize newly written identity and relationship fields once."""
     from sase.core.agent_identity_facade import (
@@ -473,9 +490,13 @@ def _add_agent_session_metadata(
         from sase.agent.clan_membership import (
             AGENT_CLAN_FIELD,
             AGENT_CLAN_GENERATION_FIELD,
+            AGENT_CLAN_TRIBE_FIELD,
         )
 
         agent_meta[AGENT_CLAN_FIELD] = agent_session_attach_plan.parent_agent_clan
+        launch_tribe = _parent_clan_launch_tribe(agent_session_attach_plan)
+        if launch_tribe is not None:
+            agent_meta[AGENT_CLAN_TRIBE_FIELD] = launch_tribe
         if agent_session_attach_plan.parent_agent_clan_generation:
             agent_meta[AGENT_CLAN_GENERATION_FIELD] = (
                 agent_session_attach_plan.parent_agent_clan_generation
@@ -508,6 +529,7 @@ def _add_clan_metadata(
         AGENT_CLAN_FIELD,
         AGENT_CLAN_GENERATION_FIELD,
         AGENT_CLAN_MEMBERS_FIELD,
+        AGENT_CLAN_TRIBE_FIELD,
         ClanMembershipError,
     )
 
@@ -526,5 +548,7 @@ def _add_clan_metadata(
     agent_meta[AGENT_CLAN_GENERATION_FIELD] = clan_membership_plan.generation
     if clan_membership_plan.members:
         agent_meta[AGENT_CLAN_MEMBERS_FIELD] = list(clan_membership_plan.members)
+    if clan_membership_plan.tribe:
+        agent_meta[AGENT_CLAN_TRIBE_FIELD] = clan_membership_plan.tribe
     if directives.clan_tribe:
         agent_meta["clan_tribe"] = directives.clan_tribe

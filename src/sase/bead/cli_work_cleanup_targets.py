@@ -9,6 +9,8 @@ siblings:
   stale registry entry
 - :mod:`sase.bead._cli_work_cleanup_targets_slot` — every owner behind one slot,
   including session and clan containers
+- :mod:`sase.bead._cli_work_cleanup_targets_task` — owners that ran the same task
+  as one worker when it now launches as a swarm, or the reverse
 
 Callers import from here, so patch the names here to intercept them. To
 intercept a call one sibling makes to another, patch the calling sibling.
@@ -21,6 +23,15 @@ from sase.bead._cli_work_cleanup_targets_record import (
     classify_stale_registry_owner,
 )
 from sase.bead._cli_work_cleanup_targets_slot import classify_slot_owner
+from sase.bead._cli_work_cleanup_targets_task import (
+    clan_stays_populated,
+    classify_former_assignee,
+    classify_task_slot_owner,
+    fresh_owned_target,
+    mark_other_form,
+    other_running_targets,
+)
+from sase.bead._cli_work_task_ownership import is_task_clan_generation
 from sase.bead._cli_work_cleanup_targets_views import (
     OwnerRecordLookup,
     TargetedOwnerLookup,
@@ -31,9 +42,16 @@ from sase.bead._cli_work_cleanup_targets_views import (
 __all__ = [
     "OwnerRecordLookup",
     "TargetedOwnerLookup",
+    "clan_stays_populated",
     "classify_artifact_record",
+    "classify_former_assignee",
     "classify_slot_owner",
     "classify_stale_registry_owner",
+    "classify_task_slot_owner",
+    "fresh_owned_target",
+    "is_task_clan_generation",
     "load_agent_owner_view",
     "lookup_registry_entry_without_rebuild",
+    "mark_other_form",
+    "other_running_targets",
 ]

@@ -100,7 +100,17 @@ def _parse_time(value: object) -> datetime | None:
 
 
 def _is_research_run(name: str, meta: dict[str, Any]) -> bool:
-    """Return True for research runs, which get their own readout rows."""
+    """Return True for research runs, which get their own readout rows.
+
+    The tribe that the run's own launch declared decides. Older runs lack it.
+    Of those, only the member that declared the clan has a ``clan_tribe``; the
+    rest are known by the ``research.`` name that every swarm had then.
+    """
+    launch_tribe = meta.get("agent_clan_tribe")
+    if isinstance(launch_tribe, str) and launch_tribe:
+        return launch_tribe == "research"
+    if meta.get("clan_tribe") == "research":
+        return True
     if name.startswith("research."):
         return True
     clan = meta.get("agent_clan")

@@ -363,7 +363,8 @@ def _default_execute_restart(plan: Any) -> Any:
 
 
 def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
-    """Launch the replacement for the bead the held agent was launched for."""
+    """Launch the replacement for the held agent's launch bead and clan tribe."""
+    from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.axe.agent_meta import read_live_agent_meta
 
@@ -372,9 +373,11 @@ def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
     segment_envs = getattr(reuse_plan, "segment_envs", None)
     if not artifacts_dir or not project_file or not isinstance(segment_envs, list):
         return
-    env = relaunched_launch_bead_env(
-        read_live_agent_meta(artifacts_dir), Path(project_file).parent.name
-    )
+    meta = read_live_agent_meta(artifacts_dir)
+    env = {
+        **relaunched_launch_bead_env(meta, Path(project_file).parent.name),
+        **continued_clan_tribe_env(meta),
+    }
     if env:
         segment_envs[:] = [{**env, **(segment or {})} for segment in segment_envs]
 

@@ -1,8 +1,13 @@
-"""Fail-closed guard: a member wipe never deletes its agent-session root."""
+"""Fail-closed guards on what a name wipe may delete.
+
+A member wipe never deletes its agent-session root, and a wipe that was approved
+for a list of turns never reaches another one.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from pathlib import Path
 from typing import Any
 
 from sase.agent.names._registry_scan_payloads import (
@@ -47,6 +52,41 @@ def session_root_removal_refusal(
             f"root '{root_label}' ({path}); refusing to wipe"
         )
     return None
+
+
+def unapproved_removal_refusal(
+    target_name: str, plan: WipePlan, approved_dirs: Collection[str]
+) -> str | None:
+    """Return a refusal when *plan* reaches a turn outside *approved_dirs*.
+
+    A closure follows shared names and retry and parent links, so it can grow
+    past the turns that somebody reviewed. A dismissed agent counts as approved
+    when it is the stored copy of an approved turn.
+    """
+    approved = {Path(path).expanduser().resolve(strict=False) for path in approved_dirs}
+    for path in sorted(plan.artifact_dirs - approved):
+        if path.is_dir():
+            return _unapproved(target_name, path)
+    suffixes = {path.name for path in approved}
+    for path in sorted(plan.bundle_paths):
+        bundle = read_json_object(path)
+        if bundle is None or bundle.get("raw_suffix") in suffixes:
+            continue
+        stored_dir = bundle.get("artifacts_dir")
+        if (
+            isinstance(stored_dir, str)
+            and Path(stored_dir).expanduser().resolve(strict=False) in approved
+        ):
+            continue
+        return _unapproved(target_name, path)
+    return None
+
+
+def _unapproved(target_name: str, path: Path) -> str:
+    return (
+        f"replacing '{target_name}' would also remove {path}, which this cleanup "
+        "did not list; refusing to wipe"
+    )
 
 
 def _is_session_root(meta: Mapping[str, Any] | None, session: str) -> bool:

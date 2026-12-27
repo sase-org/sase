@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sase.bead.cli_work_cleanup_holds import held_cleanup_target
 from sase.bead.cli_work_cleanup_selection import select_bead_work_launch
@@ -111,6 +111,7 @@ def revalidate_bead_work_launch_selection(
         slots=previous.slots,
         bead_assignees=bead_assignees,
         timer=timer,
+        task=previous.task,
     )
     if current.blocked_targets:
         raise ForcedReuseCleanupError(
@@ -178,6 +179,10 @@ def _verify_cleanup_target_still_selected(
         (item for item in selection.slots if item.slot_id == target.slot_id),
         None,
     )
+    if target.evidence and target.action == "RELEASE":
+        # The name of a clan whose members this same batch removes first. The
+        # wipe refuses it if anything else has taken the name by then.
+        return
     if slot is None:
         raise ForcedReuseCleanupError(
             f"bead-work cleanup target {target.name} is no longer eligible for "
@@ -210,6 +215,7 @@ def _fresh_cleanup_target(
         TargetedOwnerLookup,
         classify_artifact_record,
         classify_stale_registry_owner,
+        fresh_owned_target,
         lookup_registry_entry_without_rebuild,
     )
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
@@ -226,6 +232,8 @@ def _fresh_cleanup_target(
             "session" if slot.owner_name != target.name else "registry"
         )
         try:
+            if target.evidence:
+                return fresh_owned_target(target, record, slot=slot, view=view)
             return classify_artifact_record(
                 slot,
                 record,
@@ -282,23 +290,40 @@ def _apply_cleanup_targets(
         for target in targets
         if target.action == "RELEASE"
     )
+    approved = _approved_wipe_dirs(targets)
     if timer is None:
-        _apply_cleanup_batches(wipe_names, release_targets)
+        _apply_cleanup_batches(wipe_names, release_targets, approved)
         return
 
     with timer.stage("closure_planning", total_owners=len(wipe_names)):
         with timer.stage("index_maintenance", total_owners=len(targets)):
-            _apply_cleanup_batches(wipe_names, release_targets)
+            _apply_cleanup_batches(wipe_names, release_targets, approved)
+
+
+def _approved_wipe_dirs(
+    targets: Sequence[CleanupTarget],
+) -> dict[str, frozenset[str]]:
+    """Return what each target with proven ownership may remove.
+
+    A wipe also follows retry and parent links. For these targets it must stop
+    at the turns that this cleanup lists.
+    """
+    listed = frozenset(
+        target.artifacts_dir for target in targets if target.artifacts_dir
+    )
+    return {target.name: listed for target in targets if target.evidence}
 
 
 def _apply_cleanup_batches(
     wipe_names: tuple[str, ...],
     release_targets: tuple[tuple[str, Literal["session", "clan"]], ...],
+    approved: dict[str, frozenset[str]],
 ) -> None:
+    limits: dict[str, Any] = {"approved_dirs": approved} if approved else {}
     if wipe_names:
-        wipe_force_reuse_owners(wipe_names, allow_container_skip=False)
+        wipe_force_reuse_owners(wipe_names, allow_container_skip=False, **limits)
     if release_targets:
-        release_stale_containers(release_targets)
+        release_stale_containers(release_targets, **limits)
 
 
 def _release_container_name(target: CleanupTarget) -> str:

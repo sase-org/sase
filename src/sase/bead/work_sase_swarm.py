@@ -413,6 +413,7 @@ def _validated_plan(
     clans: list[str | None] = []
     bound_names: list[str] = []
     declared: list[str] = []
+    tribe: str | None = None
     for index, segment in enumerate(segments):
         try:
             _, directives = extract_prompt_directives(
@@ -454,6 +455,7 @@ def _validated_plan(
             bound_names.append(name)
         if directives.clan_declared:
             declared.append(name)
+            tribe = directives.clan_tribe
 
     if len(set(names)) != len(names):
         raise SaseBlockCompileError(
@@ -500,6 +502,7 @@ def _validated_plan(
         linker_name=linker_name,
         segments=tuple(segments),
         segment_names=tuple(names),
+        tribe=tribe,
     )
 
 

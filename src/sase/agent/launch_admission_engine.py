@@ -23,6 +23,7 @@ from sase.agent.launch_admission_runtime import (
 )
 from sase.agent.bead_cancel import BeadCanceledError
 from sase.agent.launch_admission_beads import record_unit_launch_beads
+from sase.agent.launch_admission_clans import record_declared_clan_tribes
 from sase.agent.launch_admission_engine_cancel import AdmissionCancelMixin
 from sase.agent.launch_admission_engine_helpers import (
     all_terminal,
@@ -151,6 +152,7 @@ class AdmissionEngine(AdmissionCancelMixin):
 
         self.admission_dir.mkdir(parents=True, exist_ok=True)
         record_unit_launch_beads(self.admission_dir, self.plan)
+        record_declared_clan_tribes(self.admission_dir, self.plan)
         self._next_seq = next_journal_seq(self.admission_dir)
         idle_seconds = self.poll_seconds
         while True:

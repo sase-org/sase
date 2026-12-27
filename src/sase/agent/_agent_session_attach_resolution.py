@@ -196,6 +196,7 @@ def resolve_agent_session_attach_plan(
         model_alias_overrides = dict(parent_sibling.model_alias_overrides)
         parent_agent_clan = parent_sibling.agent_clan
         parent_agent_clan_generation = parent_sibling.agent_clan_generation
+        parent_agent_clan_tribe = parent_sibling.agent_clan_tribe
     else:
         if parent_record is None or parent_record.agent_meta is None:
             raise _types.AgentSessionAttachError(
@@ -209,6 +210,8 @@ def resolve_agent_session_attach_plan(
             str(parent["artifact_dir"])
         )
         parent_agent_clan = getattr(parent_record.agent_meta, "agent_clan", None)
+        # The scan does not carry this one; the child reads it from its parent.
+        parent_agent_clan_tribe = None
         parent_agent_clan_generation = getattr(
             parent_record.agent_meta,
             "agent_clan_generation",
@@ -240,6 +243,7 @@ def resolve_agent_session_attach_plan(
         parent_cl_name=parent_cl_name,
         parent_agent_clan=parent_agent_clan,
         parent_agent_clan_generation=parent_agent_clan_generation,
+        parent_agent_clan_tribe=parent_agent_clan_tribe,
         parent_workspace_dir=parent_workspace_dir,
         parent_workspace_num=parent_workspace_num,
         sase_plan=_candidates.agent_session_sase_plan(records, parent_base)

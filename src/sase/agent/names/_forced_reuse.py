@@ -13,7 +13,7 @@ drifting apart again.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from sase.agent.names._registry_entries import is_agent_session_container_kind
@@ -58,16 +58,25 @@ def wipe_force_reuse_owners(
     names: Sequence[str],
     *,
     allow_container_skip: bool,
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> None:
-    """Wipe deterministic owners as one batch, preserving container policy."""
+    """Wipe deterministic owners as one batch, preserving container policy.
+
+    *approved_dirs* limits what the listed names may remove; see
+    :func:`sase.agent.names.wipe_agent_names_for_reuse`.
+    """
     materialized = _dedupe_names(names)
     if not materialized:
         return
 
-    results = _wipe_batch_or_raise(materialized, materialized=materialized)
+    results = _wipe_batch_or_raise(
+        materialized, materialized=materialized, approved_dirs=approved_dirs
+    )
     residual = _residual_reuse_names(results)
     if residual:
-        retry_results = _wipe_batch_or_raise(residual, materialized=materialized)
+        retry_results = _wipe_batch_or_raise(
+            residual, materialized=materialized, approved_dirs=approved_dirs
+        )
         results = _merge_wipe_results(results, retry_results)
 
     errors: list[str] = []
@@ -83,6 +92,16 @@ def wipe_force_reuse_owners(
                 continue
             emitted_groups.add(key)
             errors.append(_collapsed_result_error_line(grouped_names[key], key))
+            continue
+        if (
+            is_agent_session_container_kind(result.skipped_container_kind)
+            and approved_dirs is not None
+            and name in approved_dirs
+        ):
+            errors.append(
+                f"agent name '{name}' became an agent session after it was "
+                "listed for cleanup; retry to review its turns"
+            )
             continue
         if is_agent_session_container_kind(result.skipped_container_kind):
             agent_session_names.append(name)
@@ -139,6 +158,8 @@ def release_stale_container(
 
 def release_stale_containers(
     containers: Sequence[tuple[str, Literal["session", "clan"]]],
+    *,
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> None:
     """Remove orphaned container reservations as one cleanup batch."""
     materialized = tuple(
@@ -149,7 +170,9 @@ def release_stale_containers(
 
     names = tuple(name for name, _kind in materialized)
     try:
-        results = _wipe_names_for_reuse_batch(names, allow_stale_container=True)
+        results = _wipe_names_for_reuse_batch(
+            names, allow_stale_container=True, approved_dirs=approved_dirs
+        )
     except Exception as exc:  # noqa: BLE001
         raise ForcedReuseCleanupError(
             f"forced reuse cleanup for stale container reservations failed: {exc}"
@@ -197,21 +220,28 @@ def _wipe_names_for_reuse_batch(
     *,
     allow_stale_container: bool = False,
     catalog: Any | None = None,
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[Any, ...]:
     from sase.agent.names._session_owners import (
         wipe_names_for_reuse_batch as _shared_batch,
     )
 
     return _shared_batch(
-        names, allow_stale_container=allow_stale_container, catalog=catalog
+        names,
+        allow_stale_container=allow_stale_container,
+        catalog=catalog,
+        approved_dirs=approved_dirs,
     )
 
 
 def _wipe_batch_or_raise(
-    names: Sequence[str], *, materialized: Sequence[str]
+    names: Sequence[str],
+    *,
+    materialized: Sequence[str],
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[Any, ...]:
     try:
-        return _wipe_names_for_reuse_batch(names)
+        return _wipe_names_for_reuse_batch(names, approved_dirs=approved_dirs)
     except Exception as exc:  # noqa: BLE001
         raise ForcedReuseCleanupError(
             "forced reuse cleanup for agent names "

@@ -80,6 +80,7 @@ SAVED_LAUNCH_VALUES: Mapping[str, ValueKind] = {
 SETTLED_LAUNCH_VALUES: frozenset[str] = frozenset(
     {
         "SASE_AGENT_CLAN_MEMBERSHIP",
+        "SASE_AGENT_CLAN_TRIBE_HANDOFF",
         "SASE_AGENT_FORCE_REUSE_BEAD",
         "SASE_AGENT_GENERATED_NAME",
         "SASE_AGENT_LOCAL_MACROS",

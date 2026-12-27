@@ -47,6 +47,7 @@ class AgentSessionAttachLaunchPlan:
     parent_cl_name: str | None = None
     parent_agent_clan: str | None = None
     parent_agent_clan_generation: str | None = None
+    parent_agent_clan_tribe: str | None = None
     parent_workspace_dir: str | None = None
     parent_workspace_num: int | None = None
     sase_plan: str | None = None
@@ -74,6 +75,7 @@ class AgentSessionAttachSibling:
     agent_session_root_role_suffix: str = "--0"
     agent_clan: str | None = None
     agent_clan_generation: str | None = None
+    agent_clan_tribe: str | None = None
     model_alias_overrides: dict[str, str] = field(default_factory=dict)
 
 

@@ -518,6 +518,7 @@ def wipe_names_for_reuse_batch(
     *,
     allow_stale_container: bool = False,
     catalog: Any | None = None,
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[Any, ...]:
     """Shared batch dispatch for forced-reuse wipes, including patched fakes."""
     from collections.abc import Mapping as _Mapping
@@ -549,9 +550,13 @@ def wipe_names_for_reuse_batch(
             for item in cleaned
             if isinstance(item, str)  # type: ignore[call-arg]
         )
+    limits: dict[str, Any] = {"approved_dirs": approved_dirs} if approved_dirs else {}
     return tuple(
         batch_helper(
-            names, allow_stale_container=allow_stale_container, catalog=catalog
+            names,
+            allow_stale_container=allow_stale_container,
+            catalog=catalog,
+            **limits,
         )
     )
 

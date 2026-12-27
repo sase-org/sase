@@ -257,3 +257,56 @@ def test_lookup_research_clan_tracks_members_waiting_and_fail_closed(
     assert default_status.canonical_report is not None
     assert default_status.canonical_report.ref == "file:explicit:lead_canon"
     assert default_status.canonical_report.agent_name == "research.task_1.final"
+
+
+def _status_members(monkeypatch, *records: tuple[str, str | None]) -> list[str]:
+    """Return the member names that ``sase-9``'s status counts in *records*."""
+    monkeypatch.setattr(
+        _host_completion_research,
+        "verdict_from_records",
+        lambda recs, **_k: SimpleNamespace(names=[r.agent_meta.name for r in recs]),
+    )
+    monkeypatch.setattr(
+        _host_completion_research, "_research_reports_for_dirs", lambda *_a: ()
+    )
+    status = host_completion.research_clan_status(
+        "sase-9",
+        [
+            SimpleNamespace(
+                artifact_dir=f"/runs/{name}",
+                project_name="demo",
+                agent_meta=SimpleNamespace(
+                    name=name, agent_session=None, agent_clan=clan
+                ),
+            )
+            for name, clan in records
+        ],
+    )
+    if status is None:
+        return []
+    found = [status.lead_name] if status.lead is not None else []
+    found += [status.linker_name] if status.linker_name else []
+    return sorted([*found, *status.researchers])
+
+
+def test_research_clan_status_leaves_the_nested_epic_out(monkeypatch) -> None:
+    epic = ["sase-9.1.1", "sase-9.1.1--code", "sase-9.1.land"]
+    swarm = [("sase-9.cdx", "sase-9"), ("sase-9.final", "sase-9")]
+    for clan in ("sase-9.1", None):
+        members = _status_members(monkeypatch, *swarm, *((name, clan) for name in epic))
+        assert members == ["sase-9.cdx", "sase-9.final"]
+        assert _status_members(monkeypatch, *((name, clan) for name in epic)) == []
+    # The phases of an epic called sase-9 itself are no researchers either.
+    assert _status_members(monkeypatch, ("sase-9.1", None)) == []
+
+
+def test_research_clan_status_accepts_old_records_without_a_clan(monkeypatch) -> None:
+    members = _status_members(
+        monkeypatch,
+        ("sase-9.cdx", None),
+        ("sase-9.plan", None),
+        ("sase-9.final--0", None),
+        ("sase-9.linker--next", None),
+        ("sase-9.cld", "research.sase-9"),
+    )
+    assert members == ["sase-9.cdx", "sase-9.final", "sase-9.linker", "sase-9.plan"]

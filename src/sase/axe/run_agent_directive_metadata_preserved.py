@@ -140,6 +140,7 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     for key in (
         "agent_clan",
         "agent_clan_generation",
+        "agent_clan_tribe",
         "clan_tribe",
         "clan_summary",
     ):

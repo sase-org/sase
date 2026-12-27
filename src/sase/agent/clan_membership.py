@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,9 @@ CLAN_MEMBERSHIP_ENV = "SASE_AGENT_CLAN_MEMBERSHIP"
 AGENT_CLAN_FIELD = "agent_clan"
 AGENT_CLAN_GENERATION_FIELD = "agent_clan_generation"
 AGENT_CLAN_MEMBERS_FIELD = "agent_clan_members"
+AGENT_CLAN_TRIBE_FIELD = "agent_clan_tribe"
+#: Hands the declared tribe to a member that only joins its clan again.
+CLAN_TRIBE_HANDOFF_ENV = "SASE_AGENT_CLAN_TRIBE_HANDOFF"
 
 
 class ClanMembershipError(RuntimeError):
@@ -28,11 +31,17 @@ class ClanMembershipPlan:
     It is empty whenever the launcher cannot name them all: joining an existing
     clan, a clan declared outside a macro swarm, or an older launcher. Empty
     means unknown, never "no other members".
+
+    ``tribe`` is the tribe that the launch which started this member declared
+    for the clan. Every member of that launch carries it, not only the one that
+    declares the clan. It never changes the clan's effective tribe, which a
+    person can edit later. ``None`` means unknown, as for an ordinary joiner.
     """
 
     clan_name: str
     generation: str
     members: tuple[str, ...] = ()
+    tribe: str | None = None
 
 
 def encode_clan_membership_plan(plan: ClanMembershipPlan) -> str:
@@ -40,6 +49,8 @@ def encode_clan_membership_plan(plan: ClanMembershipPlan) -> str:
     payload = asdict(plan)
     if not plan.members:
         del payload["members"]
+    if not plan.tribe:
+        del payload["tribe"]
     return json.dumps(payload, sort_keys=True)
 
 
@@ -50,6 +61,11 @@ def clan_member_names(value: object) -> tuple[str, ...]:
     ):
         return ()
     return tuple(value)
+
+
+def clan_tribe_name(value: object) -> str | None:
+    """Read a stored tribe, or ``None`` when it is absent or malformed."""
+    return value if isinstance(value, str) and value else None
 
 
 def consume_clan_membership_plan_from_env() -> ClanMembershipPlan | None:
@@ -81,7 +97,73 @@ def preserved_clan_membership_plan(
         clan_name=clan_name,
         generation=generation,
         members=clan_member_names(preserved.get(AGENT_CLAN_MEMBERS_FIELD)),
+        tribe=clan_tribe_name(preserved.get(AGENT_CLAN_TRIBE_FIELD)),
     )
+
+
+def clan_tribe_handoff_env(
+    clan_name: str, tribe: str | None, *, generation: str | None = None
+) -> dict[str, str]:
+    """Return the environment that tells a joining member its declared tribe.
+
+    A relaunched member joins its clan without declaring it, so its prompt no
+    longer names the tribe. *generation* limits the handoff to one generation;
+    leave it out only when the caller knows which one the member joins.
+    """
+    if not clan_name or not tribe:
+        return {}
+    payload = {"clan_name": clan_name, "tribe": tribe}
+    if generation:
+        payload["generation"] = generation
+    return {CLAN_TRIBE_HANDOFF_ENV: json.dumps(payload, sort_keys=True)}
+
+
+def continued_clan_tribe_env(meta: Mapping[str, Any]) -> dict[str, str]:
+    """Return the tribe handoff for a launch that replaces or retries *meta*'s agent."""
+    recorded = preserved_clan_membership_plan(meta)
+    if recorded is None:
+        return {}
+    return clan_tribe_handoff_env(
+        recorded.clan_name, recorded.tribe, generation=recorded.generation
+    )
+
+
+def with_launch_tribe(
+    plan: ClanMembershipPlan | None, *, declared_tribe: str | None
+) -> ClanMembershipPlan | None:
+    """Fill *plan*'s tribe from this launch when the launcher left it out.
+
+    Always takes the handoff out of the environment, so a nested launch cannot
+    inherit it. A handoff for another clan or generation is ignored.
+    """
+    raw = os.environ.pop(CLAN_TRIBE_HANDOFF_ENV, None)
+    if plan is None or plan.tribe:
+        return plan
+    tribe = declared_tribe or _handed_over_tribe(raw, plan)
+    return replace(plan, tribe=tribe) if tribe else plan
+
+
+def _handed_over_tribe(raw: str | None, plan: ClanMembershipPlan) -> str | None:
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    from sase.core.agent_identity_facade import current_owner_agent_name_key
+
+    clan_name = data.get("clan_name")
+    if not isinstance(clan_name, str) or not clan_name:
+        return None
+    if current_owner_agent_name_key(clan_name) != current_owner_agent_name_key(
+        plan.clan_name
+    ):
+        return None
+    if data.get("generation") not in (None, plan.generation):
+        return None
+    return clan_tribe_name(data.get("tribe"))
 
 
 def resolve_or_create_clan_membership(
@@ -288,6 +370,7 @@ def decode_clan_membership_plan(raw: str) -> ClanMembershipPlan:
         clan_name=values["clan_name"],
         generation=values["generation"],
         members=clan_member_names(data.get("members")),
+        tribe=clan_tribe_name(data.get("tribe")),
     )
 
 
@@ -295,10 +378,15 @@ __all__ = [
     "AGENT_CLAN_FIELD",
     "AGENT_CLAN_GENERATION_FIELD",
     "AGENT_CLAN_MEMBERS_FIELD",
+    "AGENT_CLAN_TRIBE_FIELD",
     "CLAN_MEMBERSHIP_ENV",
+    "CLAN_TRIBE_HANDOFF_ENV",
     "ClanMembershipError",
     "ClanMembershipPlan",
     "clan_member_names",
+    "clan_tribe_handoff_env",
+    "clan_tribe_name",
+    "continued_clan_tribe_env",
     "consume_clan_membership_plan_from_env",
     "declare_clan_membership",
     "decode_clan_membership_plan",
@@ -306,4 +394,5 @@ __all__ = [
     "encode_clan_membership_plan",
     "preserved_clan_membership_plan",
     "resolve_or_create_clan_membership",
+    "with_launch_tribe",
 ]

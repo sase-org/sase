@@ -163,6 +163,26 @@ def _declared_swarm_segments(
     )
 
 
+def _declared_clan_tribe(
+    member_indexes: Sequence[int],
+    *,
+    directives: Sequence[StaticClanDirective | None],
+) -> str | None:
+    """Return the tribe this launch declares for a clan, or ``None``.
+
+    Unlike the member list, this does not need the segments to come from a
+    macro swarm: ``sase bead work`` launches a swarm that is already expanded.
+    """
+    return next(
+        (
+            directive.tribe
+            for index in member_indexes
+            if (directive := directives[index]) is not None and directive.declared
+        ),
+        None,
+    )
+
+
 def prepare_clan_launches(
     *,
     segments: list[str],
@@ -455,11 +475,12 @@ def prepare_clan_launches(
             except NameCollisionError as exc:
                 raise DirectiveError(str(exc)) from None
             reservations.append((clan_name, generation, artifacts_dir))
+            member_indexes = members_by_resolved_clan[clan_name]
             membership = ClanMembershipPlan(
                 clan_name=clan_name,
                 generation=generation,
+                tribe=_declared_clan_tribe(member_indexes, directives=directives),
             )
-            member_indexes = members_by_resolved_clan[clan_name]
             swarm_indexes = _declared_swarm_segments(
                 member_indexes,
                 directives=directives,

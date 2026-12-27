@@ -207,6 +207,14 @@ agent-log line. Explicit values always win, tombstoned tribes are never inherite
 joining an existing generation changes nothing, and a runner re-exec does not re-apply
 values already in preserved metadata.
 
+**The tribe a member was launched in.** Every member of a launch that declares
+`%clan(<clan>, tribe=<tribe>)` records that tribe as `agent_clan_tribe` in its
+`agent_meta.json`, not only the member that declares it. Later turns, retries, and
+relaunches keep it while they stay in the same clan generation. A member that joins an
+existing clan without a declaration has no `agent_clan_tribe`; that means unknown, not
+"no tribe". The field says what a member was launched as, whatever the clan is called.
+It never changes the clan's effective tribe, and editing the tribe never changes it.
+
 Clan membership is execution-neutral. It does not add wait edges, change launch order,
 choose a workspace or model, or otherwise rewrite launch behavior. Use `%wait`
 explicitly where ordering is required; waits between members of one clan generation are

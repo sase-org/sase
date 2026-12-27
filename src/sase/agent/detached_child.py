@@ -86,6 +86,17 @@ def _continued_launch_bead_env(
     return continued_launch_bead_env(read_live_agent_meta(predecessor_artifacts_dir))
 
 
+def _continued_clan_tribe_env(
+    predecessor_artifacts_dir: str | None,
+) -> dict[str, str]:
+    if not predecessor_artifacts_dir:
+        return {}
+    from sase.agent.clan_membership import continued_clan_tribe_env
+    from sase.axe.agent_meta import read_live_agent_meta
+
+    return continued_clan_tribe_env(read_live_agent_meta(predecessor_artifacts_dir))
+
+
 def spawn_detached_child(
     *,
     project_name: str,
@@ -116,7 +127,7 @@ def spawn_detached_child(
     :mod:`sase.axe.run_agent_retry_spawn` need. ``project_file`` defaults to
     the canonical path for ``project_name`` when the caller does not already
     have one resolved. The child continues ``predecessor_artifacts_dir``'s work,
-    so it keeps that turn's launch bead.
+    so it keeps that turn's launch bead and the tribe its clan was launched in.
     """
     from sase.agent.launcher import spawn_agent_subprocess
     from sase.agent.launch_submission import capture_launch_submitted_at
@@ -125,6 +136,7 @@ def spawn_detached_child(
 
     extra_env = {
         **_continued_launch_bead_env(predecessor_artifacts_dir),
+        **_continued_clan_tribe_env(predecessor_artifacts_dir),
         **(extra_env or {}),
     }
     extra_env.setdefault(

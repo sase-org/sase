@@ -3,11 +3,12 @@
 Every member of a research swarm records the bead it was launched for, but only
 one of them names it in its prompt. The TUI relaunches an agent from its prompt
 alone, so without this the others would lose the bead, and canceling it would
-leave them running.
+leave them running. The tribe that the swarm was launched in goes along for the
+same reason: a relaunched member only joins its clan, so no prompt names it.
 
 Only ``sase run`` asks here, for launches that the TUI submits. ``sase agent
 restart``, automatic retries, the hijack start-over and ``sase bead work`` pass
-the launch bead on themselves.
+both on themselves.
 """
 
 from __future__ import annotations
@@ -30,26 +31,28 @@ def with_relaunched_launch_beads(
     *,
     launch_units: Sequence[LaunchUnitInput] | None = None,
 ) -> _SegmentEnvs | None:
-    """Return *segment_envs* plus the launch bead of each agent *prompt* replaces.
+    """Return *segment_envs* plus what each agent *prompt* replaces hands on.
+
+    That is its launch bead and the tribe its clan was launched in.
 
     The launcher wants one environment for each segment of *prompt*, or for each
-    of *launch_units* when there are any. Without a launch bead to add, this
+    of *launch_units* when there are any. Without anything to add, this
     returns *segment_envs* as it is.
 
     Call this before the replaced names are wiped, because that deletes the
     metadata this reads. A lookup that fails is logged and never fails the
-    launch: that agent then starts without a launch bead.
+    launch: that agent then starts without them.
     """
-    beads = [
-        _replaced_launch_bead_env(segment)
+    handed_on = [
+        _replaced_agent_env(segment)
         for segment in _launched_segments(prompt, launch_units)
     ]
-    if not any(beads):
+    if not any(handed_on):
         return segment_envs
-    envs = segment_envs or [None] * len(beads)
+    envs = segment_envs or [None] * len(handed_on)
     return [
-        {**(env or {}), **bead} if bead else env
-        for env, bead in zip(envs, beads, strict=True)
+        {**(env or {}), **replaced} if replaced else env
+        for env, replaced in zip(envs, handed_on, strict=True)
     ]
 
 
@@ -67,30 +70,34 @@ def _launched_segments(
         return []
 
 
-def _replaced_launch_bead_env(segment: str) -> dict[str, str]:
-    """Return the launch bead of the agent *segment* replaces, if it had one."""
+def _replaced_agent_env(segment: str) -> dict[str, str]:
+    """Return what the agent *segment* replaces hands on, if there is one."""
     try:
-        return _find_replaced_launch_bead(segment)
+        return _find_replaced_agent_env(segment)
     except Exception:  # noqa: BLE001 - a launch must not depend on this read.
         _logger.warning(
-            "Could not find the launch bead of a relaunched agent; "
-            "starting it without one",
+            "Could not find the launch bead of a relaunched agent, or the tribe "
+            "of its clan; starting it without them",
             exc_info=True,
         )
         return {}
 
 
-def _find_replaced_launch_bead(segment: str) -> dict[str, str]:
+def _find_replaced_agent_env(segment: str) -> dict[str, str]:
     from sase.agent.launch_validation import iter_explicit_launch_name_directives
 
     directive = next(iter(iter_explicit_launch_name_directives(segment)), None)
+    if directive is None or directive.name_template:
+        return {}
     # The runner records a bead that the prompt names.
-    if directive is None or directive.name_template or directive.bead_id:
+    names_bead = bool(directive.bead_id)
+    if names_bead and directive.clan is None:
         return {}
     replaced = _replaced_agent_name(directive)
     if replaced is None:
         return {}
 
+    from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.agent.names import find_named_agent
     from sase.axe.agent_meta import read_live_agent_meta
@@ -103,7 +110,10 @@ def _find_replaced_launch_bead(segment: str) -> dict[str, str]:
     project = project_name_for_artifacts_dir(agent.artifacts_dir)
     if project is None or not _stays_in_clan(directive, meta.get("agent_clan")):
         return {}
-    return relaunched_launch_bead_env(meta, project)
+    return {
+        **({} if names_bead else relaunched_launch_bead_env(meta, project)),
+        **continued_clan_tribe_env(meta),
+    }
 
 
 def _replaced_agent_name(directive: Any) -> str | None:

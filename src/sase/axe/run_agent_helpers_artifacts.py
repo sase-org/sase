@@ -292,6 +292,8 @@ def create_followup_artifacts(
         "epic_bead_id",
         "phase_bead_id",
         "tribe",
+        # The next turn is still a member of the clan its session started in.
+        "agent_clan_tribe",
     ):
         if base_meta.get(key):
             followup_meta[key] = base_meta[key]

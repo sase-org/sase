@@ -192,6 +192,14 @@ def resolve_agent_identity(
                 artifacts_dir=artifacts_dir,
                 agent_name=agent_name,
             )
+        from sase.agent.clan_membership import with_launch_tribe
+
+        clan_membership_plan = with_launch_tribe(
+            clan_membership_plan,
+            declared_tribe=(
+                directives.clan_tribe if directives.clan_declared else None
+            ),
+        )
 
         agent_tribe = directives.tribe
         agent_meta = build_agent_meta(

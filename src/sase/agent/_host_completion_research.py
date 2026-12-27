@@ -68,11 +68,7 @@ def research_clan_status(
         for record in candidates
         if record.agent_meta is not None
         and isinstance(record.agent_meta.name, str)
-        and f"{clan_name}." in record.agent_meta.name
-        and (
-            record.agent_meta.agent_clan == clan_name
-            or record.agent_meta.name.startswith(f"{clan_name}.")
-        )
+        and _belongs_to_clan(record.agent_meta, clan_name=clan_name)
     ]
     if not clan_records:
         return None
@@ -142,6 +138,37 @@ def research_clan_status(
     )
 
 
+def _belongs_to_clan(meta: Any, *, clan_name: str) -> bool:
+    """Whether one record is a member of *clan_name*, not just named under it.
+
+    A swarm shares its bead's name with the epic its planner created, so the
+    phases of epic ``X.1`` are also named under clan ``X``. A record that names
+    a clan belongs only to that one. An older record without one belongs by name
+    when it is a direct member or one of its turns.
+    """
+    if f"{clan_name}." not in meta.name:
+        return False
+    recorded = getattr(meta, "agent_clan", None)
+    if isinstance(recorded, str) and recorded:
+        return recorded == clan_name
+    prefix = f"{clan_name}."
+    member = _session_base_below_clan(meta.name, clan_name=clan_name) or meta.name
+    role = member.removeprefix(prefix)
+    return member.startswith(prefix) and "." not in role and not role.isdigit()
+
+
+def _session_base_below_clan(
+    name: str, *, clan_name: str, agent_clan: object = None
+) -> str | None:
+    """Return the session of the turn *name*, unless that is the clan itself.
+
+    Without a recorded clan, ``<clan>.plan`` reads as an old planner turn of an
+    agent called ``<clan>``.
+    """
+    base = agent_session_base(name, agent_clan=agent_clan)
+    return base if base and base != clan_name else None
+
+
 def _clan_member_session_name(meta: object, *, clan_name: str) -> str | None:
     agent_session = getattr(meta, "agent_session", None)
     if isinstance(agent_session, str) and agent_session.startswith(f"{clan_name}."):
@@ -149,11 +176,12 @@ def _clan_member_session_name(meta: object, *, clan_name: str) -> str | None:
     name = getattr(meta, "name", None)
     if not isinstance(name, str) or not name:
         return None
-    agent_clan = getattr(meta, "agent_clan", None)
-    base = agent_session_base(name, agent_clan=agent_clan)
-    if isinstance(base, str) and base:
-        return base
-    return name
+    return (
+        _session_base_below_clan(
+            name, clan_name=clan_name, agent_clan=getattr(meta, "agent_clan", None)
+        )
+        or name
+    )
 
 
 def _research_reports_for_dirs(

@@ -112,6 +112,24 @@ tale's coder inherits it. When a retry finds the task still assigned to the lead
 earlier planning swarm, it moves the task to the planner. If that lead, its linker, or
 its planner is still running, the retry launches nothing and keeps the assignment.
 
+**One ID, two shapes.** A task can run as a single worker named `<task-id>` and later as
+a swarm, or the reverse, and the swarm's clan may also be named `<task-id>`. A launch
+that changes the shape applies these rules before it cleans up or reassigns anything:
+
+| Earlier agents of the task                 | New launch           | Result                                                                                                              |
+| ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Finished worker or session `<task-id>`     | swarm `<task-id>`    | The worker's turns are listed and removed, then the swarm starts.                                                   |
+| Finished swarm `<task-id>`                 | one worker           | Every member is listed and removed, the clan name is released, then the worker starts.                              |
+| Finished swarm with another name           | either               | The old agents stay.                                                                                                |
+| Any of these with an agent that still runs | the other shape      | Nothing starts and nothing changes; the task is reported as already running.                                        |
+| Swarm with the same clan                   | the same swarm again | An ordinary retry: running members stay, and the relaunched ones join their clan with the tribe the macro declares. |
+
+Here an agent that waits, waits for a person at a gate, or is held for recovery counts
+as running. Agents are matched by the bead they were launched for, not by name, so the
+agents of an epic below the task (`<task-id>.1.…`) are never touched. A clan, worker, or
+assignee that nothing ties to exactly this task blocks the launch, even with
+`--yes-to-all`. So does a cleanup that would reach a turn it did not list.
+
 **Single worker.** A block without a dispatch macro launches one worker named
 `<task-id>`. The block can supply a worker macro and select a model with `%model` or a
 macro. Missing choices use the standard task defaults. With or without a block, `large`

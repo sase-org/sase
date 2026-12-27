@@ -201,6 +201,7 @@ def load_agent_session_attach_plan_from_env(
         parent_agent_clan_generation=_str_or_none(
             data.get("parent_agent_clan_generation")
         ),
+        parent_agent_clan_tribe=_str_or_none(data.get("parent_agent_clan_tribe")),
         parent_workspace_dir=_str_or_none(data.get("parent_workspace_dir")),
         parent_workspace_num=_int_or_none(data.get("parent_workspace_num")),
         sase_plan=_str_or_none(data.get("sase_plan")),
@@ -284,6 +285,7 @@ def build_agent_session_attach_sibling_from_spawn(
         ),
         agent_clan=agent_clan,
         agent_clan_generation=None if clan_plan is None else clan_plan.generation,
+        agent_clan_tribe=None if clan_plan is None else clan_plan.tribe,
         model_alias_overrides=(
             _decode_model_alias_overrides(raw_overrides)
             if raw_overrides

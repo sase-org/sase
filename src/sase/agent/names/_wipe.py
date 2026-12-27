@@ -9,7 +9,10 @@ from typing import Any
 
 from sase.agent.names._registry import lookup_registered_name
 from sase.agent.names._wipe_execute import execute_wipe_plan
-from sase.agent.names._wipe_guard import session_root_removal_refusal
+from sase.agent.names._wipe_guard import (
+    session_root_removal_refusal,
+    unapproved_removal_refusal,
+)
 from sase.agent.names._wipe_plan import WipePlan, build_wipe_plan, merge_wipe_plans
 from sase.agent.names._wipe_scan import WipeCatalog, load_wipe_catalog
 
@@ -75,6 +78,7 @@ def wipe_agent_names_for_reuse(
     *,
     allow_stale_container: bool = False,
     catalog: WipeCatalog | None = None,
+    approved_dirs: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[AgentNameWipeResult, ...]:
     """Remove previous owners for a forced-reuse cleanup batch.
 
@@ -82,6 +86,10 @@ def wipe_agent_names_for_reuse(
     and one final registry rebuild across all actionable owners. Individual
     results preserve the single-name API shape while side effects are
     deduplicated over the union of every selected closure.
+
+    *approved_dirs* names the artifact directories that each listed target may
+    remove. When the closure of one of them reaches further, nothing in the
+    batch is removed.
     """
 
     resolved = _resolve_wipe_targets(owners_or_names)
@@ -120,7 +128,9 @@ def wipe_agent_names_for_reuse(
             plan.names.add(target.target_name)
         plans[index] = plan
 
-    refusal = _session_root_refusal(resolved, plans)
+    refusal = _session_root_refusal(resolved, plans) or _unapproved_refusal(
+        resolved, plans, approved_dirs or {}
+    )
     if refusal is not None:
         for index in plans:
             results[index] = AgentNameWipeResult(
@@ -173,6 +183,22 @@ def _session_root_refusal(
         refusal = session_root_removal_refusal(
             resolved[index].target_name, plan, batch_names
         )
+        if refusal is not None:
+            return refusal
+    return None
+
+
+def _unapproved_refusal(
+    resolved: Sequence[_ResolvedWipeTarget],
+    plans: Mapping[int, WipePlan],
+    approved_dirs: Mapping[str, frozenset[str]],
+) -> str | None:
+    """Return why the batch must not run: it would delete an unlisted turn."""
+    for index, plan in plans.items():
+        name = resolved[index].target_name
+        if name not in approved_dirs:
+            continue
+        refusal = unapproved_removal_refusal(name, plan, approved_dirs[name])
         if refusal is not None:
             return refusal
     return None
