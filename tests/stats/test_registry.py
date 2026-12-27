@@ -83,7 +83,8 @@ def test_project_options_are_reachable_from_cli_and_tui() -> None:
 
     # These options intentionally have no TUI counterpart.
     cli_only = parse_sase_args(["stats", "project", "-D", "-F", "-f", "markdown", "-j"])
-    assert PROJECT_REPORT_CLI_ONLY_OPTIONS == ("-D", "-F", "-f", "-j")
+    assert PROJECT_REPORT_CLI_ONLY_OPTIONS == ("-D", "-F", "-N", "-f", "-j")
+    assert parse_sase_args(["stats", "project", "-N"]).no_fetch
     assert all(
         getattr(cli_only, name)
         for name in ("include_disabled", "fetch", "format", "json")

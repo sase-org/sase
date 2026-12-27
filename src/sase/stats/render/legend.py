@@ -10,10 +10,9 @@ from sase.stats.project.view import ProjectStatsView
 from sase.stats.registry import PROJECT_REPORT_LEGENDS
 from sase.stats.render._text import (
     DIM,
+    commits_source,
     display_models,
-    fetched_at,
     maybe_percent,
-    relative_ts,
     unknown_reason_label,
 )
 from sase.stats.render.context import RenderContext
@@ -57,7 +56,7 @@ def render_coverage_footer(
     """Render model-coverage, clocks, and source caveats."""
     lines = [
         model_coverage_line(view),
-        _commits_source_line(view, ctx),
+        Text(commits_source(view, ctx), style=DIM),
         Text(
             "Plans: first committed to the plan store, credited to the proposing model"
             f" · Runs: this machine ({ctx.machine}) only",
@@ -99,19 +98,6 @@ def model_coverage_line(view: ProjectStatsView) -> Text:
         if not reasons:
             reasons = unknown_reason_label("page_unpublished")
         text.append(f" · {format_count(unknown)} unresolved: {reasons}")
-    return text
-
-
-def _commits_source_line(view: ProjectStatsView, ctx: RenderContext) -> Text:
-    text = Text(
-        "Commits: code repos' default branches, by commit time",
-        style=DIM,
-    )
-    stamp = fetched_at(view)
-    if stamp is not None:
-        text.append(f" · refs fetched {relative_ts(stamp, ctx)} (-F to refresh)")
-    else:
-        text.append(" · local refs (-F to refresh)")
     return text
 
 

@@ -32,9 +32,18 @@ from .query import (
     ProjectStatsUsageError,
 )
 
+# The order ``get_default_branch`` uses. Many clones lack the ``origin/HEAD``
+# alias, and falling straight through to ``HEAD`` would count the checkout.
+_DEFAULT_REF_CANDIDATES = (
+    "refs/remotes/origin/HEAD",
+    "refs/remotes/origin/master",
+    "refs/remotes/origin/main",
+    "HEAD",
+)
+
 
 @dataclass(frozen=True, slots=True)
-class _ProjectStatsRequest:
+class ProjectStatsRequest:
     """Wire inputs and presentation-only discovery diagnostics from one fresh read."""
 
     data: dict[str, Any]
@@ -47,7 +56,7 @@ def build_project_stats_request(
     *,
     facets: Collection[ProjectStatsFacet] = ALL_FACETS,
     now_ts: int,
-) -> _ProjectStatsRequest:
+) -> ProjectStatsRequest:
     """Resolve selectors without cwd inference and leave all counting to core."""
     if not facets or set(facets) - ALL_FACETS:
         raise ProjectStatsUsageError("Request at least one of output, code, runs")
@@ -82,7 +91,7 @@ def build_project_stats_request(
     sentinel = "project-stats-prefix"
     global_name = globalize_owned_agent_name(sentinel)
     prefix = global_name.removesuffix(sentinel)
-    return _ProjectStatsRequest(
+    return ProjectStatsRequest(
         data={
             "schema_version": 1,
             "start_ts": query.range.start_ts,
@@ -179,7 +188,7 @@ def _repo_spec(repo: RepoRecord, issues: list[dict[str, Any]]) -> dict[str, Any]
         "kind": repo.kind,
         "path": _clone_path(repo),
         "identity": identity["canonical"] if identity else "",
-        "ref_candidates": ["refs/remotes/origin/HEAD", "HEAD"],
+        "ref_candidates": list(_DEFAULT_REF_CANDIDATES),
     }
 
 

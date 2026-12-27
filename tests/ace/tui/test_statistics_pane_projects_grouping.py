@@ -23,6 +23,7 @@ from tests.stats._project_render_fixtures import (
     TZ,
     all_projects_view,
     one_project_view,
+    with_freshness,
 )
 
 
@@ -106,6 +107,13 @@ def test_merge_keeps_output_and_matches_projects_by_key() -> None:
     assert merged.projects[0].code == reordered.projects[-1].code
     assert "code" in merged.facets
     assert "output" in merged.facets
+    assert merged.repo_checks == primary.repo_checks != ()
+    assert merged.freshness is None
+
+    checked = with_freshness(primary, "confirmed")
+    remerged = merge_project_code_stats(checked, reordered)
+    assert remerged is not None
+    assert remerged.freshness == checked.freshness
 
 
 def test_compact_and_stacked_projects_renders_match_shared_compose() -> None:

@@ -76,7 +76,7 @@ PROJECT_REPORT_OPTION_MAP: tuple[tuple[str, str, str], ...] = (
     ("project", "-p", "cycle_project_filter"),
     ("group_by", "-g", "cycle_group"),
 )
-PROJECT_REPORT_CLI_ONLY_OPTIONS: tuple[str, ...] = ("-D", "-F", "-f", "-j")
+PROJECT_REPORT_CLI_ONLY_OPTIONS: tuple[str, ...] = ("-D", "-F", "-N", "-f", "-j")
 PROJECT_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     MetricLegend(
         "Commits",
@@ -104,7 +104,7 @@ PROJECT_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     ),
     MetricLegend(
         "By repo",
-        "each code repo's commits in range, sidecars excluded; ≥ marks a lower bound from shallow or truncated history; a commit in several repos counts once in the total",
+        "each code repo's commits in range, sidecars excluded; ≥ marks a lower bound, from shallow or truncated history or because origin could not confirm the count; a commit in several repos counts once in the total",
     ),
     MetricLegend(
         "?",

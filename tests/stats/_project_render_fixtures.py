@@ -28,6 +28,7 @@ from tests.stats._project_render_views import (
     repo_edge_view,
     subday_view,
     unclassified_view,
+    with_freshness,
     zero_commit_view,
 )
 
@@ -50,5 +51,6 @@ __all__ = [
     "repo_edge_view",
     "subday_view",
     "unclassified_view",
+    "with_freshness",
     "zero_commit_view",
 ]

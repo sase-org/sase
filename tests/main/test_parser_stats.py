@@ -73,6 +73,20 @@ def test_project_options_parse() -> None:
     assert args.range == "30d"
 
 
+def test_fetch_and_no_fetch_are_mutually_exclusive(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plain = parse_sase_args(["stats", "project"])
+    assert (plain.fetch, plain.no_fetch) == (False, False)
+    assert parse_sase_args(["stats", "project", "--no-fetch"]).no_fetch is True
+
+    with pytest.raises(SystemExit) as error:
+        parse_sase_args(["stats", "project", "-F", "-N"])
+
+    assert error.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
 def test_json_shorthand_parses() -> None:
     args = parse_sase_args(["stats", "project", "-j"])
 
@@ -97,7 +111,7 @@ def test_project_options_are_sorted_with_short_aliases() -> None:
         shorts.append(short[0])
 
     assert shorts == sorted(shorts)
-    assert shorts == ["-D", "-F", "-f", "-g", "-j", "-p", "-r"]
+    assert shorts == ["-D", "-F", "-N", "-f", "-g", "-j", "-p", "-r"]
 
 
 def test_usage_options_parse_including_repeated_selectors() -> None:
@@ -205,6 +219,7 @@ def test_project_help_includes_definitions_and_examples(
     assert "sase stats project -p sase -r all" in help_text
     assert "-D, --include-disabled" in help_text
     assert "-F, --fetch" in help_text
+    assert "-N, --no-fetch" in help_text
     assert_metavar_option_documented(
         help_text, "-f", "--format", "{json,markdown,rich}"
     )

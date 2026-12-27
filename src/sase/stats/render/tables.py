@@ -24,6 +24,7 @@ from sase.stats.render._text import (
     GREEN,
     RED,
     agent_share_cell,
+    commits_total,
     display_models,
     format_age_days,
     format_agent_time,
@@ -103,6 +104,7 @@ def render_project_table(view: ProjectStatsView, ctx: RenderContext) -> Renderab
             *_project_row(
                 project,
                 ctx,
+                low=bool(view.unconfirmed_repo_ids(project.key)),
                 include_day=show_day,
                 include_age=show_age,
                 include_last=ctx.show_detail_columns,
@@ -129,6 +131,7 @@ def _project_row(
     project: ProjectStatsProject,
     ctx: RenderContext,
     *,
+    low: bool,
     include_day: bool,
     include_age: bool,
     include_last: bool,
@@ -139,7 +142,7 @@ def _project_row(
     lifetime = project.lifetime
     cells: list[RenderableType] = [
         _project_cell(project, ctx),
-        maybe_int(None if output is None else output.commits),
+        commits_total(None if output is None else output.commits, ctx, low=low),
         *([per_day_cell(output)] if include_day else []),
         agent_share_cell(output),
         maybe_int(None if output is None else output.plans_committed),
@@ -188,6 +191,7 @@ def _project_total_row(
                 runs=portfolio.runs,
             ),
             ctx,
+            low=view.commits_unconfirmed,
             include_day=include_day,
             include_age=include_age,
             include_last=include_last,
@@ -201,7 +205,12 @@ def _stacked_projects(view: ProjectStatsView, ctx: RenderContext) -> RenderableT
     for project in view.projects:
         body = Text()
         output = project.output
-        body.append(f"{maybe_int(None if output is None else output.commits)} commits")
+        commits = commits_total(
+            None if output is None else output.commits,
+            ctx,
+            low=bool(view.unconfirmed_repo_ids(project.key)),
+        )
+        body.append(f"{commits} commits")
         if pace_visible(view):
             body.append(f" ({per_day_cell(output)}/day)")
         body.append(" · ")
@@ -267,7 +276,7 @@ def render_model_table(view: ProjectStatsView, ctx: RenderContext) -> Renderable
     table.add_section()
     total_row: list[RenderableType] = [
         Text("total", style="bold"),
-        format_count(total),
+        commits_total(total, ctx, low=view.commits_unconfirmed),
         "100%" if total else DASH,
         maybe_int(_nullable_sum(group.total.plans for group in groups)),
     ]

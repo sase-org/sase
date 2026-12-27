@@ -9,7 +9,7 @@ import pytest
 from sase.project_display_names import ProjectDisplaySnapshot, ProjectRefDisplaySnapshot
 from sase.stats.project import ProjectStatsQuery, ProjectStatsUnavailableError
 from sase.stats.project import loader
-from sase.stats.project.request import _ProjectStatsRequest
+from sase.stats.project.request import ProjectStatsRequest
 from sase.stats.project.view import build_project_stats_view
 from sase.stats.ranges import StatsRange
 
@@ -224,7 +224,7 @@ def harness(monkeypatch, wire):
             state["locked"] = False
 
     def build(*args, **kwargs):
-        return _ProjectStatsRequest(
+        return ProjectStatsRequest(
             data={
                 "timezone": "UTC",
                 "include_run_only_projects": state["include_run_only_projects"],

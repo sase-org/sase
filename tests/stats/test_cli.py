@@ -3,23 +3,34 @@
 from __future__ import annotations
 
 import json
-import subprocess
-from pathlib import Path
-from types import SimpleNamespace
+import time
 
 import pytest
 
 from sase.main.stats_handler import handle_stats_command
 from sase.main.stats_handler_project import handle_stats_project
 from sase.main.stats_handler_usage import handle_stats_usage
+from sase.project_display_names import ProjectRefDisplaySnapshot
 from sase.stats.project import (
     ProjectStatsUnavailableError,
     ProjectStatsUsageError,
 )
+from sase.stats.project.request import ProjectStatsRequest
 from tests.main.parser_cli_helpers import parse_sase_args
 from tests.stats._project_render_fixtures import one_project_view
 from tests.stats._usage_render_fixtures import usage_view
 from sase.stats.usage.models import UsageStatsUsageError
+
+
+@pytest.fixture(autouse=True)
+def _no_real_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Handler tests must neither list this host's repos nor contact an origin."""
+    monkeypatch.setattr(
+        "sase.main.stats_handler_project.prepare_project_stats",
+        lambda query: ProjectStatsRequest(
+            data={"projects": []}, refs=ProjectRefDisplaySnapshot(), issues=()
+        ),
+    )
 
 
 def test_bare_stats_prints_group_help_and_exits_zero(
@@ -41,7 +52,7 @@ def test_unknown_project_exits_two(
 ) -> None:
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: (_ for _ in ()).throw(
+        lambda query, request: (_ for _ in ()).throw(
             ProjectStatsUsageError("Unknown project 'nope'; did you mean sase?")
         ),
     )
@@ -57,7 +68,7 @@ def test_ambiguous_project_exits_two(
 ) -> None:
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: (_ for _ in ()).throw(
+        lambda query, request: (_ for _ in ()).throw(
             ProjectStatsUsageError("Ambiguous project 'x': alpha, beta")
         ),
     )
@@ -88,7 +99,7 @@ def test_binding_missing_exits_one(
 ) -> None:
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: (_ for _ in ()).throw(
+        lambda query, request: (_ for _ in ()).throw(
             ProjectStatsUnavailableError("project_stats_query binding is missing")
         ),
     )
@@ -102,7 +113,8 @@ def test_json_envelope_round_trip(
 ) -> None:
     view = one_project_view()
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.load_project_stats", lambda query: view
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: view,
     )
 
     argv = ["stats", "project", "-p", "sase", "-j"]
@@ -121,7 +133,8 @@ def test_language_grouping_parses_renders_and_reports_envelope(
 
     view = one_project_view()
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.load_project_stats", lambda query: view
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: view,
     )
     argv = ["stats", "project", "-p", "sase", "-g", "language"]
     assert handle_stats_project(parse_sase_args(argv), argv=argv) == 0
@@ -135,7 +148,7 @@ def test_language_grouping_parses_renders_and_reports_envelope(
     )
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: language_view,
+        lambda query, request: language_view,
     )
     argv_json = ["stats", "project", "-p", "sase", "-g", "language", "-j"]
     assert handle_stats_project(parse_sase_args(argv_json), argv=argv_json) == 0
@@ -162,7 +175,8 @@ def test_cli_json_data_matches_projects_tui_worker_payload(
     assert tui_calls[0][1] == frozenset({"output", "runs"})
 
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.load_project_stats", lambda query: view
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: view,
     )
     argv = ["stats", "project", "-p", "sase", "-j"]
     assert handle_stats_project(parse_sase_args(argv), argv=argv) == 0
@@ -176,13 +190,16 @@ def test_json_and_explicit_json_format_agree(
 ) -> None:
     view = one_project_view()
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.load_project_stats", lambda query: view
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: view,
     )
 
     handle_stats_project(parse_sase_args(["stats", "project", "-j"]))
-    via_j = capsys.readouterr().out
+    via_j = json.loads(capsys.readouterr().out)
     handle_stats_project(parse_sase_args(["stats", "project", "-f", "json"]))
-    via_f = capsys.readouterr().out
+    via_f = json.loads(capsys.readouterr().out)
+    # Two runs never take the same time.
+    assert via_j.pop("timing").keys() == via_f.pop("timing").keys()
     assert via_j == via_f
 
 
@@ -191,7 +208,8 @@ def test_cross_format_numbers_agree(
 ) -> None:
     view = one_project_view()
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.load_project_stats", lambda query: view
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: view,
     )
     commits = view.data["projects"][0]["output"]["commits"]
     plans = view.data["projects"][0]["output"]["plans_committed"]
@@ -214,82 +232,53 @@ def test_cross_format_numbers_agree(
         assert token in rich or str(value) in rich
 
 
-def _stub_fetch_request(monkeypatch: pytest.MonkeyPatch, repo: Path) -> None:
+def test_group_dispatch_passes_the_launch_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int | None] = []
+    monkeypatch.setattr("sase.footprint._cli.active_started_ns", lambda: 42)
     monkeypatch.setattr(
-        "sase.main.stats_handler_project.build_project_stats_request",
-        lambda query, now_ts: SimpleNamespace(
-            data={
-                "projects": [
-                    {
-                        "key": "alpha",
-                        "code_repos": [{"name": "alpha", "path": str(repo)}],
-                    }
-                ]
-            }
-        ),
+        "sase.main.stats_handler_project.handle_stats_project",
+        lambda args, *, started_ns: seen.append(started_ns) or 0,
     )
 
+    assert handle_stats_command(parse_sase_args(["stats", "project"])) == 0
+    assert seen == [42]
 
-def test_fetch_failure_becomes_issue(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+
+def test_runtime_counts_from_the_launch_stamp(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = tmp_path / "code"
-    repo.mkdir()
-    _stub_fetch_request(monkeypatch, repo)
+    view = one_project_view()
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: one_project_view(),
+        lambda query, request: view,
     )
+    launched = time.perf_counter_ns() - 20 * 10**9
 
-    def _fail(*_args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        env = kwargs["env"]
-        assert env["GIT_TERMINAL_PROMPT"] == "0"
-        assert env["GIT_OPTIONAL_LOCKS"] == "0"
-        assert env["GIT_NO_LAZY_FETCH"] == "1"
-        assert "GIT_DIR" not in env
-        return subprocess.CompletedProcess(
-            ["git", "fetch"], 1, stdout="", stderr="permission denied"
-        )
+    args = parse_sase_args(["stats", "project", "-j"])
+    assert handle_stats_project(args, started_ns=launched) == 0
+    timing = json.loads(capsys.readouterr().out)["timing"]
 
-    monkeypatch.setattr("sase.main.stats_handler_project.subprocess.run", _fail)
-
-    assert (
-        handle_stats_project(parse_sase_args(["stats", "project", "-F", "-p", "sase"]))
-        == 0
-    )
-    rendered = capsys.readouterr().out
-    assert "permission denied" in rendered
-    assert "Fetch failed" in rendered
+    assert timing["total_seconds"] >= 20
+    assert timing["setup_seconds"] >= 20
+    parts = ("setup_seconds", "check_seconds", "measure_seconds")
+    assert sum(timing[part] for part in parts) == pytest.approx(timing["total_seconds"])
 
 
-def test_fetch_success_adds_no_issue(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+def test_no_fetch_run_has_no_check_time(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = tmp_path / "code"
-    repo.mkdir()
-    _stub_fetch_request(monkeypatch, repo)
+    view = one_project_view()
     monkeypatch.setattr(
         "sase.main.stats_handler_project.load_project_stats",
-        lambda query: one_project_view(),
-    )
-    monkeypatch.setattr(
-        "sase.main.stats_handler_project.subprocess.run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
-            ["git", "fetch"], 0, stdout="", stderr=""
-        ),
+        lambda query, request: view,
     )
 
-    assert (
-        handle_stats_project(parse_sase_args(["stats", "project", "-F", "-p", "sase"]))
-        == 0
-    )
-    rendered = capsys.readouterr().out
-    assert "Fetch failed" not in rendered
-    assert "permission denied" not in rendered
+    assert handle_stats_project(parse_sase_args(["stats", "project", "-N", "-j"])) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["freshness"]["status"] == "skipped"
+    assert envelope["timing"]["check_seconds"] is None
 
 
 def test_usage_json_envelope_and_cold_start_exit_zero(

@@ -30,7 +30,7 @@ not measured: missing (not cloned)
 Not counted: chezmoi (user-linked)
 
 Model recorded for 381 of 408 agent commits (93%) · 27 unresolved: 27 agent page not published
-Commits: code repos' default branches, by commit time · refs fetched 2 h ago (-F to refresh)
+Commits: code repos' default branches, by commit time · local copies, last checked 2 h ago
 Plans: first committed to the plan store, credited to the proposing model · Runs: this machine (apollo) only
 
 **Commits** = default-branch commits in code repos, by committer time in range · **Per day** = commits divided by elapsed 24-hour days, starting at the first commit's local day and using a one-day minimum · **Plans** = plan documents first committed to the plan store, by first-add committer time · **?** = model not recorded (unpublished page, empty metadata, ambiguous session, or malformed tag) · **∅** = no agent footer on the commit, or no proposer on the plan · **Runs** = agent runs launched on this machine, by launch time

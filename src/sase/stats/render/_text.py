@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -81,15 +81,24 @@ def agent_share_cell(output: _OutputStats | None) -> str:
     return share_of(output.agent_commits, output.commits)
 
 
-def repo_commits_cell(repo: ProjectStatsRepo) -> str:
-    """Format a repo's measured commit count, marking partial history as a lower bound."""
+def lower_bound(value: str, ctx: RenderContext) -> str:
+    """Mark a formatted count that may be missing commits."""
+    return f"{'≥' if ctx.unicode else '>='}{value}"
+
+
+def commits_total(commits: int | None, ctx: RenderContext, *, low: bool) -> str:
+    """Format a commit total, marked when it includes an unconfirmed repo."""
+    value = maybe_int(commits)
+    return lower_bound(value, ctx) if low and commits is not None else value
+
+
+def repo_commits_cell(
+    repo: ProjectStatsRepo, ctx: RenderContext, *, low: bool = False
+) -> str:
+    """Format a repo's commits; partial or unconfirmed history is a lower bound."""
     if repo.status not in {"ok", "partial"} or repo.output is None:
         return DASH
-    commits = repo.output.commits
-    if commits is None:
-        return DASH
-    value = format_count(commits)
-    return f"≥{value}" if repo.status == "partial" else value
+    return commits_total(repo.output.commits, ctx, low=low or repo.status == "partial")
 
 
 def format_age_days(days: int | None, *, prose: bool = False) -> str:
@@ -323,11 +332,20 @@ def display_models(view: ProjectStatsView) -> tuple[ProjectStatsModel, ...]:
     return view.models
 
 
-def fetched_at(view: ProjectStatsView) -> int | None:
-    stamps = [
-        repo.ref.fetched_at
-        for project in view.projects
-        for repo in project.repos
-        if repo.ref is not None and repo.ref.fetched_at is not None
-    ]
-    return max(stamps) if stamps else None
+def last_checked(stamps: Iterable[int | None], ctx: RenderContext) -> str:
+    """Date a group of repos by its stalest known check, or say nothing."""
+    known = [stamp for stamp in stamps if stamp is not None]
+    if not known:
+        return ""
+    age = format_relative_age(ctx.now.timestamp() - min(known))
+    return f"last checked {age}"
+
+
+def commits_source(view: ProjectStatsView, ctx: RenderContext) -> str:
+    """Say where commits come from, and how old an unchecked copy is."""
+    text = "Commits: code repos' default branches, by commit time"
+    if view.freshness is not None:
+        return text
+    text += " · local copies"
+    age = last_checked((check.checked_at for check in view.repo_checks), ctx)
+    return f"{text}, {age}" if age else text

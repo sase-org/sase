@@ -213,7 +213,7 @@ def test_sidecars_include_unselected_projects_for_attribution(inventory):
 def test_query_render_options_do_not_change_data_request(inventory):
     a = module.build_project_stats_request(_query("alpha"), now_ts=200).data
     b = module.build_project_stats_request(
-        _query("alpha", group_by="model", fetch=True), now_ts=200
+        _query("alpha", group_by="model"), now_ts=200
     ).data
     assert a == b
 

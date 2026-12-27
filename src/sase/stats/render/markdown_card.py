@@ -6,6 +6,7 @@ from sase.stats.project.view import ProjectStatsView
 from sase.stats.render._text import (
     DASH,
     agent_share_cell,
+    commits_total,
     format_agent_time,
     maybe_int,
     maybe_percent,
@@ -16,6 +17,7 @@ from sase.stats.render.pace import pace_markdown_line
 from sase.stats.render.primitives import format_count
 from sase.stats.render.repos import (
     RepoHiddenRow,
+    breakdown_commits,
     repo_commit_breakdown,
 )
 
@@ -28,7 +30,8 @@ def card_lines(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
     else:
         share = agent_share_cell(output)
         plans = maybe_int(output.plans_committed)
-        output_line = f"**OUTPUT** {maybe_int(output.commits)} commits"
+        commits = commits_total(output.commits, ctx, low=view.commits_unconfirmed)
+        output_line = f"**OUTPUT** {commits} commits"
         if share != DASH:
             output_line += f" · {share} by agents"
         output_line += f" · {plans} plans committed"
@@ -78,22 +81,20 @@ def card_lines(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
         lines.append(pace_line)
     if len(view.projects) == 1:
         breakdown = repo_commit_breakdown(
-            view.projects[0], max_rows=max(1, len(view.projects[0].repos))
+            view.projects[0],
+            max_rows=max(1, len(view.projects[0].repos)),
+            unconfirmed=view.unconfirmed_repo_ids(view.projects[0].key),
         )
         if breakdown is not None:
             active = []
             for row in breakdown.active:
                 if isinstance(row, RepoHiddenRow):
                     continue
-                count = (
-                    f"≥{format_count(row.commits)}"
-                    if row.partial
-                    else format_count(row.commits)
-                )
+                count = breakdown_commits(row, ctx)
                 active.append(f"{row.name} {count} ({_repo_share(row.share)})")
             lines.append("**BY REPO** " + (" · ".join(active) if active else DASH))
             if breakdown.quiet:
-                lines.append("no commits: " + ", ".join(breakdown.quiet))
+                lines.append("no commits: " + ", ".join(breakdown.quiet_names(ctx)))
             if breakdown.unmeasured:
                 details = ", ".join(
                     f"{row.name} ({row.reason})" for row in breakdown.unmeasured

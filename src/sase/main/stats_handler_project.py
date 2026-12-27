@@ -5,13 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
-import subprocess
 import sys
 import threading
-from collections.abc import Callable, Sequence
-from dataclasses import replace
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from rich.console import Console
@@ -22,10 +21,14 @@ from sase.stats.project import (
     ProjectStatsUnavailableError,
     ProjectStatsUsageError,
     load_project_stats,
+    prepare_project_stats,
 )
-from sase.stats.project.models import ProjectStatsIssue
+from sase.stats.project.models import ProjectStatsRefreshMode, ProjectStatsTiming
 from sase.stats.project.query import ProjectStatsGrouping
-from sase.stats.project.request import build_project_stats_request
+from sase.stats.project.refresh import (
+    confirm_project_refresh,
+    refresh_project_repos,
+)
 from sase.stats.project.view import ProjectStatsView
 from sase.stats.ranges import DEFAULT_PRESET, PRESET_ORDER, parse_stats_range
 from sase.stats.render import (
@@ -33,28 +36,51 @@ from sase.stats.render import (
     render_project_stats,
     render_project_stats_markdown,
 )
-from sase.workspace_provider.utils import non_interactive_git_env
+from sase.stats.render.closing import render_closing
 
 _SPINNER_DELAY_SECONDS = 1.5
-_FETCH_TIMEOUT_SECONDS = 30
-_GIT_SCRUB_KEYS = (
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-)
 _USAGE_PREFIX = "sase stats project"
+
+
+class _RunClock:
+    """Split one run into setup, check, and measure on a single clock."""
+
+    def __init__(self, started_ns: int | None) -> None:
+        now = time.perf_counter_ns()
+        self._started_ns = now if started_ns is None else started_ns
+        self._setup_end = 0.0
+        self._check_end: float | None = None
+
+    def end_setup(self) -> None:
+        self._setup_end = self._elapsed()
+
+    def end_check(self) -> None:
+        self._check_end = self._elapsed()
+
+    def timing(self) -> ProjectStatsTiming:
+        """Close the run now; everything after the check counts as measuring."""
+        return ProjectStatsTiming.from_offsets(
+            setup_end=self._setup_end,
+            check_end=self._check_end,
+            total=self._elapsed(),
+        )
+
+    def _elapsed(self) -> float:
+        return (time.perf_counter_ns() - self._started_ns) / 1e9
 
 
 def handle_stats_project(
     args: argparse.Namespace,
     *,
     argv: Sequence[str] | None = None,
+    started_ns: int | None = None,
 ) -> int:
-    """Load, optionally fetch, and render the Projects report."""
+    """Check origin, load, and render the Projects report.
+
+    ``started_ns`` is the launch stamp on the ``perf_counter_ns`` clock, so the
+    printed runtime includes the startup the user also waited for.
+    """
+    clock = _RunClock(started_ns)
     try:
         output_format = _resolve_format(args)
     except ProjectStatsUsageError as exc:
@@ -71,16 +97,19 @@ def handle_stats_project(
         preset=range_text if range_text in PRESET_ORDER else None,
         include_disabled=bool(args.include_disabled),
         group_by=grouping,
-        fetch=bool(args.fetch),
+    )
+    mode: ProjectStatsRefreshMode = (
+        "fetch" if args.fetch else "skip" if args.no_fetch else "check"
     )
     try:
-        view = _with_spinner(lambda: _load_view(query))
+        with _spinner() as spinner:
+            view = _load_view(query, mode, clock, spinner)
     except ProjectStatsUsageError as exc:
         return _usage_error(str(exc))
     except ProjectStatsUnavailableError as exc:
         print(f"{_USAGE_PREFIX}: {exc}", file=sys.stderr)
         return 1
-    return _render(view, output_format, grouping, argv=argv)
+    return _render(view, output_format, grouping, clock, argv=argv)
 
 
 def _resolve_format(args: argparse.Namespace) -> str:
@@ -97,126 +126,98 @@ def _resolve_format(args: argparse.Namespace) -> str:
     return str(fmt)
 
 
-def _load_view(query: ProjectStatsQuery) -> ProjectStatsView:
-    fetch_issues: tuple[ProjectStatsIssue, ...] = ()
-    if query.fetch:
-        fetch_issues = _fetch_code_repos(query)
-    view = load_project_stats(query)
-    if fetch_issues:
-        return replace(view, issues=(*view.issues, *fetch_issues))
-    return view
-
-
-def _fetch_code_repos(query: ProjectStatsQuery) -> tuple[ProjectStatsIssue, ...]:
-    """Fetch each code repo's origin; failures become issues and use local refs."""
-    request = build_project_stats_request(
-        query,
-        now_ts=query.range.end_ts,
+def _load_view(
+    query: ProjectStatsQuery,
+    mode: ProjectStatsRefreshMode,
+    clock: _RunClock,
+    spinner: _Spinner,
+) -> ProjectStatsView:
+    """Resolve repos once, bring them level with origin, then measure them."""
+    spinner.update("Finding projects and repos")
+    request = prepare_project_stats(query)
+    clock.end_setup()
+    refresh = refresh_project_repos(
+        request,
+        mode,
+        on_progress=lambda total, done: spinner.update(
+            f"Checking {_counted(total, 'repo')} · {done} done"
+        ),
     )
-    issues: list[ProjectStatsIssue] = []
-    seen: set[str] = set()
-    for project in request.data["projects"]:
-        for repo in project.get("code_repos") or ():
-            path = str(repo.get("path") or "")
-            if not path or path in seen:
-                continue
-            seen.add(path)
-            issue = _fetch_one(path, project["key"], str(repo.get("name") or path))
-            if issue is not None:
-                issues.append(issue)
-    return tuple(issues)
+    if mode != "skip":
+        clock.end_check()
+    # Disabled projects are measured only if core finds runs for them.
+    projects = [
+        project
+        for project in request.data["projects"]
+        if project["selection"] == "always"
+    ]
+    spinner.update(f"Measuring {_counted(len(projects), 'project')}")
+    view = load_project_stats(query, request=refresh.request)
+    return confirm_project_refresh(view, refresh)
 
 
-def _fetch_one(path: str, project: str, repo: str) -> ProjectStatsIssue | None:
-    if not Path(path).is_dir():
-        return None
-    try:
-        result = subprocess.run(
-            ["git", "fetch", "--quiet", "--prune", "origin"],
-            cwd=path,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=_FETCH_TIMEOUT_SECONDS,
-            env=_fetch_env(),
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        return ProjectStatsIssue(
-            code="fetch_failed",
-            message=f"Fetch timed out for {repo!r}",
-            project=project,
-            repo=repo,
-            hint="Using local refs",
-        )
-    except OSError as exc:
-        return ProjectStatsIssue(
-            code="fetch_failed",
-            message=f"Fetch failed for {repo!r}: {exc}",
-            project=project,
-            repo=repo,
-            hint="Using local refs",
-        )
-    if result.returncode == 0:
-        return None
-    detail = (result.stderr or result.stdout or "git fetch failed").strip()
-    return ProjectStatsIssue(
-        code="fetch_failed",
-        message=f"Fetch failed for {repo!r}: {detail}",
-        project=project,
-        repo=repo,
-        hint="Using local refs",
-    )
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
-def _fetch_env() -> dict[str, str]:
-    env = non_interactive_git_env()
-    for key in _GIT_SCRUB_KEYS:
-        env.pop(key, None)
-    env["GIT_OPTIONAL_LOCKS"] = "0"
-    env["GIT_NO_LAZY_FETCH"] = "1"
-    return env
+class _Spinner:
+    """A delayed stderr status line; silent when stderr is not a terminal."""
 
+    def __init__(self, console: Console) -> None:
+        self._console = console
+        self._lock = threading.Lock()
+        self._text = ""
+        self._status: Any = None
+        self._done = False
 
-def _with_spinner(work: Callable[[], ProjectStatsView]) -> ProjectStatsView:
-    console = Console(file=sys.stderr, stderr=True, highlight=False)
-    if not console.is_terminal:
-        return work()
-    lock = threading.Lock()
-    done = False
-    status: Any = None
+    def update(self, text: str) -> None:
+        with self._lock:
+            self._text = text
+            if self._status is not None:
+                self._status.update(text)
 
-    def _start() -> None:
-        nonlocal status, done
-        with lock:
-            if done:
+    def start(self) -> None:
+        with self._lock:
+            if self._done:
                 return
-            status = console.status("Measuring project statistics…", spinner="dots")
-            status.start()
+            self._status = self._console.status(self._text, spinner="dots")
+            self._status.start()
 
-    timer = threading.Timer(_SPINNER_DELAY_SECONDS, _start)
+    def stop(self) -> None:
+        with self._lock:
+            self._done = True
+            if self._status is not None:
+                self._status.stop()
+                self._status = None
+
+
+@contextmanager
+def _spinner() -> Iterator[_Spinner]:
+    console = Console(file=sys.stderr, stderr=True, highlight=False)
+    spinner = _Spinner(console)
+    if not console.is_terminal:
+        yield spinner
+        return
+    timer = threading.Timer(_SPINNER_DELAY_SECONDS, spinner.start)
     timer.daemon = True
     timer.start()
     try:
-        return work()
+        yield spinner
     finally:
         timer.cancel()
-        with lock:
-            done = True
-            if status is not None:
-                status.stop()
-                status = None
+        spinner.stop()
 
 
 def _render(
     view: ProjectStatsView,
     output_format: str,
     grouping: ProjectStatsGrouping | None,
+    clock: _RunClock,
     *,
     argv: Sequence[str] | None,
 ) -> int:
     if output_format == "json":
-        print(json.dumps(project_stats_envelope(view), indent=2))
+        print(json.dumps(project_stats_envelope(view, clock.timing()), indent=2))
         return 0
     console = Console()
     generated = datetime.fromisoformat(view.generated_at)
@@ -235,12 +236,16 @@ def _render(
                 "sase_core": str(versions["sase_core"]),
             },
             ctx=ctx,
+            timing=clock.timing(),
         )
         sys.stdout.write(markdown)
         if not markdown.endswith("\n"):
             sys.stdout.write("\n")
         return 0
     console.print(render_project_stats(view, grouping, ctx))
+    # Stop the clock after the report, so the runtime includes drawing it.
+    console.print()
+    console.print(render_closing(view, clock.timing(), ctx))
     return 0
 
 

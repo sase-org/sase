@@ -124,7 +124,11 @@ test lines. When a repo holds many lines in files with no recognized language, a
 `not counted` row names where those uncounted files live.
 
 The Projects report is also available through [`sase stats project`](../cli/stats.md),
-with the same definitions in the terminal, Markdown, and JSON outputs:
+with the same definitions in the terminal, Markdown, and JSON outputs. The command
+confirms its commit counts against each code repo's `origin`, names any repo it could
+not confirm, and marks every commit total that includes one with `≥`. The Projects
+sub-tab never contacts `origin`: it reads local copies, and its footer shows how long
+ago the stalest one was last checked.
 
 | Section | What it measures | Time basis |
 | ------- | ---------------- | ---------- |

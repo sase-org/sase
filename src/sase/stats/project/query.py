@@ -14,7 +14,7 @@ ALL_FACETS: frozenset[ProjectStatsFacet] = frozenset({"output", "code", "runs"})
 class ProjectStatsQuery:
     """Resolved range and project selectors shared by the CLI and TUI.
 
-    Fetch is a CLI preflight action; the loader itself only reads local sources.
+    Checking origin is a CLI preflight step; the loader only reads local sources.
     Grouping affects presentation and never changes the Rust query.
     """
 
@@ -23,7 +23,6 @@ class ProjectStatsQuery:
     preset: str | None = None
     include_disabled: bool = False
     group_by: ProjectStatsGrouping | None = None
-    fetch: bool = False
 
 
 class ProjectStatsUsageError(ValueError):

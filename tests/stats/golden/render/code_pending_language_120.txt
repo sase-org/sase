@@ -17,7 +17,7 @@ LANGUAGE
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 measuring code…                                                                                                         
 Model recorded for 381 of 408 agent commits (93%) · 27 unresolved: 27 agent page not published
-Commits: code repos' default branches, by commit time · refs fetched 2 h ago (-F to refresh)
+Commits: code repos' default branches, by commit time · local copies, last checked 2 h ago
 Plans: first committed to the plan store, credited to the proposing model · Runs: this machine (apollo) only
 Issues: gh_sase-org__sase.missing: not cloned
 Commits = default-branch commits in code repos, by committer time in range  ·  Per day = commits divided by elapsed 

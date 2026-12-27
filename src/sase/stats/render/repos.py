@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from rich import box
@@ -17,7 +18,9 @@ from sase.stats.render._text import (
     DASH,
     DIM,
     agent_share_cell,
+    commits_total,
     format_ts,
+    lower_bound,
     maybe_int,
     not_counted_label,
     range_heading,
@@ -36,6 +39,7 @@ class _RepoCommitRow:
     commits: int
     partial: bool
     share: float
+    unconfirmed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +47,7 @@ class RepoHiddenRow:
     hidden_count: int
     commits: int
     share: float
+    unconfirmed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +66,16 @@ class _RepoCommitBreakdown:
     unmeasured: tuple[_RepoUnmeasuredRow, ...]
     quiet: tuple[str, ...]
     shared_commits: int
+    unconfirmed_quiet: frozenset[str] = frozenset()
+
+    def quiet_names(self, ctx: RenderContext) -> list[str]:
+        """Name the quiet repos, marking zeros that origin did not confirm."""
+        return [
+            f"{name} ({lower_bound('0', ctx)})"
+            if name in self.unconfirmed_quiet
+            else name
+            for name in self.quiet
+        ]
 
 
 def repo_sort_key(repo: ProjectStatsRepo) -> tuple[int, bool, str, str]:
@@ -75,7 +90,10 @@ def repo_sort_key(repo: ProjectStatsRepo) -> tuple[int, bool, str, str]:
 
 
 def repo_commit_breakdown(
-    project: ProjectStatsProject, *, max_rows: int
+    project: ProjectStatsProject,
+    *,
+    max_rows: int,
+    unconfirmed: Collection[str] = (),
 ) -> _RepoCommitBreakdown | None:
     """Build the shared, code-repo-only commit breakdown for one project."""
     code_repos = tuple(repo for repo in project.repos if repo.tier == "code")
@@ -84,6 +102,7 @@ def repo_commit_breakdown(
 
     unmeasured: list[_RepoUnmeasuredRow] = []
     quiet: list[str] = []
+    unconfirmed_quiet: set[str] = set()
     active: list[ProjectStatsRepo] = []
     for repo in code_repos:
         if repo.status not in {"ok", "partial"} or repo.output is None:
@@ -99,6 +118,8 @@ def repo_commit_breakdown(
             active.append(repo)
         elif commits == 0:
             quiet.append(repo.name)
+            if repo.id in unconfirmed:
+                unconfirmed_quiet.add(repo.name)
 
     active.sort(key=repo_sort_key)
     denominator = sum(repo.output.commits or 0 for repo in active if repo.output)
@@ -109,6 +130,7 @@ def repo_commit_breakdown(
             commits=repo.output.commits or 0,
             partial=repo.status == "partial",
             share=(repo.output.commits or 0) / denominator if denominator else 0.0,
+            unconfirmed=repo.id in unconfirmed,
         )
         for repo in active
         if repo.output is not None
@@ -124,6 +146,7 @@ def repo_commit_breakdown(
                 hidden_count=len(hidden),
                 commits=hidden_commits,
                 share=hidden_commits / denominator if denominator else 0.0,
+                unconfirmed=any(row.unconfirmed for row in hidden),
             ),
         )
     else:
@@ -136,7 +159,14 @@ def repo_commit_breakdown(
         unmeasured=tuple(unmeasured),
         quiet=tuple(quiet),
         shared_commits=shared,
+        unconfirmed_quiet=frozenset(unconfirmed_quiet),
     )
+
+
+def breakdown_commits(row: _RepoActiveRow, ctx: RenderContext) -> str:
+    """Format one by-repo count, marked when it is only a lower bound."""
+    partial = isinstance(row, _RepoCommitRow) and row.partial
+    return commits_total(row.commits, ctx, low=partial or row.unconfirmed)
 
 
 def render_repo_breakdown(
@@ -156,7 +186,6 @@ def render_repo_breakdown(
     for row in breakdown.active:
         if isinstance(row, RepoHiddenRow):
             name = Text(f"+{row.hidden_count} more repos", style=DIM)
-            count = format_count(row.commits)
             partial_note = Text()
         else:
             name = (
@@ -164,16 +193,12 @@ def render_repo_breakdown(
                 if row.kind == "primary"
                 else Text(row.name)
             )
-            count = (
-                f"≥{format_count(row.commits)}"
-                if row.partial
-                else format_count(row.commits)
-            )
             partial_note = (
                 Text("partial history", style=DIM)
                 if row.partial and ctx.width >= 80
                 else Text()
             )
+        count = breakdown_commits(row, ctx)
         percent = round(row.share * 100)
         share = "<1%" if row.share > 0 and percent == 0 else f"{percent}%"
         cells: list[RenderableType] = [name, count]
@@ -204,7 +229,7 @@ def render_repo_breakdown(
 
     notes: list[RenderableType] = [table]
     if breakdown.quiet:
-        names = list(breakdown.quiet[:6])
+        names = breakdown.quiet_names(ctx)[:6]
         if len(breakdown.quiet) > 6:
             names.append(f"+{len(breakdown.quiet) - 6} more")
         notes.append(
@@ -270,7 +295,7 @@ def _project_sort_key(project: ProjectStatsProject) -> tuple[float, str, str]:
 
 
 def _repo_snapshot_cells(
-    repo: ProjectStatsRepo, ctx: RenderContext
+    repo: ProjectStatsRepo, ctx: RenderContext, *, low: bool
 ) -> tuple[RenderableType, RenderableType, str, str, RenderableType, str]:
     from sase.stats.project.languages import repo_code_lines, repo_test_lines
     from sase.stats.render.languages import language_cell_text, top_language
@@ -294,7 +319,7 @@ def _repo_snapshot_cells(
         else:
             language_text = language_cell_text(top[0], top[1], code_lines, ctx)
     return (
-        repo_commits_cell(repo),
+        repo_commits_cell(repo, ctx, low=low),
         agent_share_cell(output),
         lines_text,
         tests_text,
@@ -330,7 +355,7 @@ def _project_language_cell(
 
 
 def _project_tree_cells(
-    project: ProjectStatsProject, ctx: RenderContext
+    project: ProjectStatsProject, ctx: RenderContext, *, low: bool
 ) -> RepoTableRow:
     output = project.output
     code = project.code
@@ -347,7 +372,7 @@ def _project_tree_cells(
     return (
         _project_cell(project, ctx),
         "",
-        maybe_int(None if output is None else output.commits),
+        commits_total(None if output is None else output.commits, ctx, low=low),
         agent_share_cell(output),
         maybe_int(None if code is None else code.code_lines),
         tests,
@@ -363,12 +388,18 @@ def _project_tree_cells(
 
 
 def _collapsed_tree_row(
-    project: ProjectStatsProject, repo: ProjectStatsRepo, ctx: RenderContext
+    project: ProjectStatsProject,
+    repo: ProjectStatsRepo,
+    ctx: RenderContext,
+    *,
+    low: bool,
 ) -> RepoTableRow:
     project_name = _project_cell(project, ctx)
     if repo.name != project.label:
         project_name.append(f" · {repo.name}", style=DIM)
-    commits, agent, lines, tests, language, docs = _repo_snapshot_cells(repo, ctx)
+    commits, agent, lines, tests, language, docs = _repo_snapshot_cells(
+        repo, ctx, low=low
+    )
     first, last = _repo_date_cells(repo, ctx)
     return (
         project_name,
@@ -479,20 +510,23 @@ def render_repo_table(view: ProjectStatsView, ctx: RenderContext) -> RenderableT
         row_data: list[RepoTableRow] = []
         row_styles: list[str | None] = []
         for project, repos in code_projects:
+            unconfirmed = view.unconfirmed_repo_ids(project.key)
             if len(repos) == 1:
                 repo = repos[0]
-                row_data.append(_collapsed_tree_row(project, repo, ctx))
+                low = repo.id in unconfirmed
+                row_data.append(_collapsed_tree_row(project, repo, ctx, low=low))
                 row_styles.append(
                     DIM
-                    if repo.status != "ok" or repo_commits_cell(repo) == "0"
+                    if repo.status != "ok"
+                    or repo_commits_cell(repo, ctx, low=low) == "0"
                     else None
                 )
                 continue
-            row_data.append(_project_tree_cells(project, ctx))
+            row_data.append(_project_tree_cells(project, ctx, low=bool(unconfirmed)))
             row_styles.append(None)
             for repo in repos:
                 commits, agent, lines, tests, language, docs = _repo_snapshot_cells(
-                    repo, ctx
+                    repo, ctx, low=repo.id in unconfirmed
                 )
                 first, last = _repo_date_cells(repo, ctx)
                 row_data.append(
@@ -520,10 +554,11 @@ def render_repo_table(view: ProjectStatsView, ctx: RenderContext) -> RenderableT
         rows: list[RepoTableRow] = []
         styles: list[str | None] = []
         if code_projects:
-            _project, repos = code_projects[0]
+            project, repos = code_projects[0]
+            unconfirmed = view.unconfirmed_repo_ids(project.key)
             for repo in repos:
                 commits, agent, lines, tests, language, docs = _repo_snapshot_cells(
-                    repo, ctx
+                    repo, ctx, low=repo.id in unconfirmed
                 )
                 first, last = _repo_date_cells(repo, ctx)
                 repo_row: RepoTableRow = (
@@ -676,6 +711,7 @@ def _not_counted_line(view: ProjectStatsView) -> Text | None:
 
 __all__ = [
     "RepoHiddenRow",
+    "breakdown_commits",
     "render_repo_breakdown",
     "render_repo_table",
     "repo_commit_breakdown",

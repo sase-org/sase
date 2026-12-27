@@ -1,6 +1,6 @@
 """Textual-free Projects report API shared by the CLI and TUI."""
 
-from .loader import load_project_stats
+from .loader import load_project_stats, prepare_project_stats
 from .query import (
     ALL_FACETS,
     ProjectStatsFacet,
@@ -20,4 +20,5 @@ __all__ = [
     "ProjectStatsUsageError",
     "ProjectStatsView",
     "load_project_stats",
+    "prepare_project_stats",
 ]

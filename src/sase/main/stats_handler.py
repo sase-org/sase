@@ -16,9 +16,10 @@ def handle_stats_command(args: argparse.Namespace) -> int:
         _print_group_help()
         return 0
     if subcommand == "project":
+        from sase.footprint._cli import active_started_ns
         from sase.main.stats_handler_project import handle_stats_project
 
-        return handle_stats_project(args)
+        return handle_stats_project(args, started_ns=active_started_ns())
     if subcommand == "usage":
         from sase.main.stats_handler_usage import handle_stats_usage
 

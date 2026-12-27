@@ -9,6 +9,7 @@ from sase.stats.project.view import ProjectStatsView
 from sase.stats.render._markdown_shared import md_table
 from sase.stats.render._text import (
     DASH,
+    commits_total,
     display_models,
     format_agent_time,
     group_models,
@@ -57,7 +58,7 @@ def model_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
             )
     total_row = [
         "total",
-        format_count(total),
+        commits_total(total, ctx, low=view.commits_unconfirmed),
         "100%" if total else DASH,
         maybe_int(_sum_values(group.total.plans for group in groups)),
     ]

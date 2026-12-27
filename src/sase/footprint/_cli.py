@@ -149,6 +149,12 @@ def begin() -> CliHit:
     return hit
 
 
+def active_started_ns() -> int | None:
+    """Return this process's launch stamp on the ``perf_counter_ns`` clock."""
+    hit = _ACTIVE_HIT
+    return None if hit is None else hit.started_ns
+
+
 def record_active(outcome: int | BaseException | None = 0) -> None:
     """Record before an ``os._exit`` or ``os.execv`` bypasses ``finally``."""
     hit = _ACTIVE_HIT
@@ -289,6 +295,7 @@ def _version() -> str:
 
 __all__ = [
     "CliHit",
+    "active_started_ns",
     "begin",
     "disable_active",
     "record_active",

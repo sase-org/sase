@@ -21,6 +21,7 @@ from sase.stats.render._text import (
     STATS_ACCENT,
     agent_share_cell,
     bar_style_for,
+    commits_total,
     display_models,
     format_age_days,
     format_agent_time,
@@ -56,13 +57,19 @@ def render_project_card(view: ProjectStatsView, ctx: RenderContext) -> Renderabl
     body = Table.grid(padding=(0, 1), expand=True)
     body.add_column(style=f"bold {STATS_ACCENT}", no_wrap=True, min_width=8)
     body.add_column(overflow="fold", ratio=1)
-    body.add_row("OUTPUT", _output_line(subject))
+    body.add_row(
+        "OUTPUT", _output_line(subject, ctx, commits_low=view.commits_unconfirmed)
+    )
     pace_line = render_pace_line(view, subject, ctx)
     if pace_line is not None:
         accent = project_border_style(view)
         body.add_row(Text("pace", style=f"dim {accent}"), pace_line)
     if len(view.projects) == 1:
-        breakdown = repo_commit_breakdown(view.projects[0], max_rows=_repo_row_cap(ctx))
+        breakdown = repo_commit_breakdown(
+            view.projects[0],
+            max_rows=_repo_row_cap(ctx),
+            unconfirmed=view.unconfirmed_repo_ids(view.projects[0].key),
+        )
         if breakdown is not None:
             accent = project_border_style(view)
             body.add_row(
@@ -107,12 +114,12 @@ def _project_title(project: ProjectStatsProject, ctx: RenderContext) -> Text:
     return text
 
 
-def _output_line(subject: _Subject) -> Text:
+def _output_line(subject: _Subject, ctx: RenderContext, *, commits_low: bool) -> Text:
     output = subject.output
     text = Text()
     if output is None:
         return Text(DASH, style="dim")
-    text.append(f"{maybe_int(output.commits)} commits")
+    text.append(f"{commits_total(output.commits, ctx, low=commits_low)} commits")
     agent_share = agent_share_cell(output)
     if agent_share != DASH:
         text.append(" · ")

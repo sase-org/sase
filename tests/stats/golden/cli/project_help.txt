@@ -1,15 +1,19 @@
-usage: sase stats project [-h] [-D] [-F] [-f {json,markdown,rich}]
+usage: sase stats project [-h] [-D] [-F | -N] [-f {json,markdown,rich}]
                           [-g {language,model,patch,project,repo}] [-j]
                           [-p PROJECT] [-r RANGE]
 
-Show the Admin Center Statistics → Projects view: what each project produced (commits and committed plans, and which provider/model produced them), how big and how old its code is, and this machine's agent runs. Output and code facts come from each code repo's default branch and match on every machine; run facts come from this machine's run log and say so. Same loader and definitions as the TUI tab. Ranges longer than 25 hours also report commits per elapsed 24-hour day, clamped to the first commit's local day and using a one-day minimum denominator; shorter ranges hide pace. Its zero-based sparkline maps quiet days to the baseline and rising activity to taller glyphs; long ranges average into ISO weeks, months, quarters, then years, grouping years into N-year averages past the cell cap. JSON exposes pace at .data.projects[].output.pace, .data.portfolio.output.pace, and .data.projects[].repos[].output.pace.
+Show the Admin Center Statistics → Projects view: what each project produced (commits and committed plans, and which provider/model produced them), how big and how old its code is, and this machine's agent runs. Each run first checks every code repo's origin and fetches only the default branches that are behind; it never touches files, local branches, or the checkout. A repo that cannot be confirmed is named in the closing status line, and every commit total that includes it is marked ≥; the exit status stays 0. The last line is the runtime. Output and code facts come from each code repo's default branch and match on every machine; run facts come from this machine's run log and say so. Same loader and definitions as the TUI tab, which reads local copies without checking origin. Ranges longer than 25 hours also report commits per elapsed 24-hour day, clamped to the first commit's local day and using a one-day minimum denominator; shorter ranges hide pace. Its zero-based sparkline maps quiet days to the baseline and rising activity to taller glyphs; long ranges average into ISO weeks, months, quarters, then years, grouping years into N-year averages past the cell cap. JSON exposes pace at .data.projects[].output.pace, .data.portfolio.output.pace, and .data.projects[].repos[].output.pace; the origin check is at .freshness and the runtime at .timing.
 
 options:
   -h, --help            show this help message and exit
   -D, --include-disabled
                         Also include disabled projects when no -p is given
-  -F, --fetch           Fetch each code repo's default branch before measuring
-                        (default: local refs)
+  -F, --fetch           Fetch every code repo's default branch, even one that
+                        looks current, and wait up to 30s for each origin
+                        (default: wait up to 5s, and fetch only what is
+                        behind)
+  -N, --no-fetch        Skip the origin check; count from local copies,
+                        however old
   -f, --format {json,markdown,rich}
                         Output format (default: rich)
   -g, --group-by {language,model,patch,project,repo}
@@ -30,7 +34,7 @@ definitions:
   Pace: daily commits in the SASE timezone; the zero-baseline sparkline bins long ranges by ISO week, month, quarter, then year, grouping years into N-year averages past the cell cap; peak is the busiest local day
   Plans: plan documents first committed to the plan store, by first-add committer time
   By model: commits and plans credited to a provider/model; rows including ? and ∅ sum to the total
-  By repo: each code repo's commits in range, sidecars excluded; ≥ marks a lower bound from shallow or truncated history; a commit in several repos counts once in the total
+  By repo: each code repo's commits in range, sidecars excluded; ≥ marks a lower bound, from shallow or truncated history or because origin could not confirm the count; a commit in several repos counts once in the total
   ?: model not recorded (unpublished page, empty metadata, ambiguous session, or malformed tag)
   ∅: no agent footer on the commit, or no proposer on the plan
   Code lines: role-classified source and test lines over the committed tree
@@ -51,8 +55,10 @@ examples:
   sase stats project -p sase -r all
   sase stats project -p sase -g model -r 30d
   sase stats project -p sase -g language
+  sase stats project -p sase -N
   sase stats project -p +sase -F -f markdown > sase-stats.md
   sase stats project -p sase -j | jq '.data.projects[0].models[] | {provider, model, commits, plans}'
   sase stats project -p sase -j | jq '.data.projects[0].repos[] | select(.tier == "code") | {name, commits: .output.commits}'
   sase stats project -p sase -j | jq '.data.projects[0].code.languages | sort_by(-.lines)'
   sase stats project -p sase -r 30d -j | jq '.data.projects[0].output.pace | {commits_per_day, window_days}'
+  sase stats project -j | jq '.freshness.repos[] | select(.status == "unconfirmed") | {repo, reason}'

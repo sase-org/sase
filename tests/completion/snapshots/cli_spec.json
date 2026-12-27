@@ -41451,9 +41451,14 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "6cab3ad48ff0a375",
+            "description_digest": "a79a6ff575ff76b3",
             "hidden": false,
-            "mutex_groups": [],
+            "mutex_groups": [
+              [
+                "fetch",
+                "no_fetch"
+              ]
+            ],
             "name": "project",
             "options": [
               {
@@ -41500,6 +41505,22 @@
                 "strings": [
                   "-F",
                   "--fetch"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "no_fetch",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-N",
+                  "--no-fetch"
                 ],
                 "takes_value": false,
                 "value_hint": null

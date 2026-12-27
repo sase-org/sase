@@ -1,8 +1,8 @@
-"""Best-effort fetch freshness cache for ``sase stitch list``."""
+"""Best-effort record of when each checkout/ref pair last matched its remote."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 import hashlib
 import json
@@ -135,21 +135,51 @@ def record_successful_fetch(
     retention_seconds: float = DEFAULT_RETENTION_SECONDS,
 ) -> bool:
     """Record a successful fetch timestamp for a checkout/ref pair."""
-    timestamp = _now(fetched_at)
-    normalized_path = _normalize_repo_path(repo_path)
-    key = _fetch_cache_key(normalized_path, remote_ref)
-    entries = _read_fetch_cache(cache_path)
-    entries[key] = _FetchCacheEntry(
-        repo_path=normalized_path,
-        remote_ref=remote_ref,
-        fetched_at=timestamp,
+    return record_successful_fetches(
+        {(str(repo_path), remote_ref): _now(fetched_at)},
+        cache_path=cache_path,
+        retention_seconds=retention_seconds,
     )
+
+
+def record_successful_fetches(
+    fetched_at: Mapping[tuple[str, str], float],
+    *,
+    cache_path: str | Path | None = None,
+    retention_seconds: float = DEFAULT_RETENTION_SECONDS,
+) -> bool:
+    """Record many ``(repo path, remote ref)`` timestamps in one file write."""
+    if not fetched_at:
+        return True
+    entries = _read_fetch_cache(cache_path)
+    for (repo_path, remote_ref), timestamp in fetched_at.items():
+        normalized_path = _normalize_repo_path(repo_path)
+        entries[_fetch_cache_key(normalized_path, remote_ref)] = _FetchCacheEntry(
+            repo_path=normalized_path,
+            remote_ref=remote_ref,
+            fetched_at=float(timestamp),
+        )
     return _write_fetch_cache(
         entries,
         cache_path=cache_path,
-        now=timestamp,
+        now=max(fetched_at.values()),
         retention_seconds=retention_seconds,
     )
+
+
+def recorded_fetch_times(
+    pairs: Collection[tuple[str, str]],
+    *,
+    cache_path: str | Path | None = None,
+) -> dict[tuple[str, str], float]:
+    """Return the recorded timestamp of each known pair, however old it is."""
+    entries = _read_fetch_cache(cache_path) if pairs else {}
+    times: dict[tuple[str, str], float] = {}
+    for repo_path, remote_ref in pairs:
+        entry = entries.get(_fetch_cache_key(repo_path, remote_ref))
+        if entry is not None:
+            times[(repo_path, remote_ref)] = entry.fetched_at
+    return times
 
 
 def _cache_path(cache_path: str | Path | None) -> Path:
@@ -228,4 +258,6 @@ __all__ = [
     "DEFAULT_RETENTION_SECONDS",
     "fresh_fetch_time",
     "record_successful_fetch",
+    "record_successful_fetches",
+    "recorded_fetch_times",
 ]

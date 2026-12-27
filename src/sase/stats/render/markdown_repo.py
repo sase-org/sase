@@ -8,6 +8,7 @@ from sase.stats.render._markdown_shared import md_table
 from sase.stats.render._text import (
     DASH,
     agent_share_cell,
+    commits_total,
     format_ts,
     maybe_int,
     maybe_percent,
@@ -44,9 +45,10 @@ def repo_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
             )
             if not code_repos:
                 continue
+            unconfirmed = view.unconfirmed_repo_ids(project.key)
             if len(code_repos) == 1:
                 repo = code_repos[0]
-                row = _repo_md_row(repo, ctx)
+                row = _repo_md_row(repo, ctx, low=repo.id in unconfirmed)
                 row[0] = _project_md_name(project) + (
                     f" · {repo.name}" if repo.name != project.label else ""
                 )
@@ -67,7 +69,11 @@ def repo_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
                 [
                     _project_md_name(project),
                     "",
-                    maybe_int(None if output is None else output.commits),
+                    commits_total(
+                        None if output is None else output.commits,
+                        ctx,
+                        low=bool(unconfirmed),
+                    ),
                     agent_share_cell(output),
                     maybe_int(None if code is None else code.code_lines),
                     tests,
@@ -86,17 +92,18 @@ def repo_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
                 ]
             )
             for repo in code_repos:
-                child = _repo_md_row(repo, ctx)
+                child = _repo_md_row(repo, ctx, low=repo.id in unconfirmed)
                 child[0] = "  " + child[0]
                 rows.append(child)
     else:
         single_project = view.projects[0] if view.projects else None
         if single_project is not None:
+            unconfirmed = view.unconfirmed_repo_ids(single_project.key)
             for repo in sorted(
                 (repo for repo in single_project.repos if repo.tier == "code"),
                 key=repo_sort_key,
             ):
-                rows.append(_repo_md_row(repo, ctx))
+                rows.append(_repo_md_row(repo, ctx, low=repo.id in unconfirmed))
     for project in view.projects:
         records.extend(
             (project, repo) for repo in project.repos if repo.tier == "records"
@@ -124,7 +131,7 @@ def repo_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
     return lines
 
 
-def _repo_md_row(repo: ProjectStatsRepo, ctx: RenderContext) -> list[str]:
+def _repo_md_row(repo: ProjectStatsRepo, ctx: RenderContext, *, low: bool) -> list[str]:
     from sase.stats.project.languages import repo_code_lines, repo_test_lines
     from sase.stats.render.languages import (
         language_label,
@@ -160,7 +167,7 @@ def _repo_md_row(repo: ProjectStatsRepo, ctx: RenderContext) -> list[str]:
     return [
         name,
         repo.kind,
-        repo_commits_cell(repo),
+        repo_commits_cell(repo, ctx, low=low),
         agent_share_cell(output),
         lines_text,
         tests_text,

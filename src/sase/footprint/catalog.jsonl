@@ -1,4 +1,4 @@
-{"count": 3854, "rev": "3e2bcf5bad4a", "schema": "sase.footprint.catalog/1"}
+{"count": 3855, "rev": "ead290464106", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1889,6 +1889,7 @@
 {"area": "cli.stats", "id": "cli:stats.project#group_by", "kind": "option", "label": "Option --group_by of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#include_disabled", "kind": "option", "label": "Option --include_disabled of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#json", "kind": "option", "label": "Option --json of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
+{"area": "cli.stats", "id": "cli:stats.project#no_fetch", "kind": "option", "label": "Option --no_fetch of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#project", "kind": "option", "label": "Option --project of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#range", "kind": "option", "label": "Option --range of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.usage", "kind": "command", "label": "Show subscription allowance history and current windows", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}

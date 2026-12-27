@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import sase
+from sase.stats.project.models import ProjectStatsFreshness, ProjectStatsTiming
 from sase.stats.project.view import ProjectStatsView
 
 PROJECT_STATS_SCHEMA = "sase.stats.project"
@@ -22,9 +23,13 @@ def _build_stats_envelope(
     query: Mapping[str, Any],
     versions: Mapping[str, Any],
     data: Mapping[str, Any],
+    extras: Mapping[str, Any] | None = None,
     schema_version: int = STATS_ENVELOPE_SCHEMA_VERSION,
 ) -> dict[str, Any]:
-    """Build one additive-only stats envelope. ``data`` is stored verbatim."""
+    """Build one additive-only stats envelope. ``data`` is stored verbatim.
+
+    ``extras`` are host-side facts that sit beside ``data``, never inside it.
+    """
     return {
         "schema": schema,
         "schema_version": schema_version,
@@ -33,12 +38,20 @@ def _build_stats_envelope(
         "query": dict(query),
         "versions": dict(versions),
         "data": data,
+        **(extras or {}),
     }
 
 
-def project_stats_envelope(view: ProjectStatsView) -> dict[str, Any]:
+def project_stats_envelope(
+    view: ProjectStatsView, timing: ProjectStatsTiming | None = None
+) -> dict[str, Any]:
     """Wrap a Projects report in the shared stats envelope."""
     query = view.query
+    extras: dict[str, Any] = {}
+    if view.freshness is not None:
+        extras["freshness"] = _freshness_payload(view.freshness)
+    if timing is not None:
+        extras["timing"] = _timing_payload(timing)
     return _build_stats_envelope(
         schema=PROJECT_STATS_SCHEMA,
         generated_at=view.generated_at,
@@ -56,7 +69,37 @@ def project_stats_envelope(view: ProjectStatsView) -> dict[str, Any]:
         },
         versions=stats_runtime_versions(view),
         data=view.data,
+        extras=extras,
     )
+
+
+def _freshness_payload(freshness: ProjectStatsFreshness) -> dict[str, Any]:
+    return {
+        "status": freshness.status,
+        "repos": [
+            {
+                "repo": repo.repo,
+                "projects": list(repo.projects),
+                "branch": repo.branch,
+                "status": repo.status,
+                "remote_commit": repo.remote_commit,
+                "counted_commit": repo.counted_commit,
+                "last_checked_at": repo.last_checked_at,
+                "reason": repo.reason,
+            }
+            for repo in freshness.repos
+        ],
+    }
+
+
+def _timing_payload(timing: ProjectStatsTiming) -> dict[str, Any]:
+    check = timing.check_tenths
+    return {
+        "total_seconds": timing.total_tenths / 10,
+        "setup_seconds": timing.setup_tenths / 10,
+        "check_seconds": None if check is None else check / 10,
+        "measure_seconds": timing.measure_tenths / 10,
+    }
 
 
 def usage_stats_envelope(view: object) -> dict[str, Any]:

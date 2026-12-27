@@ -13,12 +13,14 @@ from sase.project_display_names import ProjectDisplaySnapshot
 
 from .models import (
     ProjectStatsCoverage,
+    ProjectStatsFreshness,
     ProjectStatsIssue,
     ProjectStatsModel,
     ProjectStatsPatch,
     ProjectStatsPortfolio,
     ProjectStatsProject,
     ProjectStatsRepo,
+    ProjectStatsRepoCheck,
 )
 from .query import ProjectStatsFacet, ProjectStatsGrouping, ProjectStatsQuery
 
@@ -38,6 +40,10 @@ class ProjectStatsView:
     facets: frozenset[ProjectStatsFacet]
     display_snapshot: ProjectDisplaySnapshot
     data: dict[str, Any]
+    # Host-side facts about the clones, never part of the core wire. Only a CLI
+    # run that considered origin has ``freshness``.
+    freshness: ProjectStatsFreshness | None = None
+    repo_checks: tuple[ProjectStatsRepoCheck, ...] = ()
 
     @property
     def repos(self) -> tuple[ProjectStatsRepo, ...]:
@@ -54,6 +60,22 @@ class ProjectStatsView:
     @property
     def coverage(self) -> ProjectStatsCoverage:
         return self.portfolio.coverage
+
+    @property
+    def commits_unconfirmed(self) -> bool:
+        """Whether any shown repo's commits could not be confirmed with origin."""
+        return self.freshness is not None and bool(self.freshness.unconfirmed)
+
+    def unconfirmed_repo_ids(self, project_key: str) -> frozenset[str]:
+        """Name one project's repos whose commit counts are lower bounds."""
+        if self.freshness is None:
+            return frozenset()
+        return frozenset(
+            repo_id
+            for row in self.freshness.unconfirmed
+            for key, repo_id in row.members
+            if key == project_key
+        )
 
     @property
     def effective_group_by(self) -> ProjectStatsGrouping:

@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from sase.project_display_names import ProjectDisplaySnapshot
+from sase.stats.project.models import (
+    ProjectStatsFreshness,
+    ProjectStatsRepoCheck,
+    ProjectStatsRepoFreshness,
+)
 from sase.stats.project.query import ProjectStatsQuery
 from sase.stats.project.view import ProjectStatsView, build_project_stats_view
 from sase.stats.ranges import StatsRange
@@ -254,7 +260,7 @@ def build_view(
         group_by=group_by,  # type: ignore[arg-type]
     )
     labels = {row["key"]: row["label"] for row in rows}
-    return build_project_stats_view(
+    view = build_project_stats_view(
         wire,
         query,
         machine=MACHINE,
@@ -262,6 +268,62 @@ def build_view(
         timezone="America/New_York",
         facets=facets or {"output", "code", "runs"},
         display_snapshot=ProjectDisplaySnapshot(labels),
+    )
+    # The loader dates every code repo from its clone; here, from the wire.
+    checks = tuple(
+        ProjectStatsRepoCheck(project.key, row.id, row.ref.fetched_at)
+        for project in view.projects
+        for row in project.repos
+        if row.tier == "code" and row.ref is not None and row.ref.fetched_at
+    )
+    return replace(view, repo_checks=checks)
+
+
+def with_freshness(
+    view: ProjectStatsView,
+    status: str,
+    *,
+    mode: str = "check",
+    updated: tuple[str, ...] = (),
+    failed: dict[str, str] | None = None,
+) -> ProjectStatsView:
+    """Attach a refresh result; ``failed`` maps repo names to reasons.
+
+    ``offline`` and ``skipped`` apply to every measured code repo.
+    """
+    reasons = failed or {}
+    rows = []
+    for check in view.repo_checks:
+        name = check.repo_id.partition(":")[2]
+        reason = "unreachable" if status == "offline" else reasons.get(name)
+        repo_status = (
+            "skipped"
+            if status == "skipped"
+            else "unconfirmed"
+            if reason
+            else "updated"
+            if name in updated
+            else "current"
+        )
+        rows.append(
+            ProjectStatsRepoFreshness(
+                repo=name,
+                status=repo_status,  # type: ignore[arg-type]
+                members=((check.project, check.repo_id),),
+                branch=None if reason or status == "skipped" else "main",
+                remote_commit=None if reason or status == "skipped" else "a" * 40,
+                counted_commit="a" * 40,
+                last_checked_at=check.checked_at,
+                reason=reason,
+            )
+        )
+    return replace(
+        view,
+        freshness=ProjectStatsFreshness(
+            status=status,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            repos=tuple(rows),
+        ),
     )
 
 

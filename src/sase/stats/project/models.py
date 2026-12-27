@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+ProjectStatsRefreshMode = Literal["check", "fetch", "skip"]
+ProjectStatsFreshnessStatus = Literal["confirmed", "partial", "offline", "skipped"]
+ProjectStatsRepoFreshnessStatus = Literal[
+    "current", "updated", "unconfirmed", "no_origin", "skipped"
+]
+
+# The one unconfirmed reason that a longer wait for origin could fix.
+TIMED_OUT_REASON = "timed out"
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,3 +239,79 @@ class ProjectStatsPortfolio:
     runs: _ProjectStatsRuns | None = None
     models: tuple[ProjectStatsModel, ...] = ()
     coverage: ProjectStatsCoverage = ProjectStatsCoverage()
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatsRepoCheck:
+    """When one project's code repo was last known to match its origin."""
+
+    project: str
+    repo_id: str
+    checked_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatsRepoFreshness:
+    """One clone's check against origin, compared with the commit core counted.
+
+    ``members`` names every ``(project key, repo id)`` row the clone backs, so a
+    clone shared by several projects still has exactly one entry.
+    """
+
+    repo: str
+    status: ProjectStatsRepoFreshnessStatus
+    members: tuple[tuple[str, str], ...] = ()
+    branch: str | None = None
+    remote_commit: str | None = None
+    counted_commit: str | None = None
+    last_checked_at: int | None = None
+    reason: str | None = None
+
+    @property
+    def projects(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(project for project, _repo in self.members))
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatsFreshness:
+    """How far a report's commit counts were confirmed against origin."""
+
+    status: ProjectStatsFreshnessStatus
+    mode: ProjectStatsRefreshMode
+    repos: tuple[ProjectStatsRepoFreshness, ...] = ()
+
+    @property
+    def unconfirmed(self) -> tuple[ProjectStatsRepoFreshness, ...]:
+        return tuple(repo for repo in self.repos if repo.status == "unconfirmed")
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatsTiming:
+    """Wall-clock parts of one CLI run, in tenths so they add up when printed.
+
+    ``check`` is ``None`` when the run skipped the origin check.
+    """
+
+    total_tenths: int
+    setup_tenths: int
+    measure_tenths: int
+    check_tenths: int | None = None
+
+    @classmethod
+    def from_offsets(
+        cls, *, setup_end: float, check_end: float | None, total: float
+    ) -> ProjectStatsTiming:
+        """Round the running stamps first, then subtract them."""
+        setup = _tenths(setup_end)
+        checked = setup if check_end is None else max(setup, _tenths(check_end))
+        end = max(checked, _tenths(total))
+        return cls(
+            total_tenths=end,
+            setup_tenths=setup,
+            measure_tenths=end - checked,
+            check_tenths=None if check_end is None else checked - setup,
+        )
+
+
+def _tenths(seconds: float) -> int:
+    return max(0, round(seconds * 10))

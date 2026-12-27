@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from sase.stats.project.models import ProjectStatsTiming
 from sase.stats.project.query import ProjectStatsGrouping
 from sase.stats.project.view import ProjectStatsView
 from sase.stats.registry import PROJECT_REPORT_GROUPINGS, PROJECT_REPORT_LEGENDS
 from sase.stats.render._markdown_shared import md_cell
-from sase.stats.render._text import (
-    fetched_at,
-    range_heading,
-    relative_ts,
-)
+from sase.stats.render._text import commits_source, range_heading
+from sase.stats.render.closing import closing_lines
 from sase.stats.render.context import RenderContext
 from sase.stats.render.legend import model_coverage_line
 from sase.stats.render.pace import pace_visible
@@ -30,6 +28,7 @@ def render_project_stats_markdown(
     command_line: str,
     versions: Mapping[str, str],
     ctx: RenderContext,
+    timing: ProjectStatsTiming | None = None,
 ) -> str:
     """Render a pipe-safe Markdown report with no ANSI or box drawing."""
     grouping = group_by or view.effective_group_by
@@ -43,7 +42,7 @@ def render_project_stats_markdown(
         *_group_lines(view, grouping, ctx),
         "",
         _plain(model_coverage_line(view)),
-        _commits_line(view, ctx),
+        commits_source(view, ctx),
         (
             "Plans: first committed to the plan store, credited to the proposing model"
             f" · Runs: this machine ({ctx.machine}) only"
@@ -53,6 +52,9 @@ def render_project_stats_markdown(
         "",
         _generated(command_line, versions),
     ]
+    for line in closing_lines(view, timing, ctx):
+        # Blank lines keep each closing line its own paragraph when rendered.
+        parts.extend(["", line])
     return "\n".join(parts).rstrip() + "\n"
 
 
@@ -91,16 +93,6 @@ def _legend_lines(view: ProjectStatsView) -> str:
         if entry.term in compact
     ]
     return " · ".join(parts)
-
-
-def _commits_line(view: ProjectStatsView, ctx: RenderContext) -> str:
-    stamp = fetched_at(view)
-    suffix = (
-        f" · refs fetched {relative_ts(stamp, ctx)} (-F to refresh)"
-        if stamp is not None
-        else " · local refs (-F to refresh)"
-    )
-    return "Commits: code repos' default branches, by commit time" + suffix
 
 
 def _generated(command_line: str, versions: Mapping[str, str]) -> str:

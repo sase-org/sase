@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from sase.vcs_log import fetch_cache
 from sase.vcs_log.fetch_cache import (
     _FetchCacheEntry,
     _fetch_cache_key,
@@ -12,6 +16,8 @@ from sase.vcs_log.fetch_cache import (
     _write_fetch_cache,
     fresh_fetch_time,
     record_successful_fetch,
+    record_successful_fetches,
+    recorded_fetch_times,
 )
 
 
@@ -88,4 +94,32 @@ def test_fetch_cache_write_prunes_old_entries(tmp_path: Path) -> None:
 
     assert _read_fetch_cache(cache_path) == {
         fresh_key: _FetchCacheEntry("/fresh", "origin/main", 95.0)
+    }
+
+
+def test_bulk_record_writes_once_and_reads_back_at_any_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_path = tmp_path / "fetch-cache.json"
+    record_successful_fetch(
+        "/a", "origin/main", fetched_at=900.0, cache_path=cache_path
+    )
+    writes: list[int] = []
+    write = fetch_cache._write_fetch_cache
+
+    def counted(entries: Any, **kwargs: Any) -> bool:
+        writes.append(len(entries))
+        return write(entries, **kwargs)
+
+    monkeypatch.setattr(fetch_cache, "_write_fetch_cache", counted)
+    stamps = {("/b", "origin/HEAD"): 1000.0, ("/b", "origin/dev"): 1000.0}
+
+    assert record_successful_fetches(stamps, cache_path=cache_path)
+    assert record_successful_fetches({}, cache_path=cache_path)
+
+    assert writes == [3]
+    wanted = {("/a", "origin/main"), ("/b", "origin/HEAD"), ("/c", "origin/HEAD")}
+    assert recorded_fetch_times(wanted, cache_path=cache_path) == {
+        ("/a", "origin/main"): 900.0,
+        ("/b", "origin/HEAD"): 1000.0,
     }

@@ -181,12 +181,11 @@ def _project_stats_query(
     *,
     preset: str | None = None,
 ) -> ProjectStatsQuery:
-    """Build the TUI/CLI-shared Projects query with fetch disabled."""
+    """Build the Projects query; the TUI only ever reads local copies."""
     return ProjectStatsQuery(
         range=selected_range,
         project_refs=(project_filter,) if project_filter else (),
         preset=preset,
-        fetch=False,
     )
 
 

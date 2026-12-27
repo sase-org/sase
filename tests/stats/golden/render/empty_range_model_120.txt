@@ -21,7 +21,7 @@ MODEL                                                                           
                                                                                                                         
 total                                                                                    0       —       —      —      —
 No agent-tagged commits in range
-Commits: code repos' default branches, by commit time · refs fetched 2 h ago (-F to refresh)
+Commits: code repos' default branches, by commit time · local copies, last checked 2 h ago
 Plans: first committed to the plan store, credited to the proposing model · Runs: this machine (apollo) only
 Issues: gh_sase-org__sase.missing: not cloned
 Commits = default-branch commits in code repos, by committer time in range  ·  Per day = commits divided by elapsed 

@@ -291,7 +291,6 @@ def test_projects_loader_skips_legacy_queries_and_returns_project_stats(
     assert len(project_calls) == 1
     query, facets = project_calls[0]
     assert facets == frozenset({"output", "runs"})
-    assert query.fetch is False
     assert query.project_refs == ("sase",)
     assert result.views is None
     assert result.project_stats is report

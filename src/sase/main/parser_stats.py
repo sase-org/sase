@@ -23,15 +23,22 @@ _PROJECT_DESCRIPTION = (
     "Show the Admin Center Statistics → Projects view: what each project "
     "produced (commits and committed plans, and which provider/model produced "
     "them), how big and how old its code is, and this machine's agent runs. "
+    "Each run first checks every code repo's origin and fetches only the default "
+    "branches that are behind; it never touches files, local branches, or the "
+    "checkout. A repo that cannot be confirmed is named in the closing status "
+    "line, and every commit total that includes it is marked ≥; the exit status "
+    "stays 0. The last line is the runtime. "
     "Output and code facts come from each code repo's default branch and match "
     "on every machine; run facts come from this machine's run log and say so. "
-    "Same loader and definitions as the TUI tab. Ranges longer than 25 hours "
+    "Same loader and definitions as the TUI tab, which reads local copies "
+    "without checking origin. Ranges longer than 25 hours "
     "also report commits per elapsed 24-hour day, clamped to the first commit's "
     "local day and using a one-day minimum denominator; shorter ranges hide pace. "
     "Its zero-based sparkline maps quiet days to the baseline and rising activity "
     "to taller glyphs; long ranges average into ISO weeks, months, quarters, then years, grouping years into N-year averages past the cell cap. "
     "JSON exposes pace at .data.projects[].output.pace, "
-    ".data.portfolio.output.pace, and .data.projects[].repos[].output.pace."
+    ".data.portfolio.output.pace, and .data.projects[].repos[].output.pace; "
+    "the origin check is at .freshness and the runtime at .timing."
 )
 _FORMAT_CHOICES = ("json", "markdown", "rich")
 _GROUP_CHOICES = tuple(sorted(PROJECT_REPORT_GROUPINGS))
@@ -81,14 +88,22 @@ def _register_project_parser(stats_sub: argparse._SubParsersAction) -> None:
         action="store_true",
         help="Also include disabled projects when no -p is given",
     )
-    project_parser.add_argument(
+    fetch_group = project_parser.add_mutually_exclusive_group()
+    fetch_group.add_argument(
         "-F",
         "--fetch",
         action="store_true",
         help=(
-            "Fetch each code repo's default branch before measuring "
-            "(default: local refs)"
+            "Fetch every code repo's default branch, even one that looks "
+            "current, and wait up to 30s for each origin (default: wait up to "
+            "5s, and fetch only what is behind)"
         ),
+    )
+    fetch_group.add_argument(
+        "-N",
+        "--no-fetch",
+        action="store_true",
+        help="Skip the origin check; count from local copies, however old",
     )
     project_parser.add_argument(
         "-f",
@@ -231,6 +246,7 @@ def _project_epilog() -> str:
             "  sase stats project -p sase -r all",
             "  sase stats project -p sase -g model -r 30d",
             "  sase stats project -p sase -g language",
+            "  sase stats project -p sase -N",
             "  sase stats project -p +sase -F -f markdown > sase-stats.md",
             "  sase stats project -p sase -j | jq "
             "'.data.projects[0].models[] | {provider, model, commits, plans}'",
@@ -240,6 +256,8 @@ def _project_epilog() -> str:
             "'.data.projects[0].code.languages | sort_by(-.lines)'",
             "  sase stats project -p sase -r 30d -j | jq "
             "'.data.projects[0].output.pace | {commits_per_day, window_days}'",
+            "  sase stats project -j | jq "
+            "'.freshness.repos[] | select(.status == \"unconfirmed\") | {repo, reason}'",
         ]
     )
     return "\n".join(lines)

@@ -10,6 +10,7 @@ from sase.ace.tui.modals.statistics_pane_data import StatisticsViewData
 from sase.project_display_names import ProjectDisplaySnapshot
 from sase.stats import PerfView, build_perf_view
 from sase.stats.perf_query import PerfGroupBy
+from sase.stats.project.models import ProjectStatsRepoCheck
 from sase.stats.project.query import ProjectStatsQuery
 from sase.stats.project.view import ProjectStatsView, build_project_stats_view
 from sase.stats.ranges import StatsRange
@@ -91,7 +92,6 @@ def populated_project_stats(
     query = ProjectStatsQuery(
         range=_STATISTICS_RANGE,
         preset="7d",
-        fetch=False,
     )
     labels = {row["key"]: row["label"] for row in rows}
     view = build_project_stats_view(
@@ -102,6 +102,17 @@ def populated_project_stats(
         timezone="America/New_York",
         facets=resolved_facets,
         display_snapshot=ProjectDisplaySnapshot(labels),
+    )
+    # The loader dates each clone; the footer shows the stalest one's age.
+    checked_at = _STATISTICS_RANGE.end_ts - 9 * 3600
+    view = replace(
+        view,
+        repo_checks=tuple(
+            ProjectStatsRepoCheck(project.key, repo.id, checked_at)
+            for project in view.projects
+            for repo in project.repos
+            if repo.tier == "code"
+        ),
     )
     if "code" not in resolved_facets:
         view = replace(

@@ -8,6 +8,7 @@ from sase.stats.render._markdown_shared import md_table
 from sase.stats.render._text import (
     DASH,
     agent_share_cell,
+    commits_total,
     format_age_days,
     maybe_int,
     maybe_percent,
@@ -36,7 +37,12 @@ def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
         ]
     )
     rows = [
-        _project_md_row(project, ctx, include_day=show_day)
+        _project_md_row(
+            project,
+            ctx,
+            low=bool(view.unconfirmed_repo_ids(project.key)),
+            include_day=show_day,
+        )
         for project in sorted(
             view.projects,
             key=lambda project: (
@@ -49,7 +55,11 @@ def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
     rows.append(
         [
             "total",
-            maybe_int(None if portfolio.output is None else portfolio.output.commits),
+            commits_total(
+                None if portfolio.output is None else portfolio.output.commits,
+                ctx,
+                low=view.commits_unconfirmed,
+            ),
             *([per_day_cell(portfolio.output)] if show_day else []),
             agent_share_cell(portfolio.output),
             maybe_int(
@@ -82,7 +92,11 @@ def project_markdown(view: ProjectStatsView, ctx: RenderContext) -> list[str]:
 
 
 def _project_md_row(
-    project: ProjectStatsProject, ctx: RenderContext, *, include_day: bool
+    project: ProjectStatsProject,
+    ctx: RenderContext,
+    *,
+    low: bool,
+    include_day: bool,
 ) -> list[str]:
     output = project.output
     code = project.code
@@ -90,7 +104,7 @@ def _project_md_row(
     lifetime = project.lifetime
     return [
         project.label,
-        maybe_int(None if output is None else output.commits),
+        commits_total(None if output is None else output.commits, ctx, low=low),
         *([per_day_cell(output)] if include_day else []),
         agent_share_cell(output),
         maybe_int(None if output is None else output.plans_committed),

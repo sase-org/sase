@@ -54,6 +54,8 @@ def merge_project_code_stats(
         facets=primary.facets | code.facets,
         display_snapshot=primary.display_snapshot,
         data=merged_data,
+        freshness=primary.freshness,
+        repo_checks=primary.repo_checks,
     )
 
 
