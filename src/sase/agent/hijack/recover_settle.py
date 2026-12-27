@@ -15,6 +15,7 @@ from sase.agent.hijack.recover_common import (
     clean_string,
 )
 from sase.agent.hijack.recover_subject import read_predecessor_done_marker
+from sase.agent.hijack_provenance import provenance_fields
 
 
 def gather_recovery_inheritance(
@@ -524,6 +525,7 @@ def _write_predecessor_settlement(
             "action": action,
             "successor": successor_name,
             "model_changed": bool(model_changed),
+            **provenance_fields(record),
         }
     )
     if launch_identity:

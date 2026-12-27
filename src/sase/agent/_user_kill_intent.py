@@ -16,6 +16,7 @@ from sase.agent._user_kill_types import (
     USER_KILL_INTENT_MARKER,
     AgentTerminationResult,
 )
+from sase.agent.hijack_provenance import provenance_fields
 from sase.agent.process_tree import process_is_running
 from sase.core.process_identity import (
     pid_is_thread,
@@ -66,13 +67,14 @@ def write_user_kill_intent(
     hijack_id: str | None = None,
     custody_pid: int | None = None,
     bead_cancel: Mapping[str, Any] | None = None,
+    provenance: Mapping[str, Any] | None = None,
 ) -> Path | None:
     """Persist explicit user-kill intent before signalling an agent.
 
-    ``mode="hijack"`` plus ``hijack_id`` marks a keep-work stop, and
-    *bead_cancel* says which canceled bead stops which process. Markers without
-    ``mode`` still read as plain kills. Returns ``None`` if the request could
-    not be saved.
+    ``mode="hijack"`` plus ``hijack_id`` marks a keep-work stop. *provenance*
+    is then its hijack record, which says who asked for it. *bead_cancel* says
+    which canceled bead stops which process. Markers without ``mode`` still
+    read as plain kills. Returns ``None`` if the request could not be saved.
     """
     if artifacts_dir is None:
         return None
@@ -89,6 +91,8 @@ def write_user_kill_intent(
         marker_data["mode"] = mode
     if hijack_id:
         marker_data["hijack_id"] = hijack_id
+    if provenance is not None:
+        marker_data.update(provenance_fields(provenance))
     if (
         isinstance(custody_pid, int)
         and not isinstance(custody_pid, bool)
@@ -186,10 +190,12 @@ def bead_cancel_stops(artifacts_dir: str | Path | None, pid: int | None) -> bool
 
 def pending_hijack_recovery(artifacts_dir: str | Path | None) -> dict[str, Any]:
     """Return the ``done.json`` recovery object for a hijack settlement."""
+    intent = None if artifacts_dir is None else _read_user_kill_intent(artifacts_dir)
     return {
         "state": "pending",
         "kind": "hijack",
         "hijack_id": hijack_intent_id(artifacts_dir),
+        **provenance_fields(intent or {}),
     }
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from sase.agent.hijack.ledger import (
     load_record_by_artifacts_dir,
     load_record_by_workspace,
 )
+from sase.agent.hijack_provenance import provenance_fields
 from sase.core.time import local_now, parse_local
 from sase.notification_gates.durability import atomic_write_json, file_lock
 from sase.running_field import WorkspaceClaim
@@ -378,7 +380,7 @@ def expire_hijack_hold(
     )
     if artifacts_dir:
         try:
-            _set_done_recovery_state(artifacts_dir, "expired")
+            _set_done_recovery_state(artifacts_dir, "expired", expired)
         except Exception as exc:
             LOG.warning("could not mark hijacked done.json expired: %s", exc)
     from sase.running_field import release_workspace
@@ -450,7 +452,9 @@ def _ensure_expiry_snapshots(
     return updated, None
 
 
-def _set_done_recovery_state(artifacts_dir: str, state: str) -> None:
+def _set_done_recovery_state(
+    artifacts_dir: str, state: str, record: Mapping[str, Any]
+) -> None:
     """Rewrite ``done.json`` ``recovery.state`` without touching the outcome."""
     path = Path(artifacts_dir) / "done.json"
     try:
@@ -463,7 +467,7 @@ def _set_done_recovery_state(artifacts_dir: str, state: str) -> None:
     if not isinstance(recovery, dict):
         recovery = {"kind": "hijack"}
     recovery = dict(recovery)
-    recovery["state"] = state
+    recovery.update(state=state, **provenance_fields(record))
     payload["recovery"] = recovery
     atomic_write_json(path, payload)
 

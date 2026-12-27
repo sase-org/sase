@@ -81,6 +81,8 @@ def test_hijack_wrappers_call_the_registered_bindings(
                 "action": None,
                 "successor": None,
                 "model_changed": True,
+                "origin": None,
+                "restart_id": None,
             },
         ),
     )

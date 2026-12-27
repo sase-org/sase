@@ -25,6 +25,7 @@ from sase.agent.hijack._preview_values import (
     string,
     string_list,
 )
+from sase.agent.hijack_provenance import provenance_fields
 from sase.core.continuation_facade import plan_continuation_budget
 from sase.history.chat_fork.build import build_fork_injected_history
 from sase.history.chat_fork.common import load_json_object
@@ -151,6 +152,10 @@ def build_hijack_continuation_prompt(
                 else None,
                 "guidance_requested": guidance_requested,
                 "stale_lock_files": stale_locks,
+                "origin": record.get("origin"),
+                "restart_id": record.get("restart_id"),
+                "interrupted_turn": record.get("interrupted_turn"),
+                "save_result": record.get("save_result"),
             }
         )
 
@@ -288,14 +293,18 @@ def _turn_never_reached_provider(
     meta: Mapping[str, object],
 ) -> bool:
     """Return whether the held target stopped before its first provider call."""
-    return (
-        string(meta.get("lifecycle_phase"))
-        in {
-            "booting",
-            "waiting",
-            "preparing",
-        }
-        or string(record.get("scope")) == "processless"
+    turn = record.get("interrupted_turn")
+    phase = string(turn.get("turn_phase")) if isinstance(turn, Mapping) else None
+    if (phase or string(meta.get("lifecycle_phase"))) in {
+        "booting",
+        "waiting",
+        "preparing",
+    }:
+        return True
+    # A person can only hijack a turn without a process before it starts work.
+    # A restart leaves turns without a process at any point.
+    return string(record.get("scope")) == "processless" and not provenance_fields(
+        record
     )
 
 

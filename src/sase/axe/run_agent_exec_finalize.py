@@ -475,6 +475,7 @@ def finalize_loop(
         hijack_recovery: dict[str, Any] | None = None
         if actual_outcome == "hijacked":
             from sase.agent._user_kill_intent import pending_hijack_recovery
+            from sase.agent.hijack_provenance import provenance_fields
 
             hijack_recovery = pending_hijack_recovery(state.current_artifacts_dir)
             try:
@@ -496,6 +497,7 @@ def finalize_loop(
                             "boundary": _hrec.get("boundary"),
                             "boundary_outcome": _hrec.get("boundary_outcome"),
                             "suppressed_followup": _hrec.get("suppressed_followup"),
+                            **provenance_fields(_hrec),
                         }
             except Exception:  # noqa: BLE001 - intent recovery remains fallback.
                 _LOGGER.warning(

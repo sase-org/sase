@@ -18,6 +18,7 @@ from typing import Any
 
 from sase.agent.hijack import ledger
 from sase.agent.hijack.recover_common import RecoveryRefusal, clean_string
+from sase.agent.hijack_provenance import provenance_fields
 
 LOG = logging.getLogger(__name__)
 
@@ -142,7 +143,7 @@ def _write_recovery_marker(record: Mapping[str, Any], recovery: dict[str, Any]) 
         return
     existing = payload.get("recovery")
     merged = dict(existing) if isinstance(existing, Mapping) else {}
-    merged.update({"kind": "hijack", **recovery})
+    merged.update({"kind": "hijack", **provenance_fields(record), **recovery})
     payload["recovery"] = merged
     try:
         atomic_write_json(path, payload)

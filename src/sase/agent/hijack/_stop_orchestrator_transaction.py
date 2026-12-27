@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -49,8 +50,14 @@ def execute_stop_transaction(
     deps: StopDeps,
     reason: str | None,
     source: str,
+    restart_id: str | None = None,
+    interrupted_turn: Mapping[str, Any] | None = None,
 ) -> HijackStopResult:
-    """Claim, stop, and settle one already-validated target."""
+    """Claim, stop, and settle one already-validated target.
+
+    *restart_id* and *interrupted_turn* make the hold a restart's. See
+    :func:`sase.agent.hijack.ledger.new_requested_record`.
+    """
     from sase.agent.hijack import ledger
 
     record = ledger.new_requested_record(
@@ -72,18 +79,25 @@ def execute_stop_transaction(
         effort=target.effort,
         target_key=target_key,
         scope=adapter,
+        restart_id=restart_id,
+        interrupted_turn=interrupted_turn,
     )
     record["prior_pin_state"] = bool(target.claim_pinned)
     try:
         record = ledger.create_record(record)
-    except FileExistsError as exc:
+    except (FileExistsError, ValueError) as exc:
         ledger.release_target_slot(target_key, resolved_id)
+        exists = isinstance(exc, FileExistsError)
         return HijackStopResult(
             status="error",
-            message=f"Hijack record {resolved_id} already exists: {exc}",
+            message=(
+                f"Hijack record {resolved_id} already exists: {exc}"
+                if exists
+                else f"Cannot hijack agent '{name}': {exc}; nothing was signalled"
+            ),
             exit_code=EXIT_FAILED,
             hijack_id=resolved_id,
-            reason="record_exists",
+            reason="record_exists" if exists else "record_refused",
             decision=decision,
             occupant_name=subject.occupant_name,
             occupant_reason=subject.occupant_reason,
@@ -102,6 +116,7 @@ def execute_stop_transaction(
         mode="hijack",
         hijack_id=resolved_id,
         custody_pid=os.getpid() if decision.get("adapter") == "monitor" else None,
+        provenance=record,
     )
     if intent_path is None:
         abort_before_stop(target, resolved_id, reason="intent not persisted")

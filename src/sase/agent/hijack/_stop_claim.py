@@ -11,6 +11,7 @@ from sase.agent.hijack._stop_models import (
     StopDeps,
     read_json_dict,
 )
+from sase.agent.hijack_provenance import provenance_fields
 
 LOG = logging.getLogger(__name__)
 
@@ -192,6 +193,37 @@ def apply_latched_settlement(target: HijackTarget, hijack_id: str) -> None:
     )
 
 
+def _settle_existing_marker(
+    target: HijackTarget,
+    hijack_id: str,
+    existing: dict[str, Any] | None,
+    provenance: dict[str, Any],
+) -> bool:
+    """Return whether *existing* already settles this hijack.
+
+    A runner that was started by an older SASE does not record who holds the
+    turn, so that is added.
+    """
+    recovery = (existing or {}).get("recovery")
+    if (
+        existing is None
+        or existing.get("outcome") != "hijacked"
+        or not isinstance(recovery, dict)
+        or recovery.get("hijack_id") != hijack_id
+    ):
+        return False
+    repaired = {**recovery, **provenance}
+    if repaired != recovery:
+        from sase.axe.run_agent_exec_markers import (
+            write_done_marker_and_update_index,
+        )
+
+        write_done_marker_and_update_index(
+            target.artifacts_dir, {**existing, "recovery": repaired}
+        )
+    return True
+
+
 def _write_hijacked_done_marker(
     target: HijackTarget,
     hijack_id: str,
@@ -199,9 +231,13 @@ def _write_hijacked_done_marker(
     replace_existing: bool,
     use_intent_recovery: bool,
 ) -> None:
+    from sase.agent.hijack import ledger
+
     done_path = Path(target.artifacts_dir) / "done.json"
     existing = read_json_dict(done_path)
+    provenance = provenance_fields(ledger.load_record(hijack_id) or {})
     if not replace_existing and done_path.exists():
+        _settle_existing_marker(target, hijack_id, existing, provenance)
         return
     if replace_existing and done_path.exists() and existing is None:
         raise RuntimeError("existing done.json could not be read safely")
@@ -213,12 +249,7 @@ def _write_hijacked_done_marker(
             raise RuntimeError(
                 "existing done.json belongs to a different project or artifacts generation"
             )
-    if (
-        existing is not None
-        and existing.get("outcome") == "hijacked"
-        and isinstance(existing.get("recovery"), dict)
-        and existing["recovery"].get("hijack_id") == hijack_id
-    ):
+    if _settle_existing_marker(target, hijack_id, existing, provenance):
         return
 
     from sase.axe.run_agent_exec_markers import (
@@ -236,6 +267,7 @@ def _write_hijacked_done_marker(
             "kind": "hijack",
             "hijack_id": hijack_id,
         }
+    recovery.update(provenance)
     marker = build_done_marker(
         target.cl_name or "",
         target.project_file,

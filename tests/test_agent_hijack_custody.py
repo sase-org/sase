@@ -321,7 +321,7 @@ def test_set_done_recovery_state_rewrites_only_recovery(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    _set_done_recovery_state(str(tmp_path), "expired")
+    _set_done_recovery_state(str(tmp_path), "expired", _held_record())
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["outcome"] == "hijacked"
     assert payload["recovery"]["state"] == "expired"

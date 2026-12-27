@@ -293,6 +293,7 @@ def apply_reconciled_latch(
                 reason="reconciling a dead owner for a pending hijack latch",
                 mode="hijack",
                 hijack_id=hijack_id,
+                provenance=current,
             )
             if written is None:
                 return result(

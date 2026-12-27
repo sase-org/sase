@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.hijack_provenance import provenance_fields
 from sase.monitor.settlement_fresh_owner import monitor_owner_timestamp
 
 if TYPE_CHECKING:
@@ -620,7 +621,7 @@ def _write_hijacked_markers(
             "recovery": pending_hijack_recovery(artifacts_dir),
         }
     )
-    marker["recovery"]["hijack_id"] = hijack_id
+    marker["recovery"].update(provenance_fields(record), hijack_id=hijack_id)
     marker.update(
         {
             key: meta[key]

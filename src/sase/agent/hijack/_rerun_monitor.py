@@ -36,6 +36,7 @@ from sase.agent.hijack.recover_common import (
 )
 from sase.agent.hijack.recover_subject import lineage_for, session_base_for
 from sase.agent.hijack.recover_target import resolve_effective_target
+from sase.agent.hijack_provenance import provenance_fields
 
 
 def recover_monitor_rerun(
@@ -617,6 +618,7 @@ def _settle_predecessor_rerun(
             "successor_artifacts_dir": successor_artifacts,
             "successor_pid": successor_pid,
             "action": "rerun",
+            **provenance_fields(resolved),
         }
     )
     payload["recovery"] = recovery

@@ -169,7 +169,7 @@ def force_hijack_latch(
                 next_action="wait for the stale sweep to reconcile the dead owner",
             )
 
-        marker_path, intent_error = _persist_force_intent(target, operation_id)
+        marker_path, intent_error = _persist_force_intent(target, operation_id, current)
         if intent_error:
             return _action_result(
                 "error",
@@ -322,7 +322,7 @@ def _same_force_owner(
 
 
 def _persist_force_intent(
-    target: Any, hijack_id: str
+    target: Any, hijack_id: str, record: dict[str, Any]
 ) -> tuple[Path | None, str | None]:
     from sase.agent._user_kill_intent import (
         has_user_kill_intent,
@@ -346,6 +346,7 @@ def _persist_force_intent(
         reason="explicitly forced pending hijack latch after 120 seconds",
         mode="hijack",
         hijack_id=hijack_id,
+        provenance=record,
     )
     if written is None:
         return (

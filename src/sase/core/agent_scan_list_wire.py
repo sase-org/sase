@@ -83,6 +83,8 @@ class AgentArtifactListRecoveryWire:
     updated_at: str | None = None
     episode_id: str | None = None
     hijack_id: str | None = None
+    origin: str | None = None
+    restart_id: str | None = None
 
 
 @dataclass(frozen=True)

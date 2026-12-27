@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from sase.agent.hijack.core import (
     advance_agent_hijack_record,
+    agent_hijack_provenance,
     agent_hijack_wire_schema_version,
 )
 from sase.agent.hijack.locks import acquire_hijack_lock
@@ -264,9 +266,16 @@ def new_requested_record(
     effort: str | None = None,
     target_key: str | None = None,
     scope: str | None = None,
+    restart_id: str | None = None,
+    interrupted_turn: Mapping[str, Any] | None = None,
     at: str | None = None,
 ) -> dict[str, Any]:
-    """Return a v1 wire dict in ``requested`` ready for exclusive create."""
+    """Return a v1 wire dict in ``requested`` ready for exclusive create.
+
+    *restart_id* makes this the hold of that restart instead of a person's
+    hijack. *interrupted_turn* then says what the turn was doing, read before
+    anything stops it: ``AgentHijackInterruptedTurnWire`` names the fields.
+    """
     stamp = at or timestamp_for()
     return {
         "schema_version": agent_hijack_wire_schema_version(),
@@ -326,6 +335,10 @@ def new_requested_record(
         "forced": False,
         "owner_pid": None,
         "owner_identity": None,
+        "origin": "person" if restart_id is None else "reboot",
+        "restart_id": restart_id,
+        "interrupted_turn": None if interrupted_turn is None else {**interrupted_turn},
+        "save_result": None,
     }
 
 
@@ -353,7 +366,14 @@ def load_record(hijack_id: str) -> dict[str, Any] | None:
 
 
 def create_record(record: dict[str, Any]) -> dict[str, Any]:
-    """Exclusively create one hijack record. Raises ``FileExistsError``."""
+    """Exclusively create one hijack record.
+
+    Raises ``FileExistsError``, or ``ValueError`` if the record cannot say
+    whose hold it is.
+    """
+    problem = agent_hijack_provenance(record)["problem"]
+    if problem:
+        raise ValueError(f"unusable hijack record: {problem}")
     hijack_id = str(record["hijack_id"])
     path = hijack_record_path(hijack_id)
     atomic_write_json(path, record, exclusive=True)

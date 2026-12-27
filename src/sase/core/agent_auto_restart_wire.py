@@ -240,6 +240,10 @@ class AgentRecoveryWire:
     action: str | None = None
     successor: str | None = None
     model_changed: bool | None = None
+    #: Whose hijack it is. Without an origin it is a person's. Read both with
+    #: ``agent_hijack_provenance``.
+    origin: str | None = None
+    restart_id: str | None = None
 
 
 def agent_failure_facts_to_dict(facts: AgentFailureFactsWire) -> dict[str, Any]:
@@ -549,6 +553,8 @@ def agent_recovery_from_mapping(data: Any) -> AgentRecoveryWire | None:
             if isinstance(data.get("model_changed"), bool)
             else None
         ),
+        origin=_opt_str(data.get("origin")),
+        restart_id=_opt_str(data.get("restart_id")),
     )
 
 

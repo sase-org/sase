@@ -38,6 +38,20 @@ def advance_agent_hijack_record(
     return dict(binding(dict(record), dict(event)))
 
 
+def agent_hijack_provenance(source: Mapping[str, Any]) -> dict[str, Any]:
+    """Decide whose hold a ledger record, ``recovery`` object or list row describes.
+
+    ``held_by`` is ``person``, ``reboot`` or ``uncertain``. Only ``reboot``
+    names a ``restart_id``, and only ``uncertain`` names a ``problem``.
+    """
+    binding = require_rust_binding("agent_hijack_provenance")
+    origin, restart_id = (
+        None if value is None else str(value)
+        for value in (source.get("origin"), source.get("restart_id"))
+    )
+    return dict(binding(origin, restart_id))
+
+
 def agent_hijack_latch_wire_schema_version() -> int:
     """Return the latch observation and reconciliation schema version."""
     binding = require_rust_binding("agent_hijack_latch_wire_schema_version")
@@ -251,6 +265,7 @@ __all__ = [
     "agent_hijack_decide",
     "agent_hijack_eligibility",
     "agent_hijack_eligibility_wire_schema_version",
+    "agent_hijack_provenance",
     "agent_hijack_select_occupant",
     "agent_hijack_status_for_done_marker",
     "agent_hijack_wire_schema_version",
