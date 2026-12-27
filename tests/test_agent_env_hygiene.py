@@ -8,10 +8,10 @@ from sase.agent.env_hygiene import (
     scrub_proc_operation_env,
     scrub_proc_operation_sidecar_env,
 )
-from sase.agent.launch_spawn import _remove_inherited_agent_identity_env
-from sase.agent.launch_spawn import _remove_inherited_executor_ownership_env
-from sase.agent.launch_spawn import _remove_inherited_sase_plan_env
-from sase.agent.launch_spawn import _remove_inherited_launch_submission_env
+from sase.agent._launch_spawn_env import _remove_inherited_agent_identity_env
+from sase.agent._launch_spawn_env import _remove_inherited_executor_ownership_env
+from sase.agent._launch_spawn_env import _remove_inherited_sase_plan_env
+from sase.agent._launch_spawn_env import _remove_inherited_launch_submission_env
 from sase.env_contracts import (
     SASE_GATE_RUN_ID_ENV,
     SASE_HOST_PATH_SNAPSHOT_ENV,

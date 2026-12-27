@@ -24,7 +24,7 @@ from sase.agent.launch_bead import (
     launch_close_events,
     relaunched_launch_bead_env,
 )
-from sase.agent.launch_spawn import _remove_inherited_executor_ownership_env
+from sase.agent._launch_spawn_env import _remove_inherited_executor_ownership_env
 from sase.axe import run_agent_runner_bootstrap
 from sase.axe.run_agent_helpers import create_followup_artifacts
 from sase.bead.changes.origin import BeadEventOrigin, bead_event_origin

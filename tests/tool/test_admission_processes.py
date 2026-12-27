@@ -102,7 +102,7 @@ class _World:
         self, label: str, *, inherited_run_id: str, agent_name: str
     ) -> subprocess.Popen[bytes]:
         """Launch a check with the same ownership scrubs as a new agent."""
-        from sase.agent.launch_spawn import (
+        from sase.agent._launch_spawn_env import (
             _remove_inherited_agent_identity_env,
             _remove_inherited_executor_ownership_env,
         )

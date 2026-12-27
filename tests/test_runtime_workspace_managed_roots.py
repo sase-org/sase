@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from sase.agent.launch_spawn import (
+from sase.agent._launch_spawn_env import (
     _overwrite_project_dir_env,
     _remove_inherited_workspace_preallocation_env,
 )

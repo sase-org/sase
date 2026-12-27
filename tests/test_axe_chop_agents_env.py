@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from sase.agent.launch_spawn import _managed_agent_scratch_env
+from sase.agent._launch_spawn_env import _managed_agent_scratch_env
 from sase.config._settings import (
     DEFAULT_MANAGED_TMP_AGENT_CARGO_INCREMENTAL,
     get_managed_tmp_agent_cargo_incremental,
