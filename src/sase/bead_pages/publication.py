@@ -83,6 +83,7 @@ def _publish_bead_lineage(
 
         from sase.bead.store_locator import open_bead_project_for_beads_dir
         from sase.bead_pages.associations import build_bead_association_index
+        from sase.bead_pages.lineage import lineage_page_issues
         from sase.bead_pages.paths import bead_lineage_root, bead_page_path
         from sase.bead_pages.rendering import render_bead_page_bytes
         from sase.sdd.hosted_links import hosted_link_resolver
@@ -98,16 +99,6 @@ def _publish_bead_lineage(
                     return _BeadPagePublicationOutcome(
                         skip_reason=f"bead does not exist in store: {bead_id}"
                     )
-                lineage = tuple(
-                    sorted(
-                        (
-                            issue
-                            for issue in issues
-                            if bead_lineage_root(issue.id) == root_id
-                        ),
-                        key=lambda issue: issue.id,
-                    )
-                )
                 resolver = hosted_link_resolver(
                     store,
                     project=project,
@@ -130,7 +121,7 @@ def _publish_bead_lineage(
                             link_resolver=resolver,
                         ),
                     )
-                    for issue in lineage
+                    for issue in lineage_page_issues(issues, root_id)
                 )
             changed_paths = _write_changed_pages(payloads)
         except Exception as exc:  # noqa: BLE001 - pages remain best-effort.

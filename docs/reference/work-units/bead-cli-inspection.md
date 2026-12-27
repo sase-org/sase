@@ -263,6 +263,31 @@ counterpart ref, reason, origin, actor, timestamp, and uses. The existing `issue
 outbound storage projection remains unchanged by default. `--no-links` omits both human
 link sections, the top-level `artifact_links` array, and `issue.links`.
 
+<a id="runs"></a>
+
+A bead that [runs](beads.md#runs-on-a-bead) work on, or worked on, has a **RUNS**
+section with the newest run first. These runs are left out of `DEPENDS ON`:
+
+```text
+RUNS
+  ● <run-id>   running 14m        Fix the flaky monitor tests
+  ◐ <run-id>   partial · Dec 20   Fixed two of the three rows
+```
+
+An open run shows `running`, or its status if work has not started, then the time since
+it was created and its title. An ended run shows its outcome, the day it closed, and its
+return's summary. On the run itself, one line below the task type names the bead and
+ends in `closes when done` or `stays open`:
+
+```text
+For <bead-id> · Flaky under the full parallel lane · closes when done
+```
+
+JSON keeps the runs in `depends_on` and also lists them in `runs`, with `close`,
+`created_at`, `closed_at`, `resolution`, `return_outcome`, and `return_summary`. A run's
+own envelope has `works_on`: the resolved bead, `close`, and `delivered`, which is
+`true` if this run closed it. Both keys are omitted when there is nothing to list.
+
 When a worker has [recorded a return](bead-cli-records.md#sase-bead-return-id), the full
 view shows a **RETURN** section with the outcome, summary, verification instructions,
 evidence or a reason for its absence, answer receipt, author, timestamp, and run when
@@ -274,6 +299,7 @@ that supports these fields.
 | `issue.close_requires_return`                         | `true` if a return is required to close as `done`. Otherwise omitted.                                                                  |
 | `issue.close_requires_answer`                         | `true` if an [answer](beads.md#required-answers) is required to close as `done`. Otherwise omitted.                                    |
 | `issue.close_on_delegated_child`                      | `true` if closing the last open child `plan` as `done` rolls up to close this `task`. Otherwise omitted.                               |
+| `issue.works_on`                                      | On a [run](beads.md#runs-on-a-bead), the `bead_id` it works on and its `close` rule: `when_done` or `never`. Otherwise omitted.        |
 | `issue.return`                                        | The latest record, including `outcome`, `summary`, `verify`, `recorded_by`, `recorded_at`, and optional `run`. Omitted until recorded. |
 | `issue.return.evidence` or `issue.return.no_evidence` | An array of references or a reason for providing none. Exactly one appears.                                                            |
 | `issue.return.answer_digest`                          | The answer receipt: a `sha256:` digest, never the answer's text.                                                                       |

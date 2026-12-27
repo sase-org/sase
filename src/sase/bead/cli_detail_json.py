@@ -21,6 +21,7 @@ from sase.bead.return_codec import (
 )
 from sase.bead.snooze_presentation import snooze_plus_ones_remaining
 from sase.core import time as core_time
+from sase.core.bead_read_facade import delivered_by
 
 
 def render_issue_detail_json(
@@ -96,6 +97,10 @@ def issue_detail_wire_dict(
         "blocks": [ref_to_wire_dict(ref.issue_id, ref.issue) for ref in detail.blocks],
         "plan": _plan_to_wire_dict(detail.plan),
     }
+    if detail.works_on is not None:
+        envelope["works_on"] = _works_on_to_wire_dict(detail)
+    if runs := detail.runs:
+        envelope["runs"] = [_run_to_wire_dict(run) for run in runs]
     if emit_links:
         envelope["artifact_links"] = [
             _artifact_link_to_wire_dict(view) for view in detail.artifact_links
@@ -310,6 +315,16 @@ def issue_to_wire_dict(issue: Issue) -> dict[str, object]:
         **(
             {"close_on_delegated_child": True} if issue.close_on_delegated_child else {}
         ),
+        **(
+            {
+                "works_on": {
+                    "bead_id": issue.works_on.bead_id,
+                    "close": issue.works_on.close,
+                }
+            }
+            if issue.works_on is not None
+            else {}
+        ),
         "flag": _flag_to_wire_dict(issue),
         "description": issue.description,
         **({"creation_reason": issue.creation_reason} if issue.creation_reason else {}),
@@ -435,6 +450,36 @@ def ref_to_wire_dict(issue_id: str, issue: Issue | None) -> dict[str, object]:
         "issue_type": issue.issue_type.value if issue else None,
         "tier": issue.tier.value if issue and issue.tier else None,
         "size": issue.size.value if issue and issue.size else None,
+    }
+
+
+def _works_on_to_wire_dict(detail: IssueDetail) -> dict[str, object]:
+    """Return the bead a run works on, and whether this run closed it."""
+    ref = detail.works_on
+    assert ref is not None and detail.issue.works_on is not None
+    named = ref.issue
+    return {
+        **ref_to_wire_dict(ref.issue_id, named),
+        "close": detail.issue.works_on.close,
+        # Derived here because the close reason's text belongs to core.
+        "delivered": (
+            named is not None
+            and named.close_reason is not None
+            and delivered_by(named.close_reason) == detail.issue.id
+        ),
+    }
+
+
+def _run_to_wire_dict(run: Issue) -> dict[str, object]:
+    record = run.return_record
+    return {
+        **ref_to_wire_dict(run.id, run),
+        "close": run.works_on.close if run.works_on else None,
+        "created_at": run.created_at,
+        "closed_at": run.closed_at,
+        "resolution": run.resolution.value if run.resolution else None,
+        "return_outcome": record.outcome.value if record else None,
+        "return_summary": record.summary if record else None,
     }
 
 

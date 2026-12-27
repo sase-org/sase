@@ -13,6 +13,7 @@ import pytest
 
 import sase.scripts.sase_chop_bead_stale_cleanup as stale_cleanup
 from sase.bead.model import Issue, IssueType, Status
+from sase.bead.project import BeadProject
 from sase.chops.sdk import ChopLogger
 from sase.scripts._bead_gate_projects import enabled_project_stores
 
@@ -57,27 +58,19 @@ def _state(tmp_path: Path) -> dict[str, Any]:
     return payload
 
 
-def test_ready_task_beads_requests_ready_tasks_only(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    seen: dict[str, object] = {}
+def test_ready_task_beads_asks_for_unblocked_ready_tasks(tmp_path: Path) -> None:
+    with BeadProject.init(tmp_path) as project:
+        ready, blocked, blocker = (
+            project.create(title, IssueType.TASK, task_type="bug", size="small").id
+            for title in ("Ready", "Blocked", "Still a draft")
+        )
+        for bead_id in (ready, blocked):
+            project.update(bead_id, status=Status.READY.value)
+        project.add_dependency(blocked, blocker)
 
-    def fake_list(
-        beads_dir: Path,
-        statuses: object = None,
-        issue_types: object = None,
-        **_kwargs: object,
-    ) -> list[Issue]:
-        seen["beads_dir"] = beads_dir
-        seen["statuses"] = statuses
-        seen["issue_types"] = issue_types
-        return []
+        offered = stale_cleanup._ready_task_beads(project.beads_dir)
 
-    monkeypatch.setattr(stale_cleanup.rust_beads, "list_issues", fake_list)
-    assert stale_cleanup._ready_task_beads(tmp_path) == []
-    assert seen["beads_dir"] == tmp_path
-    assert seen["statuses"] == [Status.READY]
-    assert seen["issue_types"] == [IssueType.TASK]
+    assert [issue.id for issue in offered] == [ready]
 
 
 def test_below_threshold_creates_no_gate(

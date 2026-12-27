@@ -45,10 +45,12 @@ Every new close records a typed `resolution`: `done`, `canceled`, or `superseded
 default is `done`. A task can require a
 [worker return](bead-cli-records.md#sase-bead-return-id) or an
 [answer receipt](beads.md#required-answers) before it can close as `done`. A note or
-close reason alone cannot satisfy these requirements. Repeating a close with matching
-details leaves the existing close intact. A new note is saved, but a conflicting reason
-or resolution prevents any write. Historical closed beads are not backfilled, so their
-resolution remains unset and human-readable detail views show `(unrecorded)`.
+close reason alone cannot satisfy these requirements. A bead that a
+[run](beads.md#runs-on-a-bead) works on can close together with that run. Repeating a
+close with matching details leaves the existing close intact. A new note is saved, but a
+conflicting reason or resolution prevents any write. Historical closed beads are not
+backfilled, so their resolution remains unset and human-readable detail views show
+`(unrecorded)`.
 
 ## Canceling a bead {#canceling-a-bead}
 

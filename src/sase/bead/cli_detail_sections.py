@@ -4,6 +4,7 @@ This module is the import surface; the implementation lives in focused
 siblings. Patch the module that defines a helper, not this facade:
 
 - :mod:`sase.bead._cli_detail_sections_links` — LINKS and REFERENCED BY
+- :mod:`sase.bead._cli_detail_sections_runs` — RUNS and the For line
 - :mod:`sase.bead._cli_detail_sections_body` — creation reason, task-type
   sections, and description
 - :mod:`sase.bead._cli_detail_sections_lifecycle` — snooze, return, flag, and
@@ -38,6 +39,7 @@ from sase.bead._cli_detail_sections_notes import (
     render_bead_note_lines,
     render_plus_one_evidence_lines,
 )
+from sase.bead._cli_detail_sections_runs import render_run_lines, render_works_on_line
 
 __all__ = [
     "description_and_task_type_lines",
@@ -52,7 +54,9 @@ __all__ = [
     "render_flag_lines",
     "render_plus_one_evidence_lines",
     "render_return_lines",
+    "render_run_lines",
     "render_snooze_lines",
     "render_task_type_section_lines",
+    "render_works_on_line",
     "task_type_field",
 ]

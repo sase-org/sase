@@ -18,6 +18,7 @@ from sase.bead_time_presentation import (
     bead_created_cli,
     bead_created_label,
     bead_date_label,
+    bead_day_label,
     bead_instant_label,
     bead_updated_chip,
     suppress_duplicate_updated,
@@ -198,3 +199,10 @@ def test_suppress_duplicate_updated_keeps_dense_rows_quiet(
     created: object, updated: object, suppressed: bool
 ) -> None:
     assert suppress_duplicate_updated(created, updated) is suppressed  # type: ignore[arg-type]
+
+
+def test_a_day_label_names_the_year_only_when_it_is_another_one() -> None:
+    december = "2026-12-20T12:00:00Z"
+    assert bead_day_label(december, now=datetime(2026, 12, 27)) == "Dec 20"
+    assert bead_day_label(december, now=datetime(2027, 1, 2)) == "Dec 20, 2026"
+    assert bead_day_label("not a time") == ""

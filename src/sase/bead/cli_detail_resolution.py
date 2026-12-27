@@ -10,6 +10,7 @@ from typing import Any, Literal
 from sase.bead.cli_detail_links import BeadLinkView
 from sase.bead.model import BeadTier, Issue, IssueType
 from sase.bead.project import BeadProject
+from sase.bead.runs import bead_runs, is_run_on
 from sase.core.bead_read_facade import BeadArtifactLinkRow
 
 
@@ -41,6 +42,20 @@ class IssueDetail:
     artifact_links: tuple[BeadLinkView, ...] = ()
     bead_owned_artifact_links: tuple[BeadArtifactLinkRow, ...] = ()
     include_links: bool = True
+    #: The bead this one works on, when it is a run.
+    works_on: IssueRef | None = None
+
+    @property
+    def runs(self) -> tuple[Issue, ...]:
+        """The runs on this bead, newest first."""
+        return bead_runs(self.issue.id, (ref.issue for ref in self.depends_on))
+
+    @property
+    def other_dependencies(self) -> tuple[IssueRef, ...]:
+        """Every dependency that is not a run, so that no view lists one twice."""
+        return tuple(
+            ref for ref in self.depends_on if not is_run_on(ref.issue, self.issue.id)
+        )
 
 
 @dataclass(frozen=True)
@@ -105,6 +120,14 @@ class IssueDetailIndex:
             depends_on=dependencies,
             blocks=blocks,
             plan=_resolve_plan_link(issue, ancestors),
+            works_on=(
+                None
+                if issue.works_on is None
+                else IssueRef(
+                    issue.works_on.bead_id,
+                    self._issues_by_id.get(issue.works_on.bead_id),
+                )
+            ),
         )
 
 
@@ -151,6 +174,7 @@ def resolve_issue_detail(
             plan=_resolve_plan_link(resolved_issue, ancestors),
             bead_owned_artifact_links=getattr(snapshot, "artifact_links", ()),
             include_links=include_links,
+            works_on=_resolve_works_on(view, resolved_issue, snapshot.blocks),
         )
 
     if isinstance(issue, str):
@@ -207,7 +231,30 @@ def _resolve_issue_detail_legacy(
         depends_on=tuple(dependencies),
         blocks=tuple(blocks),
         plan=_resolve_plan_link(issue, ancestors),
+        works_on=_resolve_works_on(
+            view, issue, (ref.issue for ref in blocks if ref.issue is not None)
+        ),
     )
+
+
+def _resolve_works_on(
+    view: BeadProject, run: Issue, blocks: Iterable[Issue]
+) -> IssueRef | None:
+    """Resolve the bead *run* works on.
+
+    While the run holds that bead, it is among the beads the run blocks, so it
+    takes no second read.
+    """
+    if run.works_on is None:
+        return None
+    bead_id = run.works_on.bead_id
+    for blocked in blocks:
+        if blocked.id == bead_id:
+            return _issue_ref(blocked)
+    try:
+        return _issue_ref(view.show(bead_id))
+    except KeyError:
+        return _unresolved_ref(bead_id)
 
 
 def _ancestor_refs_from_snapshot(

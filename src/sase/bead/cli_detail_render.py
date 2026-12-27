@@ -27,8 +27,10 @@ from sase.bead.cli_detail_sections import (
     render_flag_lines,
     render_plus_one_evidence_lines,
     render_return_lines,
+    render_run_lines,
     render_snooze_lines,
     render_task_type_section_lines,
+    render_works_on_line,
     task_type_field,
 )
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
@@ -130,6 +132,8 @@ def render_issue_detail(
         lines.append(f"{palette.label('Size:')} {phase_size_field(issue, palette)}")
     if issue.issue_type is IssueType.TASK:
         lines.append(f"{palette.label('Task type:')} {task_type_field(issue, palette)}")
+    if (works_on_line := render_works_on_line(detail, palette=palette)) is not None:
+        lines.append(works_on_line)
 
     created_label = bead_created_label(issue.created_at)
     created_value = (
@@ -259,9 +263,10 @@ def render_issue_detail(
                     f" {palette.separator('·')} {palette.label('Tier:')} {child_tier}"
                 )
 
-    if detail.depends_on:
+    lines.extend(render_run_lines(detail, palette=palette))
+    if other_dependencies := detail.other_dependencies:
         lines.extend(["", palette.section("DEPENDS ON")])
-        for dependency in detail.depends_on:
+        for dependency in other_dependencies:
             dep_issue = dependency.issue
             if dep_issue is None:
                 lines.append(

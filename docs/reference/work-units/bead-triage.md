@@ -286,6 +286,9 @@ An issue is:
 - **Unblocked** otherwise. Closed or missing dependencies do not block work.
 - **Shown by `sase bead ready`** if it is an unblocked task with stored status `ready`.
 
+A bead that a [run](beads.md#runs-on-a-bead) works on depends on that run, so it stays
+out of triage until the run closes.
+
 `sase bead dep list` prints the forward `DEPENDS ON` view, the reverse `BLOCKS` view, or
 both, including the edge's provenance in `--format full`. `sase bead dep tree` walks the
 same graph when a one-level detail view is not enough. Removing a dependency appends a
@@ -356,8 +359,8 @@ Settled triage, snooze, and flag bundles older than
 [`bead.task_triage.settled_bundle_reap_cap`](../config/automation-behavior.md#bead) per
 pass. Pending bundles are always kept; other gate kinds are only counted.
 
-The hourly `bead_stale_cleanup` job checks tasks that stay `ready` below the review
-threshold. Once at least
+The hourly `bead_stale_cleanup` job checks unblocked tasks that stay `ready` below the
+review threshold. Once at least
 [`bead.task_triage.stale_cleanup_min_beads`](../config/automation-behavior.md#bead) of
 them have been below the bar for
 [`bead.task_triage.stale_after_days`](../config/automation-behavior.md#bead) days, one

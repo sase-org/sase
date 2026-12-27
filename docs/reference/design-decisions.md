@@ -31,6 +31,24 @@ creator waiting, polling, or blocking on a response.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/gates-never-block.md)
 
+## A Run Links To Its Bead {#run-links-to-its-bead}
+
+_Status: accepted · Decided: 2026-12-27._
+
+_Also known as: run-links-to-its-bead, works_on, named bead._
+
+A run that works on an existing bead is a separate bead that names it in works_on and
+blocks it, never a child of it.
+
+**Claim.** When an agent works on a bead that already exists, its run gets a bead of its
+own, and the two are linked by two facts in the same store. The run's bead names the
+other bead in `works_on`, which is set at creation and never changes. The named bead has
+an ordinary dependency on the run. The run is never a child of the bead it works on.
+Closing the run as `done` with a `done` return can close the named bead in the same
+mutation. No other end of the run closes it.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/run-links-to-its-bead.md)
+
 ## Adapters Normalize Harnesses {#adapters-normalize-harnesses}
 
 _Status: accepted · Decided: 2026-09-23._

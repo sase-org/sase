@@ -432,9 +432,41 @@ class TestCloseAssignedBeadAfterCommit:
         assert "Closed by explicit `sase stitch create -B close`" in note
         assert '("fix: bug")' in note
         assert "verifying the bead scope" in note
-        message, level = print_status.call_args.args
-        assert level == "success"
-        assert "Closed assigned bead B-123" in message
+        print_status.assert_called_with(
+            "Closed assigned bead B-123 after explicit -B close.", "success"
+        )
+
+    def test_the_success_line_names_a_delivered_bead(self, tmp_path: Path) -> None:
+        payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "close"}
+        rows = (
+            "✓ Closed          B-123 — private Bob task\n"
+            "↳ Closed          B-9 — Delegated parent\n"
+            "↳ Delivered       B-7 — Flaky test\n"
+        )
+        closed = subprocess.CompletedProcess(
+            ["sase", "bead", "close"], 0, stdout=rows.encode(), stderr=b""
+        )
+        with (
+            patch(
+                "sase.workflows.commit.bead_hooks.subprocess.run",
+                side_effect=[_show_result("in_progress"), closed],
+            ),
+            patch(_BEAD_REPO_ROOT_TARGET, return_value=str(tmp_path)),
+            patch.dict("os.environ", {"SASE_ACTIVE_PROJECT_DIR": str(tmp_path)}),
+            patch(
+                "sase.workflows.commit.bead_hooks._resolve_short_head",
+                return_value="abc123",
+            ),
+            patch("sase.workflows.commit.bead_hooks.print_status") as print_status,
+        ):
+            assert close_assigned_bead_after_commit(
+                payload, str(tmp_path), method="create_commit"
+            )
+
+        print_status.assert_called_with(
+            "Closed assigned bead B-123, delivering B-7, after explicit -B close.",
+            "success",
+        )
 
     def test_keep_does_not_close(self, tmp_path: Path) -> None:
         payload = {"message": "fix: bug", "bead_id": "B-123", "bead_action": "keep"}

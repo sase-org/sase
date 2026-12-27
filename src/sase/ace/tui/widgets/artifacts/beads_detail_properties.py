@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import chain
 from time import time
 
 from rich.console import Group, RenderableType
@@ -10,13 +11,15 @@ from rich.text import Text
 
 from sase.bead.flag_fields import flag_fields
 from sase.bead_flag_presentation import flag_key_chip
-from sase.bead.model import CloseRecord, Issue, PhaseSize, Status
+from sase.bead.model import CloseRecord, Dependency, Issue, PhaseSize, Status
 from sase.bead.reopen_presentation import (
     REOPEN_RICH_STYLE,
     close_history_display_order,
     close_record_label,
     reopen_badge,
 )
+from sase.bead.run_presentation import run_view, works_on_close_label
+from sase.bead.runs import bead_runs
 from sase.bead.snooze_presentation import (
     SNOOZE_ACCENT,
     snooze_plus_one_label,
@@ -179,12 +182,13 @@ def dependencies_text(
     snapshot: BeadsSnapshot | None,
     *,
     project: str,
+    runs: tuple[Issue, ...] = (),
 ) -> Text:
-    if not issue.dependencies:
-        return Text()
+    """Render every dependency but *runs*, which have a row of their own."""
+    dependencies = dependencies_without_runs(issue, runs)
     text = Text()
     statuses = {status.value: status for status in Status}
-    for index, dependency in enumerate(issue.dependencies):
+    for index, dependency in enumerate(dependencies):
         if index:
             text.append("\n")
         state = dependency_state(snapshot, dependency.depends_on_id, project=project)
@@ -195,6 +199,17 @@ def dependencies_text(
         text.append(f" {dependency.depends_on_id}", style="white")
         text.append(f"  {state.replace('_', ' ')}", style=style)
     return text
+
+
+def dependencies_without_runs(
+    issue: Issue, runs: tuple[Issue, ...]
+) -> list[Dependency]:
+    run_ids = {run.id for run in runs}
+    return [
+        dependency
+        for dependency in issue.dependencies
+        if dependency.depends_on_id not in run_ids
+    ]
 
 
 def epic_phase_sizes(
@@ -231,24 +246,75 @@ def dependency_state(
     *,
     project: str,
 ) -> str:
+    issue = _snapshot_issue(snapshot, issue_id, project=project)
+    return "unknown" if issue is None else issue.status.value
+
+
+def _snapshot_issue(
+    snapshot: BeadsSnapshot | None,
+    issue_id: str,
+    *,
+    project: str,
+) -> Issue | None:
+    """Return one project's bead from the loaded snapshot."""
     if snapshot is None:
-        return "unknown"
-    for item in snapshot.tasks:
+        return None
+    for item in chain(snapshot.tasks, snapshot.flags, snapshot.epics):
         if item.project == project and item.issue.id == issue_id:
-            return item.issue.status.value
-    for item in snapshot.flags:
-        if item.project == project and item.issue.id == issue_id:
-            return item.issue.status.value
-    for item in snapshot.epics:
-        if item.project == project and item.issue.id == issue_id:
-            return item.issue.status.value
+            return item.issue
     for (owner, _epic_id), phases in snapshot.phases_by_epic.items():
         if owner != project:
             continue
         for item in phases:
             if item.issue.id == issue_id:
-                return item.issue.status.value
-    return "unknown"
+                return item.issue
+    return None
+
+
+def snapshot_runs(
+    issue: Issue,
+    snapshot: BeadsSnapshot | None,
+    *,
+    project: str,
+) -> tuple[Issue, ...]:
+    """Return the runs on *issue* that the snapshot holds, newest first."""
+    return bead_runs(
+        issue.id,
+        (
+            _snapshot_issue(snapshot, dependency.depends_on_id, project=project)
+            for dependency in issue.dependencies
+        ),
+    )
+
+
+def runs_text(runs: tuple[Issue, ...]) -> Text:
+    text = Text()
+    for index, row in enumerate(map(run_view, runs)):
+        if index:
+            text.append("\n")
+        text.append(row.glyph, style=row.rich_color)
+        text.append(f" {row.run_id}", style="white")
+        text.append(f"  {row.state}", style=row.rich_color)
+        text.append(f"  {row.headline}", style="white")
+    return text
+
+
+def works_on_text(
+    issue: Issue,
+    snapshot: BeadsSnapshot | None,
+    *,
+    project: str,
+) -> Text:
+    """Render the bead a run works on, and what the run's end means for it."""
+    if issue.works_on is None:
+        return Text()
+    text = Text()
+    text.append(issue.works_on.bead_id, style="bold #FFD700")
+    named = _snapshot_issue(snapshot, issue.works_on.bead_id, project=project)
+    if named is not None:
+        text.append(f" · {named.title}", style="white")
+    text.append(f" · {works_on_close_label(issue.works_on)}", style="white")
+    return text
 
 
 def created_text(issue: Issue) -> Text:
@@ -298,6 +364,7 @@ __all__ = [
     "DetailProperty",
     "created_text",
     "dependencies_text",
+    "dependencies_without_runs",
     "dependency_state",
     "epic_phase_sizes",
     "flag_properties",
@@ -306,6 +373,9 @@ __all__ = [
     "properties_header",
     "references_text",
     "resolved_plan_path",
+    "runs_text",
+    "snapshot_runs",
     "snooze_text",
     "status_chip",
+    "works_on_text",
 ]

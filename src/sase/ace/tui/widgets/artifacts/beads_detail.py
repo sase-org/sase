@@ -17,6 +17,7 @@ from sase.bead.plus_one_presentation import (
     plus_one_badge,
     plus_one_reports_label,
 )
+from sase.bead.run_presentation import WORKS_ON_LABEL, run_view
 from sase.bead.snooze_presentation import (
     SNOOZE_RICH_STYLE,
     snooze_wake_chip,
@@ -48,6 +49,7 @@ from .beads_detail_properties import (
     stranded_property,
     created_text as _created_text,
     dependencies_text as _dependencies_text,
+    dependencies_without_runs as _dependencies_without_runs,
     dependency_state as _dependency_state,
     epic_phase_sizes as _epic_phase_sizes,
     flag_properties as _flag_properties,
@@ -56,8 +58,11 @@ from .beads_detail_properties import (
     properties_header as _properties_header,
     references_text as _references_text,
     resolved_plan_path,
+    runs_text as _runs_text,
+    snapshot_runs as _snapshot_runs,
     snooze_text as _snooze_text,
     status_chip as _status_chip,
+    works_on_text as _works_on_text,
 )
 
 if TYPE_CHECKING:
@@ -91,6 +96,9 @@ def bead_properties_header(
     ]
     if issue.issue_type is IssueType.TASK:
         properties.append(("Task type", task_type_chip(issue.task_type)))
+        properties.append(
+            (WORKS_ON_LABEL, _works_on_text(issue, snapshot, project=project))
+        )
     properties.extend(_flag_properties(issue, snapshot, project=project))
     plan_tier = (
         normalize_plan_tier_value(snapshot.plan_tiers.get((project, issue.id)))
@@ -132,6 +140,7 @@ def bead_properties_header(
         )
     if issue.creation_reason.strip():
         properties.append(("Creation reason", issue.creation_reason.strip()))
+    runs = _snapshot_runs(issue, snapshot, project=project)
     properties.extend(
         [
             ("Assignee", issue.assignee),
@@ -141,9 +150,10 @@ def bead_properties_header(
             ("Updated", format_local(issue.updated_at, default="")),
             ("Closed", format_local(issue.closed_at, default="")),
             ("Project", project_name),
+            ("Runs", _runs_text(runs)),
             (
                 "Dependencies",
-                _dependencies_text(issue, snapshot, project=project),
+                _dependencies_text(issue, snapshot, project=project, runs=runs),
             ),
             ("External issue", _external_issue_property_text(external_links)),
             ("References", _references_text(issue)),
@@ -224,6 +234,8 @@ def bead_preview_markdown(
         lines.append(f"**Size:** {issue.size.value}  ")
     if issue.issue_type is IssueType.TASK:
         lines.append(f"**Task type:** {issue_task_type_slug(issue.task_type)}  ")
+    if works_on := _works_on_text(issue, snapshot, project=project).plain:
+        lines.append(f"**{WORKS_ON_LABEL}:** {works_on}  ")
     fields = flag_fields(issue)
     if fields is not None:
         lines.extend(
@@ -278,9 +290,14 @@ def bead_preview_markdown(
             ),
         ]
     )
-    if issue.dependencies:
+    runs = _snapshot_runs(issue, snapshot, project=project)
+    if runs:
+        lines.extend(["", "## Runs", ""])
+        for row in map(run_view, runs):
+            lines.append(f"- {row.glyph} {row.run_id} — {row.state} — {row.headline}")
+    if dependencies := _dependencies_without_runs(issue, runs):
         lines.extend(["", "## Dependencies", ""])
-        for dependency in issue.dependencies:
+        for dependency in dependencies:
             state = _dependency_state(
                 snapshot, dependency.depends_on_id, project=project
             )

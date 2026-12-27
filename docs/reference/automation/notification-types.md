@@ -162,7 +162,7 @@ until they are resolved.
 The hourly `bead_stale_cleanup` job raises one human-only `BeadStaleCleanup` gate once
 at least
 [`bead.task_triage.stale_cleanup_min_beads`](../config/automation-behavior.md#bead)
-ready task beads have sat below the `+1` bar for
+unblocked ready task beads have sat below the `+1` bar for
 [`bead.task_triage.stale_after_days`](../config/automation-behavior.md#bead) days. The
 notification lands in the `Beads` panel with `bead`, `task`, and `stale` tags. Its
 preview lists the offered roster (at most 50 beads, oldest first) and names how many

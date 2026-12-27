@@ -355,6 +355,30 @@ class BeadReturn:
             raise ValueError("bead return run cannot be empty or blank")
 
 
+#: The named bead closes when the run closes ``done`` with a ``done`` return.
+WORKS_ON_CLOSE_WHEN_DONE = "when_done"
+#: The named bead stays open however the run ends.
+WORKS_ON_CLOSE_NEVER = "never"
+
+
+@dataclass(frozen=True)
+class BeadWorksOn:
+    """The bead a run works on. Set when the run is created, never changed.
+
+    Mirrors ``BeadWorksOnWire`` in sase-core. ``close`` stays plain text, so a
+    value written by a later version still loads. Ask ``closes_when_done``
+    instead of comparing it.
+    """
+
+    bead_id: str
+    close: str = WORKS_ON_CLOSE_WHEN_DONE
+
+    @property
+    def closes_when_done(self) -> bool:
+        """Whether the named bead closes with the run. Unknown means no."""
+        return self.close == WORKS_ON_CLOSE_WHEN_DONE
+
+
 @dataclass(frozen=True)
 class SnoozeRecord:
     """The wake conditions a snoozed task bead is waiting on.
@@ -462,6 +486,7 @@ class Issue:
     close_requires_return: bool = False
     close_requires_answer: bool = False
     close_on_delegated_child: bool = False
+    works_on: BeadWorksOn | None = None
     return_record: BeadReturn | None = None
 
     @property
@@ -503,6 +528,7 @@ class Issue:
         Raises ValueError if:
         - A phase issue has no parent_id
         - A task issue has a parent_id
+        - A non-task issue works on another bead
         - A non-plan issue carries plan-only metadata
         - A plan issue carries phase/task size metadata
         - A non-phase issue opts out of the commit expectation
@@ -517,6 +543,8 @@ class Issue:
             raise ValueError("Task issues cannot have a parent_id")
         if self.issue_type == IssueType.TASK and self.tier is not None:
             raise ValueError("Task issues cannot carry plan tier metadata")
+        if self.issue_type != IssueType.TASK and self.works_on is not None:
+            raise ValueError("Only task issues can work on another bead")
         if self.issue_type != IssueType.TASK and self.plus_one_evidence:
             raise ValueError("Only task issues can carry +1 evidence")
         reporters: set[str] = set()

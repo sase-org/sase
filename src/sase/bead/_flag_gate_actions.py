@@ -8,9 +8,8 @@ commit/push semantics rather than touching a store directly.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sase.bead._flag_gate_response import FlagTriageResponse
 from sase.bead._flag_gate_spec import (
@@ -190,11 +189,8 @@ def close_flag_triage(decision: FlagTriageResponse) -> None:
             reason=decision.feedback,
             resolution="canceled",
         )
-        outcome = mutation.project.last_mutation_outcome
         commit_message = close_mutation_commit_message(
-            closed_ids=_outcome_ids(outcome, "closed_ids"),
-            cascade_closed_ids=_outcome_ids(outcome, "cascade_closed_ids"),
-            noted_ids=_outcome_ids(outcome, "noted_ids"),
+            mutation.project.last_mutation_outcome
         )
         if commit_message is not None:
             mutation.commit(commit_message)
@@ -217,10 +213,3 @@ def _resolve_flag_triage_project_cwd(project: str) -> Path:
             "payload.project",
             str(exc),
         ) from exc
-
-
-def _outcome_ids(outcome: Mapping[str, Any], field: str) -> list[str]:
-    raw = outcome.get(field)
-    if not isinstance(raw, list):
-        return []
-    return [str(value) for value in raw]

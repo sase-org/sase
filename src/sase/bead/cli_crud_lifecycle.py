@@ -37,6 +37,7 @@ from sase.bead.phase_selector import (
     resolve_epic_phase_ids,
 )
 from sase.bead.project import BeadProject
+from sase.bead.runs import DELIVERED_ROW, delivered_bead_ids
 from sase.cli_file_values import (
     CliFileValueError,
     read_at_path_value,
@@ -116,6 +117,7 @@ def _print_close_results(
     already_closed_ids: list[str],
     noted_ids: list[str],
     cascade_closed_ids: list[str],
+    delivered_ids: list[str],
 ) -> None:
     closed = set(closed_ids)
     already_closed = set(already_closed_ids)
@@ -123,7 +125,9 @@ def _print_close_results(
     cascade_closed = set(cascade_closed_ids)
 
     for issue in issues:
-        if issue.id in cascade_closed:
+        if issue.id in delivered_ids:
+            _print_close_result_row(*DELIVERED_ROW, issue)
+        elif issue.id in cascade_closed:
             _print_close_result_row("↳", "Closed", issue)
         elif issue.id in closed:
             _print_close_result_row("✓", "Closed", issue)
@@ -392,11 +396,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
                 project_key=placement_key,
                 require_upload=placement_require,
             )
-        commit_message = close_mutation_commit_message(
-            closed_ids=closed_ids,
-            cascade_closed_ids=cascade_closed_ids,
-            noted_ids=noted_ids,
-        )
+        commit_message = close_mutation_commit_message(outcome)
         if commit_message is not None:
             mutation.commit(commit_message)
     print_attachment_echo_rows(echo_rows)
@@ -412,6 +412,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
         already_closed_ids=already_closed_ids,
         noted_ids=noted_ids,
         cascade_closed_ids=cascade_closed_ids,
+        delivered_ids=delivered_bead_ids(outcome),
     )
     if keep_agents and already_closed_ids:
         print(

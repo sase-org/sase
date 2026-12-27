@@ -14,6 +14,13 @@ from rich.text import Text
 from sase.bead.flag_fields import flag_fields, is_flag_bead
 from sase.bead.model import BeadTier, Issue, IssueType, Resolution, Status
 from sase.bead.plus_one_presentation import plus_one_badge
+from sase.bead.run_presentation import (
+    RUNS_SECTION_LABEL,
+    WORKS_ON_LABEL,
+    run_view,
+    works_on_close_label,
+)
+from sase.bead.runs import bead_runs, is_run_on
 from sase.bead.snooze_presentation import snooze_wake_chip
 from sase.bead_flag_presentation import (
     FLAG_ACCENT,
@@ -380,9 +387,19 @@ def build_bead_related(
     )
     if children_block is not None:
         sections.append(children_block)
+    works_on = _works_on_row(preview, palette=palette)
+    if works_on is not None:
+        sections.append(works_on)
+    runs = bead_runs(preview.issue.id, preview.depends_on)
+    if runs:
+        sections.append(_runs_block(runs))
     blocked = _dependency_block(
         "Blocked by",
-        preview.depends_on,
+        tuple(
+            issue
+            for issue in preview.depends_on
+            if not is_run_on(issue, preview.issue.id)
+        ),
         palette=palette,
     )
     if blocked is not None:
@@ -393,6 +410,33 @@ def build_bead_related(
     if not sections:
         return None
     return Group(*sections)
+
+
+def _works_on_row(preview: BeadPreview, *, palette: BeadCardPalette) -> Text | None:
+    works_on = preview.issue.works_on
+    if works_on is None:
+        return None
+    text = Text()
+    text.append(WORKS_ON_LABEL, style=_COLOR_LABEL)
+    text.append("  ")
+    if preview.works_on_issue is None:
+        text.append(f"? {works_on.bead_id}")
+    else:
+        text.append_text(_dependency_row(preview.works_on_issue, palette=palette))
+    text.append(f" · {works_on_close_label(works_on)}")
+    return text
+
+
+def _runs_block(runs: tuple[Issue, ...]) -> RenderableType:
+    rows: list[RenderableType] = [Text(RUNS_SECTION_LABEL, style=_COLOR_LABEL)]
+    for row in map(run_view, runs):
+        text = Text()
+        text.append(row.glyph, style=row.rich_color)
+        text.append(f" {row.run_id}  ")
+        text.append(row.state, style=row.rich_color)
+        text.append(f"  {row.headline}")
+        rows.append(text)
+    return Group(*rows)
 
 
 def numbered_child_count(children: tuple[Issue, ...]) -> int:

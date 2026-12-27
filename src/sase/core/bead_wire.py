@@ -13,9 +13,11 @@ from sase.bead.note_codec import attachments_from_list, notes_from_data
 from sase.bead.return_codec import return_from_dict
 from sase.bead.snooze_codec import snooze_from_dict
 from sase.bead.model import (
+    WORKS_ON_CLOSE_NEVER,
     BeadLink,
     BeadSearchMatch,
     BeadTier,
+    BeadWorksOn,
     Dependency,
     Issue,
     IssueType,
@@ -172,6 +174,7 @@ def issue_from_dict(data: dict[str, Any]) -> Issue:
         close_requires_return=bool(data.get("close_requires_return", False)),
         close_requires_answer=bool(data.get("close_requires_answer", False)),
         close_on_delegated_child=bool(data.get("close_on_delegated_child", False)),
+        works_on=_works_on_from_data(data.get("works_on")),
         return_record=return_from_dict(data.get("return")),
         dependencies=[
             Dependency(
@@ -216,6 +219,15 @@ def _links_from_data(value: object) -> list[BeadLink]:
             )
         )
     return links
+
+
+def _works_on_from_data(value: object) -> BeadWorksOn | None:
+    if not isinstance(value, dict) or not value.get("bead_id"):
+        return None
+    return BeadWorksOn(
+        bead_id=str(value["bead_id"]),
+        close=str(value.get("close") or WORKS_ON_CLOSE_NEVER),
+    )
 
 
 def _task_type_fields_from_data(value: object) -> dict[str, str]:

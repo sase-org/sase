@@ -6,7 +6,12 @@ import re
 from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
-from sase.agents_sync.rendering_markdown import md_cell, md_code, md_escape
+from sase.agents_sync.rendering_markdown import (
+    md_cell,
+    md_code,
+    md_escape,
+    relative_page_url,
+)
 from sase.bead.cli_common import status_icon
 from sase.bead.cli_detail import IssueDetail
 from sase.bead.flag_fields import flag_fields
@@ -28,11 +33,12 @@ from sase.bead.reopen_presentation import (
     close_record_reopened_label,
     reopen_badge,
 )
+from sase.bead.run_presentation import WORKS_ON_LABEL, works_on_close_label
 from sase.bead.snooze_presentation import (
     SNOOZE_SECTION_LABEL,
     snooze_plus_one_label,
 )
-from sase.bead_pages.paths import bead_lineage_root
+from sase.bead_pages.paths import bead_lineage_root, bead_page_path
 from sase.bead_time_presentation import BEAD_TIME_UNKNOWN_LABEL, bead_instant_label
 from sase.bead_type_presentation import bead_type_presentation
 from sase.task_type_presentation import task_type_presentation
@@ -98,6 +104,9 @@ def render_identity(
         "",
         _primary_facts(issue),
     ]
+    works_on = _works_on_fact(detail)
+    if works_on:
+        lines.append(works_on)
     ownership = _ownership_facts(issue, plan_links)
     if ownership:
         lines.append(ownership)
@@ -449,6 +458,20 @@ def _primary_facts(issue: Issue) -> str:
         resolution = issue.resolution.value if issue.resolution else "(unrecorded)"
         values.insert(1, f"**Resolution:** {resolution}")
     return " · ".join(values)
+
+
+def _works_on_fact(detail: IssueDetail) -> str:
+    issue = detail.issue
+    if issue.works_on is None or detail.works_on is None:
+        return ""
+    bead_id = issue.works_on.bead_id
+    named = detail.works_on.issue
+    if named is None:
+        target = f"{md_escape(bead_id)} (not found)"
+    else:
+        href = relative_page_url(bead_page_path(issue.id), bead_page_path(bead_id))
+        target = f"[{md_escape(bead_id)}]({href}) · {md_cell(named.title)}"
+    return f"**{WORKS_ON_LABEL}:** {target} · {works_on_close_label(issue.works_on)}"
 
 
 def _ownership_facts(issue: Issue, resolver: PlanLinkResolver | None) -> str:

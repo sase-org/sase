@@ -178,6 +178,11 @@ return or answer leaves the parent open with an explanatory note. Canceling,
 superseding, or removing the last child leaves the parent open. A parent epic stays open
 for its land agent to close.
 
+Closing a [run](beads.md#runs-on-a-bead) as `done` can also close the bead it works on.
+The output shows that bead as `↳ Delivered`, and the store commit reads
+`close <run-id>, delivering <bead-id>`. If the run closed but the bead has to stay open,
+the command prints `+ Noted` for it, and the new note says why.
+
 A stamped bead refuses a `done` close without a stored return: `sase bead close` and
 `sase bead update --status closed` (including `apply-status` and atomic batches) exit 2
 with the `sase bead return` remedy and write nothing. When assigned work is finished,

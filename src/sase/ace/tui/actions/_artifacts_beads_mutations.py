@@ -385,39 +385,32 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
         def task() -> TrackedProcResult[_ClosedBead]:
             from sase.bead.cancel_agents import beads_that_stop_agents
             from sase.bead.cli_common import auto_commit_bead_store, bead_store_mutation
+            from sase.bead.close_gate_settle import settle_closed_task_bead_gates
             from sase.bead.mutation_commit import close_mutation_commit_message
+            from sase.bead.runs import delivered_bead_ids
 
             with bead_store_mutation(
                 auto_commit_bead_store, cwd=Path(workspace_text)
             ) as store_mutation:
                 closed = mutate(store_mutation.project)
                 outcome = store_mutation.project.last_mutation_outcome
-                commit_message = close_mutation_commit_message(
-                    closed_ids=_close_outcome_ids(outcome, "closed_ids"),
-                    cascade_closed_ids=_close_outcome_ids(
-                        outcome, "cascade_closed_ids"
-                    ),
-                    noted_ids=_close_outcome_ids(outcome, "noted_ids"),
-                )
+                commit_message = close_mutation_commit_message(outcome)
                 if commit_message is not None:
                     store_mutation.commit(commit_message)
-            if issue.issue_type is IssueType.TASK:
-                from sase.bead.task_gate import cancel_task_triage
-
-                cancel_task_triage(
-                    project,
-                    issue.id,
-                    reason="closed_from_ace",
-                )
+            closed_ids = _close_outcome_ids(outcome, "closed_ids")
+            closed_tasks = _closed_task_ids(outcome, closed_ids)
+            settle_closed_task_bead_gates(project, closed_tasks, source="ace")
             payload = _ClosedBead(
                 store_mutation.project.beads_dir,
                 beads_that_stop_agents(
-                    [closed],
-                    _close_outcome_ids(outcome, "closed_ids"),
-                    keep_agents=result.keep_agents,
+                    [closed], closed_ids, keep_agents=result.keep_agents
                 ),
+                settled_gates=bool(closed_tasks),
             )
-            return TrackedProcResult(True, f"Closed {issue.id}", payload)
+            message = f"Closed {issue.id}"
+            if delivered := delivered_bead_ids(outcome):
+                message += f", delivering {' '.join(delivered)}"
+            return TrackedProcResult(True, message, payload)
 
         def completed(completion: Any) -> None:
             if completion.success and completion.payload.stopping:
@@ -429,7 +422,7 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             from ._stranded_resolve_actions import schedule_stranded_resolve_refresh
 
             schedule_stranded_resolve_refresh(self, project)
-            if issue.issue_type is IssueType.TASK:
+            if completion.success and completion.payload.settled_gates:
                 refresh = getattr(self, "_refresh_notification_count", None)
                 if callable(refresh):
                     refresh()
@@ -489,6 +482,8 @@ class _ClosedBead:
     beads_dir: Path
     stopping: Sequence[str]
     """The bead whose agents have to stop, or nothing."""
+    settled_gates: bool
+    """Whether a task closed, so that its gate is gone from the inbox."""
 
 
 def find_agents_to_stop(project: str, bead_id: str) -> BeadAgentsReport:
@@ -505,3 +500,17 @@ def _close_outcome_ids(outcome: Mapping[str, object] | None, field: str) -> list
     if not isinstance(raw, list):
         return []
     return [str(value) for value in raw]
+
+
+def _closed_task_ids(
+    outcome: Mapping[str, object], closed_ids: Sequence[str]
+) -> list[str]:
+    """Return every task that one close closed, asked for or not."""
+    issues = outcome.get("issues")
+    if not isinstance(issues, list):
+        return []
+    return [
+        str(issue["id"])
+        for issue in issues
+        if issue["id"] in closed_ids and issue["issue_type"] == IssueType.TASK.value
+    ]

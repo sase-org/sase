@@ -609,6 +609,16 @@ def triage_owner_candidates(
     return candidates, diagnostics
 
 
+def delivered_by(close_reason: str | None) -> str | None:
+    """Return the run whose close also closed a bead, from its close reason.
+
+    ``None`` means that something else closed the bead. Core owns the text.
+    """
+    binding = require_rust_binding("bead_delivered_by")
+    run_id: str | None = binding(close_reason)
+    return run_id
+
+
 def _raise_key_error_for_missing_issue(issue_id: str, exc: ValueError) -> None:
     if "Issue not found:" in str(exc):
         raise KeyError(f"Issue not found: {issue_id}") from exc
@@ -622,6 +632,7 @@ __all__ = [
     "active_blocker_ids",
     "blocked",
     "board_snapshot",
+    "delivered_by",
     "doctor",
     "doctor_report",
     "get_epic_children",

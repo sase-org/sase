@@ -48,6 +48,10 @@ When a task type declares
 one under its own heading above `## Description`. Long values are truncated like other
 page prose.
 
+A bead with [runs](beads.md#runs-on-a-bead) has a `## Runs` list with each run's state,
+and a run's identity block has `**For:** <bead>`. When a run's lineage is refreshed, the
+page of the bead it works on is refreshed too.
+
 ```bash
 sase bead pages refresh                 # dry run; writes nothing
 sase bead pages refresh --write         # write changed pages and commit one beads-sidecar batch

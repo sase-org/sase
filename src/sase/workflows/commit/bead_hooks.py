@@ -193,8 +193,14 @@ def close_assigned_bead_after_commit(
         cwd,
     )
     if result is not None and result.returncode == 0:
+        from sase.bead.runs import delivered_bead_ids_from_output
+
+        delivered = delivered_bead_ids_from_output(
+            _decoded_command_output(result.stdout)
+        )
+        delivering = f", delivering {', '.join(delivered)}," if delivered else ""
         print_status(
-            f"Closed assigned bead {bead_id} after explicit -B close.",
+            f"Closed assigned bead {bead_id}{delivering} after explicit -B close.",
             "success",
         )
         return True

@@ -30,6 +30,7 @@ from tests.doctor._checks_beads_agents import (
 from tests.doctor._checks_beads_dependencies import (
     test_project_beads_warns_about_dangling_dependency_edges,
     test_project_beads_ignores_satisfied_dependency_edges,
+    test_project_beads_warns_about_a_run_whose_bead_is_gone,
 )
 
 from tests.doctor._checks_beads_task_types import (
@@ -55,6 +56,7 @@ __all__ = [
     "test_project_beads_ignores_promoted_and_dead_bead_owners",
     "test_project_beads_warns_about_dangling_dependency_edges",
     "test_project_beads_ignores_satisfied_dependency_edges",
+    "test_project_beads_warns_about_a_run_whose_bead_is_gone",
     "test_check_task_types_ok_when_catalog_is_clean",
     "test_check_task_types_reports_errors_and_warnings",
 ]

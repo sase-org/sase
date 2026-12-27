@@ -280,6 +280,27 @@ is an honest result. The exemptions above apply here too, and a delegated close 
 an answer is withheld with a note. Like the other stamps, this one never changes after
 create.
 
+<a id="runs-on-a-bead"></a>
+
+A task bead can be a **run**: a bead created to work on another task bead in the same
+store. Whoever creates it passes `works_on=BeadWorksOn("<bead-id>")` to
+`project.create(...)`, then adds a dependency from the named bead to the run, so that
+nobody else starts that bead meanwhile. `works_on` never changes after create, and it
+also makes the run require a return.
+
+| The run                                                   | The bead it names                                    |
+| --------------------------------------------------------- | ---------------------------------------------------- |
+| Closes `done` with a `done` return                        | Closes in the same commit as `delivered by <run-id>` |
+| The same, but created with `close="never"`                | Stays open and is unblocked                          |
+| Closes with a `partial` or `declined` return              | Stays open, with a note that quotes the return       |
+| Closes `done` while the named bead cannot close as `done` | Stays open, with a note that says what is missing    |
+| Closes `canceled` or `superseded`                         | Stays as it was and is unblocked                     |
+
+SASE cannot attach a run to an epic, a phase, a flag, or another run. `create` raises an
+error if the installed `sase_core_rs` cannot store `works_on`.
+`sase bead update --status closed` on a run never closes the named bead.
+[`sase bead show`](bead-cli-inspection.md#runs) shows the link from both sides.
+
 <a id="status-lifecycle"></a> Moved to
 [Bead lifecycles](bead-lifecycles.md#status-lifecycle). <a id="flag-bead-lifecycle"></a>
 Moved to [Bead lifecycles](bead-lifecycles.md#flag-bead-lifecycle).

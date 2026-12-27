@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from sase.bead._project_mutations_shared import combine_mutation_outcomes
-from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize
+from sase.bead.model import BeadTier, BeadWorksOn, Issue, IssueType, PhaseSize
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -63,6 +63,7 @@ class BeadProjectMutationCrudMixin:
         creation_reason: str | None = None,
         expect_commit: bool | None = None,
         close_requires_answer: bool | None = None,
+        works_on: BeadWorksOn | None = None,
     ) -> Issue:
         """Create a new issue.
 
@@ -74,11 +75,15 @@ class BeadProjectMutationCrudMixin:
         receipt on the bead's return. Whoever sets it must put the command
         that writes the answer in *description*, because the refusal points
         there.
+
+        *works_on* makes the new task a run on another task bead in this
+        store. It does not block that bead: add the dependency separately.
         """
         from sase.core import bead_mutation_facade as rust_beads
         from sase.core.bead_mutation_facade import (
             IncompatibleBeadCreateBindingError,
             bead_create_supports_initial_attachments,
+            require_bead_create_works_on,
         )
         from sase.task_types.fields import (
             close_on_delegated_child_for_slug,
@@ -90,6 +95,8 @@ class BeadProjectMutationCrudMixin:
                 "sase_core_rs bead_create does not support initial_attachments; "
                 "upgrade sase-core-rs or rebuild with `just install-venv`."
             )
+        if works_on is not None:
+            require_bead_create_works_on()
 
         self._last_prefix_repair = None
         # The create binding resolves a raw parent ID inside its locked
@@ -135,6 +142,7 @@ class BeadProjectMutationCrudMixin:
             close_requires_return=close_requires_return,
             close_requires_answer=close_requires_answer,
             close_on_delegated_child=close_on_delegated_child,
+            works_on=works_on,
             now=self._current_time(),
         )
         self._record_mutation_outcome(outcome)

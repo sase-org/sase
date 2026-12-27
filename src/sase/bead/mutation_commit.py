@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 
 def mutation_commit_message(operation: str, issue_ids: list[str]) -> str | None:
@@ -40,22 +40,33 @@ def mutation_commit_message(operation: str, issue_ids: list[str]) -> str | None:
     return None
 
 
-def close_mutation_commit_message(
-    *,
-    closed_ids: Sequence[str],
-    cascade_closed_ids: Sequence[str],
-    noted_ids: Sequence[str],
-) -> str | None:
-    """Describe what a close mutation changed, excluding implicit closes."""
-    cascade_ids = set(cascade_closed_ids)
+def close_mutation_commit_message(outcome: Mapping[str, object]) -> str | None:
+    """Describe what a close mutation changed.
+
+    Of the beads that closed without being asked for, only delivered ones are
+    named: a parent that closes with its delegated work follows from its ID.
+    """
+    from sase.bead.runs import delivered_bead_ids
+
+    cascade_ids = set(_outcome_ids(outcome, "cascade_closed_ids"))
     requested_closed_ids = [
-        issue_id for issue_id in closed_ids if issue_id not in cascade_ids
+        issue_id
+        for issue_id in _outcome_ids(outcome, "closed_ids")
+        if issue_id not in cascade_ids
     ]
     if requested_closed_ids:
-        return f"chore(beads): close {' '.join(requested_closed_ids)}"
-    if noted_ids:
+        message = f"chore(beads): close {' '.join(requested_closed_ids)}"
+        if delivered := delivered_bead_ids(outcome):
+            message += f", delivering {' '.join(delivered)}"
+        return message
+    if noted_ids := _outcome_ids(outcome, "noted_ids"):
         return f"chore(beads): note {' '.join(noted_ids)}"
     return None
+
+
+def _outcome_ids(outcome: Mapping[str, object], field: str) -> list[str]:
+    values = outcome.get(field)
+    return [str(value) for value in values] if isinstance(values, list) else []
 
 
 def outcome_bead_ids(outcome: Mapping[str, object]) -> list[str]:
@@ -68,9 +79,7 @@ def outcome_bead_ids(outcome: Mapping[str, object]) -> list[str]:
         "noted_ids",
         "reopened_ancestor_ids",
     ):
-        values = outcome.get(field)
-        if isinstance(values, list):
-            found.update(dict.fromkeys(str(value) for value in values))
+        found.update(dict.fromkeys(_outcome_ids(outcome, field)))
     return list(found)
 
 

@@ -30,6 +30,7 @@ from sase.bead_pages.rendering_tables import (
     render_commits,
     render_dependencies,
     render_phases,
+    render_runs,
 )
 from sase.sdd.artifact_link_beads import rows_touching_bead
 
@@ -82,6 +83,7 @@ def _render_bead_page_from_detail(
     if issue.id == bead_lineage_root(issue.id):
         rest.extend(render_phases(detail, association_index))
         rest.extend(render_lineage_graph(issue, all_issues))
+    rest.extend(render_runs(detail))
     rest.extend(render_dependencies(detail))
     rest.extend(render_agents(issue, associations.agents))
     rest.extend(render_commits(issue, associations.commits))

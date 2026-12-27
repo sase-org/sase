@@ -393,6 +393,7 @@ def _store_advisories(
     if issues:
         messages.extend(_claim_advisories(issues, projects_root))
         messages.extend(_dangling_dependency_advisories(issues))
+        messages.extend(_missing_named_bead_advisories(issues))
     messages.extend(_stranded_advisories(project))
     return messages
 
@@ -508,6 +509,26 @@ def _dangling_dependency_advisories(issues: list[Issue]) -> list[str]:
         "WARNING: dependency edges point at beads that no longer exist: "
         f"{rendered}; recreate the missing bead or recreate the dependent "
         "without the edge"
+    ]
+
+
+def _missing_named_bead_advisories(issues: list[Issue]) -> list[str]:
+    """Return an advisory for runs whose named bead no longer exists.
+
+    Such a run still closes, but it has nothing left to deliver.
+    """
+    known = {issue.id for issue in issues}
+    missing = sorted(
+        (issue.id, issue.works_on.bead_id)
+        for issue in issues
+        if issue.works_on is not None and issue.works_on.bead_id not in known
+    )
+    if not missing:
+        return []
+    rendered = ", ".join(f"{run_id} -> {bead_id}" for run_id, bead_id in missing)
+    return [
+        "WARNING: runs work on beads that no longer exist: "
+        f"{rendered}; closing such a run delivers nothing"
     ]
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,8 @@ from sase.ace.tui.actions._artifacts_beads_mutations import (
 from sase.ace.tui.actions.proc_actions import TrackedProcResult
 from sase.ace.tui.modals.bead_close_modal import BeadCloseResult
 from sase.agent.bead_stop import BeadAgent, BeadAgentsReport
-from sase.bead.model import Issue, IssueType
+from sase.bead.model import BeadWorksOn, Issue, IssueType
+from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from tests.test_bead.bead_changes_test_helpers import (
     BeadChangesWorld,
     make_bead_changes_world,
@@ -37,6 +39,7 @@ class _Host(ArtifactsBeadsMutationActionsMixin):
     def __init__(self) -> None:
         self.notify = Mock()
         self.workers: list[str] = []
+        self.completions: list[TrackedProcResult[Any]] = []
 
     def _submit_session_worker(
         self,
@@ -47,7 +50,9 @@ class _Host(ArtifactsBeadsMutationActionsMixin):
         **_kwargs: Any,
     ) -> None:
         self.workers.append(proc_type)
-        on_complete(body())
+        completion = body()
+        self.completions.append(completion)
+        on_complete(completion)
 
 
 @pytest.fixture(name="stops")
@@ -115,3 +120,53 @@ def test_any_other_close_stops_nobody(
     assert host.workers == ["bead-close"] and stops == []
     last = world.events(world.person_store)[-1]
     assert ("keep_agents" in str(last)) is keep
+
+
+def test_closing_a_run_settles_the_gate_of_the_bead_it_delivers(
+    world: BeadChangesWorld,
+    stops: list[tuple[str, tuple[str, ...], Path]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del stops
+    settle, refresh = Mock(), Mock()
+    monkeypatch.setattr(
+        "sase.bead.close_gate_settle.settle_closed_task_bead_gates", settle
+    )
+    with BeadProject(world.person_store, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        named = project.create(
+            "Flaky tests", IssueType.TASK, task_type="bug", size="small"
+        )
+        run = project.create(
+            "Fix them",
+            IssueType.TASK,
+            task_type="bug",
+            size="small",
+            works_on=BeadWorksOn(named.id),
+        )
+        project.add_dependency(named.id, run.id)
+        project.record_return(
+            run.id,
+            outcome="done",
+            summary="Fixed",
+            verify="Run the tests",
+            no_evidence="A test",
+        )
+
+    host = _Host()
+    host._refresh_notification_count = refresh  # type: ignore[attr-defined]
+    host._submit_bead_close(
+        run, "alpha", world.person_store, BeadCloseResult("done", None, None, False)
+    )
+
+    [completion] = host.completions
+    assert completion.message == f"Closed {run.id}, delivering {named.id}"
+    settle.assert_called_once_with("alpha", [run.id, named.id], source="ace")
+    refresh.assert_called_once_with()
+    subject = subprocess.run(
+        ["git", "log", "-1", "--format=%s"],
+        cwd=world.person_store,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert subject == f"chore(beads): close {run.id}, delivering {named.id}"

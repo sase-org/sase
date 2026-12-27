@@ -636,18 +636,7 @@ def _apply_mutation_side_effects(
         publication_required = routed_bead_context_requires_publication(bead_context)
 
         if operation == "close":
-            message = close_mutation_commit_message(
-                closed_ids=[
-                    str(value) for value in mutation_summary.get("closed_ids") or []
-                ],
-                cascade_closed_ids=[
-                    str(value)
-                    for value in mutation_summary.get("cascade_closed_ids") or []
-                ],
-                noted_ids=[
-                    str(value) for value in mutation_summary.get("noted_ids") or []
-                ],
-            )
+            message = close_mutation_commit_message(mutation_summary)
         else:
             message = mutation_commit_message(operation, issue_ids)
         commit_description = message

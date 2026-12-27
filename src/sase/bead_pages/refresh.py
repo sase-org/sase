@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sase.bead.model import Issue
+from sase.bead_pages.lineage import lineage_page_issues
 from sase.bead_pages.paths import (
     BEAD_PAGES_DIRNAME,
     bead_lineage_root,
@@ -232,13 +233,7 @@ def _select_issues(
     known = frozenset(issue.id for issue in issues)
     if bead_id not in known:
         return None
-    root_id = bead_lineage_root(bead_id)
-    return tuple(
-        sorted(
-            (issue for issue in issues if bead_lineage_root(issue.id) == root_id),
-            key=lambda issue: issue.id,
-        )
-    )
+    return lineage_page_issues(issues, bead_lineage_root(bead_id))
 
 
 def _render_payloads(

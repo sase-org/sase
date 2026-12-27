@@ -21,7 +21,7 @@ from sase.bead.cross_project import (
     route_full_id_with_snapshots,
 )
 from sase.bead.model import Issue, IssueType
-from sase.core.bead_read_facade import show_issue_detail
+from sase.core.bead_read_facade import show, show_issue_detail
 
 PlanSource = Literal["self", "parent"]
 
@@ -576,6 +576,8 @@ class BeadPreview:
     plan_path: str | None
     plan_tier: str | None = None
     plan_research: tuple[str, ...] = ()
+    #: The bead this one works on. ``None`` also when it no longer exists.
+    works_on_issue: Issue | None = None
 
 
 def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
@@ -612,7 +614,23 @@ def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
         plan_path=plan_path,
         plan_tier=plan_tier,
         plan_research=plan_research,
+        works_on_issue=_load_works_on_issue(issue, detail.blocks, store),
     )
+
+
+def _load_works_on_issue(
+    issue: Issue, blocks: tuple[Issue, ...], store: BeadStoreRef
+) -> Issue | None:
+    if issue.works_on is None:
+        return None
+    bead_id = issue.works_on.bead_id
+    for blocked in blocks:
+        if blocked.id == bead_id:
+            return blocked
+    try:
+        return show(store.beads_dir, bead_id)
+    except KeyError:
+        return None
 
 
 def _resolve_plan_reference(

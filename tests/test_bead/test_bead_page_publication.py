@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 import pytest
 
-from sase.bead.model import Issue, IssueType
+from sase.bead.model import BeadWorksOn, Dependency, Issue, IssueType, Status
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
 from sase.bead_pages.associations import BeadAssociationIndex
 from sase.bead_pages.audit import audit_commit_link_attribution
@@ -210,6 +210,44 @@ def test_tagged_commit_publishes_whole_lineage_once(
     ]
     assert not (store.beads_dir / "pages" / "README.md").exists()
     assert not (store.beads_dir / "pages" / "sase-other").exists()
+
+
+def test_publishing_a_run_also_refreshes_the_bead_it_works_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _store(tmp_path)
+    named = Issue("sase-lk", "Flaky tests", issue_type=IssueType.TASK)
+    run = Issue(
+        "sase-26a",
+        "Private run title",
+        issue_type=IssueType.TASK,
+        status=Status.IN_PROGRESS,
+        created_at="2026-12-20T11:46:00Z",
+        works_on=BeadWorksOn(named.id),
+    )
+    named.dependencies = [Dependency(named.id, run.id, run.created_at)]
+    epic = Issue(f"{run.id}.1", "Its epic", issue_type=IssueType.PLAN, parent_id=run.id)
+    unrelated = Issue("sase-other", "Other", issue_type=IssueType.TASK)
+    _patch_publication_dependencies(
+        monkeypatch, store, _View((named, run, epic, unrelated))
+    )
+
+    published = publish_committed_bead_pages(
+        f"fix: tests\n\nSASE_BEAD={epic.id}", primary_root=tmp_path
+    )
+
+    assert published.error is None and published.changed
+    pages = store.beads_dir / "pages"
+    assert not (pages / unrelated.id).exists()
+    named_page = (pages / named.id / "README.md").read_text(encoding="utf-8")
+    assert "\n## Runs\n\n- [sase-26a](../sase-26a/README.md) ● running\n" in named_page
+    assert "## Dependencies" not in named_page
+    assert run.title not in named_page
+    run_page = (pages / run.id / "README.md").read_text(encoding="utf-8")
+    assert (
+        "\n**For:** [sase-lk](../sase-lk/README.md) · Flaky tests · closes when done\n"
+    ) in run_page
 
 
 @dataclass(frozen=True)

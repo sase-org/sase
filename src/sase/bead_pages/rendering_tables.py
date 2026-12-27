@@ -12,6 +12,7 @@ from sase.agents_sync.rendering_markdown import (
 from sase.bead.cli_common import status_icon
 from sase.bead.cli_detail import IssueDetail, IssueRef
 from sase.bead.model import Issue
+from sase.bead.run_presentation import run_view
 from sase.bead_pages.associations import (
     BeadAssociationIndex,
     BeadAgentAssociation,
@@ -63,12 +64,29 @@ def render_phases(
     return lines
 
 
+def render_runs(detail: IssueDetail) -> list[str]:
+    """Render the runs on this bead, newest first.
+
+    A run's title and return stay on its own page.
+    """
+
+    runs = detail.runs
+    if not runs:
+        return []
+    lines = ["", "## Runs", ""]
+    for run in runs[:MAX_RENDERED_COMMITS]:
+        row = run_view(run, relative=False)
+        lines.append(f"- {_bead_cell(detail.issue.id, run.id)} {row.glyph} {row.state}")
+    _append_more(lines, len(runs), "runs")
+    return lines
+
+
 def render_dependencies(detail: IssueDetail) -> list[str]:
-    """Render incoming and outgoing dependency edges."""
+    """Render incoming and outgoing dependency edges, leaving out runs."""
 
     rows = sorted(
         (
-            *(("Depends on", ref) for ref in detail.depends_on),
+            *(("Depends on", ref) for ref in detail.other_dependencies),
             *(("Blocks", ref) for ref in detail.blocks),
         ),
         key=lambda item: (item[1].issue_id, item[0]),
@@ -168,4 +186,5 @@ __all__ = [
     "render_commits",
     "render_dependencies",
     "render_phases",
+    "render_runs",
 ]

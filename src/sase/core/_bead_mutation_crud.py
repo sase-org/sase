@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.bead.changes.origin import BeadEventOrigin
-from sase.bead.model import BeadTier, Issue, IssueType, PhaseSize
+from sase.bead.model import BeadTier, BeadWorksOn, Issue, IssueType, PhaseSize
 from sase.core._bead_mutation_shared import (
     call_bead_mutation,
     guard_bead_store_write,
@@ -26,10 +26,11 @@ BEAD_CREATE_WIRE_SCHEMA_VERSION = 1
 
 
 class IncompatibleBeadCreateBindingError(RuntimeError):
-    """Raised when ``bead_create`` cannot preserve ``initial_attachments``.
+    """Raised when ``bead_create`` cannot store part of the request.
 
-    Older ``sase_core_rs`` bindings silently ignore unknown request keys and
-    would drop the initial attachment manifest without failing the write.
+    Older ``sase_core_rs`` bindings silently ignore unknown request keys, so
+    they would drop ``initial_attachments`` or ``works_on`` without failing
+    the write.
     """
 
 
@@ -50,6 +51,24 @@ def bead_create_supports_initial_attachments() -> bool:
         except Exception:
             return False
     return True
+
+
+def bead_create_supports_works_on() -> bool:
+    """Return whether ``sase_core_rs`` stores ``works_on`` on create."""
+    probe = optional_rust_binding("bead_create_supports_works_on")
+    return callable(probe) and bool(probe())
+
+
+def require_bead_create_works_on() -> None:
+    """Raise unless ``sase_core_rs`` stores ``works_on`` on create.
+
+    An older core would create a run that works on nothing.
+    """
+    if not bead_create_supports_works_on():
+        raise IncompatibleBeadCreateBindingError(
+            "this sase_core_rs cannot store the bead that a run works on; "
+            "run `sase update`, or rebuild it with `just install-venv`."
+        )
 
 
 def init_store(
@@ -92,6 +111,7 @@ def create(
     close_requires_return: bool | None = None,
     close_requires_answer: bool | None = None,
     close_on_delegated_child: bool | None = None,
+    works_on: BeadWorksOn | None = None,
     now: str | None = None,
 ) -> tuple[Issue, dict[str, Any]]:
     manifest: list[dict[str, Any]] | None = (
@@ -106,6 +126,8 @@ def create(
             "sase_core_rs bead_create does not support initial_attachments; "
             "upgrade sase-core-rs or rebuild with `just install-venv`."
         )
+    if works_on is not None:
+        require_bead_create_works_on()
     guard_bead_store_write(beads_dir, "create")
     binding = require_rust_binding("bead_create")
     changespec_name = _resolve_patch_alias(
@@ -154,6 +176,16 @@ def create(
                 {}
                 if not close_on_delegated_child
                 else {"close_on_delegated_child": True}
+            ),
+            **(
+                {}
+                if works_on is None
+                else {
+                    "works_on": {
+                        "bead_id": works_on.bead_id,
+                        "close": works_on.close,
+                    }
+                }
             ),
             "now": now,
         },

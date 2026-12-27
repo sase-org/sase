@@ -76,11 +76,7 @@ class ArtifactsBeadsCommonMixin:
                 payload = mutation(store_mutation.project)
                 outcome = store_mutation.project.last_mutation_outcome
                 if commit_operation == "close":
-                    commit_message = close_mutation_commit_message(
-                        closed_ids=_outcome_ids(outcome, "closed_ids"),
-                        cascade_closed_ids=_outcome_ids(outcome, "cascade_closed_ids"),
-                        noted_ids=_outcome_ids(outcome, "noted_ids"),
-                    )
+                    commit_message = close_mutation_commit_message(outcome)
                     if commit_message is not None:
                         store_mutation.commit(commit_message)
                 else:

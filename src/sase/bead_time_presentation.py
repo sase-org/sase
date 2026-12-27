@@ -72,6 +72,25 @@ def bead_date_label(
     return core_time.format_local(value, _DATE_FORMAT, default=default)
 
 
+def bead_day_label(
+    value: str | int | float | datetime | None,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Return the short day for a row, such as ``Dec 20``, or ``""``.
+
+    A day in another year carries that year, so the text depends on the clock:
+    a persisted surface must use :func:`bead_date_label` instead.
+    """
+    parsed = core_time.parse_local(value)
+    if parsed is None:
+        return ""
+    day = core_time.to_local(parsed)
+    reference = core_time.local_now() if now is None else core_time.to_local(now)
+    label = f"{day:%b} {day.day}"
+    return label if day.year == reference.year else f"{label}, {day.year}"
+
+
 def bead_age_label(
     value: str | int | float | datetime | None,
     *,
@@ -215,6 +234,7 @@ __all__ = [
     "bead_created_cli",
     "bead_created_label",
     "bead_date_label",
+    "bead_day_label",
     "bead_instant_label",
     "bead_updated_chip",
     "suppress_duplicate_updated",

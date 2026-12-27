@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Raise and reconcile the one pending BeadStaleCleanup gate.
 
-An hourly housekeeping chop. Ready task beads below their effective +1 bar --
+An hourly housekeeping chop. Unblocked ready task beads below their effective +1 bar --
 their own task type's ``triage.min_plus_ones``, or the global
 ``bead.task_triage.min_plus_ones`` for an untyped bead or an unregistered
 type, via :func:`sase.bead.task_triage_policy.effective_min_plus_ones` --
@@ -28,7 +28,7 @@ from sase.bead.config import (
     get_task_triage_stale_cleanup_min_beads,
 )
 from sase.bead.flag_fields import is_flag_task_bead
-from sase.bead.model import Issue, IssueType, Status
+from sase.bead.model import Issue
 from sase.bead.stale_cleanup_gate import (
     BEAD_STALE_CLEANUP_KIND,
     BEAD_STALE_CLEANUP_MAX_BEADS,
@@ -115,11 +115,12 @@ def _parse_created_at(value: str) -> datetime | None:
 
 
 def _ready_task_beads(beads_dir: Path) -> list[Issue]:
-    return rust_beads.list_issues(
-        beads_dir,
-        statuses=[Status.READY],
-        issue_types=[IssueType.TASK],
-    )
+    """Return the ready task beads that no open bead blocks.
+
+    A blocked bead is waiting, not stale. Canceling one that a run works on
+    would also cancel the run.
+    """
+    return rust_beads.ready(beads_dir)
 
 
 def _read_state(path: Path) -> _LaneState:
