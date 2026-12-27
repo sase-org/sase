@@ -254,7 +254,11 @@ sase service proc run -- just check
 terminal. `logs -n N` prints the bounded host log. `status -j` emits the host and every
 configured proc as JSON and exits `0` while the host is running or starting, otherwise
 `1`. When a native unit is installed, lifecycle commands use that platform manager;
-otherwise `start` uses the detached host path. Inside a SASE agent, `start` refuses; see
+otherwise `start` uses the detached host path. On macOS, `stop` and `restart` wait for
+launchd to finish stopping the host, and `start` is safe on a host that is already
+running. A LaunchAgent plist installed before `ExitTimeOut` was added keeps launchd's
+short stop limit until you run `sase service init --yes` and then
+`sase service restart`. Inside a SASE agent, `start` refuses; see
 [one host per account](#one-host-per-account) for the guard, the stray-host list that
 `status` prints (`other_hosts` in `status -j`), and the bypass variables.
 

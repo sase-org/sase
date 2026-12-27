@@ -44,6 +44,7 @@ from sase.service.platform_managers import (
     retire_linux_legacy,
 )
 from sase.service.platform_models import (
+    SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS,
     SERVICE_LIFECYCLE_TEST_BLOCK_MESSAGE,
     SERVICE_LIFECYCLE_TEST_OVERRIDE_ENV,
     DECLINED_MARKER,
@@ -55,7 +56,11 @@ from sase.service.platform_models import (
     ServicePlatformPlan,
     ServicePlanStatus,
 )
-from sase.service.platform_runner import default_runner
+from sase.service.platform_runner import (
+    DEFAULT_COMMAND_TIMEOUT_SECONDS,
+    LifecycleDeadline,
+    default_runner,
+)
 from sase.service.state import clear_service_marker, set_service_marker
 
 
@@ -284,6 +289,7 @@ def apply_service_init(
             message="service platform init is blocked",
             plan=plan,
         )
+    injected_runner = runner
     runner = default_runner if runner is None else runner
     definition = plan.definition
     inspection = plan.inspection
@@ -311,7 +317,7 @@ def apply_service_init(
         elif definition.platform == "darwin":
             retire_darwin_legacy(runner)
             if not user_disabled and not already_active:
-                darwin_bootstrap(definition, runner)
+                darwin_bootstrap(definition, *_darwin_lifecycle(injected_runner))
         else:
             return ServicePlatformApplyResult(
                 ok=False,
@@ -332,6 +338,19 @@ def apply_service_init(
         changed=bool(plan.actions),
         message=f"installed {definition.identity}",
         plan=plan,
+    )
+
+
+def _darwin_lifecycle(
+    injected_runner: CommandRunner | None,
+) -> tuple[CommandRunner, LifecycleDeadline]:
+    """Return the runner and time limit for one init or uninstall launchd step."""
+    deadline = LifecycleDeadline(SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS)
+    if injected_runner is not None:
+        return injected_runner, deadline
+    return (
+        deadline.limit(default_runner, command_timeout=DEFAULT_COMMAND_TIMEOUT_SECONDS),
+        deadline,
     )
 
 
@@ -380,6 +399,7 @@ def apply_service_uninstall(
             message="service platform uninstall is blocked",
             plan=plan,
         )
+    injected_runner = runner
     runner = default_runner if runner is None else runner
     definition = plan.definition
     try:
@@ -388,7 +408,9 @@ def apply_service_uninstall(
             unlink_owned_definition(definition)
             linux_reload(runner)
         elif definition.platform == "darwin":
-            darwin_bootout(definition, runner)
+            # Raises unless launchd confirms the job is gone, so a host that is
+            # still loaded keeps its plist.
+            darwin_bootout(definition, *_darwin_lifecycle(injected_runner))
             unlink_owned_definition(definition)
         else:
             return ServicePlatformApplyResult(

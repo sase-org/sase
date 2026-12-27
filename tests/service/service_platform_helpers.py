@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,40 +79,147 @@ class _LinuxManager:
         return CommandResult(0, "")
 
 
+class _Clock:
+    """Controlled replacement for the lifecycle deadline's clock and sleep."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
 class _DarwinManager:
+    """launchd as measured on macOS 26.5.
+
+    ``bootout`` only asks for the stop. With ``stop_prints`` the job then stays
+    in launchd, reporting ``stopping_state``, for that many ``print`` calls and
+    is gone once the next one says so. ``replies`` scripts results per verb,
+    used up before the simulated behavior applies.
+    """
+
     def __init__(
         self,
         *,
         active: Sequence[str] = (),
+        idle: Sequence[str] = (),
+        stopping: Sequence[str] = (),
         user_disabled: Sequence[str] = (),
+        stop_prints: int = 0,
+        stopping_state: str | None = "SIGTERMed",
+        replies: Mapping[str, Iterable[CommandResult]] | None = None,
     ) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.active = set(active)
+        self.idle = set(idle)
+        self.stopping = dict.fromkeys(stopping, stop_prints)
         self.user_disabled = set(user_disabled)
+        self.stop_prints = stop_prints
+        self.stopping_state = stopping_state
+        self._replies = {
+            verb: iter(results) for verb, results in (replies or {}).items()
+        }
+
+    @property
+    def verbs(self) -> list[str]:
+        return [call[1] for call in self.calls]
 
     def __call__(self, argv: Sequence[str]) -> CommandResult:
         command = tuple(argv)
         self.calls.append(command)
-        if command[:2] == ("launchctl", "print"):
-            label = command[2].rsplit("/", 1)[-1]
-            if label in self.user_disabled:
-                return CommandResult(1, stderr="SMAppService: service is disabled\n")
-            if label in self.active:
-                return CommandResult(0, stdout="state = running\n")
-            return CommandResult(1, stderr="Could not find service\n")
-        if command[:2] == ("launchctl", "bootstrap"):
-            plist = Path(command[3])
-            assert plist.exists()
-            label = plist.stem
-            if label in self.user_disabled:
-                raise AssertionError(f"must not bootstrap user-disabled {label}")
-            self.active.add(label)
-            return CommandResult(0, "")
-        if command[:2] == ("launchctl", "bootout"):
-            label = command[2].rsplit("/", 1)[-1]
-            self.active.discard(label)
-            return CommandResult(0, "")
-        return CommandResult(0, "")
+        assert command[0] == "launchctl", command
+        verb = command[1]
+        scripted = next(self._replies.get(verb, iter(())), None)
+        if scripted is not None:
+            return scripted
+        if verb == "bootstrap":
+            return self._bootstrap(Path(command[3]))
+        label = command[2].rsplit("/", 1)[-1]
+        if verb == "print":
+            return self._print(label)
+        if verb == "bootout":
+            return self._bootout(label)
+        if verb == "kickstart":
+            return self._kickstart(label)
+        raise AssertionError(f"unexpected launchctl command: {command}")
+
+    def _print(self, label: str) -> CommandResult:
+        if label in self.user_disabled:
+            return CommandResult(1, stderr="SMAppService: service is disabled\n")
+        if label in self.stopping:
+            if self.stopping[label] > 0:
+                self.stopping[label] -= 1
+                return _launchctl_print(label, self.stopping_state)
+            del self.stopping[label]
+        if label in self.active:
+            return _launchctl_print(label, "running")
+        if label in self.idle:
+            return _launchctl_print(label, "not running")
+        return self._not_found(label)
+
+    def _bootstrap(self, plist: Path) -> CommandResult:
+        assert plist.exists()
+        label = plist.stem
+        if label in self.user_disabled:
+            raise AssertionError(f"must not bootstrap user-disabled {label}")
+        if label in self.active | self.idle or label in self.stopping:
+            return BOOTSTRAP_IO_ERROR
+        self.active.add(label)
+        return CommandResult(0)
+
+    def _bootout(self, label: str) -> CommandResult:
+        if label not in self.active | self.idle:
+            return CommandResult(3, stderr="Boot-out failed: 3: No such process\n")
+        self.active.discard(label)
+        self.idle.discard(label)
+        if self.stop_prints:
+            self.stopping[label] = self.stop_prints
+        return CommandResult(0)
+
+    def _kickstart(self, label: str) -> CommandResult:
+        if label in self.stopping:
+            # A false success: the job still goes away and never comes back.
+            return CommandResult(0)
+        if label not in self.active | self.idle:
+            return self._not_found(label)
+        self.idle.discard(label)
+        self.active.add(label)
+        return CommandResult(0)
+
+    @staticmethod
+    def _not_found(label: str) -> CommandResult:
+        return CommandResult(
+            113,
+            stderr=(
+                "Bad request.\n"
+                f'Could not find service "{label}" in domain for user gui: 501\n'
+            ),
+        )
+
+
+BOOTSTRAP_IO_ERROR = CommandResult(
+    5, stderr="Bootstrap failed: 5: Input/output error\n"
+)
+
+
+def _launchctl_print(label: str, state: str | None) -> CommandResult:
+    lines = [f"gui/501/{label} = {{", "\tactive count = 1", "\ttype = LaunchAgent"]
+    if state is not None:
+        lines.append(f"\tstate = {state}")
+    lines += [
+        "",
+        "\tresource coalition = {",
+        "\t\ttype = resource",
+        "\t\tstate = active",
+        "\t}",
+        "}",
+    ]
+    return CommandResult(0, stdout="\n".join(lines) + "\n")
 
 
 def _linux_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

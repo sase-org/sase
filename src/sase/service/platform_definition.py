@@ -37,7 +37,11 @@ from sase.service.platform_models import (
     NativeServiceDefinition,
     ServicePlatformApplyResult,
 )
-from sase.service.platform_runner import default_runner, require_ok
+from sase.service.platform_runner import (
+    LifecycleDeadline,
+    default_runner,
+    require_ok,
+)
 from sase.service.platform_units import (
     home_suffix,
     platform_kind,
@@ -175,14 +179,14 @@ def control_installed_service(
     definition = installed_native_definition()
     if definition is None:
         return None
-    if runner is None:
-        import functools
-
-        runner = functools.partial(
-            default_runner, timeout=SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS
-        )
     try:
         if definition.platform == "linux":
+            if runner is None:
+                import functools
+
+                runner = functools.partial(
+                    default_runner, timeout=SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS
+                )
             command = {
                 "start": "start",
                 "stop": "stop",
@@ -193,10 +197,13 @@ def control_installed_service(
                 f"systemctl --user {command} {definition.unit_name}",
             )
         elif definition.platform == "darwin":
+            deadline = LifecycleDeadline(SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS)
+            if runner is None:
+                runner = deadline.limit(default_runner)
             if action in {"stop", "restart"}:
-                darwin_bootout(definition, runner)
+                darwin_bootout(definition, runner, deadline)
             if action in {"start", "restart"}:
-                darwin_bootstrap(definition, runner)
+                darwin_bootstrap(definition, runner, deadline)
         else:
             return ServicePlatformApplyResult(
                 ok=False,

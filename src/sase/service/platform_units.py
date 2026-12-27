@@ -8,7 +8,10 @@ import plistlib
 import shlex
 from pathlib import Path
 
-from sase.service.platform_models import PlatformKind
+from sase.service.platform_models import (
+    SERVICE_HOST_STOP_LIMIT_SECONDS,
+    PlatformKind,
+)
 
 
 def platform_kind() -> PlatformKind:
@@ -78,6 +81,7 @@ def render_launchd_plist(
     payload = {
         "AbandonProcessGroup": True,
         "EnvironmentVariables": env,
+        "ExitTimeOut": SERVICE_HOST_STOP_LIMIT_SECONDS,
         "KeepAlive": {"SuccessfulExit": False},
         "Label": label,
         "ProgramArguments": [str(executable or "sase"), "service", "run"],

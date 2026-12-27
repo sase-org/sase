@@ -25,8 +25,15 @@ SERVICE_LIFECYCLE_TEST_BLOCK_MESSAGE = (
 # Budget for native start/stop/restart lifecycle commands and the non-native
 # stop wait. Covers systemd's default 90s TimeoutStopSec (after which systemd
 # SIGKILLs the host) plus the start, and the host's worst-case sequential
-# child stop (up to stop_timeout_seconds + kill wait per child).
+# child stop (up to stop_timeout_seconds + kill wait per child). On macOS one
+# budget covers every launchctl command of an action, so a restart has to fit
+# the whole stop and the start that follows it.
 SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS = 120.0
+# How long launchd lets the host stop before it sends SIGKILL (the plist's
+# ExitTimeOut, whole seconds). Matches systemd's default TimeoutStopSec. It must
+# stay below the lifecycle limit above: otherwise a stop or restart gives up
+# while launchd is still legitimately waiting for the host.
+SERVICE_HOST_STOP_LIMIT_SECONDS = 90
 
 
 @dataclass(frozen=True)

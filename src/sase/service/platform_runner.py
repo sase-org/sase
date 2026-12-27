@@ -4,14 +4,53 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from time import monotonic, sleep
 
 from sase.core.state_write_guard import pytest_context_detected
 from sase.service.platform_models import (
     SERVICE_LIFECYCLE_TEST_BLOCK_MESSAGE,
     SERVICE_LIFECYCLE_TEST_OVERRIDE_ENV,
     CommandResult,
+    CommandRunner,
 )
+
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 10.0
+
+
+class LifecycleDeadline:
+    """One monotonic time limit shared by every step of a lifecycle action."""
+
+    def __init__(self, timeout: float) -> None:
+        self.timeout = timeout
+        self._expires_at = monotonic() + timeout
+
+    @property
+    def expired(self) -> bool:
+        return self.remaining() <= 0
+
+    def remaining(self) -> float:
+        return max(0.0, self._expires_at - monotonic())
+
+    def pause(self, seconds: float) -> None:
+        """Sleep for ``seconds``, or for the time left when that is shorter."""
+        sleep(min(seconds, self.remaining()))
+
+    def limit(
+        self,
+        runner: Callable[..., CommandResult],
+        *,
+        command_timeout: float | None = None,
+    ) -> CommandRunner:
+        """Cap each command of a ``timeout=``-taking runner by the time left."""
+
+        def run(argv: Sequence[str]) -> CommandResult:
+            timeout = self.remaining()
+            if command_timeout is not None:
+                timeout = min(timeout, command_timeout)
+            return runner(argv, timeout=timeout)
+
+        return run
 
 
 def service_lifecycle_blocked_in_tests(
@@ -23,7 +62,9 @@ def service_lifecycle_blocked_in_tests(
     return pytest_context_detected(effective_environ)
 
 
-def default_runner(argv: Sequence[str], *, timeout: float = 10.0) -> CommandResult:
+def default_runner(
+    argv: Sequence[str], *, timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS
+) -> CommandResult:
     if service_lifecycle_blocked_in_tests():
         return CommandResult(
             returncode=125,
