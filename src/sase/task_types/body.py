@@ -4,23 +4,35 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Final, Literal, get_args
 
 from sase.bead.model import Issue
 from sase.core.rust import require_rust_binding
+from sase.task_types._section_code import (
+    closes_fence,
+    literal_fence,
+    opening_fence,
+    self_contained_code,
+)
 from sase.task_types._validation import plain_task_type_spec
 from sase.task_types.registry import get_task_type_registry
 
 TASK_TYPE_BODY_SEPARATOR = "---"
 _UNKNOWN_TYPE_HEADER = "Task type: {slug} (not installed on this machine)"
 
-#: A code fence line, optionally nested inside list items or block quotes.
-_FENCE_LINE_RE = re.compile(r"^(?:\s|>|[-*+]\s|\d+[.)]\s)*(`{3,}|~{3,})(.*)$")
+#: How section Markdown is laid out, newest first. Gate validation accepts previews saved
+#: in an older layout: ``split`` is from before code was kept inside its part, and
+#: ``flat`` from before parts had headings.
+SectionLayout = Literal["current", "split", "flat"]
+SECTION_LAYOUTS: Final[tuple[SectionLayout, ...]] = get_args(SectionLayout)
 
 #: What ``md_escape`` leaves active in a heading line: entities, strikethrough,
 #: and trailing ``#`` marks, which Markdown would drop.
 _HEADING_MARKUP_RE = re.compile(r"&(?=#?\w+;)|~(?=~)|(?<=\s)#(?=#*\s*$)")
+
+#: A line whose opening backticks have an equal run behind them.
+_CODE_SPAN_LINE_RE = re.compile(r"^( *)(?=(`{3,})(?!`).*(?<!`)\2(?!`))", re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,15 +171,15 @@ def render_task_type_sections_markdown(
     issue: Issue,
     *,
     registry: Any | None = None,
-    split_parts: bool = True,
+    layout: SectionLayout = "current",
 ) -> str:
     """Return ``## <Label>`` blocks for a bead's sections.
 
     Shared helper for detail surfaces: each section emits ``## <Label>``
     plus the stored value, with its single line breaks kept as Markdown hard
-    breaks and each of its own headings as ``### <heading>``. Returns an empty
-    string when the bead has no sections. Without *split_parts*, every value
-    stays whole, which is how gate previews were saved before parts existed.
+    breaks and each of its own headings as ``### <heading>``. Code stays inside
+    its part, whatever its language is called. Returns an empty string when the
+    bead has no sections. An older *layout* is only for checking saved previews.
     """
 
     sections = render_task_type_sections(issue, registry=registry)
@@ -177,17 +189,24 @@ def render_task_type_sections_markdown(
     for section in sections:
         label = str(section.get("label") or section.get("field") or "")
         blocks.append(f"## {label}")
-        parts = task_type_section_parts(section) if split_parts else None
+        parts = None if layout == "flat" else task_type_section_parts(section)
+        if parts is not None and layout == "split":
+            parts = _parts_without_code_span_fences(issue, section, registry)
         if parts is None:
             value = str(section.get("value") or "").strip("\n")
             blocks.append(preserve_markdown_line_breaks(value))
             continue
         for part in parts:
             text = part.text.strip("\n")
+            titled = part.heading is None
             if part.heading is None:
-                text = _literal_title_line(text)
+                title, newline, rest = text.partition("\n")
+                # A title that starts like a code fence never opens one.
+                text = f"{literal_fence(title)}{newline}{rest}"
             else:
                 blocks.append(section_heading_markdown(part.heading))
+            if layout == "current":
+                text = self_contained_code(text, first=int(titled))
             if text.strip():
                 blocks.append(preserve_markdown_line_breaks(text))
     return "\n\n".join(blocks)
@@ -201,14 +220,34 @@ def section_heading_markdown(heading: str) -> str:
     return _HEADING_MARKUP_RE.sub(r"\\\g<0>", f"### {md_escape(heading)}")
 
 
-def _literal_title_line(text: str) -> str:
-    """Keep a title that starts like a code fence from opening one."""
+def _parts_without_code_span_fences(
+    issue: Issue, section: Mapping[str, Any], registry: Any | None
+) -> tuple[_TaskTypeSectionPart, ...] | None:
+    """Return a section's parts as the core split them for the ``split`` layout.
 
-    match = _FENCE_LINE_RE.match(text.partition("\n")[0])
-    if match is None or not _opens_fence(match):
-        return text
-    start = match.start(1)
-    return f"{text[:start]}\\{text[start:]}"
+    It took a line that may start with an inline code span for prose, even when the line
+    opened a code block. A mark in front of the backticks brings that reading back.
+    """
+
+    name = str(section["field"])
+    value = issue.task_type_fields[name]
+    mark = next(char for char in map(chr, range(0xE000, 0xF900)) if char not in value)
+    marked = _CODE_SPAN_LINE_RE.sub(rf"\1{mark}", value)
+    fields = {**issue.task_type_fields, name: marked}
+    for split in render_task_type_sections(
+        replace(issue, task_type_fields=fields), registry=registry
+    ):
+        parts = task_type_section_parts(split) if split["field"] == name else None
+        if parts is not None:
+            return tuple(
+                replace(
+                    part,
+                    heading=part.heading and part.heading.replace(mark, ""),
+                    text=part.text.replace(mark, ""),
+                )
+                for part in parts
+            )
+    return None
 
 
 def preserve_markdown_line_breaks(text: str) -> str:
@@ -223,22 +262,16 @@ def preserve_markdown_line_breaks(text: str) -> str:
     rendered: list[str] = []
     fence = ""
     for line, following in zip(lines, [*lines[1:], ""], strict=True):
-        match = _FENCE_LINE_RE.match(line)
         if fence:
-            if match and match[1].startswith(fence) and not match[2].strip():
+            if closes_fence(line, fence):
                 fence = ""
-        elif match and _opens_fence(match):
-            fence = match[1]
-        elif line.strip() and following.strip():
+            rendered.append(line)
+            continue
+        fence = opening_fence(line)
+        if not fence and line.strip() and following.strip():
             line = f"{line.rstrip()}  "
         rendered.append(line)
     return "\n".join(rendered)
-
-
-def _opens_fence(match: re.Match[str]) -> bool:
-    """Return whether a fence-like line is not an inline code span."""
-
-    return not (match[1][0] == "`" and "`" in match[2])
 
 
 def _degraded_unknown_block(slug: str, values: Mapping[str, str]) -> str:
@@ -272,7 +305,9 @@ def _backtick_fence(value: str) -> str:
 
 
 __all__ = [
+    "SECTION_LAYOUTS",
     "TASK_TYPE_BODY_SEPARATOR",
+    "SectionLayout",
     "preserve_markdown_line_breaks",
     "render_task_type_display_block",
     "render_task_type_sections",

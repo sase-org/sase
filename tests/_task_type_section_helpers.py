@@ -48,6 +48,23 @@ TRICKY_TASK = (
 #: The headings of ``TRICKY_TASK``, in order.
 TRICKY_HEADINGS = ("Notes", "The Goal", "what's *next*?")
 
+#: Languages of a code block, as Bob passes them on. Markdown reads the last three in
+#: another way than their writer when they follow a fence of backticks.
+CODE_LANGUAGES = ("sh", "`x", "x`y", "foo```bar")
+#: Code that imitates a heading of its task, below a line that is really blank.
+DECOY_CODE = "bar a\n\nNotes: b\n\nNotes:\n- decoy\n"
+
+
+def code_task(language: str) -> str:
+    """Return a task whose Notes hold a code block, as its writer fences it."""
+
+    return (
+        "Line up the badges\nTask: a.md#^b\n\n"
+        f"Notes:\n- Look\n```{language}\n{DECOY_CODE}\n```\n\n"
+        "The Goal:\n- One line"
+    )
+
+
 #: Text agents are meant to follow, grouped under the names it came from.
 INSTRUCTIONS = (
     "From dev:\n- Check the relevant tests first.\n\n"

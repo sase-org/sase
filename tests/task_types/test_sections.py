@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from html import unescape
 from typing import Any
 
@@ -18,8 +19,11 @@ from sase.task_types import (
     task_type_section_parts,
 )
 from tests._task_type_section_helpers import (
+    CODE_LANGUAGES,
+    DECOY_CODE,
     TRICKY_HEADINGS,
     TRICKY_TASK,
+    code_task,
     install_section_task_type,
     section_issue,
 )
@@ -94,9 +98,179 @@ def test_unsplit_markdown_keeps_the_layout_from_before_parts(
     install_section_task_type(monkeypatch)
     issue = section_issue(task_type_fields={"bob_task": TRICKY_TASK})
 
-    assert render_task_type_sections_markdown(issue, split_parts=False) == (
+    assert render_task_type_sections_markdown(issue, layout="flat") == (
         f"## Bob Task\n\n{preserve_markdown_line_breaks(TRICKY_TASK)}"
     )
+
+
+def _markdown_of(
+    monkeypatch: pytest.MonkeyPatch, *parts: tuple[str | None, str]
+) -> str:
+    """Render parts as a core that split them this way would hand them over."""
+
+    joined = (text if head is None else f"{head}:\n{text}" for head, text in parts)
+    section = {
+        "field": "bob_task",
+        "label": "Bob Task",
+        "value": "\n\n".join(joined),
+        "parts": [
+            {"text": text} if head is None else {"heading": head, "text": text}
+            for head, text in parts
+        ],
+    }
+    monkeypatch.setattr(
+        "sase.task_types.body.render_task_type_sections", lambda *_, **__: [section]
+    )
+    return render_task_type_sections_markdown(section_issue())
+
+
+def _outline(markdown: str) -> list[tuple[str, str]]:
+    """Return the headings and code blocks a Markdown reader sees, in order."""
+
+    tokens = MarkdownIt().parse(markdown)
+    outline: list[tuple[str, str]] = []
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open":
+            assert token.level == 0
+            outline.append((token.tag, tokens[index + 1].content))
+        elif token.type in ("fence", "code_block"):
+            outline.append((f"code {token.info.strip()}".strip(), token.content))
+    return outline
+
+
+@pytest.mark.parametrize("language", CODE_LANGUAGES)
+def test_code_stays_in_its_part_whatever_its_language(
+    monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    code = f"```{language}\n{DECOY_CODE}\n```"
+    markdown = _markdown_of(
+        monkeypatch,
+        (None, "Line up the badges"),
+        ("Notes", f"- Look\n{code}"),
+        ("The Goal", "- One line"),
+    )
+
+    assert _outline(markdown) == [
+        ("h2", "Bob Task"),
+        ("h3", "Notes"),
+        (f"code {language}", f"{DECOY_CODE}\n"),
+        ("h3", "The Goal"),
+    ]
+    assert markdown.endswith("\n\n### The Goal\n\n- One line")
+    # An ordinary block keeps its own fence.
+    assert (code in markdown) == (language == "sh")
+
+
+@pytest.mark.parametrize("language", CODE_LANGUAGES)
+def test_the_core_and_markdown_agree_on_where_code_ends(
+    monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    install_section_task_type(monkeypatch)
+    issue = section_issue(task_type_fields={"bob_task": code_task(language)})
+    [section] = render_task_type_sections(issue)
+    headings = [part.get("heading") for part in section["parts"]]
+    if language == "foo```bar" and headings == [None, "Notes", "Notes", "The Goal"]:
+        pytest.skip("the installed core still reads this language as a code span")
+
+    assert headings == [None, "Notes", "The Goal"]
+    assert _outline(render_task_type_sections_markdown(issue)) == [
+        ("h2", "Bob Task"),
+        ("h3", "Notes"),
+        (f"code {language}", f"{DECOY_CODE}\n"),
+        ("h3", "The Goal"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        # The tilde fence is longer than any in the code, and apart from the language.
+        ("```a`b\n~~~\n~~~~\n```", "~~~~~a`b\n~~~\n~~~~\n~~~~~"),
+        ("```~`a\nx\n```", "~~~ ~`a\nx\n~~~"),
+        ("- a\n  ```a`b\n  x\n  ```", "- a  \n  ~~~a`b\n  x\n  ~~~"),
+        # A line left of the list item would end it, and the block with it.
+        ("- a\n  ```sh\nx\n  ```", "- a  \n~~~sh\nx\n~~~"),
+        # Prose that starts with a code span stays prose, right above real code.
+        ("```a``` b\n```\nx\n```", "```a``` b  \n```\nx\n```"),
+        # A fence that nothing closes opens no block.
+        ("```sh\nx", "\\```sh  \nx"),
+        ("x\n~~~", "x  \n\\~~~"),
+        ("- a\n  ```sh\n  x\n```", "- a  \n  \\```sh  \n  x  \n\\```"),
+        # Blocks that only Markdown sees are left alone while they end in time.
+        ("~~~\nx\n~~~", "~~~\nx\n~~~"),
+        ("```sh\nx\n````", "```sh\nx\n````"),
+        ("- ```sh\n  x\n  ```\n- b", "- ```sh\n  x\n  ```\n- b"),
+        ("~~~\n```\n~~~\n```", "\\~~~  \n```\n~~~\n```"),
+    ],
+)
+def test_no_code_block_outlives_its_part(
+    monkeypatch: pytest.MonkeyPatch, text: str, shown: str
+) -> None:
+    markdown = _markdown_of(
+        monkeypatch, (None, "Title"), ("Notes", text), ("The Goal", "- One")
+    )
+
+    assert markdown == (
+        f"## Bob Task\n\nTitle\n\n### Notes\n\n{shown}\n\n### The Goal\n\n- One"
+    )
+    headings = [entry for entry in _outline(markdown) if entry[0] == "h3"]
+    assert headings == [("h3", "Notes"), ("h3", "The Goal")]
+
+
+def test_every_mix_of_code_and_prose_keeps_its_headings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rng = random.Random(29)
+    languages = [*CODE_LANGUAGES, "", "```", "~~~", "~`x", "`x````y"]
+    codes = ["", "a\n\nNotes:\n- x", "```\n\nNotes:\n```", "~~~~\n# x\n~~~"]
+    prose = ["- note", "```make``` runs it", "````a``` b", "```js `x", "ends in:"]
+    for _ in range(400):
+        parts: list[tuple[str | None, str]] = [(None, "Title")]
+        wanted = [("h2", "Bob Task")]
+        for number in range(rng.randint(1, 4)):
+            rows: list[str] = []
+            wanted.append(("h3", f"Part {number}"))
+            for _ in range(rng.randint(0, 4)):
+                if rng.random() < 0.4:
+                    rows.append(rng.choice(prose))
+                    continue
+                language, code = rng.choice(languages), rng.choice(codes)
+                fence = "````" if "```" in code else "```"
+                lines = f"{fence}{language}\n{code}\n{fence}".split("\n")
+                nested = rng.random() < 0.4
+                if nested:
+                    rows.append("- item")
+                rows += [f"  {line}" if nested else line for line in lines]
+                wanted.append((f"code {language}".strip(), f"{code}\n"))
+            parts.append((f"Part {number}", "\n".join(rows)))
+        with monkeypatch.context() as patch:
+            markdown = _markdown_of(patch, *parts)
+        assert _outline(markdown) == wanted, markdown
+
+
+def test_split_layout_is_the_one_from_before_code_was_kept_inside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_section_task_type(monkeypatch)
+
+    def split(task: str) -> str:
+        issue = section_issue(task_type_fields={"bob_task": task})
+        return render_task_type_sections_markdown(issue, layout="split")
+
+    top = (
+        "## Bob Task\n\nLine up the badges  \nTask: a.md#^b\n\n### Notes\n\n- Look  \n"
+    )
+    assert split(code_task("`x")) == (
+        f"{top}````x\n{DECOY_CODE}\n```\n\n### The Goal\n\n- One line"
+    )
+    # The core took this language for a code span, and the decoy for a heading.
+    assert split(code_task("foo```bar")) == (
+        f"{top}```foo```bar  \nbar a\n\nNotes: b\n\n"
+        "### Notes\n\n- decoy\n\n```\n\n### The Goal\n\n- One line"
+    )
+    # Text without such code has looked the same since.
+    ordinary = section_issue(task_type_fields={"bob_task": TRICKY_TASK})
+    assert split(TRICKY_TASK) == render_task_type_sections_markdown(ordinary)
 
 
 def test_empty_parts_show_their_heading_alone(

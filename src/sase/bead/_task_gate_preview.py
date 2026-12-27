@@ -41,6 +41,7 @@ from sase.task_type_gate_presentation import (
 )
 from sase.task_types import (
     TASK_TYPE_BODY_SEPARATOR,
+    SectionLayout,
     render_task_type_display_block,
     render_task_type_sections_markdown,
 )
@@ -77,7 +78,7 @@ def render_task_triage_preview(
     task_type: str = "",
     task_type_fields: Mapping[str, str] | None = None,
     task_type_display: TaskTypeGateDisplay | None = None,
-    split_section_parts: bool = True,
+    section_layout: SectionLayout = "current",
 ) -> str:
     """Render the reviewed Markdown detail shown by ACE and mobile clients.
 
@@ -103,14 +104,12 @@ def render_task_triage_preview(
     the description). Placing it strictly after Notes keeps it outside the
     marker-delimited region entirely.
 
-    *split_section_parts* is off only while validation checks a preview saved
-    before sections showed their own headings.
+    *section_layout* is an older one only while validation checks a preview that
+    was saved in it.
     """
     description_text = description.strip() or "_No description._"
     typed_issue = _typed_preview_issue(task_type, task_type_fields or {})
-    sections = render_task_type_sections_markdown(
-        typed_issue, split_parts=split_section_parts
-    )
+    sections = render_task_type_sections_markdown(typed_issue, layout=section_layout)
     sections_text = f"{sections}\n\n" if sections else ""
     type_body = render_task_type_display_block(typed_issue)
     type_section = f"\n\n{TASK_TYPE_BODY_SEPARATOR}\n\n{type_body}" if type_body else ""

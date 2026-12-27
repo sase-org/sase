@@ -15,6 +15,7 @@ from sase.notification_gates.kind_validation.preview_recovery import (
 )
 from sase.notification_gates.kind_validation.resources import read_gate_resource
 from sase.notification_gates.models import GateError, GateOption, GateSpec
+from sase.task_types import SECTION_LAYOUTS, SectionLayout
 
 
 def validate_bead_snooze_spec(spec: GateSpec) -> None:
@@ -189,7 +190,7 @@ def _validate_bead_snooze_preview(
     origin_agent = spec.presentation.get("origin_agent")
     created_by = cast(str, origin_agent or "")
 
-    def render(description: str, notes: str, *, split_section_parts: bool) -> str:
+    def render(description: str, notes: str, *, section_layout: SectionLayout) -> str:
         return render_bead_snooze_preview(
             bead_id=task.bead_id,
             title=task.title,
@@ -205,17 +206,17 @@ def _validate_bead_snooze_preview(
             task_type=task.task_type,
             task_type_fields=task.task_type_fields,
             task_type_display=task.task_type_display,
-            split_section_parts=split_section_parts,
+            section_layout=section_layout,
         )
 
     matches = any(
         preview_matches_renderer(
-            render=partial(render, split_section_parts=split_section_parts),
+            render=partial(render, section_layout=section_layout),
             description_marker="__BEAD_SNOOZE_DESCRIPTION__",
             notes_marker="__BEAD_SNOOZE_NOTES__",
             preview_content=preview_content,
         )
-        for split_section_parts in (True, False)
+        for section_layout in SECTION_LAYOUTS
     )
     if not matches:
         raise GateError(

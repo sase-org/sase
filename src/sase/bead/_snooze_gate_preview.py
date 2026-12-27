@@ -19,6 +19,7 @@ from sase.bead.task_gate import (
 )
 from sase.bead_time_presentation import bead_instant_label
 from sase.task_type_gate_presentation import TaskTypeGateDisplay
+from sase.task_types import SectionLayout
 
 
 def bead_snooze_close_reason(until: str) -> str:
@@ -45,7 +46,7 @@ def render_bead_snooze_preview(
     task_type: str = "",
     task_type_fields: Mapping[str, str] | None = None,
     task_type_display: TaskTypeGateDisplay | None = None,
-    split_section_parts: bool = True,
+    section_layout: SectionLayout = "current",
 ) -> str:
     """Render the woken task's detail, snooze block first.
 
@@ -67,7 +68,7 @@ def render_bead_snooze_preview(
         task_type=task_type,
         task_type_fields=task_type_fields,
         task_type_display=task_type_display,
-        split_section_parts=split_section_parts,
+        section_layout=section_layout,
     )
 
 

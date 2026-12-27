@@ -15,6 +15,7 @@ from sase.notification_gates.kind_validation.task_triage_payload import (
     parse_task_triage_payload,
 )
 from sase.notification_gates.models import GateError, GateOption, GateSpec
+from sase.task_types import SECTION_LAYOUTS, SectionLayout
 
 
 def validate_task_triage_spec(spec: GateSpec) -> None:
@@ -189,7 +190,7 @@ def _validate_task_triage_preview(
     origin_agent = spec.presentation.get("origin_agent")
     created_by = cast(str, origin_agent or "")
 
-    def render(description: str, notes: str, *, split_section_parts: bool) -> str:
+    def render(description: str, notes: str, *, section_layout: SectionLayout) -> str:
         return render_task_triage_preview(
             bead_id=payload.bead_id,
             title=payload.title,
@@ -205,17 +206,17 @@ def _validate_task_triage_preview(
             task_type=payload.task_type,
             task_type_fields=payload.task_type_fields,
             task_type_display=payload.task_type_display,
-            split_section_parts=split_section_parts,
+            section_layout=section_layout,
         )
 
     matches = any(
         preview_matches_renderer(
-            render=partial(render, split_section_parts=split_section_parts),
+            render=partial(render, section_layout=section_layout),
             description_marker="__TASK_TRIAGE_DESCRIPTION__",
             notes_marker="__TASK_TRIAGE_NOTES__",
             preview_content=preview_content,
         )
-        for split_section_parts in (True, False)
+        for section_layout in SECTION_LAYOUTS
     )
     if not matches:
         raise GateError(

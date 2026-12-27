@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 from markdown_it import MarkdownIt
 
+from sase.ace.tui.modals.bead_preview_render import bead_description_markdown
 from sase.bead.model import Issue
 from sase.bead.project import BeadProject
 from sase.bead.task_gate import TASK_TRIAGE_PREVIEW_PATH, render_task_triage_preview
@@ -18,11 +19,14 @@ from sase.bead_pages.rendering import render_bead_page
 from sase.bead_pages.rendering_identity import MAX_RENDERED_PROSE_CHARS
 from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
-from sase.task_types import render_task_type_sections_markdown
+from sase.task_types import SECTION_LAYOUTS, render_task_type_sections_markdown
 from tests._task_type_section_helpers import (
+    CODE_LANGUAGES,
+    DECOY_CODE,
     INSTRUCTIONS,
     SECTION_TASK_TYPE,
     TRICKY_TASK,
+    code_task,
     install_section_task_type,
     section_issue,
 )
@@ -150,7 +154,7 @@ def test_gate_validation_accepts_previews_from_before_sections_had_parts(
     }
     typed = section_issue(task_type_fields={"bob_task": TRICKY_TASK})
     split = render_task_type_sections_markdown(typed)
-    flat = render_task_type_sections_markdown(typed, split_parts=False)
+    flat = render_task_type_sections_markdown(typed, layout="flat")
     assert "### Notes" in split
     assert "### Notes" not in flat
 
@@ -173,6 +177,86 @@ def test_gate_validation_accepts_previews_from_before_sections_had_parts(
         with pytest.raises(GateError) as exc_info:
             create_gate(saved(request_id, sections))
         assert exc_info.value.code == code
+
+
+@pytest.mark.parametrize("language", CODE_LANGUAGES)
+@pytest.mark.parametrize(
+    ("build_spec", "preview_resource", "code"),
+    [
+        (task_triage_spec, _triage_preview_resource, "invalid_task_triage_preview"),
+        (bead_snooze_spec, snooze_preview_resource, "invalid_bead_snooze_preview"),
+    ],
+)
+def test_gate_validation_knows_every_layout_of_code(
+    gate_home: Path,
+    build_spec: Callable[..., dict[str, Any]],
+    preview_resource: Callable[[dict[str, Any]], dict[str, Any]],
+    code: str,
+    language: str,
+) -> None:
+    del gate_home
+    fields = {
+        "description": "Real rules.",
+        "notes": "Real notes.",
+        "task_type": SECTION_TASK_TYPE,
+        "task_type_fields": {"bob_task": code_task(language)},
+    }
+    typed = section_issue(task_type_fields=fields["task_type_fields"])
+    current, split, flat = (
+        render_task_type_sections_markdown(typed, layout=layout)
+        for layout in SECTION_LAYOUTS
+    )
+    assert (current == split) == (language == "sh")
+
+    def saved(request_id: str, sections: str) -> dict[str, Any]:
+        spec = build_spec(request_id=request_id, **fields)
+        resource = preview_resource(spec)
+        assert resource["content"].count(current) == 1
+        resource["content"] = resource["content"].replace(current, sections)
+        return spec
+
+    for name, sections in (("current", current), ("split", split), ("flat", flat)):
+        assert create_gate(saved(name, sections)).notification_id is not None
+
+    before, goal, after = split.partition("### The Goal")
+    forgeries = {
+        "current-forged": current.replace("- decoy", "- forged"),
+        "split-forged": split.replace("- decoy", "- forged"),
+        "flat-forged": flat.replace("- decoy", "- forged"),
+        "flat-and-split": flat.partition("The Goal:")[0] + goal + after,
+        "language": current.replace(language, "py"),
+    }
+    if language != "sh":
+        forgeries["split-and-current"] = before + "~~~\n\n" + goal + after
+    for request_id, sections in forgeries.items():
+        assert sections not in (current, split, flat)
+        with pytest.raises(GateError) as exc_info:
+            create_gate(saved(request_id, sections))
+        assert exc_info.value.code == code
+
+
+@pytest.mark.parametrize("language", ["sh", "`x", "x`y"])
+def test_every_surface_ends_code_with_its_part(language: str) -> None:
+    issue = section_issue(task_type_fields={"bob_task": code_task(language)})
+    preview = render_task_triage_preview(
+        bead_id=issue.id,
+        title=issue.title,
+        description=issue.description,
+        notes="",
+        task_type=issue.task_type,
+        task_type_fields=issue.task_type_fields,
+    )
+
+    headings = ["Bob Task", "Notes", "The Goal", "Description"]
+    card = bead_description_markdown(issue)
+    assert _headings(card) == headings
+    assert _headings(preview)[1:] == headings
+    for markdown in (card, preview):
+        [code] = [t for t in MarkdownIt().parse(markdown) if t.type == "fence"]
+        assert (code.info, code.content) == (language, f"{DECOY_CODE}\n")
+    page = _page(issue)
+    assert _headings(page)[1:5] == headings
+    assert "### The Goal\n\n- One line\n\n## Description" in page
 
 
 def test_page_shows_the_headings_inside_a_section() -> None:

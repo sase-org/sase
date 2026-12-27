@@ -3,7 +3,9 @@
 from ._builtin import BuiltinTaskTypes
 from ._hookspec import TaskTypeHookSpec, hookimpl, hookspec
 from .body import (
+    SECTION_LAYOUTS,
     TASK_TYPE_BODY_SEPARATOR,
+    SectionLayout,
     preserve_markdown_line_breaks,
     render_task_type_display_block,
     render_task_type_sections,
@@ -49,6 +51,8 @@ from .snapshot import (
 )
 
 __all__ = [
+    "SECTION_LAYOUTS",
+    "SectionLayout",
     "TASK_TYPE_BODY_SEPARATOR",
     "TASK_TYPE_ENTRY_POINT_GROUP",
     "BuiltinTaskTypes",
