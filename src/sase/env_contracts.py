@@ -41,6 +41,10 @@ SASE_RUNNER_LEAN_WAIT_RESULT_ENV = "SASE_RUNNER_LEAN_WAIT_RESULT"
 #: One-shot guard marking a runner pass that already crossed its wait, whether
 #: through a code refresh re-exec or the lean waiter's return exec.
 SASE_RUNNER_CODE_REFRESHED_ENV = "SASE_RUNNER_CODE_REFRESHED"
+#: The one launch that lets a runner bring its agent back after a restart of the
+#: machine (:mod:`sase.reboot.launch`). The runner takes it out of its
+#: environment before it does anything, and can use it once.
+SASE_AGENT_RETURN_ID_ENV = "SASE_AGENT_RETURN_ID"
 PROVIDER_PROJECT_DIR_ENV_VARS: tuple[str, ...] = (
     "CODEX_PROJECT_DIR",
     SASE_ACTIVE_PROJECT_DIR_ENV,

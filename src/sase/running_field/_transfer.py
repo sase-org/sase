@@ -28,6 +28,9 @@ def transfer_workspace_claim(
     other agents in between.  Updates the claim row in place under the
     ProjectSpec lock — the workspace slot stays continuously claimed.
 
+    With *expected_from*, only that very claim is transferred. Agents without a
+    workspace share slot 0, so the launch it was made for has to match as well.
+
     Returns:
         ClaimResult.  ``success`` is True iff the matching claim row was
         found and updated; ``error`` carries the Rust outcome reason on
@@ -73,6 +76,11 @@ def transfer_workspace_claim(
                     cl_name=cl_name or "",
                     artifacts_timestamp=new_artifacts_timestamp or "",
                     transfer_from_pid=from_pid,
+                    transfer_from_artifacts_timestamp=(
+                        None
+                        if expected_from is None
+                        else expected_from.artifacts_timestamp
+                    ),
                 ),
             )
             outcome = dict(plan["outcome"])

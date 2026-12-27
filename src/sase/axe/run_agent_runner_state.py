@@ -93,6 +93,8 @@ class RunnerRunState:
     # the completion notification silent so the episode row owns the story.
     force_silent_notification: bool = False
     active_agent_started: bool = False
+    # This process brings the agent back after a restart of the machine.
+    is_return: bool = False
     # What the kernel says about an out-of-memory kill of this run.
     kill_evidence: dict[str, Any] | None = None
     # A canceled bead ended this run in a checkout that may hold unsaved work.

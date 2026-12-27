@@ -11,6 +11,7 @@ from sase.core.paths import sase_projects_dir
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.core.agent_launch_wire import AgentLaunchPreparedWire
+    from sase.running_field import WorkspaceClaim
 
 
 def workspace_claimer(
@@ -23,8 +24,12 @@ def workspace_claimer(
     project_name: str,
     cl_name: str,
     agent_name: str | None,
+    expected_from: WorkspaceClaim | None = None,
 ) -> Callable[[int], bool]:
     """Return the callback that claims the workspace for a child's PID.
+
+    A transfer moves exactly *expected_from*, if that is given, and otherwise
+    the claim of the process that the request names.
 
     The claim functions are imported here, before the child exists, so an
     import that fails cannot leave a process behind.
@@ -55,7 +60,10 @@ def workspace_claimer(
                 new_workflow=claim_request.workflow_name,
                 new_artifacts_timestamp=artifacts_timestamp,
                 cl_name=claim_request.cl_name,
-                caller_tag="retry-transfer",
+                caller_tag=(
+                    "retry-transfer" if expected_from is None else "restart-return"
+                ),
+                expected_from=expected_from,
             )
             if not result.success:
                 timer.finish(outcome="claim_failed")

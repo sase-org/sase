@@ -188,11 +188,11 @@ def decode_state(saved: object) -> RebootState:
     version = fields.pop("schema_version", None)
     if version != _SCHEMA_VERSION:
         raise ValueError(f"schema_version is {version!r}, not {_SCHEMA_VERSION}")
-    fields["boots"] = _tuple(fields.get("boots"), lambda row: _build(Boot, row))
+    fields["boots"] = _tuple(fields.get("boots"), lambda row: build_checked(Boot, row))
     fields["earlier"] = _tuple(fields.get("earlier"), lambda row: row)
     for name, cls in (("turns", Turn), ("carried", CarriedAgent), ("notices", Notice)):
         fields[name] = _rows(fields.get(name), cls)
-    state = _build(RebootState, fields)
+    state = build_checked(RebootState, fields)
     _check(state)
     return state
 
@@ -219,7 +219,8 @@ def _check(state: RebootState) -> None:
             raise ValueError(f"{key!r} is not the directory of its turn")
 
 
-def _build[T](cls: type[T], saved: object) -> T:
+def build_checked[T](cls: type[T], saved: object) -> T:
+    """Return the *cls* that *saved* describes, or raise ``ValueError``."""
     if not isinstance(saved, dict):
         raise ValueError(f"{cls.__name__} is not an object")
     try:
@@ -238,7 +239,7 @@ def _build[T](cls: type[T], saved: object) -> T:
 def _rows[T](saved: object, cls: type[T]) -> dict[str, T]:
     if not isinstance(saved, dict):
         raise ValueError(f"the {cls.__name__} rows are not an object")
-    return {key: _build(cls, row) for key, row in saved.items()}
+    return {key: build_checked(cls, row) for key, row in saved.items()}
 
 
 def _tuple[T](saved: object, build: Callable[[Any], T]) -> tuple[T, ...]:
@@ -253,6 +254,7 @@ __all__ = [
     "Notice",
     "RebootState",
     "Turn",
+    "build_checked",
     "decode_state",
     "encode_state",
 ]

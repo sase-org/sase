@@ -79,6 +79,39 @@ def test_transfer_workspace_claim_preserves_unknown_suffix_fields(
         project_file.unlink()
 
 
+def test_exact_transfer_moves_the_right_claim_on_the_shared_slot(
+    tmp_path: Path,
+) -> None:
+    """Agents of different boots can have had the same PID on slot 0."""
+    project_file = tmp_path / "project.sase"
+    first, second = (
+        WorkspaceClaim(0, "run", "feature", 11111, f"2026082012000{number}")
+        for number in (1, 2)
+    )
+    project_file.write_text(
+        f"RUNNING:\n{first.to_line()}\n{second.to_line()}\n\n\nNAME: Test\n",
+        encoding="utf-8",
+    )
+
+    result = transfer_workspace_claim(
+        str(project_file),
+        0,
+        from_pid=11111,
+        to_pid=22222,
+        new_workflow="run",
+        new_artifacts_timestamp=second.artifacts_timestamp,
+        cl_name="feature",
+        expected_from=second,
+    )
+
+    assert result.success is True
+    claims = get_claimed_workspaces(str(project_file))
+    assert [(c.pid, c.artifacts_timestamp) for c in claims] == [
+        (11111, first.artifacts_timestamp),
+        (22222, second.artifacts_timestamp),
+    ]
+
+
 def test_exact_transfer_refuses_replaced_artifacts_generation(tmp_path: Path) -> None:
     """A matching PID/workspace cannot transfer a different artifacts generation."""
     project_file = tmp_path / "project.sase"

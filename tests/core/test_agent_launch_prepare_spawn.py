@@ -205,6 +205,22 @@ def test_spawn_prepared_agent_process_redirects_output_and_env(
     assert "stderr-line" in output
 
 
+def test_spawn_prepared_agent_process_goes_on_in_its_output_only_when_asked(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("sase_core_rs")
+    prepared = _prepared_process(tmp_path, [sys.executable, "-c", "print('new')"])
+    output = Path(prepared.output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("old\n", encoding="utf-8")
+
+    spawn_prepared_agent_process(prepared, env=dict(os.environ), append_output=True)
+    assert _wait_for_output_containing(output, ("new",)) == "old\nnew\n"
+
+    spawn_prepared_agent_process(prepared, env=dict(os.environ))
+    assert "old" not in _wait_for_output_containing(output, ("new",))
+
+
 def test_spawn_prepared_agent_process_reports_bad_cwd(tmp_path: Path) -> None:
     pytest.importorskip("sase_core_rs")
     prepared = _prepared_process(

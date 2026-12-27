@@ -625,9 +625,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # sase-252.1.2 (rules) exports the machine-restart facade, whose preview and planned
-# records sase-252.1.8 (reboot) consumes. sase-252.1.5.1.1 (capture) exports the
-# relaunch from a start file, which sase-252.1.5.1.6 (replay) consumes.
-# sase-252.1.5.1.4 (inventory) exports the scan for cut-off agents, which
+# records sase-252.1.8 (reboot) consumes. sase-252.1.5.1.4 (inventory) exports the
+# scan for cut-off agents and sase-252.1.5.1.6 (replay) their return, which
 # sase-252.1.5.1.7 (service) runs. Each phase drops its rows.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
@@ -638,11 +637,11 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol 'sase-252.1.5.1.6(RunnerRelaunch)' \
-        --epic-symbol 'sase-252.1.5.1.6(RunnerRelaunchError)' \
-        --epic-symbol 'sase-252.1.5.1.6(prepare_runner_relaunch)' \
+        --epic-symbol 'sase-252.1.5.1.7(ReturnResult)' \
         --epic-symbol 'sase-252.1.5.1.7(ScanResult)' \
+        --epic-symbol 'sase-252.1.5.1.7(bring_back)' \
         --epic-symbol 'sase-252.1.5.1.7(scan_for_cut_off_agents)' \
+        --epic-symbol 'sase-252.1.5.1.7(settle_launches)' \
         --epic-symbol 'sase-252.1.8(begin_planned_restart)' \
         --epic-symbol 'sase-252.1.8(judge_before_restart)' \
         {{ args }}

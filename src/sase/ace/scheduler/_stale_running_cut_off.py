@@ -126,6 +126,11 @@ def _can_be_settled(run: CutOffRun) -> bool:
         return False
     if stop_was_requested(*run.turn_dirs):
         return False
+    identity = read_meta(run.turn_dir).get("process_identity")
+    if run.process_identity and identity and identity != run.process_identity:
+        # A restart brought the agent back, and the note is about the process
+        # before that.
+        return False
     # An agent that was still waiting when the machine went down can start
     # again, so it is left to the recovery after the restart.
     return agent_had_started(

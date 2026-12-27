@@ -235,6 +235,29 @@ def test_workspace_claim_request_round_trips_json_shape() -> None:
     assert agent_launch_prepared_from_dict(prepared_payload).claim_request == request
 
 
+def test_workspace_claim_request_round_trips_the_launch_it_moves() -> None:
+    request = WorkspaceClaimRequestWire(
+        project_file="/tmp/project.sase",
+        workspace_num=0,
+        workflow_name="run",
+        pid=123,
+        transfer_from_pid=99,
+        transfer_from_artifacts_timestamp="20260501120000",
+    )
+    payload = agent_launch_wire_to_json_dict(request)
+    assert payload["transfer_from_artifacts_timestamp"] == "20260501120000"
+    prepared = {
+        "schema_version": AGENT_LAUNCH_WIRE_SCHEMA_VERSION,
+        "prompt_file": "/tmp/prompt.md",
+        "output_path": "/tmp/agent.log",
+        "safe_name": "agent",
+        "argv": ["python", "runner.py"],
+        "cwd": "/tmp",
+        "claim_request": payload,
+    }
+    assert agent_launch_prepared_from_dict(prepared).claim_request == request
+
+
 def test_workspace_claim_request_round_trips_skip_workspaces() -> None:
     request = WorkspaceClaimRequestWire(
         project_file="/tmp/project.sase",

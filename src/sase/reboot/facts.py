@@ -15,7 +15,7 @@ import logging
 from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from sase.core.machine_restart_facade import judge_after_restart
 from sase.core.process_identity import process_identity_token
@@ -85,13 +85,18 @@ def turn_of_process(records: Sequence[TurnRecords]) -> Turn:
 
 
 def judge_turns(
-    state: RebootState, turns: Iterable[Turn], carried_on: Container[str] = ()
+    state: RebootState,
+    turns: Iterable[Turn],
+    carried_on: Container[str] = (),
+    doubts: Mapping[str, Literal["liveness", "start_saved"]] | None = None,
 ) -> list[JudgedTurn]:
     """Read *turns* as they are now and return the core's verdict on each.
 
     *carried_on* are the directories of turns whose process went on with a later
-    one, so that they are over. Nothing is saved. Ask again right before a
-    launch, because a person can stop, cancel or take over an agent at any time.
+    one, so that they are over. *doubts* names the fact about a turn that the
+    caller found to be unclear, whatever its files say. Nothing is saved. Ask
+    again right before a launch, because a person can stop, cancel or take over
+    an agent at any time.
     """
     if state.record is None:
         raise ValueError("this machine has no restart record")
@@ -100,6 +105,8 @@ def judge_turns(
     for look in looks:
         if look.turn.turn_dir in carried_on:
             look.facts["finished"] = True
+        if doubt := (doubts or {}).get(look.turn.turn_dir):
+            look.facts[doubt] = "unknown" if doubt == "liveness" else None
     _add_canceled_beads(looks)
     verdicts = judge_after_restart(
         [look.facts for look in looks],

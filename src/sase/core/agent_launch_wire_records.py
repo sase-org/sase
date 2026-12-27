@@ -29,6 +29,7 @@ class WorkspaceClaimRequestWire:
     cl_name: str = ""
     artifacts_timestamp: str = ""
     transfer_from_pid: int | None = None
+    transfer_from_artifacts_timestamp: str | None = None
     pinned: bool = False
     skip_workspaces: tuple[int, ...] = ()
 

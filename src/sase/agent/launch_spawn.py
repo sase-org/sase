@@ -105,6 +105,21 @@ def prepare_runner_process(
     )
 
 
+def detached_runner(prepared: AgentLaunchPreparedWire) -> AgentLaunchPreparedWire:
+    """Return *prepared* as a process that outlives whoever starts it."""
+    # Imported lazily to keep the TUI startup closure lean.
+    from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_PREFIX
+
+    scoped_launch = detach_scope(
+        prepared.argv,
+        description="SASE agent runner",
+        unit_prefix=AGENT_SCOPE_UNIT_PREFIX,
+    )
+    if scoped_launch.argv == prepared.argv:
+        return prepared
+    return replace(prepared, argv=scoped_launch.argv)
+
+
 def spawn_agent_subprocess(
     *,
     cl_name: str,
@@ -248,16 +263,7 @@ def spawn_agent_subprocess(
     # Without interpreter and script, and before a scope is wrapped around it.
     runner_arguments = list(prepared.argv[2:])
     with timer.stage("detach_scope"):
-        # Imported lazily to keep the TUI startup closure lean.
-        from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_PREFIX
-
-        scoped_launch = detach_scope(
-            prepared.argv,
-            description="SASE agent runner",
-            unit_prefix=AGENT_SCOPE_UNIT_PREFIX,
-        )
-        if scoped_launch.argv != prepared.argv:
-            prepared = replace(prepared, argv=scoped_launch.argv)
+        prepared = detached_runner(prepared)
 
     # Linkage is intentionally scoped to runner-owned launches and continuation
     # respawns.  Never infer linkage from the fully merged child environment:
@@ -403,6 +409,7 @@ def spawn_agent_subprocess(
 
 
 __all__ = [
+    "detached_runner",
     "launch_linked_repos",
     "prepare_runner_process",
     "runner_process_env",

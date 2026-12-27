@@ -216,8 +216,9 @@ def agent_launch_wire_to_json_dict(record: Any) -> Any:
         return result
     if isinstance(record, WorkspaceClaimRequestWire):
         payload = asdict(record)
-        if not payload.get("skip_workspaces"):
-            payload.pop("skip_workspaces", None)
+        for optional in ("skip_workspaces", "transfer_from_artifacts_timestamp"):
+            if not payload.get(optional):
+                payload.pop(optional, None)
         return agent_launch_wire_to_json_dict(payload)
     if hasattr(record, "__dataclass_fields__"):
         return agent_launch_wire_to_json_dict(asdict(record))

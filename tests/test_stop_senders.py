@@ -107,6 +107,11 @@ _SENDERS: dict[str, _Sender] = {
         "record_launch_rollback",
         "Rust stops a new agent whose workspace claim fails",
     ),
+    "reboot/replay.py::_create_process": _other(
+        1,
+        "a new process that may not touch the agent yet; its launch is closed "
+        "first, and the agent itself is not stopped",
+    ),
     "agent/partial_launch.py::_terminate_process_group": _records(
         1,
         "agent/partial_launch.py::rollback_partial_launch_results",

@@ -99,6 +99,11 @@ def _workspace_claim_request_from_dict(
             if data.get("transfer_from_pid") is None
             else int(data["transfer_from_pid"])
         ),
+        transfer_from_artifacts_timestamp=(
+            None
+            if data.get("transfer_from_artifacts_timestamp") is None
+            else str(data["transfer_from_artifacts_timestamp"])
+        ),
         pinned=bool(data.get("pinned", False)),
         skip_workspaces=tuple(int(num) for num in (data.get("skip_workspaces") or ())),
     )

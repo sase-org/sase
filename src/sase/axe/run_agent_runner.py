@@ -49,6 +49,7 @@ from sase.axe.run_agent_runner_lifecycle import (
     finalize_runner_shutdown,
 )
 from sase.axe.run_agent_runner_repeat import finalize_repeat_stop
+from sase.axe.run_agent_runner_return import take_up_return
 from sase.axe.run_agent_runner_refresh import (
     RUNNER_CODE_REFRESHED_ENV,
     refresh_runner_code_after_wait,
@@ -411,6 +412,9 @@ def _run_agent(state: RunnerRunState) -> None:
     """Bootstrap, wait for admission, then either stop or launch the agent."""
     with scoped_resolved_wait_until(resolved_wait_until(state.artifacts_dir)):
         bootstrap = bootstrap_agent_run(state)
+    if state.is_return and stop_was_requested(state.artifacts_dir):
+        # The turn did not name this process yet, so the stop could not reach it.
+        raise SystemExit(128 + signal.SIGTERM)
     # The launch reads the prompt once more, after the time it waits for.
     with scoped_resolved_wait_until(bootstrap.info.wait_until):
         _run_bootstrapped_agent(state, bootstrap)
@@ -548,6 +552,7 @@ def _runner_lookup_retry_logger(
 def main() -> None:
     """Run agent workflow and release workspace on completion."""
     _defer_start_across_code_swap()
+    is_return = take_up_return(sys.argv)
     # Entry-owned: an import-time install replaces SIGTERM in every importer.
     install_sigterm_handler("agent", soft=True)
     pthread_sigmask = getattr(signal, "pthread_sigmask", None)
@@ -572,6 +577,7 @@ def main() -> None:
     )
     set_process_lookup_patience(runner_lookup_patience)
     state = _build_run_state(sys.argv)
+    state.is_return = is_return
     try:
         from sase.agent.auto_restart.gate import auto_restart_automatic_enabled
 

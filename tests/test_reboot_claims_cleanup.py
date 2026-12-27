@@ -7,6 +7,7 @@ the boots, the clock and the bead store are the test's.
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,12 +17,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from sase.ace.scheduler import stale_running_sweep
+from sase.ace.scheduler._stale_running_cut_off import settle_noted_runs
 from sase.ace.scheduler.orphan_cleanup import cleanup_orphaned_workspace_claims
 from sase.ace.scheduler.stale_running_cleanup import cleanup_stale_running_entries
 from sase.ace.tui.models._loaders import _running_loaders
 from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.agent.cut_off import CutOffRun, cut_off_notes, save_cut_off_note
 from sase.core.paths import sase_projects_dir
+from sase.core.process_identity import process_identity_token
+from sase.reboot.claims import RestartClaims
 from sase.running_field import (
     WorkspaceClaim,
     get_claimed_workspaces,
@@ -221,6 +225,36 @@ def test_a_noted_run_gets_no_result_before_the_search_saw_it(
     assert machine.outcomes() == {"working": ("held", "working")}
     cleanup_stale_running_entries()
     assert (working / "done.json").exists() and cut_off_notes() == []
+
+
+def test_the_note_about_the_old_process_does_not_end_the_returned_agent(
+    machine: Machine, agents: Agents
+) -> None:
+    waiting = agents.waiting("waiting", pid=DEAD_PID)
+    note = CutOffRun(
+        project_file=str(project_file_of(waiting)),
+        artifacts_dir=str(waiting),
+        turn_dir=str(waiting),
+        pid=DEAD_PID,
+        process_identity="a:1001",
+        signalled_at=machine.now,
+    )
+    assert save_cut_off_note(note)
+    machine.boot("b")
+    machine.scan()
+    machine.advance(_launch(waiting, "agent_starting"), _launch(waiting, "agent_back"))
+    # It is back, its wait is over, and it works.
+    me = os.getpid()
+    change_json(
+        waiting / "agent_meta.json",
+        lambda meta: meta.update(
+            pid=me, process_identity=process_identity_token(me), run_started_at="now"
+        ),
+    )
+
+    settle_noted_runs(RestartClaims())
+
+    assert not (waiting / "done.json").exists() and cut_off_notes() == []
 
 
 def test_a_reverted_patch_does_not_free_the_claim(

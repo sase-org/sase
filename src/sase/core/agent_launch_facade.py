@@ -66,8 +66,13 @@ def spawn_prepared_agent_process(
     *,
     env: dict[str, str],
     claim_callback: Callable[[int], bool] | None = None,
+    append_output: bool = False,
 ) -> int:
-    """Spawn a Rust-backed detached process from prepared launch data."""
+    """Spawn a Rust-backed detached process from prepared launch data.
+
+    The process starts its output file over, or goes on in it if *append_output*
+    is set.
+    """
 
     binding = require_rust_binding("spawn_prepared_agent_process")
     return int(
@@ -75,6 +80,8 @@ def spawn_prepared_agent_process(
             agent_launch_wire_to_json_dict(prepared),
             {str(key): str(value) for key, value in env.items()},
             claim_callback,
+            # Only a return needs a core that knows this.
+            **({"append_output": True} if append_output else {}),
         )
     )
 
