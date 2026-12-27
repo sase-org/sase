@@ -25,7 +25,8 @@ from sase.agent.launch_bead import (
     relaunched_launch_bead_env,
 )
 from sase.agent._launch_spawn_env import _remove_inherited_executor_ownership_env
-from sase.axe import run_agent_runner_bootstrap
+from sase.axe._run_agent_runner_bootstrap_bead import record_assigned_launch_bead
+from sase.axe._run_agent_runner_bootstrap_meta import write_bootstrap_agent_meta
 from sase.axe.run_agent_helpers import create_followup_artifacts
 from sase.bead.changes.origin import BeadEventOrigin, bead_event_origin
 from sase.bead.model import BeadTier, IssueType, PhaseSize, Resolution
@@ -116,16 +117,12 @@ def test_the_runner_takes_the_launch_bead_out_of_its_environment(
 ) -> None:
     for name, value in LAUNCH_ENV.items():
         monkeypatch.setenv(name, value)
-    run_agent_runner_bootstrap._write_bootstrap_agent_meta(
-        str(tmp_path), output_path="out.log", refreshed=False
-    )
+    write_bootstrap_agent_meta(str(tmp_path), output_path="out.log", refreshed=False)
     assert _read_launch(tmp_path) == LAUNCH
     assert _launch_env(os.environ) == {}, "a nested launch must not inherit it"
 
     # A re-exec keeps what the first pass recorded.
-    run_agent_runner_bootstrap._write_bootstrap_agent_meta(
-        str(tmp_path), output_path="out.log", refreshed=True
-    )
+    write_bootstrap_agent_meta(str(tmp_path), output_path="out.log", refreshed=True)
     assert _read_launch(tmp_path) == LAUNCH
 
 
@@ -148,7 +145,7 @@ def test_a_prompt_that_binds_a_bead_was_launched_for_it(
     _write_meta(tmp_path, {"pid": 0, "written_since": "keep"})
 
     def record(bead_id: str | None, meta: dict[str, Any]) -> dict[str, Any]:
-        run_agent_runner_bootstrap._record_assigned_launch_bead(
+        record_assigned_launch_bead(
             state,  # type: ignore[arg-type]
             SimpleNamespace(bead_id=bead_id),  # type: ignore[arg-type]
             meta,

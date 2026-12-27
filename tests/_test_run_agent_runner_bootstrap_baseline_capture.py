@@ -17,7 +17,9 @@ from sase.agent.agent_session_attach import (
     AgentSessionAttachLaunchPlan,
 )
 from sase.axe import run_agent_runner, run_agent_runner_bootstrap
-from sase.axe.run_agent_runner_bootstrap import _capture_commit_finalizer_baseline
+from sase.axe._run_agent_runner_bootstrap_inheritance import (
+    capture_commit_finalizer_baseline,
+)
 from sase.axe.run_agent_runner_refresh import RUNNER_CODE_REFRESHED_ENV
 from sase.llm_provider.commit_finalizer_baseline import (
     BASELINE_FILENAME,
@@ -72,7 +74,7 @@ def test_capture_commit_finalizer_baseline_delegates_to_resolved_project_dir(
         "sase.llm_provider.commit_finalizer_baseline.capture_dirty_baseline", capture
     )
 
-    inherited = _capture_commit_finalizer_baseline(str(tmp_path / "artifacts"))
+    inherited = capture_commit_finalizer_baseline(str(tmp_path / "artifacts"))
 
     capture.assert_called_once_with(str(tmp_path), str(tmp_path / "artifacts"))
     assert inherited is False
@@ -97,7 +99,7 @@ def test_capture_commit_finalizer_baseline_inherits_parent_baseline(
     )
     artifacts_dir = tmp_path / "artifacts"
 
-    inherited = _capture_commit_finalizer_baseline(str(artifacts_dir))
+    inherited = capture_commit_finalizer_baseline(str(artifacts_dir))
 
     capture.assert_not_called()
     assert inherited is True
@@ -142,7 +144,7 @@ def test_capture_commit_finalizer_baseline_inherits_parent_finalizer_baseline(
     )
     artifacts_dir = tmp_path / "artifacts"
 
-    inherited = _capture_commit_finalizer_baseline(str(artifacts_dir))
+    inherited = capture_commit_finalizer_baseline(str(artifacts_dir))
 
     capture.assert_not_called()
     assert inherited is True
@@ -166,7 +168,7 @@ def test_capture_commit_finalizer_baseline_falls_back_when_parent_has_no_baselin
     )
     artifacts_dir = tmp_path / "artifacts"
 
-    _capture_commit_finalizer_baseline(str(artifacts_dir))
+    capture_commit_finalizer_baseline(str(artifacts_dir))
 
     capture.assert_called_once_with(ANY, str(artifacts_dir))
     assert not (artifacts_dir / BASELINE_FILENAME).exists()
@@ -184,7 +186,7 @@ def test_capture_commit_finalizer_baseline_captures_fresh_without_agent_session_
         "sase.llm_provider.commit_finalizer_baseline.capture_dirty_baseline", capture
     )
 
-    _capture_commit_finalizer_baseline(str(tmp_path / "artifacts"))
+    capture_commit_finalizer_baseline(str(tmp_path / "artifacts"))
 
     capture.assert_called_once_with(str(tmp_path), str(tmp_path / "artifacts"))
 
@@ -201,7 +203,7 @@ def test_capture_commit_finalizer_baseline_falls_back_on_malformed_agent_session
     )
     artifacts_dir = tmp_path / "artifacts"
 
-    _capture_commit_finalizer_baseline(str(artifacts_dir))
+    capture_commit_finalizer_baseline(str(artifacts_dir))
 
     capture.assert_called_once_with(ANY, str(artifacts_dir))
 
@@ -227,7 +229,7 @@ def test_capture_commit_finalizer_baseline_falls_back_when_parent_baseline_unrea
     artifacts_dir = tmp_path / "artifacts"
 
     with stack:
-        _capture_commit_finalizer_baseline(str(artifacts_dir))
+        capture_commit_finalizer_baseline(str(artifacts_dir))
 
     capture.assert_called_once_with(ANY, str(artifacts_dir))
     assert not (artifacts_dir / BASELINE_FILENAME).exists()

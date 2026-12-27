@@ -12,7 +12,9 @@ import pytest
 from sase._linked_repo_markers import opened_repo_records, record_opened_repo
 from sase.agent.agent_session_attach import load_agent_session_attach_plan_from_env
 from sase.agent.detached_child import agent_session_attach_env
-from sase.axe.run_agent_runner_bootstrap import _capture_commit_finalizer_baseline
+from sase.axe._run_agent_runner_bootstrap_inheritance import (
+    capture_commit_finalizer_baseline,
+)
 from sase.finalizers.plan import resolve_and_persist_finalizer_plan
 from sase.linked_repos import LINKED_REPOS_JSON_ENV
 from sase.llm_provider.commit_finalizer_baseline import (
@@ -77,7 +79,7 @@ def test_bootstrap_inherits_starter_across_multiple_root_attached_continuations(
         child = tmp_path / f"child-{index}"
         for key, value in agent_session_attach_env(plan).items():
             monkeypatch.setenv(key, value)
-        assert _capture_commit_finalizer_baseline(
+        assert capture_commit_finalizer_baseline(
             str(child), workspace_dir=str(workspace), workspace_num=3
         )
         assert load_finalizer_baseline_records(child) == original
@@ -125,7 +127,7 @@ def test_missing_starter_falls_back_with_diagnostic(
     for key, value in agent_session_attach_env(plan).items():
         monkeypatch.setenv(key, value)
     child = tmp_path / "child"
-    assert _capture_commit_finalizer_baseline(str(child))
+    assert capture_commit_finalizer_baseline(str(child))
     assert load_finalizer_baseline_records(child) == load_finalizer_baseline_records(
         root
     )

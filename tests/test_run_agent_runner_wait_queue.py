@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sase.axe import (
+    _run_agent_runner_bootstrap_bead,
     run_agent_runner,
     run_agent_runner_bootstrap,
     run_agent_runner_launch,
@@ -255,14 +256,14 @@ def _run_runner_with_wait_result(
         )
         claim_for_wait = stack.enter_context(
             patch.object(
-                run_agent_runner_bootstrap,
+                _run_agent_runner_bootstrap_bead,
                 "claim_bead_for_waiting_agent",
                 side_effect=lambda **_kwargs: lifecycle_events.append("claim") or True,
             )
         )
         retain_for_replacement = stack.enter_context(
             patch.object(
-                run_agent_runner_bootstrap,
+                _run_agent_runner_bootstrap_bead,
                 "retain_in_progress_bead_for_replacement",
                 side_effect=lambda **_kwargs: lifecycle_events.append("retain") or True,
             )

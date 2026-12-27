@@ -258,8 +258,8 @@ class TestStrictBootstrapEntry:
     def test_strict_entry_blocks_provider_on_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from sase.axe.run_agent_runner_bootstrap import (
-            _enforce_strict_recovery_bootstrap,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            enforce_strict_recovery_bootstrap,
         )
 
         parent = tmp_path / "parent"
@@ -303,7 +303,7 @@ class TestStrictBootstrapEntry:
         )
         provider_calls: list[str] = []
         with pytest.raises(RecoveryBootstrapError) as excinfo:
-            _enforce_strict_recovery_bootstrap(state, info)  # type: ignore[arg-type]
+            enforce_strict_recovery_bootstrap(state, info)  # type: ignore[arg-type]
 
         assert excinfo.value.code == "goal_mismatch"
         assert provider_calls == []
@@ -312,8 +312,8 @@ class TestStrictBootstrapEntry:
     def test_non_strict_entry_is_a_noop(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from sase.axe.run_agent_runner_bootstrap import (
-            _enforce_strict_recovery_bootstrap,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            enforce_strict_recovery_bootstrap,
         )
 
         monkeypatch.delenv("SASE_HIJACK_RECOVERY_STRICT", raising=False)
@@ -321,6 +321,6 @@ class TestStrictBootstrapEntry:
         info = SimpleNamespace()
 
         assert (
-            _enforce_strict_recovery_bootstrap(state, info)  # type: ignore[arg-type]
+            enforce_strict_recovery_bootstrap(state, info)  # type: ignore[arg-type]
             is None
         )

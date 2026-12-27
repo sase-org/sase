@@ -104,7 +104,7 @@ def _run_bootstrap_until_directive_extraction(
     )
     monkeypatch.setattr(
         run_agent_runner_bootstrap,
-        "_write_bootstrap_agent_meta",
+        "write_bootstrap_agent_meta",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr("sase.axe.agent_meta.read_live_agent_meta", lambda _path: {})
@@ -122,7 +122,7 @@ def _run_bootstrap_until_directive_extraction(
     )
     monkeypatch.setattr(
         run_agent_runner_bootstrap,
-        "_capture_commit_finalizer_baseline",
+        "capture_commit_finalizer_baseline",
         lambda *_args, **_kwargs: events.append("baseline"),
     )
     monkeypatch.setattr(

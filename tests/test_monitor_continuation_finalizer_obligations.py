@@ -18,7 +18,9 @@ from sase.agent._agent_session_attach_resolution import (
     resolve_agent_session_attach_plan,
 )
 from sase.agent.launch_types import AgentLaunchResult
-from sase.axe.run_agent_runner_bootstrap import _capture_commit_finalizer_baseline
+from sase.axe._run_agent_runner_bootstrap_inheritance import (
+    capture_commit_finalizer_baseline,
+)
 from sase.finalizers.declaration import publish_final_context
 from sase.finalizers.plan import resolve_and_persist_finalizer_plan
 from sase.linked_repos import record_opened_external_repo
@@ -162,7 +164,7 @@ def test_monitor_continuation_discovers_and_commits_inherited_external_repo(
     )
     child_artifacts = tmp_path / "continuation-artifacts"
     monkeypatch.setenv(AGENT_SESSION_ATTACH_ENV, json.dumps(child_attach))
-    assert _capture_commit_finalizer_baseline(
+    assert capture_commit_finalizer_baseline(
         str(child_artifacts),
         workspace_dir=str(tmp_path),
         workspace_num=3,

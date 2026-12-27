@@ -24,7 +24,7 @@ def _write_launch_metadata(
     *,
     explicit_concrete_model_directive: bool,
 ) -> None:
-    from sase.axe import run_agent_runner_bootstrap as bootstrap
+    from sase.axe._run_agent_runner_bootstrap_meta import write_bootstrap_agent_meta
 
     monkeypatch.setenv("SASE_PROMPT_ORIGIN", "typed")
     monkeypatch.setenv("SASE_PROMPT_SOURCE_SURFACE", "cli")
@@ -39,7 +39,7 @@ def _write_launch_metadata(
         "sase.axe.run_agent_runner_setup_meta.update_agent_artifact_index_for_marker_mutation",
         lambda _path: None,
     )
-    bootstrap._write_bootstrap_agent_meta(
+    write_bootstrap_agent_meta(
         str(artifacts_dir),
         output_path=str(artifacts_dir / "output.txt"),
         refreshed=False,

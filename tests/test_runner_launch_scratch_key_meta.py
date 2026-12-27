@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from sase.axe import run_agent_markers, run_agent_runner_bootstrap
+from sase.axe import _run_agent_runner_bootstrap_meta, run_agent_markers
 from sase.env_contracts import (
     SASE_LAUNCH_SCRATCH_KEY_ENV,
     SASE_LAUNCH_SUBMITTED_AT_ENV,
@@ -19,8 +19,8 @@ from sase.agent.auto_restart.provenance import PROVENANCE_ENV
 
 
 def _bootstrap_meta(tmp_path: Path) -> dict[str, Any]:
-    with patch.object(run_agent_runner_bootstrap, "write_agent_meta") as write:
-        run_agent_runner_bootstrap._write_bootstrap_agent_meta(
+    with patch.object(_run_agent_runner_bootstrap_meta, "write_agent_meta") as write:
+        _run_agent_runner_bootstrap_meta.write_bootstrap_agent_meta(
             str(tmp_path), output_path="out.log", refreshed=False
         )
     return write.call_args.args[1]
@@ -48,8 +48,8 @@ def test_bootstrap_refresh_adds_hijack_capability_to_existing_meta(
 ) -> None:
     metadata_path = tmp_path / "agent_meta.json"
     metadata_path.write_text(json.dumps({"pid": 1}), encoding="utf-8")
-    with patch.object(run_agent_runner_bootstrap, "write_agent_meta") as write:
-        run_agent_runner_bootstrap._write_bootstrap_agent_meta(
+    with patch.object(_run_agent_runner_bootstrap_meta, "write_agent_meta") as write:
+        _run_agent_runner_bootstrap_meta.write_bootstrap_agent_meta(
             str(tmp_path), output_path="out.log", refreshed=True
         )
     assert write.call_args.args[1]["runner_capabilities"] == ["hijack"]
@@ -74,8 +74,8 @@ def test_bootstrap_meta_persists_submission_stamp_and_refresh_keeps_it(
     monkeypatch.delenv(SASE_LAUNCH_SUBMITTED_AT_ENV)
     metadata_path = tmp_path / "agent_meta.json"
     metadata_path.write_text(json.dumps(initial), encoding="utf-8")
-    with patch.object(run_agent_runner_bootstrap, "write_agent_meta") as write:
-        run_agent_runner_bootstrap._write_bootstrap_agent_meta(
+    with patch.object(_run_agent_runner_bootstrap_meta, "write_agent_meta") as write:
+        _run_agent_runner_bootstrap_meta.write_bootstrap_agent_meta(
             str(tmp_path), output_path="out.log", refreshed=True
         )
 

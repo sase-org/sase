@@ -13,7 +13,8 @@ import pytest
 from sase.agent.launch_bead import launch_bead_env
 from sase.agent.launch_unit import launch_unit_env
 from sase.agent.runner_start import RUNNER_START_ID_ENV
-from sase.axe import run_agent_markers, run_agent_runner_bootstrap
+from sase.axe import run_agent_markers
+from sase.axe._run_agent_runner_bootstrap_meta import write_bootstrap_agent_meta
 from sase.axe.runner_boot_meta import RUNNER_BOOT_META_KEYS
 from sase.env_contracts import SASE_LAUNCH_SCRATCH_KEY_ENV
 from tests._agent_names_extract_fixtures import run_extract
@@ -71,9 +72,7 @@ def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
         monkeypatch.setenv(name, value)
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
-    run_agent_runner_bootstrap._write_bootstrap_agent_meta(
-        str(artifacts), output_path="out.log", refreshed=False
-    )
+    write_bootstrap_agent_meta(str(artifacts), output_path="out.log", refreshed=False)
     boot = json.loads((artifacts / "agent_meta.json").read_text(encoding="utf-8"))
     boot["escalation_lineage"] = {
         "incident_id": "incident-1",

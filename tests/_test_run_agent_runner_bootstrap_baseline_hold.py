@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from sase.agent.launch_hold import LAUNCH_HOLD_KEY_ENV
-from sase.axe import run_agent_runner_bootstrap
+from sase.axe import _run_agent_runner_bootstrap_bead, run_agent_runner_bootstrap
 from sase.axe.run_agent_runner_refresh import RUNNER_CODE_REFRESHED_ENV
 from sase.bead.claims import read_bead_claim_marker
 from sase.core.agent_hold_facade import list_agent_holds_without_liveness
@@ -117,7 +117,7 @@ def test_bootstrap_arms_launch_hold_before_dependency_wait_claim(
             "setup_artifacts_directory",
             return_value=("sase", "20260701010202", str(artifacts_dir)),
         ),
-        patch.object(run_agent_runner_bootstrap, "_write_bootstrap_agent_meta"),
+        patch.object(run_agent_runner_bootstrap, "write_bootstrap_agent_meta"),
         patch.object(run_agent_runner_bootstrap, "_load_submitted_prompt", load_prompt),
         patch.object(run_agent_runner_bootstrap, "init_telemetry"),
         patch.object(run_agent_runner_bootstrap, "register_flush_on_exit"),
@@ -133,7 +133,7 @@ def test_bootstrap_arms_launch_hold_before_dependency_wait_claim(
             return_value=None,
         ),
         patch.object(run_agent_runner_bootstrap, "enter_agent_workspace"),
-        patch.object(run_agent_runner_bootstrap, "_capture_commit_finalizer_baseline"),
+        patch.object(run_agent_runner_bootstrap, "capture_commit_finalizer_baseline"),
         patch.object(
             run_agent_runner_bootstrap,
             "extract_directives_and_write_meta",
@@ -146,7 +146,7 @@ def test_bootstrap_arms_launch_hold_before_dependency_wait_claim(
         ) as arm,
         patch.object(
             run_agent_runner_bootstrap,
-            "_force_reuse_bead_association_for_run",
+            "force_reuse_bead_association_for_run",
             return_value=None,
         ),
         patch.object(
@@ -156,7 +156,7 @@ def test_bootstrap_arms_launch_hold_before_dependency_wait_claim(
         ),
         patch.object(
             run_agent_runner_bootstrap,
-            "_claim_bead_before_wait",
+            "claim_bead_before_wait",
             side_effect=lambda *args, **kwargs: events.append("claim"),
         ),
     ):
@@ -259,7 +259,7 @@ def test_bootstrap_real_hold_exists_before_dependency_wait_claim(
             return_value=None,
         ),
         patch.object(run_agent_runner_bootstrap, "enter_agent_workspace"),
-        patch.object(run_agent_runner_bootstrap, "_capture_commit_finalizer_baseline"),
+        patch.object(run_agent_runner_bootstrap, "capture_commit_finalizer_baseline"),
         patch.object(
             run_agent_runner_bootstrap,
             "extract_directives_and_write_meta",
@@ -277,7 +277,7 @@ def test_bootstrap_real_hold_exists_before_dependency_wait_claim(
         patch("sase.core.agent_hold_facade._project_for_cwd", return_value="sase"),
         patch.object(
             run_agent_runner_bootstrap,
-            "_force_reuse_bead_association_for_run",
+            "force_reuse_bead_association_for_run",
             return_value=None,
         ),
         patch.object(
@@ -286,7 +286,7 @@ def test_bootstrap_real_hold_exists_before_dependency_wait_claim(
             return_value=dict(info.meta),
         ),
         patch.object(
-            run_agent_runner_bootstrap,
+            _run_agent_runner_bootstrap_bead,
             "claim_bead_for_waiting_agent",
             return_value=True,
         ) as claim_bead,
@@ -332,7 +332,7 @@ def test_bootstrap_real_hold_exists_before_dependency_wait_claim(
 def test_pre_wait_claim_retains_existing_session_claim_without_marker(
     tmp_path: Path,
 ) -> None:
-    from sase.axe.run_agent_runner_bootstrap import _claim_bead_before_wait
+    from sase.axe._run_agent_runner_bootstrap_bead import claim_bead_before_wait
 
     state = SimpleNamespace(
         agent_name="session-root--esc_1234abcd",
@@ -345,15 +345,17 @@ def test_pre_wait_claim_retains_existing_session_claim_without_marker(
     )
     with (
         patch(
-            "sase.axe.run_agent_runner_bootstrap.retain_in_progress_bead_for_session",
+            "sase.axe._run_agent_runner_bootstrap_bead.retain_in_progress_bead_for_session",
             return_value=True,
         ) as retain,
         patch(
-            "sase.axe.run_agent_runner_bootstrap.claim_bead_for_waiting_agent"
+            "sase.axe._run_agent_runner_bootstrap_bead.claim_bead_for_waiting_agent"
         ) as claim,
-        patch("sase.axe.run_agent_runner_bootstrap.write_bead_claim_marker") as marker,
+        patch(
+            "sase.axe._run_agent_runner_bootstrap_bead.write_bead_claim_marker"
+        ) as marker,
     ):
-        _claim_bead_before_wait(state, info, force_reuse_bead_association=None)
+        claim_bead_before_wait(state, info, force_reuse_bead_association=None)
 
     retain.assert_called_once_with(
         project_name="demo",
@@ -367,7 +369,7 @@ def test_pre_wait_claim_retains_existing_session_claim_without_marker(
 
 
 def test_pre_wait_open_claim_is_keyed_to_session_root(tmp_path: Path) -> None:
-    from sase.axe.run_agent_runner_bootstrap import _claim_bead_before_wait
+    from sase.axe._run_agent_runner_bootstrap_bead import claim_bead_before_wait
 
     state = SimpleNamespace(
         agent_name="session-root--plan",
@@ -380,16 +382,18 @@ def test_pre_wait_open_claim_is_keyed_to_session_root(tmp_path: Path) -> None:
     )
     with (
         patch(
-            "sase.axe.run_agent_runner_bootstrap.retain_in_progress_bead_for_session",
+            "sase.axe._run_agent_runner_bootstrap_bead.retain_in_progress_bead_for_session",
             return_value=False,
         ),
         patch(
-            "sase.axe.run_agent_runner_bootstrap.claim_bead_for_waiting_agent",
+            "sase.axe._run_agent_runner_bootstrap_bead.claim_bead_for_waiting_agent",
             return_value=True,
         ) as claim,
-        patch("sase.axe.run_agent_runner_bootstrap.write_bead_claim_marker") as marker,
+        patch(
+            "sase.axe._run_agent_runner_bootstrap_bead.write_bead_claim_marker"
+        ) as marker,
     ):
-        _claim_bead_before_wait(state, info, force_reuse_bead_association=None)
+        claim_bead_before_wait(state, info, force_reuse_bead_association=None)
 
     claim.assert_called_once_with(
         project_name="demo", bead_id="sase-demo.1", agent_name="session-root"

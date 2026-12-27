@@ -545,14 +545,14 @@ class TestStrictRecoveryBootstrap:
     def test_strict_inheritance_skips_fresh_baseline(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from sase.axe.run_agent_runner_bootstrap import (
-            _capture_commit_finalizer_baseline,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            capture_commit_finalizer_baseline,
         )
 
         calls = self._patch_inherit(monkeypatch, result=True)
 
         assert (
-            _capture_commit_finalizer_baseline(
+            capture_commit_finalizer_baseline(
                 str(tmp_path),
                 workspace_dir="/ws/3",
                 workspace_num=3,
@@ -566,14 +566,14 @@ class TestStrictRecoveryBootstrap:
     def test_strict_inheritance_failure_never_falls_back(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from sase.axe.run_agent_runner_bootstrap import (
-            _capture_commit_finalizer_baseline,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            capture_commit_finalizer_baseline,
         )
 
         calls = self._patch_inherit(monkeypatch, result=False)
 
         with pytest.raises(RecoveryInheritanceError, match="must not replace"):
-            _capture_commit_finalizer_baseline(
+            capture_commit_finalizer_baseline(
                 str(tmp_path),
                 workspace_dir="/ws/3",
                 workspace_num=3,
@@ -585,8 +585,8 @@ class TestStrictRecoveryBootstrap:
     def test_partial_repo_diagnostics_fail_strict_boot(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from sase.axe.run_agent_runner_bootstrap import (
-            _capture_commit_finalizer_baseline,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            capture_commit_finalizer_baseline,
         )
         from sase.llm_provider.commit_finalizer_inheritance import (
             INHERITANCE_DIAGNOSTICS_FILENAME,
@@ -599,7 +599,7 @@ class TestStrictRecoveryBootstrap:
         )
 
         with pytest.raises(RecoveryInheritanceError, match="opened-repository"):
-            _capture_commit_finalizer_baseline(
+            capture_commit_finalizer_baseline(
                 str(tmp_path),
                 workspace_dir="/ws/3",
                 workspace_num=3,
@@ -612,8 +612,8 @@ class TestStrictRecoveryBootstrap:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from sase.agent import agent_session_attach
-        from sase.axe.run_agent_runner_bootstrap import (
-            _capture_commit_finalizer_baseline,
+        from sase.axe._run_agent_runner_bootstrap_inheritance import (
+            capture_commit_finalizer_baseline,
         )
 
         monkeypatch.setattr(
@@ -623,7 +623,7 @@ class TestStrictRecoveryBootstrap:
         )
 
         with pytest.raises(RecoveryInheritanceError, match="attach plan"):
-            _capture_commit_finalizer_baseline(
+            capture_commit_finalizer_baseline(
                 str(tmp_path),
                 workspace_dir="/ws/3",
                 workspace_num=3,
