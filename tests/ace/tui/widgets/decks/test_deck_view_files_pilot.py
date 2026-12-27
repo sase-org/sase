@@ -84,6 +84,116 @@ async def test_fixed_spread_spreads_after_complete_probe(tmp_path: Path) -> None
         assert panel._files_spread_blocked is False
 
 
+@pytest.mark.parametrize("policy", [DeckView.SPREAD, DeckView.AUTO])
+async def test_probe_requested_before_layout_still_spreads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: DeckView
+) -> None:
+    """Every normal probe request can arrive before the scroll has a size.
+
+    The panel is not resized when its Files scroll is laid out, so the probe
+    itself has to ask again (seen as a 60 s timeout in a slow CI shard).
+    """
+    app = _DetailApp()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        detail = app.query_one("#agent-detail-panel", AgentDetail)
+        panel = await _files_panel(app)
+        real_viewport = panel._spread_viewport
+        laid_out = False
+        asked_early = 0
+
+        def viewport(deck: DeckId) -> tuple[int, int]:
+            nonlocal asked_early
+            if deck is DeckId.FILES and not laid_out:
+                asked_early += 1
+                return (0, 0)
+            return real_viewport(deck)
+
+        # Keep the first retry waiting until every request has been made.
+        queued: list[Any] = []
+        monkeypatch.setattr(panel, "_spread_viewport", viewport)
+        monkeypatch.setattr(
+            panel,
+            "_queue_files_probe_retry",
+            lambda: queued.append(panel._run_files_probe_retry),
+        )
+        detail.deck_area.set_panel_view(0, DeckId.FILES, policy)
+        detail.update_display(_text_agent(tmp_path, lines=4))
+        await pilot.pause()
+        detail.show_deck(0, DeckId.FILES)
+        await wait_for(pilot, lambda: panel._file_count == 2)
+        await pilot.pause()
+
+        assert asked_early > 0
+        assert len(queued) == 1
+        assert panel.is_spread(DeckId.FILES) is False
+        assert panel._files_pending_probe is None
+
+        laid_out = True
+        panel.call_after_refresh(queued.pop())
+        await wait_for(pilot, lambda: panel.is_spread(DeckId.FILES))
+
+        assert panel._files_probe_retries_left == 0
+        assert queued == []
+
+
+async def test_probe_retry_is_bounded_and_renewed_by_a_new_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _DetailApp()
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        detail = app.query_one("#agent-detail-panel", AgentDetail)
+        panel = await _files_panel(app)
+        queued: list[Any] = []
+        viewport = (0, 0)
+        monkeypatch.setattr(panel, "_spread_viewport", lambda _deck: viewport)
+        monkeypatch.setattr(
+            panel,
+            "_queue_files_probe_retry",
+            lambda: queued.append(panel._run_files_probe_retry),
+        )
+        detail.update_display(_text_agent(tmp_path))
+        await pilot.pause()
+        detail.show_deck(0, DeckId.FILES)
+        await wait_for(pilot, lambda: panel._file_count == 2)
+        await pilot.pause()
+
+        def drain() -> int:
+            runs = 0
+            while queued:
+                assert len(queued) == 1
+                queued.pop()()
+                runs += 1
+                assert runs <= 20
+            return runs
+
+        assert drain() == 8
+        assert panel._files_probe_retries_left == 0
+
+        panel._schedule_files_probe()
+        panel._schedule_files_probe()
+        assert drain() == 8
+        assert panel._files_pending_probe is None
+
+        # A retry that finds nothing to probe must not block later requests.
+        viewport = (0, 0)
+        panel._schedule_files_probe()
+        files, panel.file_view._file_list = panel.file_view._file_list, []
+        viewport = (32, 152)
+        assert drain() == 1
+        panel.file_view._file_list = files
+        viewport = (0, 0)
+        panel._schedule_files_probe()
+        assert drain() == 8
+
+        # Leaving the deck ends the wait; coming back would ask again.
+        panel._schedule_files_probe()
+        detail.show_deck(0, DeckId.MAIN)
+        assert drain() == 1
+        assert panel._files_probe_retries_left == 0
+
+
 async def test_fixed_page_cards_never_probes(tmp_path: Path) -> None:
     app = _DetailApp()
     async with app.run_test(size=(160, 40)) as pilot:

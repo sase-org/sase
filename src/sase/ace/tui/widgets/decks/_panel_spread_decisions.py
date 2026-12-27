@@ -30,6 +30,7 @@ class PanelSpreadDecisionMixin:
     _files_probe_agent: Any | None
     _files_pending_probe: Any | None
     _files_probe_complete: bool
+    _files_probe_retries_left: int
     _files_media_toast_armed: bool
     _resize_decision_pending: bool
     _one_shot_spread_card: str | None
@@ -57,6 +58,9 @@ class PanelSpreadDecisionMixin:
         # probe, or a bounded probe that never exceeded its bound and found
         # no media). Only complete pages may render a fixed spread.
         self._files_probe_complete = False
+        # Above zero while a probe request waits for the Files scroll to be
+        # laid out.
+        self._files_probe_retries_left = 0
         # Set by a user-initiated fixed-spread change; consumed by the first
         # media-blocked probe result that follows it (for the D8 toast).
         self._files_media_toast_armed = False

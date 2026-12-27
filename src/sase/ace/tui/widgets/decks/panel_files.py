@@ -18,6 +18,7 @@ from .availability import DeckAvailability
 from .model import DeckId, DeckView, RenderMode
 
 _FILES_MEDIA_BLOCKED_TOAST = "Files stays paged: images and videos can't spread"
+_FILES_PROBE_LAYOUT_RETRIES = 8
 
 
 class DeckPanelFilesMixin:
@@ -26,6 +27,7 @@ class DeckPanelFilesMixin:
     _files_probe_agent: Any | None
     _files_pending_probe: Any | None
     _files_probe_complete: bool
+    _files_probe_retries_left: int
 
     if TYPE_CHECKING:
 
@@ -61,6 +63,7 @@ class DeckPanelFilesMixin:
                 return
         rows, width = self._spread_viewport(DeckId.FILES)
         if rows <= 0 or width <= 0:
+            self._retry_files_probe_after_layout()
             return
         # Recompute from stored pages without I/O when possible.
         if self._files_probe_pages:
@@ -120,7 +123,9 @@ class DeckPanelFilesMixin:
             subject = None
         rows, width = self._spread_viewport(DeckId.FILES)
         if rows <= 0 or width <= 0:
+            self._retry_files_probe_after_layout()
             return
+        self._files_probe_retries_left = 0
         spread_max = self._spread_settings_max_screens()
         if spread_max <= 0:
             if self._render_mode.get(DeckId.FILES) is not RenderMode.PAGED:
@@ -217,6 +222,42 @@ class DeckPanelFilesMixin:
                 self._on_files_probe_result(probe, probe_agent, probe_slots, subject)
             except Exception:
                 pass
+
+    def _retry_files_probe_after_layout(self) -> None:
+        """Ask for the probe again once the Files scroll has a size.
+
+        Showing the deck and loading its files can both happen before the
+        scroll is laid out, and the panel itself is not resized afterwards, so
+        nothing else would ask again. Every new request renews the bounded
+        budget, and at most one retry waits at a time.
+        """
+        waiting = self._files_probe_retries_left > 0
+        self._files_probe_retries_left = _FILES_PROBE_LAYOUT_RETRIES
+        if not waiting:
+            self._queue_files_probe_retry()
+
+    def _queue_files_probe_retry(self) -> None:
+        try:
+            self.call_after_refresh(self._run_files_probe_retry)
+        except Exception:
+            self._files_probe_retries_left = 0
+
+    def _run_files_probe_retry(self) -> None:
+        if self._files_probe_retries_left <= 0:
+            return
+        if self._deck is not DeckId.FILES:
+            # Showing the deck again asks for a new probe.
+            self._files_probe_retries_left = 0
+            return
+        rows, width = self._spread_viewport(DeckId.FILES)
+        if rows <= 0 or width <= 0:
+            self._files_probe_retries_left -= 1
+            if self._files_probe_retries_left > 0:
+                self._queue_files_probe_retry()
+            return
+        # Nothing waits any more, even if the request below ends early.
+        self._files_probe_retries_left = 0
+        self._schedule_files_probe(reason="layout-ready")
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         """Apply the Files spread probe once its worker reaches a terminal state.
