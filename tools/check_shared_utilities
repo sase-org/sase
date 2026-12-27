@@ -122,7 +122,7 @@ FIXED_TMP_BACKLOG: dict[tuple[str, str, str], int] = {
     ("tests/_test_selection_graph.py", "_write_graph_cache", "fixed-with-suffix"): 1,
     ("tests/dev_update/_swap_harness.py", "write_file", "fixed-with-name"): 1,
     ("tests/perf/_agent_load_tiering_fixture_mutations.py", "_replace_json", "fixed-with-name"): 1,
-    ("tests/test_axe_default_chop_triggers.py", "_replace_spec", "fixed-with-name"): 1,
+    ("tests/test_axe_default_chop_triggers_patch_glob.py", "_replace_spec", "fixed-with-name"): 1,
     ("tools/_check_rebase_imports.py", "_write_report", "fixed-with-name"): 1,
     ("tools/_tui_import_footprint.py", "save", "pid-with-suffix"): 1,
     ("tools/collect_qualification_jobs", "main", "fixed-with-name"): 1,
