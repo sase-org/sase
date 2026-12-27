@@ -42,7 +42,40 @@ DISABLE_IMPORT_PRELOAD_ENV = "SASE_DISABLE_IMPORT_PRELOAD"
 # host completion surface a turn ends through, so a swap during the turn
 # cannot tear a finalizer's deferred import.
 _HOST_COMPLETION_PACKAGES = ("sase.finalizers",)
-_PRELOAD_PACKAGES = ("sase.sdd", "sase.bead", *_HOST_COMPLETION_PACKAGES)
+# Every way a turn can end in a handoff. The host adopts a staged handoff after
+# the finalizers settle, which is hours after boot, so everything that starts a
+# monitor, gate, plan, question, or successor must already be loaded then.
+_HANDOFF_PACKAGES = (
+    "sase.procs",
+    "sase.monitor",
+    "sase.turns",
+    "sase.continuation_capture",
+    "sase.gate_turn",
+    "sase.plan_gate_turn",
+    "sase.question_gate_turn",
+)
+_PRELOAD_PACKAGES = (
+    "sase.sdd",
+    "sase.bead",
+    *_HOST_COMPLETION_PACKAGES,
+    *_HANDOFF_PACKAGES,
+)
+
+# ``(package, name prefix)`` pairs for a module family inside a package that is
+# too broad to walk in full.
+_PRELOAD_MODULE_PREFIXES = (
+    ("sase.axe", "run_agent"),
+    ("sase.axe", "_run_agent"),
+)
+
+# Entry files of detached supervisors. Both install process-wide signal
+# handlers when imported, so a runner must never load them.
+_NEVER_PRELOAD_MODULES = frozenset(
+    {
+        "sase.monitor.supervisor_bootstrap",
+        "sase.procs.supervisor_bootstrap",
+    }
+)
 
 # Modules outside those packages that post-gate paths import lazily.
 # ``sase_core_rs`` is the native binding: once imported, a swap that deletes or
@@ -51,8 +84,18 @@ _PRELOAD_PACKAGES = ("sase.sdd", "sase.bead", *_HOST_COMPLETION_PACKAGES)
 _NATIVE_BINDING_MODULES = ("sase_core_rs",)
 _PRELOAD_MODULES = (
     *_NATIVE_BINDING_MODULES,
+    "sase.agent._agent_session_promotion",
+    "sase.agent._staged_handoff_approval",
+    "sase.agent._staged_handoff_inactive",
+    "sase.agent.escalation_adopt",
+    "sase.agent.hijack.runner_boundaries",
+    "sase.agent.hijack.spawn_guard",
     "sase.agents_sync.prompt_archive",
+    "sase.history.chat_links",
+    "sase.main.plan_approve_handler",
     "sase.notifications.senders",
+    "sase.plan_gate_decisions",
+    "sase.tool.join_worker",
     "sase.vcs_provider.plugins._git_commit_dispatch",
 )
 
@@ -191,6 +234,24 @@ def _walk_package(package_name: str) -> list[str]:
     return names
 
 
+def _modules_with_prefix(package_name: str, prefix: str) -> list[str]:
+    """Return the direct children of *package_name* whose name has *prefix*."""
+    if not _import_best_effort(package_name):
+        return []
+    package_path = getattr(importlib.import_module(package_name), "__path__", None)
+    if package_path is None:
+        return []
+    try:
+        return [
+            f"{package_name}.{module.name}"
+            for module in pkgutil.iter_modules(package_path)
+            if module.name.startswith(prefix)
+        ]
+    except Exception as exc:  # noqa: BLE001 - discovery is best-effort too
+        logger.debug("Import preload could not list %s: %s", package_name, exc)
+        return []
+
+
 def _preload_entry_point_groups(groups: tuple[str, ...]) -> int:
     """Snapshot and import every plugin distribution in *groups*."""
     loaded = 0
@@ -205,6 +266,9 @@ def _preload_entry_point_groups(groups: tuple[str, ...]) -> int:
 def preload_post_gate_modules() -> int:
     """Import the post-gate surface up front so no later import is deferred.
 
+    Covers the accepted-plan and commit paths, the finalizers, and everything
+    that adopts, holds, or cleans up a staged handoff once they have settled.
+
     Best-effort per module: a broken import is logged at debug level and never
     raised. Set ``SASE_DISABLE_IMPORT_PRELOAD=1`` to skip the preload entirely,
     including plugin snapshots. Returns the number of modules successfully
@@ -213,6 +277,7 @@ def preload_post_gate_modules() -> int:
     return _preload(
         _PRELOAD_PACKAGES,
         _PRELOAD_MODULES,
+        module_prefixes=_PRELOAD_MODULE_PREFIXES,
         entry_point_groups=_PRELOAD_ENTRY_POINT_GROUPS,
     )
 
@@ -238,6 +303,7 @@ def _preload(
     packages: tuple[str, ...],
     modules: tuple[str, ...],
     *,
+    module_prefixes: tuple[tuple[str, str], ...] = (),
     entry_point_groups: tuple[str, ...] = (),
 ) -> int:
     if os.environ.get(DISABLE_IMPORT_PRELOAD_ENV) == "1":
@@ -248,7 +314,10 @@ def _preload(
     names: list[str] = []
     for package_name in packages:
         names.extend(_walk_package(package_name))
+    for package_name, prefix in module_prefixes:
+        names.extend(_modules_with_prefix(package_name, prefix))
     names.extend(modules)
+    names = [name for name in names if name not in _NEVER_PRELOAD_MODULES]
 
     loaded = sum(1 for name in names if _import_best_effort(name))
     if entry_point_groups:

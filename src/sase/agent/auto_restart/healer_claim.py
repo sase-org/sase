@@ -17,6 +17,7 @@ from sase.agent.auto_restart._healer_common import (
     write_recovery,
 )
 from sase.agent.auto_restart.healer_flow import heal_claimed
+from sase.agent.auto_restart.healer_readopt import reconcile_readopt
 
 
 def heal_one(
@@ -28,6 +29,7 @@ def heal_one(
     run_probe: Callable | None = None,
     plan_restart: Callable | None = None,
     execute_restart: Callable | None = None,
+    recover_handoff: Callable | None = None,
     now: float | None = None,
 ) -> HealerOutcome:
     """Run one healer pass over one failed agent row."""
@@ -87,6 +89,7 @@ def heal_one(
             run_probe=run_probe,
             plan_restart=plan_restart,
             execute_restart=execute_restart,
+            recover_handoff=recover_handoff,
             derive_episode=derive_auto_restart_episode,
         )
 
@@ -185,6 +188,7 @@ def heal_one(
         run_probe=run_probe,
         plan_restart=plan_restart,
         execute_restart=execute_restart,
+        recover_handoff=recover_handoff,
         derive_episode=derive_auto_restart_episode,
         now=at,
         silenced=silenced_value,
@@ -239,6 +243,7 @@ def _recover_existing_claim(
     run_probe: Callable | None = None,
     plan_restart: Callable | None = None,
     execute_restart: Callable | None = None,
+    recover_handoff: Callable | None = None,
     derive_episode: Callable | None = None,
 ) -> HealerOutcome:
     """Handle a ledger record left by an earlier pass; never launch twice."""
@@ -267,7 +272,11 @@ def _recover_existing_claim(
             return HealerOutcome(
                 action="declined",
                 reason="already_launched",
-                reason_text="this lineage already relaunched",
+                reason_text=(
+                    "this lineage already started its handoff again"
+                    if ledger_mod.is_readopt(stored)
+                    else "this lineage already relaunched"
+                ),
                 ledger_key=key,
             )
         return HealerOutcome(
@@ -284,6 +293,8 @@ def _recover_existing_claim(
                 reason_text="another live healer pass is launching this lineage",
                 ledger_key=key,
             )
+        if ledger_mod.is_readopt(stored) and not dry_run:
+            return reconcile_readopt(stored, target, now=now, recover=recover_handoff)
         return _adopt_or_settle(stored, target, dry_run=dry_run, now=now)
     # claimed / deferred with a live claimer: not ours to touch.
     if ledger_mod.claimer_is_live(stored):
@@ -350,6 +361,7 @@ def _recover_existing_claim(
             run_probe=run_probe,
             plan_restart=plan_restart,
             execute_restart=execute_restart,
+            recover_handoff=recover_handoff,
             derive_episode=derive_episode,
             now=now,
             silenced=retake_silenced,
@@ -371,6 +383,7 @@ def _recover_existing_claim(
         run_probe=run_probe,
         plan_restart=plan_restart,
         execute_restart=execute_restart,
+        recover_handoff=recover_handoff,
         derive_episode=derive_episode,
         now=now,
         silenced=retake_silenced,

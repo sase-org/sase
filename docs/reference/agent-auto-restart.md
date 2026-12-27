@@ -7,14 +7,15 @@ description: Recovery service for agents interrupted by a live update, and its l
 
 SASE has a recovery service for agents interrupted by a live update. It classifies the
 failure, records its evidence, and can relaunch an eligible agent under the same name —
-or, for a row that died before acquiring a name, by resubmitting its prompt. It is
-enabled by default and runs through the scheduler's `agent_auto_restart` job.
+or, for a row that died before acquiring a name, by resubmitting its prompt. When the
+update broke only the handoff of a finished turn, it starts that handoff again instead.
+It is enabled by default and runs through the scheduler's `agent_auto_restart` job.
 
 An automatic restart uses the same stop, wipe, and relaunch machinery as
 [`sase agent restart NAME`](cli/agent.md#sase-agent-restart), with preserved failure
 evidence and the live autonomy profile. Each lineage (the original run and its retry
-chain) gets at most one automatic restart. A claimed lineage that is later declined
-cannot be automatically retried. Manual restart remains available.
+chain) gets at most one automatic attempt, whichever kind it is. A claimed lineage that
+is later declined cannot be automatically retried. Manual restart remains available.
 
 ## When a restart happens
 
@@ -79,12 +80,37 @@ Current runners write lifecycle markers. A known death **before the model turn**
 | --------------------------------------------------- | ---------------------- | ------------------------------------------------------------- |
 | Before the model turn                               | `relaunch`             | Relaunched once under the same name                           |
 | After the model turn (`provider_running` and later) | `notify_post_provider` | Not relaunched; you are notified with held-workspace guidance |
-| Plan, question, monitor, gate, or pipe handoff      | `ask`                  | Not relaunched; you are asked to decide                       |
+| While its staged handoff was being adopted          | `readopt`              | The [held handoff](#a-handoff-that-broke) starts again once   |
+| Any other plan, question, monitor, gate, or pipe    | `ask`                  | Not relaunched; you are asked to decide                       |
 
 Older records without lifecycle markers use traceback and log heuristics. An `unknown`
 phase never relaunches: frames without `run_execution_loop`, `invoke_agent`, or
 finalizer frames, or a refresh log line with no provider start, count as `pre_provider`;
 otherwise the classifier asks with reason `phase_unknown`.
+
+### A handoff that broke
+
+A turn hands off after its model work is done, so repeating its prompt would redo
+finished work. When a sase update breaks that last step, the healer adopts the saved
+handoff again, as `sase agent readopt NAME` does. The starter keeps its row and its
+`failed` outcome, and its recovery reads `readopted`. The monitor, gate, or successor it
+handed to carries on.
+
+This needs more proof than a relaunch, for every failure family in the table above:
+
+- The current stage is held, and the hold records this very failure.
+- Its saved files are complete. A plan, pipe, or question has already recorded its
+  successor turn.
+- W1 or W2, and W4. The probe also imports the code that adopts a handoff.
+- No question is pending, the finalizers have settled, and the starter's process is
+  proven dead. A process that is still running defers the attempt.
+
+A canceled bead still starts nothing, and an adoption that you made first is reused
+without an announcement. If the one attempt fails, the handoff stays held and the notice
+names `sase agent readopt NAME`. Never press `,x` on such a row: it would run the
+finished turn again.
+
+### Rows without a name
 
 Rows that died before acquiring a workflow name — a launcher row whose runner died
 during bootstrap, so neither `agent_meta.json` nor `done.json` carries a name — are
@@ -113,8 +139,9 @@ whenever the row has exception evidence; the runner-log tail only counts for log
 rows with no exception evidence. Remote rows are also excluded. Anything the restart
 planner refuses is also left alone.
 
-Skipped on purpose, every time: killed or dismissed agents, agents mid-`,x`, and agents
-holding a question or gate. User intent wins.
+Skipped on purpose, every time: killed or dismissed agents, agents mid-`,x`, agents
+holding a question or gate, and held handoffs that do not meet the
+[conditions above](#a-handoff-that-broke). User intent wins.
 
 ## The ledger and the one-restart guarantee
 
@@ -138,6 +165,13 @@ replacement it just started. Ledger-only orphan records whose failed `done.json`
 resolve without touching the row: stale `claimed`/`deferred` records decline quietly as
 `row_gone` (no `done.json` write, no notification, doorbell deleted), while stale
 `launching` records go through the adopt-or-settle path.
+
+A record that starts a handoff again stores that action and the staged ID before it
+adopts anything. Its `launched_artifacts_dir` is the monitor, gate, or successor, never
+a replacement for the failed row. After an interrupted attempt, a later pass trusts only
+the success receipt or work that provably started; otherwise the record settles as
+failed. A launched record then settles by what it led to: a monitor that failed, timed
+out, or was lost settles as failed even though its own outcome is `monitored`.
 
 Update episodes are grouped by culprit commit (for example `sase@9fd8a08`), so one
 update that breaks five agents produces one story, not five.
@@ -201,7 +235,8 @@ setting back on or reset a lineage's record.
 One upserted amber `↻` row per update episode (`sender=agent.auto-restart`,
 `action=ViewReport`). The first relaunch creates the row and its single information
 toast; every further relaunch in the episode appends one `+1` note without toasting and
-refreshes the title and the inline report snapshot in place. The title never contains
+refreshes the title and the inline report snapshot in place. Agents restarted under the
+same name and handoffs started again are counted separately. The title never contains
 "fail" or "error"; exception text appears only in note 2 or later.
 
 The live report (headline, update/culprit/witness facts, per-agent rows with a live
@@ -243,6 +278,9 @@ the replacement's actual outcome.
   was claimed or spent.
 - **"Couldn't restart \<name> automatically — \<reason\>."** The classifier, probe, or
   quiescence gate declined. Press `,x` on the row to retry by hand.
+- **"Couldn't start \<name>'s handoff again automatically — \<reason\>."** The turn is
+  finished and its handoff is on hold. Repair the cause and run
+  `sase agent readopt <name>`; do not relaunch the row.
 - **"This was its automatic restart — not retrying."** The replacement broke again. Its
   one restart is spent; investigate it as a real failure.
 - **"Auto-restart paused: N agents broke within one update — this looks like a real bug,
@@ -258,11 +296,11 @@ the replacement's actual outcome.
 
 ## `sase agent auto-restart`
 
-The scheduler's recovery service classifies update-skew failures and can relaunch an
-eligible agent once per lineage. Use `list` for pending claims, `list -a` for the full
-ledger, `show TARGET` for one record's evidence, and `scan` for read-only historical
-classification. `run NAME`, `run -a DIR`, or `run -p` invokes the healer; `resume`
-clears a storm pause. The configuration switch is
+The scheduler's recovery service classifies update-skew failures. Once per lineage it
+can relaunch an eligible agent or start its held handoff again. Use `list` for pending
+claims, `list -a` for the full ledger, `show TARGET` for one record's evidence, and
+`scan` for read-only historical classification. `run NAME`, `run -a DIR`, or `run -p`
+invokes the healer; `resume` clears a storm pause. The configuration switch is
 [`agent_auto_restart.enabled`](config/agents-and-runners.md#agentautorestart).
 
 A bare invocation delegates to `list`. `run --dry-run` is read-only, and a successful

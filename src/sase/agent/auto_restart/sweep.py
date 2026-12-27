@@ -25,9 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sase.agent.auto_restart.constants import (
-    _FAILED_REPLACEMENT_OUTCOMES as _FAILED_REPLACEMENT_OUTCOMES,
-)
+from sase.agent.auto_restart._healer_common import held_remedy, resurface_healer
 from sase.agent.auto_restart.healer import HealerTarget
 
 CONCURRENCY_KEY = "agent-auto-restart"
@@ -293,6 +291,10 @@ def _submit_healer_proc(*, count: int) -> bool:
 def _settle_launched_records(*, now: float | None = None) -> int:
     """Settle ``launched`` records from their replacement's outcome.
 
+    A readopted handoff settles from the monitor, gate, or successor it went
+    to, so a command that failed or was lost is recorded as such. Nothing is
+    retried a second time.
+
     Keeps the report's **Now** column live: a replacement that finished
     settles its record ``settled_ok`` (or ``settled_failed``), so later
     ticks stop treating it as in flight. Every settlement refreshes the
@@ -302,6 +304,7 @@ def _settle_launched_records(*, now: float | None = None) -> int:
     import json
 
     from sase.agent.auto_restart import ledger as ledger_mod
+    from sase.agent.auto_restart.replacement_outcome import replacement_end
 
     settled = 0
     settled_episodes: set[str] = set()
@@ -325,21 +328,15 @@ def _settle_launched_records(*, now: float | None = None) -> int:
             continue
         if not isinstance(done, dict):
             continue
-        outcome = done.get("outcome")
-        if not isinstance(outcome, str) or not outcome.strip():
+        end = replacement_end(done)
+        if end is None:
             continue
-        outcome = outcome.strip()
-        if outcome in _FAILED_REPLACEMENT_OUTCOMES:
-            event, note = "settled_failed", f"replacement {outcome}"
-        else:
-            # Every other recorded outcome is terminal success-shaped
-            # (completed, noop, epic_approved, plan_committed, and any
-            # other non-running outcome): a finished replacement never
-            # stays RUNNING.
-            event, note = "settled_ok", f"replacement {outcome}"
         with contextlib.suppress(Exception):
             ledger_mod.advance_ledger_record(
-                stored, event, note=note, at=ledger_mod.timestamp_for(at)
+                stored,
+                "settled_ok" if end.ok else "settled_failed",
+                note=end.note,
+                at=ledger_mod.timestamp_for(at),
             )
             settled += 1
             try:
@@ -401,7 +398,8 @@ def _resurface_for_disabled(
     once (a ``resurfaced/disabled-<stamp>.stamp`` file gates repeats),
     its ``done.json`` recovery is marked ``declined``, and its doorbell is
     cleared. Never writes the ledger: disabling the feature never swallows
-    a failure, and no lineage budget is spent on this path.
+    a failure, and no lineage budget is spent on this path. A row whose bead
+    a person canceled is marked and cleared without a word.
     """
     import json
 
@@ -409,6 +407,7 @@ def _resurface_for_disabled(
     from sase.agent.auto_restart.healer import HealerTarget as _Target
     from sase.agent.auto_restart.healer import write_recovery
     from sase.agent.auto_restart.notify import resurface_failure
+    from sase.agent.bead_cancel import canceled_start
 
     at = time.time() if now is None else now
     resurfaced = 0
@@ -460,11 +459,14 @@ def _resurface_for_disabled(
         if _disabled_already_resurfaced(target):
             continue
         with contextlib.suppress(Exception):
-            resurface_failure(
-                agent_name=target.agent_name,
-                reason_text=f"auto-restart {reason}; the failure needs a manual ,x",
-                artifacts_dir=str(target.artifacts_dir),
-            )
+            canceled = canceled_start(target.artifacts_dir) is not None
+            if not canceled:
+                next_step = held_remedy(target) or "The failure needs a manual ,x."
+                resurface_failure(
+                    agent_name=target.agent_name,
+                    reason_text=f"auto-restart {reason}. {next_step}",
+                    artifacts_dir=str(target.artifacts_dir),
+                )
             write_recovery(
                 target,
                 "declined",
@@ -475,7 +477,7 @@ def _resurface_for_disabled(
             )
             ledger_mod.delete_doorbells_for(str(target.artifacts_dir))
             _mark_disabled_resurfaced(target, at)
-            resurfaced += 1
+            resurfaced += not canceled
     for doorbell in work.doorbells:
         raw = doorbell.get("artifacts_dir")
         if raw and not (Path(str(raw)) / "done.json").is_file():
@@ -518,12 +520,8 @@ def run_job_tick(*, now: float | None = None) -> _TickResult:
         )
     for target in work.stale_pending:
         with contextlib.suppress(Exception):
-            from sase.agent.auto_restart.notify import resurface_failure
-
-            resurface_failure(
-                agent_name=target.agent_name,
-                reason_text=("auto-restart never ran — is the sase scheduler running?"),
-                artifacts_dir=str(target.artifacts_dir),
+            resurface_healer(
+                target, "auto-restart never ran — is the sase scheduler running?"
             )
             _mark_resurfaced(target, at)
     if not work.actionable:

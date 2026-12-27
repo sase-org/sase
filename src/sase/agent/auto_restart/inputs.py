@@ -22,6 +22,7 @@ from collections.abc import Mapping
 
 from sase.agent.auto_restart.managed_roots import ManagedRoot
 from sase.agent.auto_restart.witnesses import WitnessInputs, collect_witnesses
+from sase.agent.staged_handoff_evidence import repairable_handoff
 from sase.core.agent_auto_restart_wire import (
     AgentFailureFactsWire,
     AutoRestartContextWire,
@@ -188,14 +189,19 @@ def _has_hijack_intent(artifacts_dir: Path) -> bool:
     return has_hijack_intent(artifacts_dir)
 
 
+def pending_marker_handoff(artifacts_dir: Path) -> bool:
+    """Return whether a pre-staging handoff marker is pending."""
+    from sase.agent.pending_handoff import has_pending_handoff
+
+    return has_pending_handoff(str(artifacts_dir))
+
+
 def pending_handoff(artifacts_dir: Path | None) -> bool:
     """Return whether a plan/question/monitor/gate/pipe handoff is pending."""
     if artifacts_dir is None:
         return False
     try:
-        from sase.agent.pending_handoff import has_pending_handoff
-
-        if has_pending_handoff(str(artifacts_dir)):
+        if pending_marker_handoff(artifacts_dir):
             return True
         return _has_staged_handoff(str(artifacts_dir))
     except Exception:
@@ -252,6 +258,7 @@ def assemble_done_row_input(
         lifecycle_phase=lifecycle,
         has_pending_question=pending_question(artifacts_dir, meta),
         has_pending_handoff=pending_handoff(artifacts_dir),
+        has_readoptable_handoff=repairable_handoff(artifacts_dir, done) is not None,
         is_remote=_is_remote(done, meta),
         has_hijack_intent=_has_hijack_intent(artifacts_dir),
         error_text=error_text,

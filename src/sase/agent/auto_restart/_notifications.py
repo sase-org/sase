@@ -15,8 +15,10 @@ from sase.agent.auto_restart._notify_report import (
     display_episode,
     episode_report_path,
     episode_records,
-    is_relaunched,
+    is_resumed_handoff,
+    is_same_name_restart,
     refresh_episode_report,
+    restarted_phrase,
     signature_text,
     verdict_of,
     witnesses_of,
@@ -65,9 +67,17 @@ def _episode_notes(episode_id: str, records: list[Any]) -> list[str]:
     from sase.agent.status_buckets import UPDATE_RECOVERY_GLYPH
 
     phrase = update_phrase(episode_id)
-    relaunched = [r for r in records if is_relaunched(r)]
+    relaunched = [r for r in records if is_same_name_restart(r)]
+    resumed = [r for r in records if is_resumed_handoff(r)]
     count = len(relaunched)
-    if count == 1:
+    if resumed:
+        what = restarted_phrase(records)
+        if len(resumed) == 1 and not relaunched:
+            name = str(getattr(resumed[0].record, "agent_name", "") or "an agent")
+            if "fail" not in name.lower() and "error" not in name.lower():
+                what = f"{name}'s handoff"
+        notes = [f"{UPDATE_RECOVERY_GLYPH} Restarted {what} after {phrase}"]
+    elif count == 1:
         name = str(getattr(relaunched[0].record, "agent_name", "") or "1 agent")
         title = f"{UPDATE_RECOVERY_GLYPH} Restarted {name} after {phrase}"
         lowered = title.lower()
@@ -94,14 +104,15 @@ def _episode_notes(episode_id: str, records: list[Any]) -> list[str]:
             and str(w["file_proof"].get("symbol") or "")
         }
     )
+    doing = "ran" if resumed else "waited"
     if symbols:
         notes.append(
-            "sase changed while they waited: their in-memory code asked the new "
+            f"sase changed while they {doing}: their in-memory code asked the new "
             f"files for {symbols[0]}, which no longer matched what they imported."
         )
     else:
         notes.append(
-            "sase changed while they waited, and the new code no longer matched "
+            f"sase changed while they {doing}, and the new code no longer matched "
             "what they had imported."
         )
 
@@ -113,6 +124,14 @@ def _episode_notes(episode_id: str, records: list[Any]) -> list[str]:
     for project in sorted(by_project):
         names = ", ".join(sorted(by_project[project]))
         notes.append(f"• {names} ({project}) — relaunched under the same names")
+
+    for stored in resumed:
+        project = str(getattr(stored.record, "project", "") or "sase")
+        name = str(getattr(stored.record, "agent_name", "") or "?")
+        notes.append(
+            f"• {name} · {signature_text(stored)} ({project}) — its turn was "
+            "finished, so only its handoff started again"
+        )
 
     pre_provider = all(
         str(verdict_of(r).get("phase_class") or "") == "pre_provider"
@@ -349,8 +368,12 @@ def publish_relaunch(
     reason_text: str,
     evidence_files: list[str] | None = None,
     artifacts_stamp: str | None = None,
+    handoff: bool = False,
 ) -> Any:
     """Upsert the episode row for one relaunch (plus-one within it).
+
+    With *handoff*, the agent's held handoff started again and the agent
+    itself was not relaunched.
 
     The first relaunch in an episode creates the row (and its single
     information toast); later relaunches append one ``+1`` note each and
@@ -369,6 +392,7 @@ def publish_relaunch(
     ):
         effective_episode = None
     phrase = update_phrase(effective_episode)
+    subject = f"{agent_name}'s handoff" if handoff else agent_name
     if effective_episode is None:
         stamp = (artifacts_stamp or "").strip() or "row"
         safe_agent = (
@@ -392,7 +416,7 @@ def publish_relaunch(
     notes = (
         _episode_notes(effective_episode or "", records)
         if records
-        else [f"{UPDATE_RECOVERY_GLYPH} Restarted {agent_name} after {phrase}"]
+        else [f"{UPDATE_RECOVERY_GLYPH} Restarted {subject} after {phrase}"]
     )
     files = _expand_evidence_files(evidence_files)
     for candidate in _episode_evidence_files(records):
@@ -415,7 +439,7 @@ def publish_relaunch(
         action_data=action_data,
         dedup_key=dedup_key,
     )
-    outcome = _guarded_upsert(notification, plus_one_note=f"Restarted {agent_name}")
+    outcome = _guarded_upsert(notification, plus_one_note=f"Restarted {subject}")
     try:
         refresh_episode_report(report_episode)
     except Exception:

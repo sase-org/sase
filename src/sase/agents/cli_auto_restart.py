@@ -4,8 +4,8 @@
 assembles each failure's facts/context/W1-W3 witnesses, classifies through
 ``sase_core_rs``, and prints one row per failure. It never writes the
 restart ledger, claims lineages, or relaunches anything. ``run`` is the
-healer: it claims the at-most-once ledger and relaunches once per
-lineage. ``list`` and ``show`` read the ledger; ``resume`` re-arms the
+healer: it claims the at-most-once ledger and, once per lineage, relaunches
+an agent or starts its held handoff again. ``list`` and ``show`` read the ledger; ``resume`` re-arms the
 storm breaker.
 """
 
@@ -61,6 +61,7 @@ _SINCE_UNIT_SECONDS = {
 
 _MODE_STYLE = {
     "relaunch": "green",
+    "readopt": "green",
     "defer": "yellow",
     "notify_post_provider": "cyan",
     "ask": "cyan",
@@ -353,7 +354,7 @@ def _handle_run(args: argparse.Namespace) -> int:
     for target, outcome in zip(targets, outcomes, strict=True):
         style = (
             "green"
-            if outcome.action == "relaunched"
+            if outcome.action in ("relaunched", "readopted")
             else "yellow"
             if outcome.action in ("deferred", "dry_run")
             else "red"
@@ -580,7 +581,14 @@ def _print_scan_table(
     shown = min(limit, len(rows))
     title = f"Auto-Restart Scan ({len(rows)} failures, showing {shown}; read-only)"
     console.print(Panel(table, title=title, border_style="cyan"))
-    ordered = ("relaunch", "defer", "notify_post_provider", "ask", "decline")
+    ordered = (
+        "relaunch",
+        "readopt",
+        "defer",
+        "notify_post_provider",
+        "ask",
+        "decline",
+    )
     parts = [f"{counts.get(mode, 0)} {mode}" for mode in ordered]
     errors = counts.get("error", 0)
     if errors:

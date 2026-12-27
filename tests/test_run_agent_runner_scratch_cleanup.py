@@ -6,9 +6,19 @@ from pathlib import Path
 
 import pytest
 
+from sase.agent.staged_handoff import (
+    STAGED_HANDOFF_FILENAME,
+    STAGED_HANDOFF_RECEIPT_FILENAME,
+)
 from sase.axe import run_agent_runner_scratch as scratch
 from sase.core.dismissed_agent_completion import GATE_OUTCOME, MONITOR_OUTCOME
 from sase.env_contracts import SASE_LAUNCH_SCRATCH_KEY_ENV
+from tests._held_handoff_helpers import (
+    OTHER_STAGED_ID,
+    STAGED_ID,
+    held_origin,
+    write_receipt,
+)
 
 
 def _write_payload(path: Path) -> None:
@@ -327,3 +337,53 @@ def test_cleanup_launch_scratch_swallows_owner_failure(
 
     assert cargo.is_dir()
     assert tmpdir.is_dir()
+
+
+@pytest.mark.parametrize("exec_outcome", ["", "failed"])
+def test_a_held_monitor_keeps_the_scratch_its_command_lives_in(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    exec_outcome: str,
+) -> None:
+    """``bob-cli-189``: the held drill script was deleted with the scratch."""
+    proc_root, cargo, tmpdir = _prepare_launch_scratch(monkeypatch, tmp_path)
+    origin = held_origin(tmp_path)
+
+    scratch.cleanup_launch_scratch(
+        exec_outcome=exec_outcome, artifacts_dir=str(origin), proc_root=proc_root
+    )
+
+    assert (tmpdir / "payload.txt").is_file()
+    assert cargo.is_dir()
+    assert f"held-monitor-handoff:{STAGED_ID}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "case", ["no-handoff", "gate", "adopted", "other-stage", "malformed"]
+)
+def test_only_a_matching_monitor_hold_keeps_the_scratch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
+) -> None:
+    proc_root, cargo, tmpdir = _prepare_launch_scratch(monkeypatch, tmp_path)
+    origin = held_origin(tmp_path, "gate" if case == "gate" else "monitor")
+    receipt = origin / STAGED_HANDOFF_RECEIPT_FILENAME
+    if case == "no-handoff":
+        receipt.unlink()
+        (origin / STAGED_HANDOFF_FILENAME).unlink()
+    elif case == "adopted":
+        write_receipt(origin, outcome="adopted")
+    elif case == "other-stage":
+        receipt.write_text(
+            receipt.read_text(encoding="utf-8").replace(STAGED_ID, OTHER_STAGED_ID),
+            encoding="utf-8",
+        )
+    elif case == "malformed":
+        receipt.write_text("{", encoding="utf-8")
+
+    scratch.cleanup_launch_scratch(
+        exec_outcome="failed", artifacts_dir=str(origin), proc_root=proc_root
+    )
+
+    assert not tmpdir.exists()
+    assert not cargo.exists()

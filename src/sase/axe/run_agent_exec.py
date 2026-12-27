@@ -34,6 +34,7 @@ from sase.axe.run_agent_workspace_identity import (
 from sase.agent.multi_prompt_macros import local_macros_for_segment
 from sase.agent.staged_handoff import discard_staged_handoff
 from sase.agent.start_refusal import StartRefusedError
+from sase.axe.run_agent_failing_turn import name_failing_turn
 from sase.axe.run_agent_helpers import (
     extract_step_output_and_diff_path,
     is_workflow_noop,
@@ -473,14 +474,19 @@ def _run_execution_loop_bound(
             result = None
 
         if not was_killed():
+            # An adopter can move the loop to a successor before it fails.
+            handoff_turn_dir = state.current_artifacts_dir
             try:
                 staged_dispatch = dispatch_completed_staged_handoff(
-                    state.current_artifacts_dir,
+                    handoff_turn_dir,
                     StagedInlineContinuation(ctx=ctx, state=state),
                 )
             except StartRefusedError as refusal:
                 state.refuse_next_step(refusal)
                 break
+            except Exception as exc:
+                name_failing_turn(exc, handoff_turn_dir)
+                raise
             if staged_dispatch is not None:
                 if not staged_dispatch.adopted:
                     logging.getLogger(__name__).error(

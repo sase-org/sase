@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from sase.axe.run_agent_failing_turn import recorded_turn_name
 from sase.axe.run_agent_runner_errors import RunnerErrorContext
 from sase.axe.run_agent_runner_lifecycle import (
     RunnerShutdownContext,
@@ -130,13 +131,19 @@ class RunnerRunState:
             workspace_num=self.workspace_num,
             workspace_dir=self.workspace_dir,
             output_path=self.output_path,
-            agent_name=self.agent_name,
+            agent_name=self._failing_turn_name(),
             agent_model=self.agent_model,
             agent_llm_provider=self.agent_llm_provider,
             agent_vcs_provider=self.agent_vcs_provider,
             agent_hidden=self.agent_hidden,
             project_name=self.project_name,
         )
+
+    def _failing_turn_name(self) -> str | None:
+        """Name the turn the error marker is about, not just the first one."""
+        if self.current_artifacts_dir == self.artifacts_dir:
+            return self.agent_name
+        return recorded_turn_name(self.current_artifacts_dir) or self.agent_name
 
     def shutdown_context(self) -> RunnerShutdownContext:
         """Snapshot the launch identity shutdown reports against."""

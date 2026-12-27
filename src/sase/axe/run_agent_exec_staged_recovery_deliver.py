@@ -14,6 +14,7 @@ from sase.agent.staged_handoff import (
     read_staged_successor,
 )
 from sase.axe._run_agent_exec_staged_recovery_shared import (
+    UNATTENDED_RECOVERY_MODES,
     StagedRecoveryResult,
     adopted_destination_refs,
     classify_receipt,
@@ -119,7 +120,9 @@ def _settle_withdrawn_escalation(
             destination=dict(refs) if adopted else None,
         )
 
-    with acquire_adoption_lock(Path(origin), blocking=mode != "automatic") as acquired:
+    with acquire_adoption_lock(
+        Path(origin), blocking=mode not in UNATTENDED_RECOVERY_MODES
+    ) as acquired:
         if not acquired:
             return _result("hold", "staged adoption lock is busy", adopted=False)
         current = read_staged_handoff(origin)
@@ -185,7 +188,9 @@ def complete_already_adopted_delivery(
     snapshot_kind = (
         str(snapshot_kind_value) if isinstance(snapshot_kind_value, str) else None
     )
-    with acquire_adoption_lock(Path(origin), blocking=mode != "automatic") as acquired:
+    with acquire_adoption_lock(
+        Path(origin), blocking=mode not in UNATTENDED_RECOVERY_MODES
+    ) as acquired:
         if not acquired:
             return StagedRecoveryResult(
                 adopted=False,
@@ -278,7 +283,7 @@ def complete_pending_delivery(
         )
     _persist_escalation_delivery(pending_origin, pending_staged_id)
     with acquire_adoption_lock(
-        Path(pending_origin), blocking=mode != "automatic"
+        Path(pending_origin), blocking=mode not in UNATTENDED_RECOVERY_MODES
     ) as acquired:
         if not acquired:
             return StagedRecoveryResult(

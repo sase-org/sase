@@ -7,17 +7,27 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from sase.agent.auto_restart._healer_common import (
-    BEAD_CANCELED_REASON,
     HealerOutcome,
     HealerTarget,
     SkipDecision,
     annotate_record,
     apply_skip_rules,
     decline_heal,
+    decline_skipped,
     defer_heal,
     escalate_healer,
 )
+from sase.agent.auto_restart.healer_readopt import readopt_claimed, runner_refusal
 from sase.agent.auto_restart.healer_relaunch import relaunch_claimed
+
+
+#: What starting a held handoff again imports, whichever kind it is.
+_READOPT_PROBE_MODULES = (
+    "sase.axe.run_agent_exec_staged_recovery",
+    "sase.axe.run_agent_successor_delivery",
+    "sase.gate_turn.publisher",
+    "sase.monitor.start_stage_adopt",
+)
 
 
 def heal_claimed(
@@ -33,6 +43,7 @@ def heal_claimed(
     run_probe: Callable | None = None,
     plan_restart: Callable | None = None,
     execute_restart: Callable | None = None,
+    recover_handoff: Callable | None = None,
     derive_episode: Callable | None = None,
     now: float,
     silenced: bool = True,
@@ -42,26 +53,8 @@ def heal_claimed(
     key = stored.record.key
     skip: SkipDecision = apply_skip_rules(target, done=done, meta=meta)
     if skip.skip:
-        effective_silenced = silenced or skip.decline_reason == "already_restarted"
-        if skip.decline_reason == BEAD_CANCELED_REASON:
-            # The person who canceled the bead needs no word about its failure.
-            effective_silenced = False
-        kind = (
-            "already_restarted"
-            if skip.decline_reason == "already_restarted"
-            else "decline"
-        )
-        return decline_heal(
-            stored,
-            target,
-            skip.decline_reason,
-            skip.reason_text,
-            now=now,
-            dry_run=dry_run,
-            escalate=skip.loud,
-            episode_id=stored.record.episode_id,
-            escalate_kind=kind,
-            silenced=effective_silenced,
+        return decline_skipped(
+            stored, target, skip, now=now, dry_run=dry_run, silenced=silenced
         )
 
     try:
@@ -76,7 +69,7 @@ def heal_claimed(
         )
     classifier = classify or _classify_default
     verdict = classifier(assembled)
-    _store_verdict(stored, verdict, assembled, dry_run=dry_run)
+    stored = _store_verdict(stored, verdict, assembled, dry_run=dry_run)
     episode_id = _episode_id(verdict, assembled, derive_episode)
     if episode_id is not None and not dry_run:
         stored = annotate_record(stored, episode_id=episode_id)
@@ -95,6 +88,12 @@ def heal_claimed(
             dry_run=dry_run,
         )
 
+    if _holds_readoptable_handoff(assembled):
+        # The doorbell rings while the runner is still on its way out.
+        refusal = runner_refusal(meta)
+        if refusal is not None:
+            return defer_heal(stored, target, refusal, now=now, dry_run=dry_run)
+
     quiescence = (check_quiescence or _quiescence_default)()
     if not quiescence.ok:
         return defer_heal(
@@ -111,7 +110,7 @@ def heal_claimed(
         )
         assembled = _with_probe_result(assembled, ok=probe_ok, failures=probe_failures)
         verdict = classifier(assembled)
-        _store_verdict(stored, verdict, assembled, dry_run=dry_run)
+        stored = _store_verdict(stored, verdict, assembled, dry_run=dry_run)
         episode_id = _episode_id(verdict, assembled, derive_episode) or episode_id
         if episode_id is not None and not dry_run:
             stored = annotate_record(stored, episode_id=episode_id)
@@ -156,12 +155,31 @@ def heal_claimed(
             silenced=False,
         )
 
+    readopt = verdict.mode == "readopt"
+    if dry_run and readopt:
+        return HealerOutcome(
+            action="dry_run",
+            reason="would_readopt",
+            reason_text="dry run: handoff skew verified; nothing started again",
+            ledger_key=key,
+        )
     if dry_run:
         return HealerOutcome(
             action="dry_run",
             reason="would_relaunch",
             reason_text="dry run: pre-provider skew verified; nothing relaunched",
             ledger_key=key,
+        )
+    if readopt:
+        # Never fall through: a relaunch would wipe the finished turn and
+        # repeat its prompt.
+        return readopt_claimed(
+            stored,
+            target,
+            episode_id=episode_id,
+            now=now,
+            silenced=silenced,
+            recover=recover_handoff,
         )
     return relaunch_claimed(
         stored,
@@ -177,6 +195,11 @@ def heal_claimed(
         now=now,
         silenced=silenced,
     )
+
+
+def _holds_readoptable_handoff(assembled: Any) -> bool:
+    context = getattr(assembled, "context", None)
+    return getattr(context, "has_readoptable_handoff", False) is True
 
 
 def _episode_id(
@@ -242,9 +265,9 @@ def _terminal_verdict(
     dry_run: bool,
     silenced: bool,
 ) -> HealerOutcome | None:
-    """Apply the notification policy for verdicts that do not relaunch."""
+    """Apply the notification policy for verdicts that start nothing."""
     mode = getattr(verdict, "mode", "decline")
-    if mode in ("relaunch", "defer"):
+    if mode in ("relaunch", "readopt", "defer"):
         return None
     reason = getattr(verdict, "reason", None) or mode or "declined"
     reason_text = getattr(verdict, "reason_text", None) or "classifier declined"
@@ -314,6 +337,10 @@ def _probe_for_verdict(
     origin = getattr(verdict, "origin_module", None)
     if origin == "sase_core_rs" and missing:
         binding_checks.append(("sase_core_rs", missing))
+    if _holds_readoptable_handoff(assembled):
+        if not modules and not binding_checks:
+            return False, ("nothing from this failure could be probed",)
+        modules = [*modules, *_READOPT_PROBE_MODULES]
     result = (run_probe or _run)(modules, binding_checks=binding_checks)
     return bool(result.ok), tuple(result.failures)
 
@@ -340,9 +367,10 @@ def _storm_decision(episode_id: str | None, *, now: float | None = None) -> Any:
     )
 
 
-def _store_verdict(stored: Any, verdict: Any, assembled: Any, *, dry_run: bool) -> None:
+def _store_verdict(stored: Any, verdict: Any, assembled: Any, *, dry_run: bool) -> Any:
+    """Persist the verdict and return the record that later writes must extend."""
     if dry_run:
-        return
+        return stored
     from sase.agent.auto_restart import ledger as ledger_mod
     from sase.core.agent_auto_restart_wire import (
         auto_restart_witnesses_to_dict,
@@ -358,13 +386,14 @@ def _store_verdict(stored: Any, verdict: Any, assembled: Any, *, dry_run: bool) 
     except Exception:
         witnesses_dict = {}
     with contextlib.suppress(Exception):
-        ledger_mod.store_ledger_record(
+        return ledger_mod.store_ledger_record(
             stored,
             extra={
                 "python_verdict": verdict_dict,
                 "python_witnesses": witnesses_dict,
             },
         )
+    return stored
 
 
 __all__ = [

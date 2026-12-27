@@ -40,11 +40,21 @@ class _LaunchScratchCandidate:
 def cleanup_launch_scratch(
     *,
     exec_outcome: str,
+    artifacts_dir: str | None = None,
     proc_root: Path | None = None,
 ) -> None:
-    """Remove this runner's managed scratch when no live process still owns it."""
+    """Remove this runner's managed scratch when no live process still owns it.
+
+    *artifacts_dir* names the turn that ended the run. When its monitor handoff
+    is held, the scratch stays: the command that monitor still has to run often
+    lives there.
+    """
     try:
-        _cleanup_launch_scratch(exec_outcome=exec_outcome, proc_root=proc_root)
+        _cleanup_launch_scratch(
+            exec_outcome=exec_outcome,
+            artifacts_dir=artifacts_dir,
+            proc_root=proc_root,
+        )
     except Exception as exc:
         _emit_cleanup_line(
             status="error",
@@ -58,13 +68,24 @@ def cleanup_launch_scratch(
 def _cleanup_launch_scratch(
     *,
     exec_outcome: str,
+    artifacts_dir: str | None,
     proc_root: Path | None,
 ) -> None:
     scratch_key = os.environ.get(SASE_LAUNCH_SCRATCH_KEY_ENV)
-    # Staged adoption uses the real outcome (``completed``/``failed``), never a
-    # shell-handoff outcome, so its scratch cleans normally. Held-run evidence
-    # (stage, archived proposal, receipts, failed done marker) lives in the
-    # artifacts dir and is preserved by the failure hold, not by this scratch.
+    # A run whose staged handoff was not adopted ends with a real outcome
+    # (``completed``/``failed``, or none when adoption raised), never with a
+    # shell-handoff one. Its evidence (stage, archived proposal, receipts,
+    # failed done marker) lives in the artifacts dir, but a held monitor's
+    # script may live here. The dead-launch backstop reclaims it later.
+    held_stage = _held_monitor_stage(artifacts_dir)
+    if held_stage is not None:
+        _emit_cleanup_line(
+            status="skipped",
+            scratch_key=scratch_key,
+            reason=f"held-monitor-handoff:{held_stage}",
+            context="runner-exit",
+        )
+        return
     if exec_outcome in SHELL_HANDOFF_OUTCOMES:
         # Monitor settlement owns the starter's cargo target after a monitor
         # handoff; gate handoffs continue to the dead-launch backstop.
@@ -82,6 +103,34 @@ def _cleanup_launch_scratch(
         context="runner-exit",
         proc_root=proc_root,
     )
+
+
+def _held_monitor_stage(artifacts_dir: str | None) -> str | None:
+    """Return the staged id of *artifacts_dir*'s held monitor handoff, if any.
+
+    The receipt decides, not the member's own flag, which can be missing when
+    its cleanup failed too.
+    """
+    if not artifacts_dir:
+        return None
+    try:
+        from sase.agent.staged_handoff import (
+            read_adoption_receipt,
+            read_staged_handoff,
+        )
+
+        stage = read_staged_handoff(artifacts_dir)
+        if stage is None or stage.get("kind") != "monitor":
+            return None
+        receipt = read_adoption_receipt(artifacts_dir)
+    except Exception:  # noqa: BLE001 - unusable evidence cleans up as before.
+        return None
+    if receipt is None or receipt.get("outcome") != "handoff_not_adopted":
+        return None
+    staged_id = stage.get("staged_id")
+    if not isinstance(staged_id, str) or receipt.get("staged_id") != staged_id:
+        return None
+    return staged_id
 
 
 def cleanup_launch_scratch_key(

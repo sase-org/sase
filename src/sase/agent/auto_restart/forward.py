@@ -50,7 +50,8 @@ def find_replacement_artifacts_dir(old_artifacts_dir: str | Path) -> str | None:
 
     Consults the restart ledger for a record whose ``failed_artifacts_dir``
     is the old row and returns its ``launched_artifacts_dir``. Returns None
-    when no record owns the failure yet or no replacement launched.
+    when no record owns the failure yet or no replacement launched. A
+    readopted handoff replaces nothing: its failed starter still exists.
     """
     try:
         from sase.agent.auto_restart import ledger as ledger_mod
@@ -66,6 +67,8 @@ def find_replacement_artifacts_dir(old_artifacts_dir: str | Path) -> str | None:
             failed = stored.record.failed_artifacts_dir
             launched = stored.record.launched_artifacts_dir
         except AttributeError:
+            continue
+        if ledger_mod.is_readopt(stored):
             continue
         if failed == wanted and isinstance(launched, str) and launched:
             return launched

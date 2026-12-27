@@ -16,8 +16,11 @@ def monitor_result_summary(
     monitor_state: str | None,
     exit_code: int | None = None,
     profile: str | None = None,
+    stage_held: bool = False,
 ) -> str:
     """Return a compact human summary of the monitor command outcome."""
+    if stage_held:
+        return "Never ran; its handoff was not adopted"
     if monitor_state == "running":
         return "Command running"
     if monitor_state == "completed":
@@ -49,8 +52,11 @@ def monitor_next_summary(
     completion_ref: str | None = None,
     host_completion_status: str | None = None,
     host_completion_message: str | None = None,
+    stage_held: bool = False,
 ) -> str:
     """Return a compact human summary of the continuation disposition."""
+    if stage_held:
+        return "On hold until the handoff is adopted"
     if followup_outcome == HOST_COMPLETED_OUTCOME:
         return "Completed by host"
     if host_completion_status == HOST_COMPLETION_DONE_STATUS:
@@ -115,6 +121,7 @@ def monitor_result_object(
     monitor_state: str | None,
     exit_code: int | None = None,
     profile: str | None = None,
+    stage_held: bool = False,
 ) -> dict[str, Any]:
     """Return the JSON object for the monitor result view model."""
     return {
@@ -125,6 +132,7 @@ def monitor_result_object(
             monitor_state=monitor_state,
             exit_code=exit_code,
             profile=profile,
+            stage_held=stage_held,
         ),
     }
 
@@ -147,6 +155,7 @@ def monitor_continuation_object(
     continuation_node_ref: str | None = None,
     continuation_manifest_ref: str | None = None,
     checkpoint_ref: str | None = None,
+    stage_held: bool = False,
 ) -> dict[str, Any]:
     """Return the JSON object for the monitor continuation view model."""
     return {
@@ -176,6 +185,7 @@ def monitor_continuation_object(
             completion_ref=completion_ref,
             host_completion_status=host_completion_status,
             host_completion_message=host_completion_message,
+            stage_held=stage_held,
         ),
     }
 

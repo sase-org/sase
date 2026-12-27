@@ -39,6 +39,7 @@ VERDICT_MODE_DEFER = "defer"
 VERDICT_MODE_NOTIFY_POST_PROVIDER = "notify_post_provider"
 VERDICT_MODE_ASK = "ask"
 VERDICT_MODE_DECLINE = "decline"
+VERDICT_MODE_READOPT = "readopt"
 
 PHASE_PRE_PROVIDER = "pre_provider"
 PHASE_POST_PROVIDER = "post_provider"
@@ -127,6 +128,7 @@ class AutoRestartContextWire:
     lifecycle_phase: str | None = None
     has_pending_question: bool = False
     has_pending_handoff: bool = False
+    has_readoptable_handoff: bool = False
     is_remote: bool = False
     has_hijack_intent: bool = False
     error_text: str = ""
@@ -297,6 +299,7 @@ def auto_restart_context_to_dict(
         "lifecycle_phase": context.lifecycle_phase,
         "has_pending_question": context.has_pending_question,
         "has_pending_handoff": context.has_pending_handoff,
+        "has_readoptable_handoff": context.has_readoptable_handoff,
         "is_remote": context.is_remote,
         "has_hijack_intent": context.has_hijack_intent,
         "error_text": context.error_text,
@@ -574,6 +577,7 @@ __all__ = [
     "VERDICT_MODE_DECLINE",
     "VERDICT_MODE_DEFER",
     "VERDICT_MODE_NOTIFY_POST_PROVIDER",
+    "VERDICT_MODE_READOPT",
     "VERDICT_MODE_RELAUNCH",
     "AgentFailureFactsWire",
     "AgentRecoveryWire",

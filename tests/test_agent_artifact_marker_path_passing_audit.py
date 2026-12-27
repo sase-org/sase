@@ -115,6 +115,13 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "directory."
         ),
     ),
+    "src/sase/agent/auto_restart/healer_readopt.py:readopt_claimed": PathPassingReview(
+        exemption=(
+            "Read-only skip re-check: done.json and agent_meta.json are read "
+            "immediately before a held handoff is adopted again; live "
+            "recovery writes go through write_recovery."
+        ),
+    ),
     "src/sase/agent/auto_restart/healer_relaunch_claim.py:relaunch_claimed": PathPassingReview(
         exemption=(
             "Read-only skip re-check: done.json and agent_meta.json are read "

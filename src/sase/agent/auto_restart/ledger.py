@@ -30,7 +30,18 @@ SCHEMA_VERSION = AGENT_AUTO_RESTART_WIRE_SCHEMA_VERSION
 LEDGER_DIRNAME = "ledger"
 DOORBELL_DIRNAME = "doorbell"
 
+#: What an attempt does. Absent on a record that relaunched its agent.
+ACTION_KEY = "python_action"
+ACTION_READOPT = "readopt"
+#: The staged handoff a readopt attempt was approved for.
+STAGED_ID_KEY = "python_staged_id"
+#: Whether a person adopted that handoff first, so nothing was announced.
+ADOPTED_BY_HAND_KEY = "python_adopted_by_hand"
+
 _EXTRA_KEYS = (
+    ACTION_KEY,
+    STAGED_ID_KEY,
+    ADOPTED_BY_HAND_KEY,
     "python_claimer_pid",
     "python_claimer_identity",
     "python_verdict",
@@ -98,6 +109,15 @@ def _join_stored(record: AutoRestartLedgerRecordWire, extra: dict[str, Any]) -> 
             payload[key] = extra[key]
     payload["python_updated_at"] = time.time()
     return payload
+
+
+def is_readopt(stored: StoredLedgerRecord) -> bool:
+    """Return whether this record's attempt adopts a handoff again.
+
+    Such a record keeps its failed row, so what it launched is not a
+    replacement for that row.
+    """
+    return stored.extra.get(ACTION_KEY) == ACTION_READOPT
 
 
 def timestamp_for(at: float | None = None) -> str:
@@ -434,6 +454,10 @@ def _clear_ledger_records_cache() -> None:
 
 
 __all__ = [
+    "ACTION_KEY",
+    "ACTION_READOPT",
+    "ADOPTED_BY_HAND_KEY",
+    "STAGED_ID_KEY",
     "StoredLedgerRecord",
     "advance_ledger_record",
     "auto_restart_root",
@@ -441,6 +465,7 @@ __all__ = [
     "claimer_is_live",
     "delete_doorbell",
     "delete_doorbells_for",
+    "is_readopt",
     "iter_ledger_records",
     "iter_ledger_records_cached",
     "ledger_key",

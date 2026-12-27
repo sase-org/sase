@@ -241,6 +241,23 @@ def test_readopted_monitor_releases_session_wait(tmp_path: Path) -> None:
     assert session.is_resolved
 
 
+def test_a_starter_healed_after_an_update_releases_only_its_session(
+    tmp_path: Path,
+) -> None:
+    """The healer marks the starter ``readopted``, which parks no wait."""
+    _, starter, _ = _readopted_shape(tmp_path)
+    done_path = starter / "done.json"
+    done = json.loads(done_path.read_text(encoding="utf-8"))
+    _write_json(done_path, {**done, "recovery": {"state": "readopted"}})
+
+    index = _index(tmp_path)
+
+    assert dependency_resolution_status(index, [SESSION]).resolved
+    # The exact turn did fail, and a wait on it keeps saying so.
+    assert not dependency_resolution_status(index, [f"{SESSION}--1"]).resolved
+    assert index.terminal_blocking_artifacts_for_name(f"{SESSION}--1")
+
+
 def test_readopted_failed_root_releases_session_wait(tmp_path: Path) -> None:
     root = make_agent(
         tmp_path,

@@ -313,3 +313,86 @@ def test_list_markdown_format_renders_a_pipe_table(
     out = capsys.readouterr().out
     assert out.startswith("| State | Id |")
     assert "| MONITORING |" in out
+
+
+def _held_monitor() -> str:
+    return make_monitor(
+        "proj",
+        "20260812120000",
+        "acme--mon",
+        lane="acme",
+        monitor_id="aaabbbcccddd",
+        monitor_state="staged",
+        monitor_settled=False,
+        monitor_staged_id="stage-1",
+        monitor_stage_held=True,
+        monitor_starter_agent="acme--code",
+        next_action="Finish the task",
+    )
+
+
+@pytest.mark.parametrize("source", ["scanned", "raw"])
+def test_list_and_show_report_a_held_stage_as_not_adopted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """A monitor whose handoff broke never ran, so it must not read as running."""
+    member = _held_monitor()
+    if source == "raw":
+        # The scanner projects the flag; a direct marker read has to as well.
+        from sase.monitor.marker_files import read_monitor_marker_files
+
+        record = read_monitor_marker_files("proj", member)
+        assert record is not None
+        monkeypatch.setattr(
+            "sase.main.monitor.list.list_monitors", lambda **_kwargs: [record]
+        )
+        monkeypatch.setattr(
+            "sase.main.monitor.show.resolve_ref", lambda _reference: record
+        )
+    # Otherwise the real artifact scanner finds the member on disk.
+
+    assert dispatch(["monitor", "list"]) == 0
+    table = capsys.readouterr().out
+    assert "‖ NOT ADOPTED" in table
+    assert "MONITORING" not in table
+
+    assert dispatch(["monitor", "list", "--format", "markdown"]) == 0
+    assert "| NOT ADOPTED |" in capsys.readouterr().out
+
+    assert dispatch(["monitor", "list", "--json"]) == 0
+    (listed,) = json.loads(capsys.readouterr().out)["monitors"]
+    assert dispatch(["monitor", "show", "aaabbb", "--format", "json"]) == 0
+    shown = json.loads(capsys.readouterr().out)["monitor"]
+    for monitor in (listed, shown):
+        assert monitor["monitor_state"] == "staged"
+        assert monitor["stage_held"] is True
+        assert monitor["status_bucket"] == "Failed"
+        assert monitor["status_label"] == "NOT ADOPTED"
+        assert monitor["is_terminal"] is False
+        assert monitor["result"]["state"] == "staged"
+        assert "never ran" in monitor["result"]["summary"].lower()
+
+    assert dispatch(["monitor", "show", "aaabbb"]) == 0
+    detail = capsys.readouterr().out
+    assert "NOT ADOPTED" in detail
+    assert "sase agent readopt acme--code" in detail
+
+
+def test_list_reports_an_ordinary_stage_as_not_held(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    member = make_monitor(
+        "proj",
+        "20260812120000",
+        "acme--mon",
+        lane="acme",
+        monitor_id="aaabbbcccddd",
+        monitor_state="staged",
+        monitor_settled=False,
+    )
+    patch_project_records(monkeypatch, [member])
+
+    assert dispatch(["monitor", "list", "--json"]) == 0
+    (monitor,) = json.loads(capsys.readouterr().out)["monitors"]
+    assert (monitor["monitor_state"], monitor["stage_held"]) == ("staged", False)
+    assert monitor["status_bucket"] == "Running"

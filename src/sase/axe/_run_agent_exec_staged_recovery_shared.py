@@ -41,6 +41,10 @@ class StagedRecoveryResult:
 
 SUCCESSOR_KINDS = ("pipe", "plan", "questions")
 
+#: Housekeeping and the auto-restart healer. Nobody waits for these callers, so
+#: they never block on a lock another caller holds.
+UNATTENDED_RECOVERY_MODES = frozenset({"automatic", "repaired"})
+
 
 def _held_receipt_payload(staged_id: str, reason: str) -> dict[str, Any]:
     return {
@@ -226,6 +230,7 @@ def _origin_claim_still_held(record: Any) -> bool:
 
 __all__ = [
     "SUCCESSOR_KINDS",
+    "UNATTENDED_RECOVERY_MODES",
     "StagedRecoveryResult",
     "adopted_destination_refs",
     "adopted_stage_needs_delivery",

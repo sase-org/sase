@@ -24,7 +24,12 @@ from sase.monitor.presentation import (
     monitor_result_object,
     monitor_result_summary,
 )
-from sase.monitor_state import MONITOR_TIMEOUT_GLYPH
+from sase.monitor_state import (
+    MONITOR_TIMEOUT_GLYPH,
+    NOT_ADOPTED_COLOR,
+    NOT_ADOPTED_GLYPH,
+    NOT_ADOPTED_STATUS,
+)
 from sase.monitor_status import (
     MonitorStatusPair,
     effective_monitor_status,
@@ -47,6 +52,7 @@ STATUS_DISPLAY: dict[str, tuple[str, str]] = {
 }
 _UNKNOWN_DISPLAY = ("?", "dim")
 _RUNNING_LABEL_GLYPH = "●"
+_NOT_ADOPTED_STYLE = f"bold {NOT_ADOPTED_COLOR}"
 _BORDER_STYLE = "#5FAFFF"
 _TERMINAL_ROW_STYLE = "dim"
 _EMPTY_HINT = (
@@ -67,11 +73,23 @@ def _status_text(monitor_state: str) -> Text:
     return Text(f"{glyph} {monitor_state}", style=style)
 
 
+def _record_status_text(record: MonitorRecord) -> Text:
+    """Return the raw state label, naming a held stage as such."""
+    if record.stage_held:
+        return Text(
+            f"{NOT_ADOPTED_GLYPH} {record.monitor_state}, not adopted",
+            style=_NOT_ADOPTED_STYLE,
+        )
+    return _status_text(record.monitor_state)
+
+
 def _record_status_pair(record: MonitorRecord) -> MonitorStatusPair:
     return monitor_status_pair(record.start_status, record.stop_status)
 
 
 def _effective_label(record: MonitorRecord) -> str:
+    if record.stage_held:
+        return NOT_ADOPTED_STATUS
     return effective_monitor_status(
         _record_status_pair(record),
         monitor_state=record.monitor_state,
@@ -90,6 +108,10 @@ def _label_glyph(monitor_state: str) -> str:
 
 def _status_label_text(record: MonitorRecord) -> Text:
     """Return the colored ``<glyph> <effective label>`` cell for *record*."""
+    if record.stage_held:
+        return Text(
+            f"{NOT_ADOPTED_GLYPH} {NOT_ADOPTED_STATUS}", style=_NOT_ADOPTED_STYLE
+        )
     pair = _record_status_pair(record)
     style = monitor_status_style(pair, monitor_state=record.monitor_state)
     return Text(
@@ -100,6 +122,8 @@ def _status_label_text(record: MonitorRecord) -> Text:
 
 def _status_pair_text(record: MonitorRecord) -> Text:
     """Return ``start → stop`` with the effective half in its accent."""
+    if record.stage_held:
+        return Text(NOT_ADOPTED_STATUS, style=_NOT_ADOPTED_STYLE)
     pair = _record_status_pair(record)
     style = monitor_status_style(pair, monitor_state=record.monitor_state)
     effective = effective_monitor_status(
@@ -192,12 +216,17 @@ def _monitor_json(record: MonitorRecord) -> dict[str, Any]:
         "start_status": record.start_status,
         "stop_status": record.stop_status,
         "status_label": _effective_label(record),
-        "status_accent": monitor_status_accent(_record_status_pair(record)),
+        "status_accent": (
+            NOT_ADOPTED_COLOR
+            if record.stage_held
+            else monitor_status_accent(_record_status_pair(record))
+        ),
         "timeout_seconds": record.timeout_seconds,
         "idle_timeout_seconds": record.idle_timeout_seconds,
         "tail_lines": record.tail_lines,
         "next_output": record.next_output,
         "monitor_state": record.monitor_state,
+        "stage_held": record.stage_held,
         "status_bucket": record.status_bucket,
         "is_terminal": record.is_terminal,
         "settled": record.settled,
@@ -418,6 +447,7 @@ def monitor_detail(record: MonitorRecord) -> Panel:
                     monitor_state=record.monitor_state,
                     exit_code=record.exit_code,
                     profile=record.profile,
+                    stage_held=record.stage_held,
                 )
             ),
         ),
@@ -435,6 +465,7 @@ def monitor_detail(record: MonitorRecord) -> Panel:
                     completion_ref=record.completion_ref,
                     host_completion_status=record.host_completion_status,
                     host_completion_message=record.host_completion_message,
+                    stage_held=record.stage_held,
                 )
             ),
         ),
@@ -451,7 +482,7 @@ def monitor_detail(record: MonitorRecord) -> Panel:
             ),
         ),
         ("Status label", _status_pair_text(record)),
-        ("Status", _status_text(record.monitor_state)),
+        ("Status", _record_status_text(record)),
         (
             "Id",
             Text(f"{record.monitor_id}  ({short_monitor_id(record.monitor_id)})"),
@@ -462,6 +493,8 @@ def monitor_detail(record: MonitorRecord) -> Panel:
         ("Cwd", Text(record.cwd)),
         ("Reason", Text(record.reason)),
     ]
+    if record.stage_held and record.starter_agent:
+        rows.append(("To start it", Text(f"sase agent readopt {record.starter_agent}")))
     if record.next_action:
         rows.append(("Next action", Text(record.next_action)))
     if record.next_model:
@@ -571,6 +604,7 @@ def _result_object(record: MonitorRecord) -> dict[str, Any]:
         monitor_state=record.monitor_state,
         exit_code=record.exit_code,
         profile=record.profile,
+        stage_held=record.stage_held,
     )
 
 
@@ -592,6 +626,7 @@ def _continuation_object(record: MonitorRecord) -> dict[str, Any]:
         checkpoint_ref=record.continuation_checkpoint_ref,
         continuation_node_ref=record.continuation_node_ref,
         continuation_manifest_ref=record.continuation_manifest_ref,
+        stage_held=record.stage_held,
     )
 
 

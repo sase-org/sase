@@ -8,7 +8,10 @@ from typing import Any
 
 from sase.agent.bead_cancel import canceled_start
 from sase.agent.staged_handoff import StagedHandoffError, read_staged_successor
-from sase.axe._run_agent_exec_staged_recovery_shared import SUCCESSOR_KINDS
+from sase.axe._run_agent_exec_staged_recovery_shared import (
+    SUCCESSOR_KINDS,
+    UNATTENDED_RECOVERY_MODES,
+)
 from sase.axe.run_agent_exec_staged_settlement import finalizer_settlement_refusal
 
 
@@ -119,7 +122,7 @@ def repair_action_for(
         if "workspace" in lowered:
             return "reconcile workspace ownership before re-running recovery"
         return "settle the remaining finalizer obligations, then re-run recovery"
-    if runner == "alive" and mode == "automatic":
+    if runner == "alive" and mode in UNATTENDED_RECOVERY_MODES:
         return "wait for the live runner or re-run recovery explicitly after it dies"
     if runner == "unknown":
         return "prove the originating runner is dead, then re-run recovery"

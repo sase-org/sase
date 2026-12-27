@@ -26,6 +26,7 @@ from pathlib import Path
 from sase.ace.hooks import format_duration
 from sase.artifacts import convert_timestamp_to_artifacts_format, launch_artifacts_dir
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
+from sase.axe.run_agent_failing_turn import failing_turn_dir
 from sase.axe.run_agent_phases import (
     record_run_started_at,
     wait_for_dependencies,
@@ -599,6 +600,9 @@ def main() -> None:
             with process_lookup_patience(runner_lookup_patience):
                 _run_agent(state)
         except Exception as e:
+            state.current_artifacts_dir = (
+                failing_turn_dir(e) or state.current_artifacts_dir
+            )
             artifacts_dir = state.current_artifacts_dir or state.artifacts_dir
             if was_killed() and (
                 stop_was_requested(artifacts_dir, state.artifacts_dir)
@@ -673,7 +677,10 @@ def main() -> None:
                 ),
             )
         finally:
-            cleanup_launch_scratch(exec_outcome=state.exec_outcome)
+            cleanup_launch_scratch(
+                exec_outcome=state.exec_outcome,
+                artifacts_dir=state.current_artifacts_dir or state.artifacts_dir,
+            )
 
     sys.exit(0 if state.success else 1)
 

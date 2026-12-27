@@ -412,3 +412,41 @@ def test_exception_without_sigterm_stays_failure_even_with_user_intent(
     assert record_error.call_args.kwargs["killed"] is False
     provenance.assert_not_called()
     assert finalize.call_args.kwargs["state"].exec_outcome == ""
+
+
+def test_failed_adoption_is_recorded_on_the_turn_that_staged_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One runner can work through several turns; the last one staged the handoff."""
+    from sase.axe.run_agent_failing_turn import name_failing_turn
+
+    monkeypatch.delenv(RUNNER_CODE_REFRESHED_ENV, raising=False)
+    turn = tmp_path / "20260701020304"
+    turn.mkdir()
+    (turn / "agent_meta.json").write_text(
+        json.dumps({"name": "worker--2"}), encoding="utf-8"
+    )
+
+    def adoption_breaks(_state: object) -> None:
+        error = ImportError("cannot import name 'x' from 'sase.procs.runtime'")
+        name_failing_turn(error, str(turn))
+        raise error
+
+    with ExitStack() as stack:
+        artifacts_dir, _, finalize, _ = _runner_patches(stack, tmp_path=tmp_path)
+        stack.enter_context(
+            patch.object(run_agent_runner, "_run_agent", side_effect=adoption_breaks)
+        )
+        cleanup = stack.enter_context(
+            patch.object(run_agent_runner, "cleanup_launch_scratch")
+        )
+
+        with pytest.raises(SystemExit):
+            run_agent_runner.main()
+
+    done = json.loads((turn / "done.json").read_text(encoding="utf-8"))
+    assert (done["outcome"], done["name"]) == ("failed", "worker--2")
+    assert not (artifacts_dir / "done.json").exists()
+    assert finalize.call_args.kwargs["state"].current_artifacts_dir == str(turn)
+    assert cleanup.call_args.kwargs["artifacts_dir"] == str(turn)

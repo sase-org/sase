@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from pathlib import Path
+
+from sase.agent.staged_handoff_evidence import saved_state_supports_readopt
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class _HeldStagedHandoffNotification:
     staged_id: str
     reason: str
     note: str
+    remedy: str
 
 
 def held_staged_handoff_notification(
@@ -67,6 +69,7 @@ def held_staged_handoff_notification(
                 staged_id="malformed",
                 reason="malformed",
                 note=f"Staged handoff state is malformed and held. {salvage}",
+                remedy=salvage,
             )
         except Exception:
             return None
@@ -115,14 +118,12 @@ def held_staged_handoff_notification(
             if isinstance(raw_reason, str) and raw_reason.strip()
             else "unknown reason"
         )
-        can_readopt = _can_readopt_staged_handoff(
-            current_artifacts_dir,
-            staged_id=staged_id,
-            kind=kind,
-            record=record,
-            record_malformed=record_malformed,
-            receipt_id=receipt_id,
-            record_id=record_id,
+        can_readopt = (
+            record is not None
+            and not record_malformed
+            and record_id is not None
+            and (receipt_id is None or receipt_id == record_id)
+            and saved_state_supports_readopt(current_artifacts_dir, record)
         )
         remedy = readopt_command if can_readopt else salvage
         preserved = (
@@ -135,63 +136,22 @@ def held_staged_handoff_notification(
             f"{origin_name or 'the originating agent'} was not adopted: {reason}. "
             f"{preserved}{remedy}"
         )
-        return _HeldStagedHandoffNotification(staged_id, reason, note)
+        return _HeldStagedHandoffNotification(staged_id, reason, note, remedy)
     except Exception:
         return None
 
 
-def _can_readopt_staged_handoff(
-    artifacts_dir: str,
-    *,
-    staged_id: str,
-    kind: str,
-    record: dict[str, object] | None,
-    record_malformed: bool,
-    receipt_id: str | None,
-    record_id: str | None,
-) -> bool:
-    """Return whether saved evidence supports a real readopt retry."""
-    if (
-        record is None
-        or record_malformed
-        or kind not in {"gate", "monitor", "pipe", "plan", "questions"}
-        or not record_id
-        or (receipt_id is not None and receipt_id != record_id)
-    ):
-        return False
+def held_handoff_remedy(artifacts_dir: str) -> str | None:
+    """Return what to do about a turn's held handoff, or ``None`` without one.
 
-    try:
-        from sase.agent.staged_handoff import (
-            read_provider_failure_record,
-            read_staged_handoff_response,
-        )
+    Names the retry command when the saved state supports it, and otherwise
+    says how to salvage the work. Relaunching such a turn would repeat its
+    whole prompt, so no caller should suggest that instead.
+    """
+    notice = held_staged_handoff_notification(
+        artifacts_dir, include_malformed_receipt=True
+    )
+    return notice.remedy if notice is not None else None
 
-        response = read_staged_handoff_response(staged_id, artifacts_dir=artifacts_dir)
-        has_failure = read_provider_failure_record(artifacts_dir) is not None
-    except Exception:  # noqa: BLE001 - uncertain recovery evidence means salvage.
-        return False
-    if response is None and not has_failure:
-        return False
 
-    if kind != "monitor":
-        return True
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        return False
-    monitor_id = payload.get("monitor_id")
-    if not isinstance(monitor_id, str) or not monitor_id:
-        return False
-    try:
-        from sase.monitor.staged_owner import (
-            launch_payload_path,
-            staged_monitor_member_artifacts_dir,
-        )
-
-        member_dir = staged_monitor_member_artifacts_dir(monitor_id, staged_id, payload)
-        return bool(
-            member_dir
-            and Path(member_dir).is_dir()
-            and launch_payload_path(member_dir).is_file()
-        )
-    except Exception:  # noqa: BLE001 - uncertain member custody means salvage.
-        return False
+__all__ = ["held_handoff_remedy", "held_staged_handoff_notification"]

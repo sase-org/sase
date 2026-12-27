@@ -243,17 +243,24 @@ delivery. Recovery never reruns the originating provider or finalizers. Live run
 unknown runner liveness, missing completion evidence, and explicit kills or discarded
 stages prevent automatic activation.
 
-A handoff recorded as held requires manual re-adoption: retrying its saved request after
-repairing the reported cause. Hold notifications identify the originating agent, cause,
-and retry command. The saved handoff and archived proposal remain available for
-recovery.
+This job never retries a handoff recorded as held. Repair the reported cause, then
+re-adopt it by hand, which retries its saved request. Hold notifications identify the
+originating agent, cause, and retry command. The saved handoff and archived proposal
+remain available for recovery. One kind of hold is retried without you: when a sase
+update broke the adoption itself,
+[auto-restart](../agent-auto-restart.md#a-handoff-that-broke) starts the handoff again
+once.
 
 When completion is held, repair the reported finalizer obligation first. Once its
 completion evidence is recorded, run `sase agent readopt <origin-agent>` to retry the
 handoff from its saved state. Re-adoption rechecks the original turn, workspace owner,
 and settlement evidence; it does not rerun the provider or treat a clean working tree as
 proof that finalization succeeded. If a session selector contains multiple staged turns,
-the command lists their exact member names so one originating turn can be selected.
+the command lists their exact member names so one originating turn can be selected. What
+it starts inherits the shell's environment, so run it where the agent's provider command
+is on `PATH`. A non-interactive SSH command may not have it. The scratch directory of a
+turn with a held monitor is kept for a prompt retry, because the monitored command may
+live there. The dead-launch cleanup can still remove it a few hours later.
 
 The result reports the destination and any refusal reason or repair action. Add `--json`
 for explicit `adopted` and `already_adopted` fields. Exit `0` means adoption succeeded

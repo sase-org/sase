@@ -23,6 +23,7 @@ from .models import (
     MonitorError,
     MonitorRecord,
 )
+from .stage_held import mark_stage_held_after_failed_cleanup
 from .staged_owner import launch_payload_path
 from .start_launch import MonitorLaunchContext
 from .start_metadata import read_start_meta
@@ -113,7 +114,15 @@ def _launch_from_persisted_payload_locked(
     except Exception:
         # Adoption failure holds the published handoff for recovery. Only an
         # explicit discard may remove that outer record.
-        cleanup_staged_monitor(artifacts_dir, held=True)
+        # A cleanup error must not replace the launch error being raised.
+        try:
+            cleanup_staged_monitor(artifacts_dir, held=True)
+        except Exception:  # noqa: BLE001 - the launch failure is the one to report.
+            mark_stage_held_after_failed_cleanup(
+                artifacts_dir,
+                monitor_id=str(meta.get("monitor_id") or ""),
+                staged_id=str(payload.get("staged_id") or ""),
+            )
         raise
 
 

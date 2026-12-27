@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -74,6 +77,72 @@ def test_preload_imports_the_deferred_post_gate_surface() -> None:
         "sase_core_rs",
     ):
         assert name in sys.modules, f"{name} was not preloaded"
+
+
+def _probe_handoff_imports(*args: str) -> dict[str, list[str]]:
+    """Preload in a fresh interpreter and report what adoption still imports."""
+    script = Path(__file__).with_name("_handoff_import_probe.py")
+    env = {k: v for k, v in os.environ.items() if k != DISABLE_IMPORT_PRELOAD_ENV}
+    result = subprocess.run(
+        [sys.executable, str(script), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_preload_leaves_a_staged_handoff_nothing_to_import() -> None:
+    """2026-12-27: a monitor handoff died on its first import of ``sase.procs``."""
+    probe = _probe_handoff_imports()
+
+    assert probe["unloaded"] == []
+    assert probe["loaded"] == [
+        "sase.gate_turn.publisher",
+        "sase.monitor.start_stage",
+        "sase.procs.submission",
+    ], "the detached supervisors' entry files must stay unloaded"
+    assert probe["changed_signals"] == []
+
+
+def test_the_older_preload_left_the_handoff_path_unloaded() -> None:
+    """Keep the probe honest: it must report the gap that broke two agents."""
+    probe = _probe_handoff_imports("--legacy")
+
+    assert "sase.monitor.start_stage" in probe["unloaded"]
+    assert "sase.procs.submission" not in probe["loaded"]
+
+
+def test_every_named_preload_target_exists() -> None:
+    """Best-effort loading would hide a name that a rename left behind."""
+    names = {
+        *source_skew._PRELOAD_PACKAGES,
+        *source_skew._PRELOAD_MODULES,
+        *source_skew._NEVER_PRELOAD_MODULES,
+    }
+    # A leftover directory still resolves, as a namespace without a source file.
+    missing = [
+        name
+        for name in sorted(names)
+        if (spec := importlib.util.find_spec(name)) is None or spec.origin is None
+    ]
+    assert missing == []
+
+
+def test_preload_never_imports_the_supervisor_entry_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempted: list[str] = []
+    monkeypatch.setattr(
+        source_skew, "_import_best_effort", lambda name: attempted.append(name) or True
+    )
+
+    assert preload_post_gate_modules() > 0
+    assert "sase.monitor.start_stage" in attempted
+    assert "sase.axe.run_agent_exec_staged_adopters" in attempted
+    assert not [name for name in attempted if name.endswith("supervisor_bootstrap")]
 
 
 def test_host_completion_preload_covers_finalizers_and_the_binding(

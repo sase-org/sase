@@ -96,6 +96,8 @@ def overlay_proc_on_monitor(record: MonitorRecord, proc: Proc) -> MonitorRecord:
         exit_code=proc.exit_code if proc.exit_code is not None else record.exit_code,
         monitor_state=monitor_state,
         settled=settled,
+        # A submitted proc means the stage was adopted after all.
+        stage_held=False,
         elapsed_seconds=elapsed if elapsed is not None else record.elapsed_seconds,
         request_fingerprint=fingerprint,
     )

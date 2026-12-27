@@ -6,9 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sase.agent.auto_restart.constants import (
-    _FAILED_REPLACEMENT_OUTCOMES as _FAILED_REPLACEMENT_OUTCOMES,
-)
+from sase.agent.auto_restart.ledger import ADOPTED_BY_HAND_KEY, is_readopt
+from sase.agent.auto_restart.replacement_outcome import replacement_end
 from sase.agent.status_buckets import UPDATE_RECOVERY_GLYPH
 
 SENDER = "agent.auto-restart"
@@ -98,13 +97,39 @@ def _record_state(stored: Any) -> str:
     return str(getattr(stored.record, "state", "") or "")
 
 
-def is_relaunched(stored: Any) -> bool:
+def _is_relaunched(stored: Any) -> bool:
     return _record_state(stored) in (
         "launching",
         "launched",
         "settled_ok",
         "settled_failed",
     )
+
+
+def is_resumed_handoff(stored: Any) -> bool:
+    """Return whether this record started a held handoff again by itself."""
+    return (
+        _is_relaunched(stored)
+        and is_readopt(stored)
+        and stored.extra.get(ADOPTED_BY_HAND_KEY) is not True
+    )
+
+
+def is_same_name_restart(stored: Any) -> bool:
+    """Return whether this record relaunched its agent under the same name."""
+    return _is_relaunched(stored) and not is_readopt(stored)
+
+
+def restarted_phrase(records: list[Any]) -> str:
+    """Count restarted agents and resumed handoffs separately, in words."""
+    agents = sum(is_same_name_restart(r) for r in records)
+    handoffs = sum(is_resumed_handoff(r) for r in records)
+    parts = []
+    if agents or not handoffs:
+        parts.append(f"{agents} agent{'s' if agents != 1 else ''}")
+    if handoffs:
+        parts.append(f"{handoffs} handoff{'s' if handoffs != 1 else ''}")
+    return " and ".join(parts)
 
 
 def _is_in_flight(stored: Any) -> bool:
@@ -152,8 +177,9 @@ def _replacement_outcome(stored: Any) -> str:
     and ``settled_ok`` reads DONE even when the replacement's ``done.json``
     is gone. Otherwise any present ``done.json`` outcome settles the cell:
     failure-shaped outcomes read FAILED, every other recorded outcome reads
-    DONE. Only a missing or unreadable replacement row still reads RUNNING,
-    so a finished replacement never shows RUNNING.
+    DONE. A monitor or gate reads by its own state, because its outcome says
+    only that it ended. Only a missing or unreadable replacement row still
+    reads RUNNING, so a finished replacement never shows RUNNING.
     """
     try:
         state = str(getattr(stored.record, "state", "") or "")
@@ -165,7 +191,7 @@ def _replacement_outcome(stored: Any) -> str:
         return "DONE"
     launched_dir = getattr(stored.record, "launched_artifacts_dir", None)
     if not launched_dir:
-        return "RUNNING" if is_relaunched(stored) else "—"
+        return "RUNNING" if _is_relaunched(stored) else "—"
     try:
         done = json.loads(
             (Path(str(launched_dir)) / "done.json").read_text(encoding="utf-8")
@@ -174,16 +200,17 @@ def _replacement_outcome(stored: Any) -> str:
         return "RUNNING"
     if not isinstance(done, dict):
         return "RUNNING"
-    outcome = str(done.get("outcome") or "").strip()
-    if not outcome:
+    end = replacement_end(done)
+    if end is None:
         return "RUNNING"
-    if outcome in _FAILED_REPLACEMENT_OUTCOMES:
-        return "FAILED"
-    return "DONE"
+    return "DONE" if end.ok else "FAILED"
 
 
 def _action_cell(stored: Any) -> str:
-    if is_relaunched(stored):
+    if _is_relaunched(stored) and is_readopt(stored):
+        by_hand = stored.extra.get(ADOPTED_BY_HAND_KEY) is True
+        return "handoff resumed by hand" if by_hand else "handoff resumed"
+    if _is_relaunched(stored):
         return "relaunched"
     if _is_in_flight(stored):
         return "restarting"
@@ -203,8 +230,8 @@ def build_episode_report(
 
     if records is None:
         records = episode_records(episode_id)
-    relaunched = [r for r in records if is_relaunched(r)]
-    left = [r for r in records if not is_relaunched(r) and not _is_in_flight(r)]
+    relaunched = [r for r in records if _is_relaunched(r)]
+    left = [r for r in records if not _is_relaunched(r) and not _is_in_flight(r)]
     in_flight = [r for r in records if _is_in_flight(r)]
     display = display_episode(episode_id)
 
@@ -212,8 +239,7 @@ def build_episode_report(
     report = ChopReport(title=title[:64])
     n_left = len(left)
     report.headline(
-        f"{len(relaunched)} agent{'s' if len(relaunched) != 1 else ''} restarted · "
-        f"{n_left} left alone",
+        f"{restarted_phrase(records)} restarted · {n_left} left alone",
         tone="ok" if not n_left and not in_flight else "warn",
     )
 
@@ -272,7 +298,7 @@ def build_episode_report(
                 _action_cell(stored),
                 _replacement_outcome(stored),
             ],
-            tone="ok" if is_relaunched(stored) else "muted",
+            tone="ok" if _is_relaunched(stored) else "muted",
         )
 
     if left:
@@ -287,9 +313,11 @@ def build_episode_report(
 
     if relaunched:
         report.text(
-            "Why this happened: sase changed while these agents waited, so their "
-            "in-memory code no longer matched the files on disk. Each lineage is "
-            "relaunched at most once, under the same name.",
+            "Why this happened: sase changed while these agents were alive, so "
+            "their in-memory code no longer matched the files on disk. Each lineage "
+            "gets at most one attempt: a waiting agent is relaunched under the same "
+            "name, and a finished turn's handoff is started again without "
+            "repeating its prompt.",
         )
     else:
         report.text(

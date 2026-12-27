@@ -36,6 +36,7 @@ from sase.agent.staged_handoff import (
 )
 from sase.axe._run_agent_exec_staged_recovery_shared import (
     SUCCESSOR_KINDS,
+    UNATTENDED_RECOVERY_MODES,
     StagedRecoveryResult,
     adopted_destination_refs,
     adopted_stage_needs_delivery,
@@ -43,7 +44,10 @@ from sase.axe._run_agent_exec_staged_recovery_shared import (
     read_run_metadata,
     write_held_locked,
 )
-from sase.axe._run_agent_exec_staged_shared import StagedInlineContinuation
+from sase.axe._run_agent_exec_staged_shared import (
+    StagedInlineContinuation,
+    read_json_object,
+)
 from sase.axe.run_agent_exec_staged_recovery_adopt import (
     adopt_gate_detached_locked,
     adopt_monitor_detached_locked,
@@ -63,7 +67,7 @@ from sase.axe.run_agent_exec_staged_recovery_facts import (
 )
 
 
-_RECOVERY_MODES = ("automatic", "explicit")
+_RECOVERY_MODES = ("automatic", "explicit", "repaired")
 
 
 def _settle_failed_automatic_origin(origin: str) -> None:
@@ -98,18 +102,36 @@ def _already_needs_delivery(
     return adopted_stage_needs_delivery(receipt, kind)
 
 
+def _still_repairable(origin: str, staged_id: str) -> bool:
+    """Re-read, under the adoption lock, what approved a repaired attempt."""
+    from sase.agent.staged_handoff_evidence import repairable_handoff
+
+    try:
+        failure = read_json_object(Path(origin) / "done.json", label="done marker")
+    except StagedHandoffError:
+        return False
+    held = repairable_handoff(origin, failure)
+    return held is not None and held.staged_id == staged_id
+
+
 def recover_staged_handoff(
     artifacts_dir: str,
     mode: str = "automatic",
     continuation: StagedInlineContinuation | None = None,
+    *,
+    expected_staged_id: str | None = None,
 ) -> StagedRecoveryResult:
     """Recover one staged handoff from persisted state.
 
     *artifacts_dir* names the originating turn. *mode* is ``"automatic"``
-    (scheduler/reconciler, requires a proven-dead runner) or ``"explicit"``
-    (operator-initiated re-adoption). *continuation* is the live runner
-    continuation when the caller is the runner wrapper; every other caller
-    passes ``None`` and never gets a fabricated ``AgentExecContext``.
+    (scheduler/reconciler, requires a proven-dead runner), ``"explicit"``
+    (operator-initiated re-adoption), or ``"repaired"`` (the auto-restart
+    healer, after it proved that a sase update broke the adoption).
+    ``"repaired"`` adopts only a held stage named by *expected_staged_id*. When
+    it cannot, it leaves the receipt and the stage exactly as they were.
+    *continuation* is the live runner continuation when the caller is the
+    runner wrapper; every other caller passes ``None`` and never gets a
+    fabricated ``AgentExecContext``.
     """
     if mode not in _RECOVERY_MODES:
         return StagedRecoveryResult(
@@ -118,6 +140,13 @@ def recover_staged_handoff(
             action="refuse",
             reason=f"unknown recovery mode {mode!r}",
             repair_action="re-run recovery with mode 'automatic' or 'explicit'",
+        )
+    if mode == "repaired" and not expected_staged_id:
+        return StagedRecoveryResult(
+            adopted=False,
+            already_adopted=False,
+            action="refuse",
+            reason="repaired recovery needs the staged id it was approved for",
         )
     try:
         staged_record = read_staged_handoff(artifacts_dir)
@@ -139,7 +168,9 @@ def recover_staged_handoff(
     pending_delivery: tuple[str, str, str | None, str | None] | None = None
     deferred_already: tuple[dict[str, Any], dict[str, Any] | None] | None = None
     origin_agent: str | None = None
-    with acquire_adoption_lock(Path(origin), blocking=mode != "automatic") as acquired:
+    with acquire_adoption_lock(
+        Path(origin), blocking=mode not in UNATTENDED_RECOVERY_MODES
+    ) as acquired:
         if not acquired:
             return StagedRecoveryResult(
                 adopted=False,
@@ -158,6 +189,14 @@ def recover_staged_handoff(
         staged_id = str(staged_record.get("staged_id") or "")
         kind_value = staged_record.get("kind")
         kind = str(kind_value) if isinstance(kind_value, str) else None
+        if expected_staged_id is not None and staged_id != expected_staged_id:
+            return StagedRecoveryResult(
+                adopted=False,
+                already_adopted=False,
+                action="refuse",
+                reason="a different handoff was staged for this turn meanwhile",
+                kind=kind,
+            )
         receipt_state, receipt = classify_receipt(origin, staged_id)
         try:
             run_metadata = read_run_metadata(origin)
@@ -172,10 +211,11 @@ def recover_staged_handoff(
             )
         raw_name = run_metadata.get("name") or run_metadata.get("agent_name")
         origin_agent = str(raw_name) if isinstance(raw_name, str) else None
-        if mode == "automatic":
-            # Re-observe under the adoption lock. Ineligible automatic probes
+        if mode in UNATTENDED_RECOVERY_MODES:
+            # Re-observe under the adoption lock. Ineligible unattended probes
             # must not write a held receipt: a live runner or an unfinished
-            # finalizer can become eligible on a later housekeeping pass.
+            # finalizer can become eligible on a later housekeeping pass, and
+            # a repaired attempt must keep the receipt that approved it.
             from sase.agent.staged_handoff import decide_recovery
 
             destination = observe_destination(staged_record, artifacts_dir=origin)
@@ -188,7 +228,7 @@ def recover_staged_handoff(
                     staged_record, artifacts_dir=origin, run_metadata=run_metadata
                 )[0]
             )
-            automatic = decide_recovery(
+            unattended = decide_recovery(
                 {
                     "schema_version": 1,
                     "staged_id": staged_id,
@@ -202,21 +242,34 @@ def recover_staged_handoff(
                     "destination": destination,
                 }
             )
-            if automatic["action"] not in {"adopt", "deliver_only"}:
-                if automatic["action"] == "hold":
+            if unattended["action"] not in {"adopt", "deliver_only"}:
+                if unattended["action"] == "hold" and mode == "automatic":
                     from sase.axe.run_agent_exec_staged_retention import (
                         retain_dead_staged_origin,
                     )
 
                     retain_dead_staged_origin(
-                        staged_id, str(automatic["reason"]), artifacts_dir=origin
+                        staged_id, str(unattended["reason"]), artifacts_dir=origin
                     )
                     _settle_failed_automatic_origin(origin)
                 return StagedRecoveryResult(
                     adopted=False,
-                    already_adopted=bool(automatic["already_adopted"]),
-                    action=str(automatic["action"]),
-                    reason=str(automatic["reason"]),
+                    already_adopted=bool(unattended["already_adopted"]),
+                    action=str(unattended["action"]),
+                    reason=str(unattended["reason"]),
+                    kind=kind,
+                    origin_agent=origin_agent,
+                )
+            if (
+                mode == "repaired"
+                and receipt_state != "adopted"
+                and not _still_repairable(origin, staged_id)
+            ):
+                return StagedRecoveryResult(
+                    adopted=False,
+                    already_adopted=False,
+                    action="hold",
+                    reason="the saved handoff can no longer start again unattended",
                     kind=kind,
                     origin_agent=origin_agent,
                 )
@@ -279,7 +332,8 @@ def recover_staged_handoff(
                     )
             mismatch = workspace_mismatch(run_metadata, recovery_context)
             if mismatch is not None:
-                write_held_locked(staged_id, mismatch, artifacts_dir=origin)
+                if mode != "repaired":
+                    write_held_locked(staged_id, mismatch, artifacts_dir=origin)
                 return StagedRecoveryResult(
                     adopted=False,
                     already_adopted=False,

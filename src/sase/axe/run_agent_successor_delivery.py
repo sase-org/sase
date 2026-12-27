@@ -206,10 +206,13 @@ def deliver_staged_successor_detached(
         read_staged_successor,
         update_staged_successor_locked,
     )
+    from sase.axe._run_agent_exec_staged_recovery_shared import (
+        UNATTENDED_RECOVERY_MODES,
+    )
 
     origin = Path(origin_artifacts_dir)
     with acquire_adoption_lock(
-        origin, blocking=recovery_mode != "automatic"
+        origin, blocking=recovery_mode not in UNATTENDED_RECOVERY_MODES
     ) as acquired:
         if not acquired:
             return SuccessorDeliveryResult(

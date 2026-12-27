@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from sase.core.time import parse_local
-from sase.monitor_state import monitor_state_bucket
+from sase.monitor_state import MONITOR_HELD_STATE, monitor_state_bucket
 from sase.monitor_status import MonitorStatusPair, monitor_status_pair
 
 from .next_output import DEFAULT_NEXT_OUTPUT, LEGACY_NEXT_OUTPUT
@@ -163,10 +163,15 @@ class MonitorRecord:
     #: Whether a ``workflow_state.json`` exists and was never closed. Closing it
     #: is the last settlement write, so this marks an unfinished settlement.
     workflow_open: bool = False
+    #: Whether the host refused to adopt this ``staged`` monitor, so its command
+    #: never ran. Always ``False`` once the monitor has left ``staged``.
+    stage_held: bool = False
 
     @property
     def status_bucket(self) -> str:
         """Return this monitor's status bucket for its current state."""
+        if self.stage_held:
+            return monitor_state_bucket(MONITOR_HELD_STATE)
         if not self.is_terminal:
             return "Running"
         return monitor_state_bucket(self.monitor_state)
@@ -210,6 +215,11 @@ class MonitorRecord:
             monitor_state = done_turn.state  # type: ignore[assignment]
         elif meta_turn.state:
             monitor_state = meta_turn.state  # type: ignore[assignment]
+        # The scanner projects a held stage as its own state. Here it stays the
+        # durable ``staged`` plus a flag, so a held member is still adoptable.
+        stage_held = monitor_state == MONITOR_HELD_STATE
+        if stage_held:
+            monitor_state = "staged"
 
         exit_code: int | None = None
         if done_monitor is not None and done_monitor.exit_code is not None:
@@ -333,6 +343,7 @@ class MonitorRecord:
                 record.workflow_state is not None
                 and record.workflow_state.status not in _CLOSED_WORKFLOW_STATUSES
             ),
+            stage_held=stage_held,
         )
 
 

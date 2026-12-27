@@ -16,9 +16,15 @@ from pathlib import Path
 from typing import Any
 
 from sase.agent.bead_cancel import canceled_start
+from sase.agent.staged_handoff_evidence import (
+    adopted_since_failure,
+    repairable_handoff,
+)
 
 #: The decline reason of a failure whose bead a person canceled.
 BEAD_CANCELED_REASON = "bead_canceled"
+#: The decline reason of a held handoff that somebody already started again.
+ALREADY_READOPTED_REASON = "already_readopted"
 
 
 @dataclass(frozen=True)
@@ -117,11 +123,22 @@ def apply_skip_rules(
             reason_text="auto-restart skipped — already relaunched by hand",
             loud=False,
         )
-    if _has_pending_marker(target, meta):
+    if adopted_since_failure(target.artifacts_dir, done):
+        return SkipDecision(
+            skip=True,
+            decline_reason=ALREADY_READOPTED_REASON,
+            reason_text="its handoff was already started again by hand",
+            loud=False,
+        )
+    if _has_pending_marker(target, meta, done):
         return SkipDecision(
             skip=True,
             decline_reason="needs_user_decision",
-            reason_text="not restarted — holding a question, plan, or gate marker",
+            reason_text=(
+                "not restarted — holding a question, plan, or gate marker"
+                if held_remedy(target) is None
+                else "its handoff is on hold and needs a person"
+            ),
         )
     return SkipDecision(skip=False)
 
@@ -186,10 +203,20 @@ def _find_moved_on(target: HealerTarget, meta: Mapping[str, Any]) -> bool:
     return current != wanted
 
 
-def _has_pending_marker(target: HealerTarget, meta: Mapping[str, Any]) -> bool:
+def _has_pending_marker(
+    target: HealerTarget, meta: Mapping[str, Any], done: Mapping[str, Any]
+) -> bool:
+    """Return whether the row waits on a person or on another reconciler.
+
+    A held staged handoff that this failure left behind and that can start
+    again is the one exception: the classifier decides about it.
+    """
     try:
-        from sase.agent.auto_restart.inputs import pending_handoff
-        from sase.agent.auto_restart.inputs import pending_question
+        from sase.agent.auto_restart.inputs import (
+            pending_handoff,
+            pending_marker_handoff,
+            pending_question,
+        )
     except Exception:
         return False
     try:
@@ -198,11 +225,11 @@ def _has_pending_marker(target: HealerTarget, meta: Mapping[str, Any]) -> bool:
     except Exception:
         pass
     try:
-        if bool(pending_handoff(target.artifacts_dir)):
-            return True
+        if repairable_handoff(target.artifacts_dir, done) is not None:
+            return bool(pending_marker_handoff(target.artifacts_dir))
+        return bool(pending_handoff(target.artifacts_dir))
     except Exception:
-        pass
-    return False
+        return False
 
 
 def annotate_record(
@@ -266,6 +293,39 @@ def defer_heal(
     )
 
 
+def decline_skipped(
+    stored: Any,
+    target: HealerTarget,
+    skip: SkipDecision,
+    *,
+    now: float,
+    dry_run: bool = False,
+    silenced: bool = True,
+    episode_id: str | None = None,
+) -> HealerOutcome:
+    """Decline a row that a skip rule excludes, as loudly as the rule asks."""
+    already_restarted = skip.decline_reason == "already_restarted"
+    quiet = skip.decline_reason in (BEAD_CANCELED_REASON, ALREADY_READOPTED_REASON)
+    return decline_heal(
+        stored,
+        target,
+        skip.decline_reason,
+        skip.reason_text,
+        now=now,
+        dry_run=dry_run,
+        escalate=skip.loud,
+        episode_id=stored.record.episode_id or episode_id,
+        escalate_kind="already_restarted" if already_restarted else "decline",
+        # Whoever canceled the bead or started the handoff needs no word.
+        silenced=not quiet and (silenced or already_restarted),
+        recovery_state=(
+            "readopted"
+            if skip.decline_reason == ALREADY_READOPTED_REASON
+            else "declined"
+        ),
+    )
+
+
 def decline_heal(
     stored: Any,
     target: HealerTarget,
@@ -278,6 +338,7 @@ def decline_heal(
     episode_id: str | None = None,
     escalate_kind: str = "decline",
     silenced: bool = True,
+    recovery_state: str = "declined",
 ) -> HealerOutcome:
     """Decline one claimed lineage, notifying only for silenced rows.
 
@@ -297,7 +358,7 @@ def decline_heal(
         stored = annotate_record(stored, decline_reason=reason)
         write_recovery(
             target,
-            "declined",
+            recovery_state,
             reason_text,
             now=now,
             ledger_key=stored.record.key,
@@ -362,6 +423,8 @@ def escalate_healer(
     """Escalate one declined restart with the per-situation loud copy."""
     from sase.agent.auto_restart.notify import publish_escalation
 
+    handoff_remedy = held_remedy(target)
+    by_hand = handoff_remedy or f"Press ,x on {target.agent_name} to retry by hand."
     if kind == "storm":
         title = f"Auto-restart paused: {reason_text[:200]}"
         detail = (
@@ -372,7 +435,7 @@ def escalate_healer(
         title = (
             f"{target.agent_name} broke after its model turn during a sase "
             f"update — {_held_workspace_suffix(target)}"
-            "Review, then ,x to relaunch."
+            f"{handoff_remedy or 'Review, then ,x to relaunch.'}"
         )
         detail = reason_text
     elif kind == "already_restarted":
@@ -380,11 +443,15 @@ def escalate_healer(
 
         phrase = update_phrase(episode_id)
         title = (
-            f"This was its automatic restart after {phrase} — "
-            "not retrying. "
-            f"Press ,x on {target.agent_name} to retry by hand."
+            f"This was its automatic restart after {phrase} — not retrying. {by_hand}"
         )
         detail = reason_text
+    elif handoff_remedy is not None:
+        title = (
+            f"Couldn't start {target.agent_name}'s handoff again automatically — "
+            f"{reason_text[:160]}"
+        )
+        detail = f"Its turn is finished and the handoff is on hold. {handoff_remedy}"
     else:
         title = (
             f"Couldn't restart {target.agent_name} automatically — {reason_text[:160]}"
@@ -404,9 +471,26 @@ def escalate_healer(
         )
 
 
+def held_remedy(target: HealerTarget) -> str | None:
+    """Return the next step for a held handoff, or ``None`` without one.
+
+    Relaunching such a row would repeat its whole prompt, so every loud
+    message about it names this instead of ``,x``.
+    """
+    try:
+        from sase.axe.staged_handoff_notifications import held_handoff_remedy
+
+        return held_handoff_remedy(str(target.artifacts_dir))
+    except Exception:
+        return None
+
+
 def resurface_healer(target: HealerTarget, reason_text: str) -> None:
     from sase.agent.auto_restart.notify import resurface_failure
 
+    remedy = held_remedy(target)
+    if remedy is not None:
+        reason_text = f"{reason_text} {remedy}"
     with contextlib.suppress(Exception):
         resurface_failure(
             agent_name=target.agent_name,
@@ -421,6 +505,7 @@ def publish_relaunch_event(
     verdict: Any,
     episode_id: str | None,
     evidence_dir: str | None,
+    handoff: bool = False,
 ) -> None:
     from sase.agent.auto_restart.notify import publish_relaunch
 
@@ -433,6 +518,7 @@ def publish_relaunch_event(
             reason_text=getattr(verdict, "reason_text", "") or "",
             evidence_files=files,
             artifacts_stamp=target.artifacts_dir.name,
+            handoff=handoff,
         )
 
 
@@ -504,6 +590,7 @@ def write_recovery(
 
 
 __all__ = [
+    "ALREADY_READOPTED_REASON",
     "BEAD_CANCELED_REASON",
     "HealerOutcome",
     "HealerTarget",
@@ -511,8 +598,10 @@ __all__ = [
     "annotate_record",
     "apply_skip_rules",
     "decline_heal",
+    "decline_skipped",
     "defer_heal",
     "escalate_healer",
+    "held_remedy",
     "publish_relaunch_event",
     "read_json",
     "resurface_healer",
