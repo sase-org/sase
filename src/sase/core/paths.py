@@ -16,7 +16,7 @@ Criteria for sharding a ``~/.sase/`` subdir:
 Excluded from sharding: ``projects/`` (bounded by registered-project count),
 ``comments/``, ``reverted/``, ``user_question/``, ``notifications/``,
 ``telegram/``, ``axe/``, ``commit_state/``, ``logs/``, ``home/``,
-``repos/``, ``spec_writer/``, ``images/``, ``archived/``, and bounded
+``repos/``, ``spec_writer/``, ``images/``, ``archived/``, ``reboot/``, and bounded
 top-level state files such as ``machine_name`` and the JSON stores — either
 bounded, already structured, or below the threshold at which flat-directory
 scans become noticeable.  Revisit individually if any of these later crosses

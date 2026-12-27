@@ -162,6 +162,24 @@ def test_the_same_boot_opens_only_one_record() -> None:
     assert replaced["superseded"]["superseded_by"] == "after-boot-newest"
 
 
+def test_a_record_names_the_agents_it_still_owes() -> None:
+    verdicts = _after(_agent("waiting"), _working("working"), _agent("gone"))
+    stopped = _after(_agent("stopped", stop_requested=True))
+    record = facade.advance_restart(
+        _open()["record"],
+        [
+            {"event": "agent_decided", "verdict": verdict}
+            for verdict in [*verdicts, *stopped]
+        ]
+        + [
+            {"event": "agent_starting", "key": "gone", "launch_id": "l"},
+            {"event": "agent_back", "key": "gone", "launch_id": "l"},
+        ],
+        at=NOW + 30,
+    )
+    assert facade.outstanding_agents(record) == ["waiting", "working"]
+
+
 def test_refusals_raise_value_error() -> None:
     record = _begin()
     with pytest.raises(ValueError, match="restart planned is already active"):

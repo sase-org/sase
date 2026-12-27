@@ -132,6 +132,14 @@ def restart_is_active(record: Mapping[str, Any]) -> bool:
     return bool(require_rust_binding("machine_restart_is_active")(dict(record)))
 
 
+def outstanding_agents(record: Mapping[str, Any]) -> list[str]:
+    """Return the keys of the agents that *record* owes a return or an answer.
+
+    Whoever replaces the record keeps them until the new one decides about them.
+    """
+    return list(require_rust_binding("machine_restart_outstanding")(dict(record)))
+
+
 def _optional_dict(value: Mapping[str, Any] | None) -> _Json | None:
     return None if value is None else dict(value)
 
@@ -142,5 +150,6 @@ __all__ = [
     "judge_after_restart",
     "judge_before_restart",
     "open_restart_for_boot",
+    "outstanding_agents",
     "restart_is_active",
 ]
