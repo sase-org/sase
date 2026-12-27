@@ -68,13 +68,14 @@ def first_line_summary(value: str) -> tuple[str, int]:
 def truncate_preview_text(text: str, max_chars: int = _ROW_PREVIEW_MAX_CHARS) -> str:
     """Truncate one line for a palette row preview.
 
-    Path-like values (starting with ``/`` or ``~/``) are middle-truncated so
-    the root and the distinctive trailing segments survive. Everything else
-    is end-truncated with an ellipsis.
+    A lone path (starting with ``/`` or ``~/``) is middle-truncated so the root
+    and the distinctive trailing segments survive. Everything else is
+    end-truncated with an ellipsis. That includes a command that starts with a
+    path: cutting its middle would show a later argument as if it were run.
     """
     if len(text) <= max_chars:
         return text
-    if text.startswith("/") or text.startswith("~/"):
+    if text.startswith(("/", "~/")) and not any(char.isspace() for char in text):
         parts = text.split("/")
         root = (
             parts[0] if parts[0] != "" else "/" + (parts[1] if len(parts) > 1 else "")

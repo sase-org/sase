@@ -197,9 +197,10 @@ A `custom` gate takes the same items in `presentation.copy`:
 { "presentation": { "copy": [{ "label": "Sign-in", "text": "claude auth status" }] } }
 ```
 
-Errors name the position, such as `presentation.copy[1].text`. Other kinds reject the
-field. The notification store and next agent's prompt omit the items. See
-[the gate copy panel](../tui/notifications-modal.md#gate-copy-panel).
+Errors name positions like `presentation.copy[1].text`. Other kinds reject the field.
+The notification store and next agent's prompt omit the items. See
+[the gate copy panel](../tui/notifications-modal.md#gate-copy-panel). Telegram adds
+buttons.
 
 ### Fast decision acceptance
 

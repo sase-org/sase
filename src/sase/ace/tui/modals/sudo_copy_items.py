@@ -16,6 +16,7 @@ from .question_copy_items import (
     allocate_copy_keys,
     copy_panel_footer,
     first_line_summary,
+    truncate_preview_text,
     unknown_copy_key_message,
 )
 
@@ -25,16 +26,13 @@ _ROW_PREVIEW_MAX_CHARS = 60
 
 
 def _row_preview(command: str) -> tuple[str, str | None]:
-    """Return one row's ``(preview, badge)``, cutting only the end.
+    """Return one row's ``(preview, badge)``, wider than the shared default.
 
-    Every sudo command starts with an absolute path, which the shared preview
-    helper would shorten in the middle. ``/usr/bin/bash -c '… apt-get update'``
-    would then read as if it were ``/usr/…/apt-get update``.
+    The row label is a short reviewed id, so there is room for more of the command.
     """
     first, remaining = first_line_summary(command)
-    if len(first) > _ROW_PREVIEW_MAX_CHARS:
-        first = first[: _ROW_PREVIEW_MAX_CHARS - 1] + "…"
-    return first, f"+{remaining} lines" if remaining else None
+    preview = truncate_preview_text(first, _ROW_PREVIEW_MAX_CHARS)
+    return preview, f"+{remaining} lines" if remaining else None
 
 
 def build_sudo_copy_context(

@@ -220,7 +220,9 @@ Questions always wait for you, whichever profile is enabled. See the
 The navigation, submit, and input-panel keys are the shared gate-modal keys; see
 [Remapping Gate Modal Keys](global-controls.md#remapping-gate-modal-keys).
 
-The question modal also supports `y` to copy questions and selected answers.
+The question modal uses `y` to open its
+[copy panel](notifications-modal.md#user-question-copy-panel), where a second `y` copies
+the questions and selected answers.
 
 ### Custom Approval
 

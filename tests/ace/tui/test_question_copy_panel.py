@@ -128,6 +128,12 @@ def test_truncate_middle_keeps_root_and_tail() -> None:
     assert out.endswith("target/nested/deep"[-38:])
 
 
+def test_truncate_end_for_a_command_that_starts_with_a_path() -> None:
+    command = "/usr/bin/bash -c 'set -e; /usr/bin/apt-get update && /usr/bin/true'"
+    out = _truncate_preview_text(command)
+    assert out == command[:47] + "…"
+
+
 def test_truncate_end_for_non_paths() -> None:
     out = _truncate_preview_text("x" * 60)
     assert out.endswith("…")
