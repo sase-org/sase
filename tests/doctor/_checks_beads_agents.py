@@ -16,18 +16,22 @@ from sase.core.agent_scan_wire import (
     AgentMetaWire,
 )
 from sase.core.stranded_work_facade import StrandedWorkReport, StrandedWorkVerdict
-from sase.doctor import checks_beads
-from tests.doctor._checks_beads_support import context, stub_agent_scan, stub_issues
+from tests.doctor._checks_beads_support import (
+    context,
+    run_project_beads,
+    stub_agent_scan,
+    stub_issues,
+)
 
 
 def _stub_open_bead(monkeypatch, bead_id: str) -> None:
-    """Route the bead reads of ``_check_project_beads`` at one open bead."""
+    """Route the bead reads of ``project.beads`` at one open bead."""
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.doctor",
+        "sase.doctor._bead_store.rust_beads.doctor",
         lambda _path: ["OK: no issues found"],
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.list_issues",
+        "sase.doctor._bead_store.rust_beads.list_issues",
         lambda _path, statuses=None: [
             Issue(
                 id=bead_id,
@@ -38,11 +42,11 @@ def _stub_open_bead(monkeypatch, bead_id: str) -> None:
         ],
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.stats",
+        "sase.doctor._bead_store.rust_beads.stats",
         lambda _path: {"open": 1, "claimed": 0, "in_progress": 0, "closed": 0},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.bead_state_is_clean",
+        "sase.doctor._bead_store.bead_state_is_clean",
         lambda _path: True,
     )
 
@@ -61,19 +65,19 @@ def test_project_beads_resolves_claim_owner_from_any_artifact(
         assignee="waiting-agent",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.doctor",
+        "sase.doctor._bead_store.rust_beads.doctor",
         lambda _path: ["OK: no issues found"],
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.list_issues",
+        "sase.doctor._bead_store.rust_beads.list_issues",
         lambda _path, statuses=None: [claimed],
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.stats",
+        "sase.doctor._bead_store.rust_beads.stats",
         lambda _path: {"open": 0, "claimed": 1, "in_progress": 0, "closed": 0},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.bead_state_is_clean",
+        "sase.doctor._bead_store.bead_state_is_clean",
         lambda _path: True,
     )
 
@@ -99,9 +103,9 @@ def test_project_beads_resolves_claim_owner_from_any_artifact(
             ],
         )
 
-    monkeypatch.setattr("sase.doctor.checks_beads.scan_agent_artifacts", scan)
+    monkeypatch.setattr("sase.doctor._bead_store.scan_agent_artifacts", scan)
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "OK"
     assert check.details == ()
@@ -123,7 +127,7 @@ def test_project_beads_warns_about_live_agent_whose_bead_is_unclaimed(
         pid=os.getpid(),
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "WARN"
     assert "sase-1.1 (sase-1.1)" in check.details[0]
@@ -159,7 +163,7 @@ def test_project_beads_warns_about_claim_whose_owner_died(
         pid=None,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "WARN"
     assert "owning agent is gone" in check.details[0]
@@ -192,7 +196,7 @@ def test_project_beads_does_not_use_the_old_in_progress_gone_warning(
         pid=None,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "OK"
     assert all(
@@ -247,11 +251,11 @@ def test_project_beads_warns_about_stranded_beads(
         generated_at=now,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.load_stranded_report",
+        "sase.doctor._bead_store.load_stranded_report",
         lambda _project, now=None: loaded,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path, project="demo"))
+    check = run_project_beads(context(tmp_path, project="demo"))
 
     assert check.status == "WARN"
     detail = check.details[0]
@@ -307,11 +311,11 @@ def test_project_beads_warns_about_recovered_unassigned_task(
         generated_at=now,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.load_stranded_report",
+        "sase.doctor._bead_store.load_stranded_report",
         lambda _project, now=None: loaded,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path, project="demo"))
+    check = run_project_beads(context(tmp_path, project="demo"))
 
     assert check.status == "WARN"
     detail = check.details[0]
@@ -348,7 +352,7 @@ def test_project_beads_stays_silent_for_a_live_in_progress_owner(
         pid=os.getpid(),
     )
 
-    assert checks_beads._check_project_beads(context(tmp_path)).status == "OK"
+    assert run_project_beads(context(tmp_path)).status == "OK"
 
 
 def test_project_beads_ignores_promoted_and_dead_bead_owners(
@@ -366,7 +370,7 @@ def test_project_beads_ignores_promoted_and_dead_bead_owners(
         pid=os.getpid(),
     )
 
-    assert checks_beads._check_project_beads(context(tmp_path)).status == "OK"
+    assert run_project_beads(context(tmp_path)).status == "OK"
 
     stub_agent_scan(
         monkeypatch,
@@ -377,4 +381,4 @@ def test_project_beads_ignores_promoted_and_dead_bead_owners(
         pid=None,
     )
 
-    assert checks_beads._check_project_beads(context(tmp_path)).status == "OK"
+    assert run_project_beads(context(tmp_path)).status == "OK"

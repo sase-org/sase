@@ -13,9 +13,11 @@ from sase.core.agent_scan_wire import (
     AgentArtifactScanWire,
     AgentMetaWire,
 )
+from sase.diagnostics import DiagnosticCheck
+from sase.doctor.checks_beads import bead_check_specs
 from sase.doctor.runner import DoctorContext
 
-__all__ = ["context", "stub_agent_scan", "stub_issues"]
+__all__ = ["context", "run_project_beads", "stub_agent_scan", "stub_issues"]
 
 
 def context(tmp_path: Path, project: str | None = None) -> DoctorContext:
@@ -24,6 +26,16 @@ def context(tmp_path: Path, project: str | None = None) -> DoctorContext:
         project=project,
         sase_home=tmp_path / ".sase",
     )
+
+
+def run_project_beads(context: DoctorContext) -> DiagnosticCheck:
+    """Run the project check through its registered runner."""
+    spec = next(
+        spec for spec in bead_check_specs(context) if spec.id == "project.beads"
+    )
+    check = spec.runner()
+    assert isinstance(check, DiagnosticCheck)
+    return check
 
 
 def stub_agent_scan(
@@ -69,24 +81,24 @@ def stub_agent_scan(
             ],
         )
 
-    monkeypatch.setattr("sase.doctor.checks_beads.scan_agent_artifacts", scan)
+    monkeypatch.setattr("sase.doctor._bead_store.scan_agent_artifacts", scan)
 
 
 def stub_issues(monkeypatch, issues: list[Issue]) -> None:
-    """Route the bead reads of ``_check_project_beads`` at ``issues``."""
+    """Route the bead reads of ``project.beads`` at ``issues``."""
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.doctor",
+        "sase.doctor._bead_store.rust_beads.doctor",
         lambda _path: ["OK: no issues found"],
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.list_issues",
+        "sase.doctor._bead_store.rust_beads.list_issues",
         lambda _path, statuses=None: list(issues),
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.rust_beads.stats",
+        "sase.doctor._bead_store.rust_beads.stats",
         lambda _path: {"open": 0, "claimed": 0, "in_progress": 0, "closed": 0},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_beads.bead_state_is_clean",
+        "sase.doctor._bead_store.bead_state_is_clean",
         lambda _path: True,
     )

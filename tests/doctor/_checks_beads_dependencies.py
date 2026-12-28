@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from sase.bead.model import BeadWorksOn, Dependency, Issue, IssueType, Status
-from sase.doctor import checks_beads
-from tests.doctor._checks_beads_support import context, stub_agent_scan, stub_issues
+from tests.doctor._checks_beads_support import (
+    context,
+    run_project_beads,
+    stub_agent_scan,
+    stub_issues,
+)
 
 
 def test_project_beads_warns_about_dangling_dependency_edges(
@@ -46,7 +52,7 @@ def test_project_beads_warns_about_dangling_dependency_edges(
         pid=None,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "WARN"
     assert check.details == (
@@ -94,7 +100,7 @@ def test_project_beads_ignores_satisfied_dependency_edges(
         pid=None,
     )
 
-    assert checks_beads._check_project_beads(context(tmp_path)).status == "OK"
+    assert run_project_beads(context(tmp_path)).status == "OK"
 
 
 def test_project_beads_warns_about_a_run_whose_bead_is_gone(
@@ -130,7 +136,7 @@ def test_project_beads_warns_about_a_run_whose_bead_is_gone(
         pid=None,
     )
 
-    check = checks_beads._check_project_beads(context(tmp_path))
+    check = run_project_beads(context(tmp_path))
 
     assert check.status == "WARN"
     assert check.details == (
