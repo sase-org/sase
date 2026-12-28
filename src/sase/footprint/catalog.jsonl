@@ -1,4 +1,4 @@
-{"count": 3867, "rev": "c421b7ed0c21", "schema": "sase.footprint.catalog/1"}
+{"count": 3872, "rev": "477bf38a6cbe", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1717,6 +1717,11 @@
 {"area": "cli.prompt", "id": "cli:prompt.stats#json", "kind": "option", "label": "Option --json of cli:prompt.stats", "ns": "cli", "parent": "cli:prompt.stats", "src": "sase/main/parser_prompt.py:register_prompt_parser"}
 {"area": "cli.questions", "id": "cli:questions", "kind": "command", "label": "Ask the user questions (used by /sase_questions skill)", "ns": "cli", "parent": null, "src": "sase/main/parser_commands.py:register_questions_parser"}
 {"area": "cli.questions", "id": "cli:questions#forward_category", "kind": "option", "label": "Option --forward_category of cli:questions", "ns": "cli", "parent": "cli:questions", "src": "sase/main/parser_commands.py:register_questions_parser"}
+{"area": "cli.reboot", "id": "cli:reboot", "kind": "command", "label": "Inspect this machine's last restart and resume paused agents", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot.resume", "kind": "command", "label": "Continue one paused agent or all eligible agents in place", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot.resume#all", "kind": "option", "label": "Option --all of cli:reboot.resume", "ns": "cli", "parent": "cli:reboot.resume", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot.status", "kind": "command", "label": "Show the latest restart and outstanding pauses", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot.status#json", "kind": "option", "label": "Option --json of cli:reboot.status", "ns": "cli", "parent": "cli:reboot.status", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
 {"area": "cli.repo", "id": "cli:repo", "kind": "command", "label": "Initialize, inspect, resolve, and open repositories", "ns": "cli", "parent": null, "src": "sase/main/parser_repo.py:register_repo_parser"}
 {"area": "cli.repo", "id": "cli:repo.init", "kind": "command", "label": "Initialize configured sidecars and project repository wiring", "ns": "cli", "parent": null, "src": "sase/main/parser_repo.py:register_repo_parser"}
 {"area": "cli.repo", "id": "cli:repo.init#check", "kind": "option", "label": "Option --check of cli:repo.init", "ns": "cli", "parent": "cli:repo.init", "src": "sase/main/parser_repo.py:register_repo_parser"}

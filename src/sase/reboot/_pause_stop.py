@@ -7,6 +7,7 @@ then keeps the runner from beginning to finish or staging a new handoff.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -189,6 +190,7 @@ def hold_observation(
     hijack: _Json,
     *,
     continue_after_unplanned: bool = False,
+    preview: bool = False,
 ) -> _Json:
     """Read the exact hold for the core's decision, without repairing or launching.
 
@@ -200,7 +202,9 @@ def hold_observation(
     facts = pause_facts(state, turn, hijack["hijack_id"])
     if facts["pause"] != "not_paused":
         raise ValueError("cannot rule out another hijack of this turn")
-    with patch_lock(turn.project_file):
+    # A status read must not create a lock file or wait on an editor. Its
+    # snapshot never authorizes a launch. Admission rereads under the lock.
+    with nullcontext() if preview else patch_lock(turn.project_file):
         pinned = check_paused_member(turn, hijack, allow_promotion=True)
     return {
         **verified_hold_observation(turn, facts, hijack, pinned),

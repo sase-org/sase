@@ -183,6 +183,7 @@ nav:
               - sase project: reference/cli/project.md
               - sase prompt: reference/cli/prompt.md
               - sase questions: reference/cli/questions.md
+              - sase reboot: reference/cli/reboot.md
               - sase repo: reference/cli/repo.md
               - sase repro: reference/cli/repro.md
               - sase restore: reference/cli/restore.md

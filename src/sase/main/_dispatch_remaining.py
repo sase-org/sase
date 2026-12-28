@@ -149,6 +149,12 @@ def dispatch_remaining_commands(args: Any) -> None:
             forward_category=getattr(args, "forward_category", None),
         )
 
+    # --- reboot ---
+    if args.command == "reboot":
+        from .reboot_handler import handle_reboot_command
+
+        sys.exit(handle_reboot_command(args))
+
     # --- repo ---
     if args.command == "repo":
         from .repo_handler import handle_repo_command

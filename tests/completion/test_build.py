@@ -88,12 +88,21 @@ def test_hidden_subcommands_are_absent() -> None:
 def test_mutex_groups_found() -> None:
     spec = build_spec()
     total = sum(len(command.mutex_groups) for command in _all_commands(spec.root))
-    # 25 = 20 baseline + the `sase agent auto-restart run` target group
+    # 26 = 20 baseline + the `sase agent auto-restart run` target group
     # + the `sase footprint export` output/preview group
     # + the `sase agent hijack` cancel/explain/now group
     # + the `sase bead return` evidence/no-evidence group
-    # + the `sase stats project` fetch/no-fetch group.
-    assert total == 25
+    # + the `sase stats project` fetch/no-fetch group
+    # + the `sase reboot resume` name/all group.
+    assert total == 26
+
+
+def test_reboot_resume_target_and_write_policy() -> None:
+    root = build_spec().root
+    resume = _by_path(root, ("reboot", "resume"))
+    assert resume.mutex_groups == (("name", "all"),)
+    assert resume.positionals[0].kind is ValueKind.AGENT
+    assert resume.writes and not _by_path(root, ("reboot", "status")).writes
 
 
 def test_kind_resolution_precedence_on_real_tree() -> None:

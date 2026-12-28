@@ -199,3 +199,43 @@ def test_only_what_the_user_has_to_know_is_worth_a_notice(restart: Restart) -> N
     restart.add("off", "left_alone", "recovery_off", after="stay_stopped")
     assert is_worth_a_notice(restart.record)
     assert restart.notes()[0].endswith("no agent was started again")
+
+
+def test_paused_phase_keeps_its_place_beside_a_missing_waiter(restart: Restart) -> None:
+    restart.add(
+        "sase-9.1",
+        "held",
+        "finishing",
+        how="continue",
+        epic="sase-9",
+        after="hold",
+        hold={"work_saved": False, "finishing": True},
+    )
+    restart.add("sase-9.2", "needs_you", "no_saved_start", epic="sase-9")
+    restart.add(
+        "alone",
+        "held",
+        "working",
+        how="continue",
+        after="hold",
+        hold={"work_saved": True, "finishing": False},
+    )
+    restart.add(
+        "uncertain",
+        "needs_you",
+        "working",
+        how="continue",
+        launches=1,
+        hold={"work_saved": True, "finishing": False},
+        epic="sase-8",
+    )
+
+    text = "\n".join(restart.notes())
+
+    assert "sase reboot resume sase-9.1" in text
+    assert "unfinished commit" in text and "Work not saved" in text
+    assert "sase reboot resume alone" in text and "sase agent restart" not in text
+    assert "SASE relaunches epic sase-9 by itself" in text
+    assert text.count("sase bead work sase-9") == 1
+    assert "sase bead work sase-8" not in text
+    assert "sase reboot resume uncertain" not in text and "sase reboot status" in text

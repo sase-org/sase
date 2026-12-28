@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from sase.reboot.records import read_turn_records
 from sase.reboot.state import Turn
+from sase.reboot.status import diagnostic, pause_warnings, resume_command
 
 _log = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ class _Agent:
     def of(cls, turn: Turn, row: Mapping[str, Any]) -> _Agent:
         records = read_turn_records(turn.turn_dir)
         if not records.is_command:
+            if row.get("hold") and not row.get("name"):
+                row = {**row, "name": records.text("name")}
             return cls(turn, row)
         return cls(
             turn,
@@ -152,11 +155,18 @@ def _lines(record: Mapping[str, Any], agents: list[_Agent]) -> list[str]:
         )
     commands = [agent for agent in needy if agent.monitor_id is not None]
     needy = [agent for agent in needy if agent.monitor_id is None]
+    # A held phase keeps its place. Only missing members need an epic relaunch.
+    lines += [_pause_line(agent) for agent in needy if agent.row.get("hold")]
+    needy = [agent for agent in needy if not agent.row.get("hold")]
     epics = {agent.turn.epic_id for agent in needy if agent.turn.epic_id}
     for epic in sorted(epics):
         lines += _epic_lines(
             epic,
-            [agent for agent in agents if agent.turn.epic_id == epic],
+            [
+                agent
+                for agent in agents
+                if agent.turn.epic_id == epic and not agent.row.get("hold")
+            ],
             repeated=record["repeated"],
         )
     lines += [_agent_line(agent) for agent in needy if not agent.turn.epic_id]
@@ -202,6 +212,25 @@ def _epic_lines(epic: str, members: list[_Agent], *, repeated: bool) -> list[str
     else:
         lines.append(f"To relaunch what is missing from epic {epic}, run: {command}")
     return lines
+
+
+def _pause_line(agent: _Agent) -> str:
+    hold = agent.row["hold"]
+    parts = [f"{agent.name} {agent.row['text']}."]
+    if note := diagnostic(agent.row.get("note")):
+        parts.append(note)
+    parts.extend(
+        pause_warnings(
+            hold["finishing"], "verified" if hold["work_saved"] else "failed", None
+        )
+    )
+    if agent.row["state"] == "held" and agent.row.get("name"):
+        parts.append(
+            f"To continue in the same workspace, run {resume_command(agent.name)}"
+        )
+    else:
+        parts.append("Check sase reboot status before trying to continue.")
+    return " ".join(parts)
 
 
 def _agent_line(agent: _Agent) -> str:

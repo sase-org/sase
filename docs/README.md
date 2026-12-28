@@ -130,6 +130,7 @@
 - [sase project](reference/cli/project.md) — Inspect project lifecycle state and the current project.
 - [sase prompt](reference/cli/prompt.md) — Inspect, search, and reuse previously submitted agent prompts
 - [sase questions](reference/cli/questions.md) — Ask the user questions (used by /sase_questions skill)
+- [sase reboot](reference/cli/reboot.md) — Inspect recovery after this machine restarted.
 - [sase repo](reference/cli/repo.md) — Initialize, inspect, and resolve repositories known by SASE.
 - [sase repro](reference/cli/repro.md) — Capture and replay reproduction bundles
 - [sase restore](reference/cli/restore.md) — Restore a reverted Patch by re-applying its diff and creating a new PR

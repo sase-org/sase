@@ -53,6 +53,7 @@ from sase.main.parser_plugin import register_plugin_parser
 from sase.main.parser_proc import register_proc_parser
 from sase.main.parser_project import register_project_parser
 from sase.main.parser_prompt import register_prompt_parser
+from sase.main.parser_reboot import register_reboot_parser
 from sase.main.parser_repo import register_repo_parser
 from sase.main.parser_repro import register_repro_parser
 from sase.main.parser_screenshot import register_screenshot_parser
@@ -125,6 +126,7 @@ COMMAND_REGISTRARS_BY_NAME: dict[str, Any] = {
         register_project_parser,
         register_prompt_parser,
         register_questions_parser,
+        register_reboot_parser,
         register_repo_parser,
         register_repro_parser,
         register_restore_parser,

@@ -68,6 +68,7 @@ _COMMAND_REGISTRARS: dict[str, _RegistrarSpec] = {
     "project": ("sase.main.parser_project", "register_project_parser"),
     "prompt": ("sase.main.parser_prompt", "register_prompt_parser"),
     "questions": ("sase.main.parser_commands", "register_questions_parser"),
+    "reboot": ("sase.main.parser_reboot", "register_reboot_parser"),
     "repo": ("sase.main.parser_repo", "register_repo_parser"),
     "repro": ("sase.main.parser_repro", "register_repro_parser"),
     "restore": ("sase.main.parser_commit", "register_restore_parser"),

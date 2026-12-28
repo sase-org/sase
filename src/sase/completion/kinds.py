@@ -209,6 +209,7 @@ def _build_path_overrides() -> dict[tuple[tuple[str, ...], str], ValueKind]:
         (("plan", "approve"), "selector"): ValueKind.PENDING_PLAN,
         (("plan", "reject"), "selector"): ValueKind.PENDING_PLAN,
         (("prompt", "export"), "out"): ValueKind.PATH,
+        (("reboot", "resume"), "name"): ValueKind.AGENT,
         (("restore",), "name"): ValueKind.PATCH,
         (("revert",), "name"): ValueKind.PATCH,
         (("skill", "use"), "name"): ValueKind.SKILL,
