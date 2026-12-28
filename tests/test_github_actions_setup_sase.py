@@ -4,15 +4,28 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml  # type: ignore[import-untyped]
 
-from tests._github_actions_ci_helpers import _load_setup_sase_action
-from tests._github_actions_ci_helpers import _setup_sase_install_script
-from tests._github_actions_ci_helpers import _write_executable
+from tests._github_actions_ci_helpers import REPO_ROOT
+from tests._github_actions_ci_helpers import write_executable
 
 
 pytestmark = pytest.mark.contract
+
+
+def _load_setup_sase_action() -> dict[str, Any]:
+    action_path = REPO_ROOT / ".github" / "actions" / "setup-sase" / "action.yml"
+    return yaml.safe_load(action_path.read_text())
+
+
+def _setup_sase_install_script() -> str:
+    steps = _load_setup_sase_action()["runs"]["steps"]
+    return next(
+        step["run"] for step in steps if step.get("name") == "Install dependencies"
+    )
 
 
 def test_setup_sase_action_installs_downloaded_core_artifacts() -> None:
@@ -61,14 +74,14 @@ def test_setup_sase_install_script_records_the_wheel_in_github_env(
     wheel = artifact_dir / "sase_core_rs-0.18.1-cp312-abi3-manylinux_2_39_x86_64.whl"
     wheel.touch()
     (artifact_dir / "sase-core-sha.txt").write_text("deadbeef\n", encoding="utf-8")
-    _write_executable(
+    write_executable(
         artifact_dir / "sase-macro-lsp",
         '#!/bin/sh\nprintf "lsp %s\\n" "$1"\n',
     )
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _write_executable(
+    write_executable(
         bin_dir / "just",
         (
             "#!/bin/sh\n"
@@ -142,7 +155,7 @@ def test_setup_sase_verify_step_runs_only_when_an_expected_version_is_set() -> N
 
 
 def _write_verify_python(tmp_path: Path, version: str) -> None:
-    _write_executable(
+    write_executable(
         tmp_path / ".venv" / "bin" / "python",
         f'#!/bin/sh\nprintf "%s\\n" "{version}"\n',
     )
@@ -196,14 +209,14 @@ def test_setup_sase_install_script_installs_macro_lsp_under_its_own_name(
     wheel = artifact_dir / "sase_core_rs-0.18.1-cp312-abi3-manylinux_2_39_x86_64.whl"
     wheel.touch()
     (artifact_dir / "sase-core-sha.txt").write_text("deadbeef\n", encoding="utf-8")
-    _write_executable(
+    write_executable(
         artifact_dir / "sase-macro-lsp",
         '#!/bin/sh\nprintf "lsp %s\\n" "$1"\n',
     )
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _write_executable(
+    write_executable(
         bin_dir / "just",
         (
             "#!/bin/sh\n"
@@ -264,7 +277,7 @@ def test_setup_sase_install_script_rejects_missing_or_duplicate_lsp_artifacts(
     (artifact_dir / "sase_core_rs-0.18.1-cp312-abi3-manylinux_2_39_x86_64.whl").touch()
     (artifact_dir / "sase-core-sha.txt").write_text("deadbeef\n", encoding="utf-8")
     for index in range(lsp_count):
-        _write_executable(
+        write_executable(
             artifact_dir / f"lsp-{index}" / "sase-macro-lsp",
             '#!/bin/sh\nprintf "lsp\\n"\n',
         )
@@ -306,7 +319,7 @@ def test_setup_sase_install_script_rejects_missing_or_duplicate_provenance(
     artifact_dir = tmp_path / "sase-core-wheel"
     artifact_dir.mkdir()
     (artifact_dir / "sase_core_rs-0.18.1-cp312-abi3-manylinux_2_39_x86_64.whl").touch()
-    _write_executable(
+    write_executable(
         artifact_dir / "sase-macro-lsp",
         '#!/bin/sh\nprintf "lsp\\n"\n',
     )
