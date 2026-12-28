@@ -1598,6 +1598,7 @@ axe:
             command that was cut off is handed to its follow-up agent the same way, with an unknown result. Pauses
             working agents in their workspaces and continues verified work when agreed or when
             reboot.continue_after_unplanned is enabled. Interrupted commits and failed saves need your review.
+            Calls off a planned restart whose command ended early or that never happened, and continues what it paused.
             Posts one summary per restart. Turning off reboot.recover_agents prevents automatic launches.
             `sase axe job run reboot_recovery -n` only reports.
         - name: escalation_chop

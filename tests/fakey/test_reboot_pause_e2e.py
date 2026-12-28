@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import asdict
 import json
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import time
 
 import pytest
@@ -120,6 +124,64 @@ def test_planned_pause_preserves_the_whole_workspace(world: RebootHarness) -> No
     world.tick()
     assert world.model_turns() == ["writer", successor]
     assert len(world.summaries()) == 1
+
+
+_LOST_COMMAND = """
+import json, os, signal, sys
+from sase.reboot import _pause_stop
+from sase.reboot.launch_hold import LaunchHold
+from sase.reboot.owner import own_reboot
+from sase.reboot.pause import pause_turn
+from sase.reboot.state import Turn
+from sase.reboot.store import RebootStore
+store = RebootStore()
+with own_reboot(store) as owner:
+    LaunchHold(owner, "planned").arm()
+    def die(*args, **options):
+        os.kill(os.getpid(), signal.SIGKILL)
+    _pause_stop.ensure_hijacked_settlement = die
+    pause_turn(store, "planned", Turn(**json.loads(sys.argv[1])))
+"""
+
+
+def test_a_lost_command_continues_its_agent_in_this_boot(world: RebootHarness) -> None:
+    """The command is killed after the agent stopped, before anybody held it."""
+    world.start_host()
+    for name in ("writer", "writer--1", "other"):
+        world.keep_busy(name)
+    world.launch_prompts("%id(writer)\nFinish the migration.", "%id(other)\nWork.")
+    world.wait_until_working("writer")
+    world.wait_until_working("other")
+    other = world.identity("other")
+    before = world.meta("writer")
+    turn = world.agree_to_pause("writer")
+    lost = subprocess.run(
+        [sys.executable, "-c", _LOST_COMMAND, json.dumps(asdict(turn))],
+        cwd=world.primary,
+        capture_output=True,
+        text=True,
+        timeout=4 * LOAD_TOLERANT_TIMEOUT,
+    )
+    assert lost.returncode == -signal.SIGKILL, lost.stdout + lost.stderr
+    assert not world.alive_runners("writer")
+
+    # Two jobs at once, and once more after that.
+    world.jobs("reboot_recovery", "reboot_recovery")
+    world.wait_until_working("writer--1")
+    world.tick()
+    record = world.state()["record"]
+    assert (record["state"], record["note"]) == (
+        "canceled",
+        "The reboot command ended early.",
+    )
+    assert world.outcomes()["writer"][0] == "back"
+    after = world.meta("writer--1")
+    for key in ("workspace_num", "workspace_dir", "model"):
+        assert after[key] == before[key]
+    assert "has not restarted" in world.prompt_of("writer--1")
+    assert sorted(world.model_turns()) == ["other", "writer", "writer--1"]
+    assert world.identity("other") == other and other.name
+    assert not (world.home / "agent_holds.json").exists()
 
 
 def test_two_crashes_and_a_second_boot_do_not_replay_work(world: RebootHarness) -> None:

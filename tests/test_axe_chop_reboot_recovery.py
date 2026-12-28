@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from importlib.metadata import EntryPoint
 from pathlib import Path
@@ -11,8 +12,12 @@ import tomllib
 import pytest
 
 from sase.chops.sdk import ChopResultBuilder
+from sase.core.machine_restart_facade import begin_planned_restart
+from sase.main.parser import create_parser
+from sase.main.reboot_handler import handle_reboot_command
 from sase.notification_gates.durability import file_lock
 from sase.reboot.errors import RebootStateMoved, RebootStoreError
+from sase.reboot.owner import own_reboot
 from sase.reboot.readiness import Readiness
 from sase.reboot.recovery import RecoveryPass
 from sase.scripts import sase_chop_reboot_recovery as job
@@ -117,6 +122,38 @@ def test_a_tick_says_what_agents_wait_for(
 def test_two_ticks_do_not_work_side_by_side(machine: Machine, tmp_path: Path) -> None:
     with file_lock(tmp_path / job._LOCK_FILENAME, timeout=0.0):
         assert _run(tmp_path).reason == "already_running"
+
+
+def test_a_planned_restart_that_did_not_happen(
+    machine: Machine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with machine.store.change(None) as change:
+        change.begin_restart(
+            begin_planned_restart(
+                restart_id="planned",
+                host="athena",
+                boot_id="a",
+                at=machine.now,
+                previous=None,
+            )
+        )
+    with own_reboot(machine.store):
+        result = _run(tmp_path)
+        assert (result.reason, _counts(result)) == ("reboot_under_way", {})
+        status = create_parser(only="reboot").parse_args(["reboot", "status", "-j"])
+        capsys.readouterr()
+        assert handle_reboot_command(status) == 0
+        shown = json.loads(capsys.readouterr().out)
+        assert shown["status"] == "preparing" and shown["note"] is None
+        assert "calls the restart off" in shown["next_step"]
+
+    assert _counts(_run(tmp_path)) == {"canceled": 1}
+    assert _run(tmp_path).reason == "nothing_to_recover"
+    status = create_parser(only="reboot").parse_args(["reboot", "status"])
+    capsys.readouterr()
+    assert handle_reboot_command(status) == 0
+    text = capsys.readouterr().out
+    assert "canceled" in text and "The reboot command ended early." in text
 
 
 def test_another_process_was_faster(

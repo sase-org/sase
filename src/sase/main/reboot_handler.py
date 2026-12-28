@@ -14,7 +14,7 @@ from sase.core.agent_identity_facade import present_agent_name
 from sase.core.time import format_local
 from sase.reboot.errors import RebootStoreError
 from sase.reboot.state import RebootState
-from sase.reboot.status import AgentStatus, agent_statuses, diagnostic
+from sase.reboot.status import AgentStatus, agent_statuses, diagnostic, next_step
 from sase.reboot.store import RebootStore
 
 
@@ -72,6 +72,8 @@ def _json(
                 "host": state.host if state else None,
                 "restart_id": record.get("restart_id"),
                 "kind": record.get("kind"),
+                "note": diagnostic(record.get("note")),
+                "next_step": next_step(state) if state else None,
                 "booted_at": record.get("booted_at"),
                 "scan_complete": not state.unhandled_boot_ids
                 if state and record
@@ -97,6 +99,10 @@ def _show(state: RebootState | None, agents: dict[str, AgentStatus]) -> None:
         console.print(
             f"Booted {format_local(record['booted_at'], '%Y-%m-%d %H:%M:%S %Z')}"
         )
+    if note := diagnostic(record.get("note")):
+        console.print(note)
+    if step := next_step(state):
+        console.print(step, style="yellow")
     if state.unhandled_boot_ids:
         console.print("Scan incomplete. More agents may appear.", style="yellow")
     elif not agents:

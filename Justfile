@@ -635,10 +635,12 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
         --epic-symbol 'sase-252.1.8(begin_planned_restart)' \
+        --epic-symbol 'sase-252.1.8.1.5(LaunchHold)' \
         --epic-symbol 'sase-252.1.8.1.5(next_restart_action)' \
         --epic-symbol 'sase-252.1.8.1.5(RebootHelper)' \
         --epic-symbol 'sase-252.1.8.1.5(RebootHelperError)' \
         --epic-symbol 'sase-252.1.8.1.5(start_reboot_helper)' \
+        --epic-symbol 'sase-252.1.8.1.5(roll_back)' \
         --epic-symbol 'sase-260.1.4(setup_configured_project)' \
         {{ args }}
 

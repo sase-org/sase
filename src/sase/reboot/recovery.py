@@ -4,7 +4,8 @@
 finds out who was cut off and keeps their claims, and starts nobody.
 :func:`recover` is what the ``reboot_recovery`` job does on each tick, until the
 restart is dealt with and the user got one summary. A pass can end anywhere, and
-the next one goes on from what is saved.
+the next one goes on from what is saved. If a planned restart did not happen, the
+job calls it off as soon as nobody runs it any more.
 """
 
 from __future__ import annotations
@@ -23,10 +24,12 @@ from sase.reboot.handover import (
     leave_command,
     settle_hand_overs,
 )
+from sase.reboot.launch_hold import release_launch_hold
 from sase.reboot.notice import is_worth_a_notice, post_restart_notice
 from sase.reboot.readiness import Readiness
 from sase.reboot.replay import bring_back, leave_if_over, settle_launches
 from sase.reboot.returns import ReturnResult, is_due
+from sase.reboot.rollback import Rollback, roll_back_abandoned
 from sase.reboot.scan import ScanResult, scan_for_cut_off_agents
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
@@ -100,6 +103,10 @@ class RecoveryPass:
     notices: int = 0
     settled: bool = False
     """This pass finished the restart."""
+    planned: bool = False
+    """A planned restart is under way in this boot, so there is nothing to recover."""
+    canceled: bool = False
+    """This pass finished calling off a planned restart that did not happen."""
     waiting: dict[str, str] = field(default_factory=dict)
     """What is in the way of agents that could not start yet, by agent."""
     warnings: list[str] = field(default_factory=list)
@@ -122,6 +129,11 @@ def recover(store: RebootStore, *, seconds: float) -> RecoveryPass:
     deadline = time.monotonic() + seconds
     done = RecoveryPass()
     store.observe_boot()
+    if (rollback := roll_back_abandoned(store, seconds=seconds)) is not None:
+        _note_rollback(done, rollback)
+        _deliver_notices(store, done)
+        return done
+    _release_launch_hold(store, done)
     for result in (*settle_launches(store), *settle_hand_overs(store)):
         done.count(result)
     scan = scan_for_cut_off_agents(store, seconds=seconds * _SCAN_SHARE)
@@ -132,6 +144,34 @@ def recover(store: RebootStore, *, seconds: float) -> RecoveryPass:
         done.settled = _settle(store)
     _deliver_notices(store, done)
     return done
+
+
+def _note_rollback(done: RecoveryPass, rollback: Rollback) -> None:
+    done.planned = True
+    done.canceled = rollback.finished
+    done.waiting |= rollback.waiting
+    done.warnings += rollback.warnings
+    for result in rollback.results:
+        done.count(result)
+
+
+def _release_launch_hold(store: RebootStore, done: RecoveryPass) -> None:
+    """Let agents start again after a planned restart.
+
+    The hold ends with the process that armed it, but the new boot may have given
+    its PID to another one.
+    """
+    state = store.read()
+    if state is None or state.record is None or state.record["kind"] != "planned":
+        return
+    if state.record["state"] not in {"recovering", "settled", "canceled"}:
+        # It began just now, and needs its hold.
+        return
+    try:
+        release_launch_hold(state.record)
+    except Exception as error:  # noqa: BLE001 - it expires by itself.
+        _log.warning("Cannot release the hold of the restart", exc_info=True)
+        done.warnings.append(f"cannot let other agents start again: {error}")
 
 
 def _note_scan(done: RecoveryPass, scan: ScanResult) -> None:

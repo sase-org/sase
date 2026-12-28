@@ -310,6 +310,35 @@ def _adapter(
     return str(adapter)
 
 
+def _withdraw_unstarted(turn: Turn, restart_id: str, hijack_id: str) -> None:
+    """Take back a reservation that never became a stop. Same locks as `_reserve`.
+
+    The intent comes before every other effect on the turn. Without ours, this
+    pause did not reach the agent, or somebody else's stop replaced it.
+    """
+    record = ledger.load_record(hijack_id)
+    if record is None or record["state"] != "requested":
+        return
+    intent = read_record(user_kill_intent_path(turn.turn_dir))
+    if intent.get("hijack_id") == hijack_id:
+        return
+    if (
+        record["artifacts_dir"] != turn.turn_dir
+        or agent_hijack_provenance(record)["restart_id"] != restart_id
+    ):
+        raise ValueError("the saved hijack no longer matches this turn")
+    if intent and intent.get("mode") != "hijack" and not record["prior_pin_state"]:
+        try:
+            target, _ = _member(turn, retry=True)
+        except ValueError:
+            # The claim is not ours to change any more.
+            pass
+        else:
+            unpin_claim(target)
+    ledger.withdraw_requested_locked(record)
+    raise ValueError("the restart was canceled before the stop began")
+
+
 def _reserve(
     state: RebootState,
     turn: Turn,
@@ -351,11 +380,9 @@ def _reserve(
             return target, record
 
     intent = read_record(user_kill_intent_path(turn.turn_dir))
-    if (
-        state.record
-        and state.record["state"] == "canceling"
-        and (not record or (record["state"] == "requested" and not intent))
-    ):
+    if state.record and state.record["state"] == "canceling" and not record:
+        # The process may have died between the reservation and the record.
+        ledger.release_target_slot_locked(key, hijack_id)
         raise ValueError("the restart was canceled before the stop began")
     if intent and (
         record is None
@@ -418,6 +445,8 @@ def stop_for_pause(
         raise ValueError("the turn directory is missing")
     try:
         with acquire_handoff_locks(Path(turn.turn_dir)), finish_boundary():
+            if state.record and state.record["state"] == "canceling":
+                _withdraw_unstarted(turn, restart_id, hijack_id)
             target, record = _reserve(state, turn, restart_id, hijack_id)
     except ValueError:
         existing = ledger.load_record(hijack_id)

@@ -193,10 +193,16 @@ def test_same_boot_cancel_keeps_planned_consent(
     assert paused.hold and paused.hijack_id
     work.txn.hijack_id = paused.hijack_id
     machine.advance({"event": "cancel_began", "note": "called off"})
-    result = work.run()
-    assert result.outcome == "back", result
+    monkeypatch.setattr(
+        successor, "RecoveryDeps", lambda: replace(work.txn.deps(), load_subject=None)
+    )
+    done = recovery.recover(machine.store, seconds=30)
+    assert done.canceled and done.back == 1, done
     (call,) = work.txn.provider_calls
     assert "has not restarted" in call["prompt"]
+    record = machine.state().record
+    assert record and record["state"] == "canceled" and record["note"] == "called off"
+    assert work.row()["state"] == "back"
 
 
 @pytest.mark.parametrize("path", ["reboot", "cancel", "retry_on_cancel"])

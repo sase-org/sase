@@ -389,6 +389,23 @@ def create_record(record: dict[str, Any]) -> dict[str, Any]:
     return dict(record)
 
 
+def withdraw_requested_locked(record: dict[str, Any]) -> None:
+    """Undo ``create_record`` and its reservation, as if nothing had been asked.
+
+    Only for a hijack that did not tell its target to stop yet. The caller holds
+    ``target_index_lock_path``.
+    """
+    hijack_id = str(record["hijack_id"])
+    path = hijack_record_path(hijack_id)
+    with acquire_hijack_lock(
+        "record", hijack_record_lock_path(hijack_id), timeout=10.0
+    ):
+        if read_hijack_record_payload(path) != record or record["state"] != "requested":
+            raise HijackLedgerConflict(f"hijack record {hijack_id} has moved on")
+        path.unlink()
+    release_target_slot_locked(str(record.get("target_key") or ""), hijack_id)
+
+
 def _move_to_settled(hijack_id: str) -> None:
     active = hijack_record_path(hijack_id)
     settled = hijack_record_path(hijack_id, settled=True)
@@ -647,4 +664,5 @@ __all__ = [
     "target_is_reserved",
     "target_key_for",
     "timestamp_for",
+    "withdraw_requested_locked",
 ]

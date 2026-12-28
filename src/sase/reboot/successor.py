@@ -271,7 +271,7 @@ def _defer(
     assert state.record
     with store.change(state.record["restart_id"]) as change:
         row = change.state.agent_row(key)
-        if row == state.agent_row(key) and row.get("state") == "pending":
+        if row == state.agent_row(key) and row.get("state") in {"paused", "pending"}:
             change.advance([{"event": "agent_deferred", "key": key, "note": reason}])
     return ReturnResult(key, "deferred", reason)
 

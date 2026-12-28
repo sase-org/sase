@@ -22,6 +22,9 @@ from sase.reboot.state import RebootState, Turn
 
 type _Json = dict[str, Any]
 
+_BEFORE_BOOT = frozenset({"preparing", "pausing", "rebooting"})
+_CALLED_OFF = frozenset({"canceling", "canceled"})
+
 
 def diagnostic(value: str | None) -> str | None:
     """Keep one short line of an error, omitting credentials and payloads."""
@@ -83,6 +86,27 @@ class AgentStatus:
         )
 
 
+def next_step(state: RebootState) -> str | None:
+    """Say what becomes of a planned restart that did not happen yet."""
+    match state.record and state.record["state"]:
+        case "preparing" | "pausing":
+            return (
+                "If the reboot command is gone, recovery calls the restart off and "
+                "continues the paused agents."
+            )
+        case "rebooting":
+            return (
+                "If the machine stays up for a minute, recovery calls the restart "
+                "off and continues the paused agents."
+            )
+        case "canceling":
+            return (
+                "Recovery keeps trying to continue the paused agents. Another "
+                "reboot can start once they are all accounted for."
+            )
+    return None
+
+
 def agent_statuses(state: RebootState) -> dict[str, AgentStatus]:
     """Project the latest restart plus still-outstanding rows from older ones."""
     if not state.record:
@@ -117,8 +141,22 @@ def _agent(
     if hold:
         restart_id = hold["restart_id"]
     agent = _from_row(row, name, restart_id)
+    called_off = state.record["state"] in _CALLED_OFF
+    if called_off and row["state"] == "listed":
+        return replace(agent, status="unchanged", text="The restart never stopped it.")
+    if called_off and row["state"] in {"pausing", "paused"} and row.get("note"):
+        # A later pass tries again, but it may take a person to get it unstuck.
+        return agent.inspect("unfinished_pause", "Its pause could not be undone yet.")
     if not hold or row["state"] in {"back", "left_alone"}:
         return agent
+    if row["state"] == "held" and state.record["state"] in _BEFORE_BOOT:
+        return replace(
+            agent,
+            status="paused",
+            text="Can be continued once the planned restart is over.",
+            action="wait",
+            command=None,
+        )
     try:
         return _pause(state, turn, agent, hold, identity)
     except (KeyError, OSError, TypeError, ValueError, UnreadableRecord):

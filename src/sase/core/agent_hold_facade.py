@@ -385,6 +385,7 @@ def arm_agent_hold(
     armer: Mapping[str, Any] | None = None,
     selectors: Mapping[str, Any] | None = None,
     now: datetime | float | None = None,
+    notify: bool = True,
 ) -> AgentHoldArmResult:
     """Arm a durable hold and upsert its "armed" lifecycle notification.
 
@@ -399,7 +400,8 @@ def arm_agent_hold(
 
     ``armer`` defaults to :func:`current_armer_wire`. ``selectors``, when
     given, is the base selectors payload; ``names``, ``tribes``, ``hoods``,
-    and ``future`` are ignored in that case.
+    and ``future`` are ignored in that case. ``notify=False`` renews a hold that
+    was announced already.
     """
     from sase.core.runner_slots import runner_slot_admission_lock
 
@@ -453,7 +455,8 @@ def arm_agent_hold(
                 capture_wire,
             )
         )
-    upsert_hold_armed_notification(record, capture, now=now)
+    if notify:
+        upsert_hold_armed_notification(record, capture, now=now)
     return AgentHoldArmResult(record=record, capture=capture)
 
 

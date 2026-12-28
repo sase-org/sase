@@ -8,6 +8,9 @@ that was cut off is handed over to its follow-up agent in the same way. The job
 finishes interrupted pauses and continues authorized work in the same workspace.
 When everything is dealt with, the user gets one summary.
 
+A planned restart can also fail to happen, because its command died or the machine
+stayed up. The job then calls it off and continues what was paused for it.
+
 ``sase axe job run reboot_recovery -n`` only reports what is saved. It looks for
 nobody, asks no network and writes nothing.
 """
@@ -67,11 +70,12 @@ def _finish(
         "left": done.left,
         "waiting": len(done.waiting),
         "settled": int(done.settled),
+        "canceled": int(done.canceled),
         "notices": done.notices,
         **_what_is_left(runtime),
     }
     if reason is None and not any(fields.values()):
-        reason = "nothing_to_recover"
+        reason = "reboot_under_way" if done.planned else "nothing_to_recover"
     return runtime.emit_summary(fields, reason=reason)
 
 
