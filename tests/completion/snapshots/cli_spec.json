@@ -37476,7 +37476,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "2108ee2b5d7f5de4",
+        "description_digest": "7db6b27c1e10590e",
         "hidden": false,
         "mutex_groups": [],
         "name": "reboot",
@@ -37493,6 +37493,22 @@
             "strings": [
               "-h",
               "--help"
+            ],
+            "takes_value": false,
+            "value_hint": null
+          },
+          {
+            "choices": null,
+            "default": "False",
+            "dest": "dry_run",
+            "hidden": false,
+            "kind": null,
+            "metavar": null,
+            "repeatable": false,
+            "required": false,
+            "strings": [
+              "-n",
+              "--dry-run"
             ],
             "takes_value": false,
             "value_hint": null

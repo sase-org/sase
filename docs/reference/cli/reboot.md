@@ -1,27 +1,28 @@
 ---
 title: "sase reboot"
-description: "Inspect recovery after this machine restarted."
+description: "Preview a planned Linux restart or inspect recovery."
 ---
 
 <!-- generated, do not edit; source: argparse tree (tools/render_cli; run just fix to regenerate) -->
 
 # sase reboot
 
-Inspect this machine's last restart and resume paused agents
+Preview a restart, inspect recovery or resume paused agents
 
 Reference for `sase reboot`. Run `sase reboot --help` for the exact output on this checkout.
 
 ```text
-usage: sase reboot [-h] {resume,status} ...
+usage: sase reboot [-h] [-n] {resume,status} ...
 ```
 
-Inspect recovery after this machine restarted. Running sase reboot by itself only prints this help.
+Preview a planned Linux restart or inspect recovery. Running sase reboot by itself only prints this help.
 
 Options:
 
-| Option         | Description                     | Default |
-| -------------- | ------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit | —       |
+| Option            | Description                                                                                                                      | Default |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-n`, `--dry-run` | Check startup at boot and show which local agents would return or need attention, without pausing work or restarting the machine | `false` |
+| `-h`, `--help`    | show this help message and exit                                                                                                  | —       |
 
 Subcommands:
 

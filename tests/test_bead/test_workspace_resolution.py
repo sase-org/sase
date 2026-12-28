@@ -14,6 +14,7 @@ from sase.bead.workspace import (
     get_all_project_beads_dirs,
     get_project_beads_dirs,
     get_project_beads_dirs_for_project,
+    local_beads_dir_for_project,
     _resolve_by_scanning_projects,
     resolve_primary_workspace,
 )
@@ -69,6 +70,10 @@ def test_canonical_project_beads_dir_non_vc_primary_only(
     result = _canonical_project_beads_dir(primary)
 
     assert result == primary / ".sase" / "sdd" / "beads"
+    with patch("sase.bead.workspace._resolve_from_project_file", return_value=primary):
+        assert local_beads_dir_for_project("project") == result
+        (primary / "sdd" / "beads").mkdir(parents=True)
+        assert local_beads_dir_for_project("project") is None
 
 
 def test_canonical_project_beads_dir_uses_plans_sidecar(
@@ -100,6 +105,8 @@ def test_canonical_project_beads_dir_uses_plans_sidecar(
     beads.mkdir(parents=True)
 
     assert _canonical_project_beads_dir(primary) == beads
+    with patch("sase.bead.workspace._resolve_from_project_file", return_value=primary):
+        assert local_beads_dir_for_project("project") == beads
 
 
 def test_canonical_project_beads_dir_uses_beads_sidecar(
@@ -135,6 +142,8 @@ def test_canonical_project_beads_dir_uses_beads_sidecar(
     beads.mkdir(parents=True)
 
     assert _canonical_project_beads_dir(primary) == beads
+    with patch("sase.bead.workspace._resolve_from_project_file", return_value=primary):
+        assert local_beads_dir_for_project("project") == beads
 
 
 def test_current_or_primary_beads_dir_prefers_current_checkout(

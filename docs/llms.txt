@@ -132,7 +132,7 @@
 - [sase project](https://sase.sh/reference/cli/project/) — Inspect project lifecycle state and the current project.
 - [sase prompt](https://sase.sh/reference/cli/prompt/) — Inspect, search, and reuse previously submitted agent prompts
 - [sase questions](https://sase.sh/reference/cli/questions/) — Ask the user questions (used by /sase_questions skill)
-- [sase reboot](https://sase.sh/reference/cli/reboot/) — Inspect recovery after this machine restarted.
+- [sase reboot](https://sase.sh/reference/cli/reboot/) — Preview a planned Linux restart or inspect recovery.
 - [sase repo](https://sase.sh/reference/cli/repo/) — Initialize, inspect, and resolve repositories known by SASE.
 - [sase repro](https://sase.sh/reference/cli/repro/) — Capture and replay reproduction bundles
 - [sase restore](https://sase.sh/reference/cli/restore/) — Restore a reverted Patch by re-applying its diff and creating a new PR

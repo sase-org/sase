@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sase.core.machine_restart_facade import (
     advance_restart,
     judge_after_restart,
+    judge_before_restart,
     judge_restart_hold,
 )
 from sase.core.process_identity import process_identity_token
@@ -34,6 +35,7 @@ from sase.reboot.records import (
 from sase.reboot.state import RebootState, Turn
 
 if TYPE_CHECKING:
+    from sase.procs.models import Proc
     from sase.running_field import WorkspaceClaim
 
 _log = logging.getLogger(__name__)
@@ -87,6 +89,37 @@ def turn_of_process(records: Sequence[TurnRecords]) -> Turn:
         bead_id=_launch_bead(running, launched)["bead"],
         epic_id=None if epic is None else epic[0],
     )
+
+
+def judge_live_turns(
+    state: RebootState,
+    processes: Iterable[Sequence[TurnRecords]],
+    claims: dict[str, list[WorkspaceClaim] | None],
+    procs: Mapping[str, Proc],
+) -> list[JudgedTurn]:
+    """Judge a single live inventory, with its launch and claim observations."""
+    reader = _Reader(state, claims=claims, live_procs=procs)
+    looks = []
+    for group in processes:
+        running = group[-1]
+        turn = turn_of_process(group)
+        if running.is_question:
+            facts = {
+                "key": turn.turn_dir,
+                "work": "question",
+                "remote": running.is_remote,
+            }
+            looks.append(_Look(turn, running.text("name"), facts, {}))
+            continue
+        look = reader.look_at(turn, running=running, launched=group[0])
+        if look.facts["liveness"] != "dead" and not look.facts["finished"]:
+            looks.append(look)
+    _add_canceled_beads(looks, local_only=True)
+    verdicts = judge_before_restart([look.facts for look in looks])
+    return [
+        JudgedTurn(look.turn, look.name, verdict)
+        for look, verdict in zip(looks, verdicts, strict=True)
+    ]
 
 
 def judge_turns(
@@ -197,20 +230,37 @@ class _Look:
 class _Reader:
     """Reads turns, and what they share only once."""
 
-    def __init__(self, state: RebootState, *, own_pause: str | None = None) -> None:
+    def __init__(
+        self,
+        state: RebootState,
+        *,
+        own_pause: str | None = None,
+        claims: dict[str, list[WorkspaceClaim] | None] | None = None,
+        live_procs: Mapping[str, Proc] | None = None,
+    ) -> None:
         self._own_pause = own_pause
         self._state = state
-        self._claims: dict[str, list[WorkspaceClaim] | None] = {}
+        self._claims = {} if claims is None else claims
+        self._live_procs = live_procs
         self._hijacks = _read_hijacks()
 
-    def look_at(self, turn: Turn) -> _Look:
+    def look_at(
+        self,
+        turn: Turn,
+        *,
+        running: TurnRecords | None = None,
+        launched: TurnRecords | None = None,
+    ) -> _Look:
         from sase.agent.cut_off import turn_is_gone
 
-        running = read_turn_records(turn.turn_dir)
+        running = running or read_turn_records(turn.turn_dir)
         is_gone = turn_is_gone(turn.turn_dir)
-        launched = running
-        if turn.artifacts_dir != turn.turn_dir:
-            launched = read_turn_records(turn.artifacts_dir)
+        if launched is None:
+            launched = (
+                running
+                if turn.artifacts_dir == turn.turn_dir
+                else read_turn_records(turn.artifacts_dir)
+            )
         row = {} if self._own_pause else self._state.agent_row(turn.turn_dir)
         pause = self._reboot_pause(turn, row)
         own = pause["hijack_id"] if pause else self._own_pause
@@ -231,7 +281,7 @@ class _Reader:
         facts = {
             "key": turn.turn_dir,
             "work": "unknown" if running.has_other_owner else "agent",
-            "remote": _is_remote(running),
+            "remote": running.is_remote,
             "liveness": (
                 "dead"
                 if is_gone
@@ -294,11 +344,13 @@ class _Reader:
     ) -> _Look:
         from sase.agent.cut_off import turn_is_gone
 
-        facts = command_facts(running, Path(turn.project_file).parent.name)
+        facts = command_facts(
+            running, Path(turn.project_file).parent.name, live_procs=self._live_procs
+        )
         is_gone = turn_is_gone(turn.turn_dir)
         facts |= {
             "key": turn.turn_dir,
-            "remote": _is_remote(running),
+            "remote": running.is_remote,
             "liveness": self._supervisor_liveness(running),
             "finished": is_gone or _any([running.ended, facts["finished"]]),
             "boot_id": running.boot_id,
@@ -320,7 +372,7 @@ class _Reader:
             return "dead"
         if running.pid is None:
             return "unknown"
-        return _liveness_in_this_boot(running.pid, running.process_identity)
+        return liveness_in_this_boot(running.pid, running.process_identity)
 
     def _with_newest_process(self, turn: Turn, running: TurnRecords) -> Turn:
         """Return *turn* with the process that an ended boot cut off last.
@@ -343,7 +395,7 @@ class _Reader:
         if pid is None or boot_id is None:
             return "unknown"
         if boot_id == self._state.boot.boot_id:
-            return _liveness_in_this_boot(pid, running.process_identity)
+            return liveness_in_this_boot(pid, running.process_identity)
         row = self._claim_row(turn)
         claim = self._claim(turn)
         taken_over = row is None or (claim is not None and claim.pid != pid)
@@ -368,6 +420,14 @@ class _Reader:
         if self._project_claims(turn) is None:
             return None
         claim = self._claim(turn)
+        if (
+            self._live_procs is not None
+            and claim is not None
+            and (
+                claim.pinned or claim.pid != turn.pid or len(self._claims_of(turn)) != 1
+            )
+        ):
+            return None
         return claim is not None and claim.workspace_num > 0
 
     def _claim(self, turn: Turn) -> WorkspaceClaim | None:
@@ -436,7 +496,7 @@ def _read_hijacks() -> list[_Json] | None:
     try:
         records = require_active_records()
     except (OSError, ValueError):
-        _log.warning("Cannot read which agents are hijacked", exc_info=True)
+        _log.warning("Cannot read which agents are hijacked")
         return None
     return [
         record for record in records if record.get("state") in ACTIVE_CUSTODY_STATES
@@ -510,7 +570,8 @@ def _pause(row: Mapping[str, Any], hijacked: bool | None) -> str:
     return "not_paused"
 
 
-def _liveness_in_this_boot(pid: int, process_identity: str) -> str:
+def liveness_in_this_boot(pid: int, process_identity: str) -> str:
+    """Check that the PID still belongs to this process in the current boot."""
     from sase.agent.process_tree import process_is_running
 
     if not process_is_running(pid):
@@ -608,13 +669,6 @@ def _finalizer_phase(running: TurnRecords) -> str | None:
     return first_text(status, "phase") if isinstance(status, Mapping) else None
 
 
-def _is_remote(running: TurnRecords) -> bool | None:
-    """Return whether this is a copy of another machine's turn."""
-    if running.meta is None:
-        return None
-    return running.text("imported_source_owner", "source_machine") is not None
-
-
 # --- Its bead ---------------------------------------------------------------
 
 
@@ -640,7 +694,7 @@ def _launch_bead(running: TurnRecords, launched: TurnRecords) -> dict[str, str |
     }
 
 
-def _add_canceled_beads(looks: Iterable[_Look]) -> None:
+def _add_canceled_beads(looks: Iterable[_Look], *, local_only: bool = False) -> None:
     """Say of each look whether a person canceled its bead."""
     from sase.agent.bead_cancel import cancel_stops_agents
 
@@ -648,17 +702,24 @@ def _add_canceled_beads(looks: Iterable[_Look]) -> None:
     by_project: dict[str, dict[str, _Look]] = {}
     for look in looks:
         look.facts["bead_canceled"] = False
-        if asks and look.bead["bead"]:
+        if asks and look.bead.get("bead"):
             project = Path(look.turn.project_file).parent.name
             by_project.setdefault(project, {})[look.turn.turn_dir] = look
     for project, asked in by_project.items():
-        answers = _canceled_beads(project, {k: v.bead for k, v in asked.items()})
+        launches = {k: v.bead for k, v in asked.items()}
+        if local_only:
+            answers = _canceled_beads(project, launches, local_only=True)
+        else:
+            answers = _canceled_beads(project, launches)
         for key, look in asked.items():
             look.facts["bead_canceled"] = answers.get(key)
 
 
 def _canceled_beads(
-    project: str, launches: Mapping[str, Mapping[str, str | None]]
+    project: str,
+    launches: Mapping[str, Mapping[str, str | None]],
+    *,
+    local_only: bool = False,
 ) -> dict[str, bool | None]:
     """Return whether a cancel covers each launch. A missing one is unknown.
 
@@ -666,17 +727,23 @@ def _canceled_beads(
     """
     from sase.agent.bead_cancel import bead_cancel_facts, covering_cancels
     from sase.bead.store_locator import canonical_beads_dir_for_project
+    from sase.bead.workspace import local_beads_dir_for_project
 
     try:
-        beads_dir = canonical_beads_dir_for_project(project)
-        if beads_dir is None:
+        locate = (
+            local_beads_dir_for_project
+            if local_only
+            else canonical_beads_dir_for_project
+        )
+        beads_dir = locate(project)
+        if beads_dir is None or not beads_dir.is_dir():
             return {}
         canceled = covering_cancels(beads_dir, launches)
         # The rule does not mind a bead that the store has never heard of.
         wanted = sorted({str(facts["bead"]) for facts in launches.values()})
         known = {fact["issue_id"] for fact in bead_cancel_facts(beads_dir, wanted)}
     except Exception:  # noqa: BLE001 - whatever went wrong, the answer is unknown.
-        _log.warning("Cannot read the beads of %s", project, exc_info=True)
+        _log.warning("Cannot read the beads for a restart")
         return {}
     return {
         key: key in canceled
@@ -695,7 +762,9 @@ def _any(answers: Iterable[bool | None]) -> bool | None:
 
 __all__ = [
     "JudgedTurn",
+    "judge_live_turns",
     "judge_turns",
+    "liveness_in_this_boot",
     "pause_facts",
     "pause_hijack_id",
     "read_claims",

@@ -70,7 +70,7 @@ Groups:
 | [`sase project`](project.md)           | Inspect and mutate project lifecycle state                                        |
 | [`sase prompt`](prompt.md)             | Inspect, search, and reuse previously submitted agent prompts                     |
 | [`sase questions`](questions.md)       | Ask the user questions (used by /sase_questions skill)                            |
-| [`sase reboot`](reboot.md)             | Inspect this machine's last restart and resume paused agents                      |
+| [`sase reboot`](reboot.md)             | Preview a restart, inspect recovery or resume paused agents                       |
 | [`sase repo`](repo.md)                 | Initialize, inspect, resolve, and open repositories                               |
 | [`sase repro`](repro.md)               | Capture and replay reproduction bundles                                           |
 | [`sase restore`](restore.md)           | Restore a reverted Patch by re-applying its diff and creating a new PR            |

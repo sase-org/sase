@@ -43,11 +43,32 @@ class TurnRecords:
         return identity_boot_id(self.process_identity)
 
     @property
+    def process_key(self) -> tuple[int, str] | None:
+        """Only verified PID and boot/start evidence can join two turns."""
+        if self.pid is None or self.boot_id is None:
+            return None
+        return self.pid, self.process_identity
+
+    @property
+    def is_remote(self) -> bool | None:
+        """Whether this is a copy of another machine's turn."""
+        if self.meta is None:
+            return None
+        return bool(
+            self.meta.get("imported_source_owner") or self.text("source_machine")
+        )
+
+    @property
     def is_command(self) -> bool:
         """Whether this is a monitor whose command ran."""
         return self._is_a("monitor") and self.text("monitor_state") in (
             _OPEN_COMMAND_STATES
         )
+
+    @property
+    def is_question(self) -> bool:
+        """A pending gate needs no running process to survive a restart."""
+        return self._is_a("gate") and self.text("gate_state") == "pending"
 
     @property
     def has_other_owner(self) -> bool:
@@ -72,9 +93,8 @@ class TurnRecords:
 
     def is_same_process(self, other: TurnRecords) -> bool:
         """Whether one process ran both turns. A PID alone would not tell."""
-        return self.boot_id is not None and (
-            (self.pid, self.process_identity) == (other.pid, other.process_identity)
-        )
+        key = self.process_key
+        return key is not None and key == other.process_key
 
 
 def read_turn_records(directory: str | Path) -> TurnRecords:
@@ -85,10 +105,12 @@ def read_turn_records(directory: str | Path) -> TurnRecords:
     except UnreadableRecord:
         return TurnRecords(str(path), None, ended=_has_result(path) or None)
     owner: Mapping[str, Any] = meta
-    if meta.get("pid") is None:
+    if meta.get("pid") is None or not meta.get("process_identity"):
         # Turns without a workspace used to keep their process here.
         try:
-            owner = {**meta, **read_record(path / "running.json")}
+            running = read_record(path / "running.json")
+            if meta.get("pid") is None or running.get("pid") == meta["pid"]:
+                owner = {**meta, **running}
         except UnreadableRecord:
             pass
     pid = owner.get("pid")

@@ -47,6 +47,31 @@ def get_project_beads_dirs_for_project(project_name: str) -> list[Path] | None:
     return [beads_dir] if beads_dir is not None else None
 
 
+def local_beads_dir_for_project(project_name: str) -> Path | None:
+    """Find a recorded local store without workspace or VCS provider discovery.
+
+    A materialized sidecar is authoritative even when its clone is missing.
+    Without a storage record, two local layouts would require a provider to
+    disambiguate them.
+    """
+    from sase.linked_repos import sidecar_repo_clone_dir
+    from sase.sdd.store import is_materialized_record, read_sdd_store_record
+
+    primary = _resolve_from_project_file(project_name)
+    if primary is None:
+        return None
+    record = read_sdd_store_record(primary)
+    hidden = primary / ".sase" / "sdd" / BEADS_DIRNAME_NON_VC
+    if record is not None and is_materialized_record(record):
+        if record.is_sidecar_storage:
+            if record.has_split_beads:
+                return Path(sidecar_repo_clone_dir(primary, "beads"))
+            return Path(sidecar_repo_clone_dir(primary, "plans")) / "beads"
+        return hidden
+    paths = _dedupe_existing_dirs([primary / BEADS_DIRNAME, hidden])
+    return paths[0] if len(paths) == 1 else None
+
+
 def get_all_project_beads_dirs() -> list[Path]:
     """Find one canonical bead store for every known project under ``~/.sase``."""
     projects_dir = _sase_projects_dir()

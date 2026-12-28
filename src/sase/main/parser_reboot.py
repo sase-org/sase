@@ -8,19 +8,30 @@ import argparse
 def register_reboot_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "reboot",
-        help="Inspect this machine's last restart and resume paused agents",
+        help="Preview a restart, inspect recovery or resume paused agents",
         description=(
-            "Inspect recovery after this machine restarted. Running sase reboot "
+            "Preview a planned Linux restart or inspect recovery. Running sase reboot "
             "by itself only prints this help."
         ),
+        allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
+            "  sase reboot --dry-run\n"
             "  sase reboot status [-j]\n"
             "  sase reboot resume NAME\n"
             "  sase reboot resume --all"
         ),
     )
     parser.set_defaults(_reboot_parser=parser)
+    parser.add_argument(
+        "-n",
+        "--dry-run",
+        action="store_true",
+        help=(
+            "Check startup at boot and show which local agents would return or "
+            "need attention, without pausing work or restarting the machine"
+        ),
+    )
     commands = parser.add_subparsers(dest="reboot_subcommand")
     resume = commands.add_parser(
         "resume",

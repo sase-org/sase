@@ -99,6 +99,10 @@ def test_mutex_groups_found() -> None:
 
 def test_reboot_resume_target_and_write_policy() -> None:
     root = build_spec().root
+    reboot = _by_path(root, ("reboot",))
+    dry_run = next(option for option in reboot.options if option.dest == "dry_run")
+    assert set(dry_run.strings) == {"-n", "--dry-run"}
+    assert not reboot.writes
     resume = _by_path(root, ("reboot", "resume"))
     assert resume.mutex_groups == (("name", "all"),)
     assert resume.positionals[0].kind is ValueKind.AGENT

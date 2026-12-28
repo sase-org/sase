@@ -308,25 +308,32 @@ class _Search:
         self._rows = None
 
 
-def group_by_process(directories: Iterable[str]) -> list[list[TurnRecords]]:
+def group_by_process(
+    directories: Iterable[str | TurnRecords],
+) -> list[list[TurnRecords]]:
     """Return the turns in *directories*, those of one process together.
 
     The turns of a process come in the order in which it ran them. A turn whose
     process is unknown stays alone.
     """
     groups: list[list[TurnRecords]] = []
-    for directory in sorted(directories, key=_newest_first):
-        records = read_turn_records(directory)
-        for group in groups:
-            if records.is_same_process(group[0]):
-                group.append(records)
-                break
-        else:
-            groups.append([records])
+    known: dict[tuple[int, str], list[TurnRecords]] = {}
+    turns = (
+        read_turn_records(item) if isinstance(item, str) else item
+        for item in directories
+    )
+    for records in sorted(turns, key=lambda turn: _newest_first(turn.directory)):
+        key = records.process_key
+        if key is not None and key in known:
+            known[key].append(records)
+            continue
+        groups.append([records])
+        if key is not None:
+            known[key] = groups[-1]
     return groups
 
 
-def _read_index() -> _Index:
+def _read_index(*, hints_only: bool = False) -> _Index:
     """Read the artifact index. Without a usable one, the disk has to do."""
     from sase.core.agent_artifact_paths import (
         ACE_RUN_WORKFLOW_DIR,
@@ -343,7 +350,11 @@ def _read_index() -> _Index:
     if not path.is_file():
         return _Index({})
     try:
-        payload = load_agent_artifact_index_projection(path, _INDEX_COLUMNS)
+        # Even a read-only WAL connection can create -shm and -wal files.
+        # Preview can use the last checkpoint as a hint because it checks
+        # candidate directories against disk, including unindexed launches.
+        source = path.absolute().as_uri() + "?immutable=1" if hints_only else path
+        payload = load_agent_artifact_index_projection(source, _INDEX_COLUMNS)
         if payload["schema_version"] != AGENT_ARTIFACT_INDEX_SCHEMA_VERSION:
             return _Index({})
         rows = list(payload["rows"])
@@ -356,12 +367,17 @@ def _read_index() -> _Index:
         if workflow_dir != ACE_RUN_WORKFLOW_DIR or not directory.startswith(root):
             continue
         over[directory] = bool(has_result)
-        if parent:
+        if parent and not hints_only:
             place = parse_agent_artifact_path(directory)
             if place is not None:
                 siblings = children.setdefault((place.project_name, parent), [])
                 siblings.append(directory)
     return _Index(over, {key: tuple(paths) for key, paths in children.items()})
+
+
+def indexed_turns() -> Mapping[str, bool]:
+    """Return read-only hints about which local turn directories have a result."""
+    return _read_index(hints_only=True).over
 
 
 def _projects() -> list[str]:
@@ -391,4 +407,4 @@ def _are_texts(value: object) -> bool:
     return isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value)
 
 
-__all__ = ["SearchPosition", "group_by_process", "search_for_turns"]
+__all__ = ["SearchPosition", "group_by_process", "indexed_turns", "search_for_turns"]

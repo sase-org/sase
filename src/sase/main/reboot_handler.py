@@ -19,6 +19,17 @@ from sase.reboot.store import RebootStore
 
 
 def handle_reboot_command(args: argparse.Namespace) -> int:
+    if args.dry_run:
+        from sase.footprint._cli import disable_active
+        from sase.reboot.preview import preview_lines, preview_reboot
+
+        if args.reboot_subcommand is not None:
+            args._reboot_parser.error("--dry-run cannot be used with status or resume")
+        # The CLI normally appends a usage record on exit, even on refusal.
+        disable_active()
+        preview = preview_reboot()
+        print("\n".join(preview_lines(preview)))
+        return int(bool(preview.problems))
     if args.reboot_subcommand is None:
         args._reboot_parser.print_help()
         return 0

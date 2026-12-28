@@ -37,9 +37,12 @@ _LAUNCHD_BOOTSTRAP_RETRY_SECONDS = 5.0
 _LaunchdJobState = Literal["absent", "stopping", "loaded"]
 
 
-def linux_unit_enabled(unit: str, runner: CommandRunner) -> bool:
+def linux_unit_enabled(
+    unit: str, runner: CommandRunner, *, persistent: bool = False
+) -> bool:
     result = runner(["systemctl", "--user", "is-enabled", unit])
-    return result.returncode == 0 and result.stdout.strip() in {"enabled", "linked"}
+    states = {"enabled"} if persistent else {"enabled", "linked"}
+    return result.returncode == 0 and result.stdout.strip() in states
 
 
 def linux_unit_active(unit: str, runner: CommandRunner) -> bool:

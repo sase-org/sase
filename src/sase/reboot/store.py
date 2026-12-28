@@ -43,6 +43,18 @@ class RebootStore:
         name = re.sub(r"[^A-Za-z0-9_-]", "_", self._host)
         self.path: Path = sase_subdir("reboot") / f"{name}.json"
 
+    @property
+    def host(self) -> str:
+        """The machine this store describes, even before the first write."""
+        return self._host
+
+    def current_boot(self) -> Boot:
+        """Identify the running boot without observing it in the store."""
+        booted_at = current_boot_time_utc()
+        if booted_at is None:
+            raise RebootStoreError("this machine does not say when it started")
+        return Boot(_running_boot_id(), booted_at.timestamp(), time.time())
+
     def read(self) -> RebootState | None:
         """Return the saved state, or ``None`` before the first boot is noted.
 
@@ -69,10 +81,7 @@ class RebootStore:
         restart record, or takes a planned one back up. Within one boot, any
         number of calls change nothing.
         """
-        booted_at = current_boot_time_utc()
-        if booted_at is None:
-            raise RebootStoreError("this machine does not say when it started")
-        boot = Boot(_running_boot_id(), booted_at.timestamp(), time.time())
+        boot = self.current_boot()
         with self._locked(timeout):
             state = self.read()
             if state is None:
