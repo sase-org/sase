@@ -142,9 +142,9 @@ def test_resume_after_settlement_without_a_runner_start(work: Paused) -> None:
     assert len(work.txn.bundles()) == 1
 
 
-def _plan_same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
+def _same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
+    """An agent that works in this boot, and that a stop would end."""
     work = Paused(tmp_path, monkeypatch)
-    machine = work.machine
     live = {work.turn.pid}
     monkeypatch.setattr("sase.agent.process_tree.process_is_running", live.__contains__)
     monkeypatch.setattr(
@@ -161,6 +161,12 @@ def _plan_same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
         return AgentTerminationResult(True, "killed", pid, pid)
 
     monkeypatch.setattr("sase.agent.user_kill.terminate_agent_processes", terminate)
+    return work
+
+
+def _plan_same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
+    work = _same_boot(tmp_path, monkeypatch)
+    machine = work.machine
     with machine.store.change(None) as change:
         change.begin_restart(
             begin_planned_restart(

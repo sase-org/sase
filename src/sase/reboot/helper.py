@@ -8,6 +8,7 @@ before rolling back any pauses.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import select
 import subprocess
@@ -23,6 +24,8 @@ from sase.core.state_write_guard import (
     PYTEST_SANDBOX_DIR_ENV_VAR,
     pytest_context_detected,
 )
+
+_log = logging.getLogger(__name__)
 
 # This entire program runs under isolated system Python, without site initialization.
 # Read one byte beyond the frame. Only EOF after exactly three bytes grants permission.
@@ -70,7 +73,7 @@ class RebootHelper(Protocol):
         ...
 
     def close(self) -> None:
-        """Disarm before waiting for the child and reap it."""
+        """Disarm before waiting for the child and reap it. Safe to repeat."""
         ...
 
 
@@ -211,12 +214,17 @@ def _disarm_and_reap(process: subprocess.Popen[bytes]) -> None:
     try:
         process.wait(timeout=1)
     except subprocess.TimeoutExpired:
-        process.terminate()
         try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        except PermissionError:
+            # A prompt that runs as root ignores us. Whoever still answers it
+            # gets a program that finds its pipe closed, and ends.
+            _log.warning("Sudo is still asking for a password")
 
 
 # Popen pipes are close-on-exec. A fork-only worker must lose its copy too,

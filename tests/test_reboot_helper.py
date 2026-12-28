@@ -331,3 +331,29 @@ else:
         check=True,
         timeout=10,
     )
+
+
+def test_a_prompt_that_cannot_be_signaled_is_left_disarmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Sudo asks for the password as root, so its caller may not stop it.
+    record = tmp_path / "effects"
+    process = subprocess.Popen(
+        _child("import time; time.sleep(60)", record),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        bufsize=0,
+    )
+    peer = helper._PipeHelper(process)
+    try:
+        with monkeypatch.context() as patch:
+
+            def refuse() -> NoReturn:
+                raise PermissionError
+
+            patch.setattr(process, "terminate", refuse)
+            peer.close()
+        assert process.stdin and process.stdin.closed and not peer.is_alive()
+    finally:
+        process.kill()
+        process.wait()

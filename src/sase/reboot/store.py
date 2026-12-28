@@ -12,6 +12,7 @@ read says nothing about which agents may start.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import time
@@ -97,6 +98,7 @@ class RebootStore:
         *,
         launches: Mapping[str, str] | None = None,
         timeout: float = _LOCK_SECONDS,
+        durable: bool = False,
     ) -> Iterator[RebootChange]:
         """Change the state under the lock, and save it when the block ends.
 
@@ -105,6 +107,9 @@ class RebootStore:
         machine, the restart or a launch has moved on since, this raises
         :class:`~sase.reboot.errors.RebootStateMoved`. An exception in the block
         saves nothing.
+
+        With *durable*, the block has only ended well if the change survives a
+        power cut. If that cannot be told, this raises after the change is saved.
 
         Only decide in the block. The service host waits for this lock when it
         starts, so do not use the network, wait for a child or take a project
@@ -120,6 +125,8 @@ class RebootStore:
             yield change
             if change.state is not before:
                 change.state = self._save(change.state)
+            if durable:
+                self._flush()
 
     @contextmanager
     def _locked(self, timeout: float) -> Iterator[None]:
@@ -146,6 +153,22 @@ class RebootStore:
         except OSError as error:
             raise RebootStoreError(f"cannot save {self.path}: {error}") from error
         return state
+
+    def _flush(self) -> None:
+        """Raise unless the disk has the saved file, its name and its directory.
+
+        Ordinary saves flush the file, but only try to flush its name.
+        """
+        directory = self.path.parent
+        try:
+            for path in (self.path, directory, directory.parent):
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+        except OSError as error:
+            raise RebootStoreError(f"cannot flush {self.path}: {error}") from error
 
 
 def _running_boot_id() -> str:

@@ -587,3 +587,39 @@ def test_a_pause_checkpoint_survives_another_boot_and_blocks_retirement(
     # A real stop that arrived while custody was incomplete wins.
     _decide(machine, turn, started=True, turn_phase="running", stop_requested=True)
     assert _settle(machine).unhandled_boot_ids == ()
+
+
+# --- Surviving a power cut --------------------------------------------------
+
+
+def test_a_durable_change_flushes_the_file_and_its_name(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine.restart("a")
+    path = machine.store.path
+    places = [path.parent, path.parent.parent]
+    flushed: list[Path] = []
+    broken: list[Path] = []
+
+    def fsync(fd: int) -> None:
+        inode = os.fstat(fd).st_ino
+        name = next((p for p in places if p.stat().st_ino == inode), path)
+        flushed.append(name)
+        if name in broken:
+            raise OSError("no space")
+
+    monkeypatch.setattr("os.fsync", fsync)
+    with machine.store.change(None, durable=True) as change:
+        change.save_scan_position({"at": 1})
+    assert flushed[-3:] == [path, path.parent, path.parent.parent]
+
+    broken.append(path.parent)
+    # An ordinary change does not mind, but this one has to know.
+    with machine.store.change(None) as change:
+        change.save_scan_position({"at": 2})
+    with (
+        pytest.raises(RebootStoreError, match="cannot flush"),
+        machine.store.change(None, durable=True) as change,
+    ):
+        change.save_scan_position({"at": 3})
+    assert machine.state().scan_position == {"at": 3}

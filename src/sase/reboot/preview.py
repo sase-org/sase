@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 
 from sase.config import discover_machine_names, get_agent_owner_identity
 from sase.core.agent_identity_facade import AgentIdentitySnapshot, present_agent_name
@@ -24,7 +25,7 @@ def preview_reboot(store: RebootStore | None = None) -> RebootPreview:
     boot_id = check.state.boot.boot_id
     try:
         inventory = live_inventory(check.state)
-        rows = _display_rows(inventory.turns)
+        rows = display_rows(inventory.turns)
     except (OSError, RuntimeError, KeyError, ValueError, TypeError, OverflowError):
         # Never show exception text, which may quote private turn files.
         return RebootPreview(
@@ -46,7 +47,8 @@ def preview_reboot(store: RebootStore | None = None) -> RebootPreview:
     )
 
 
-def _display_rows(turns: tuple[JudgedTurn, ...]) -> tuple[PreviewRow, ...]:
+def display_rows(turns: Iterable[JudgedTurn]) -> tuple[PreviewRow, ...]:
+    """Return what may be shown of *turns*, in their order."""
     # Only local turns are present. Sidecar discovery would consult providers.
     identity = AgentIdentitySnapshot(
         get_agent_owner_identity(), discover_machine_names()
