@@ -201,6 +201,10 @@ class AxeConfigError(ValueError):
         super().__init__(message)
 
 
+#: The core's ``runs.per_day`` when a standing job does not set one.
+DEFAULT_STANDING_RUNS_PER_DAY = 12
+
+
 @dataclass
 class ChopConfig:
     """Configuration for a single script chop."""
@@ -231,6 +235,8 @@ class ChopConfig:
     declared_by: str = ""
 
     standing: str | None = None
+    #: Most runs a scheduled check may start in one calendar day.
+    runs_per_day: int = DEFAULT_STANDING_RUNS_PER_DAY
 
     @property
     def script_name(self) -> str:

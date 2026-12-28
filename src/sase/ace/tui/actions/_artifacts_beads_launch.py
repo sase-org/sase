@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sase.bead.model import IssueType, Status
+from sase.bead.standing import scheduler_managed
 
 from ..widgets.artifacts.beads_list import BeadRow
 from ..widgets.artifacts.beads_pane import ArtifactsBeadsPane
@@ -20,6 +21,9 @@ class ArtifactsBeadsLaunchActionsMixin(ArtifactsBeadsCommonMixin):
             return
         pane, row = selected
         issue = row.issue
+        if scheduler_managed(issue):
+            self._refuse_scheduler_managed(row, "cannot be launched here")
+            return
         from ..widgets.artifacts.beads_stranded import cached_bead_verdict
 
         verdict = cached_bead_verdict(row.project, issue.id)

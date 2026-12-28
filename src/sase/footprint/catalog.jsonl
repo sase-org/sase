@@ -1,4 +1,4 @@
-{"count": 3885, "rev": "b8e56269b997", "schema": "sase.footprint.catalog/1"}
+{"count": 3886, "rev": "0979d4b5777e", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3843,6 +3843,7 @@
 {"area": "modals", "id": "view:modal.snippets_panel_help", "kind": "modal", "label": "Snippets panel help dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snippets_panel_help_modal.py:SnippetsPanelHelpModal"}
 {"area": "modals", "id": "view:modal.snooze_duration", "kind": "modal", "label": "Snooze duration dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/snooze_duration_modal.py:SnoozeDurationModal"}
 {"area": "modals", "id": "view:modal.spellcheck_panel", "kind": "modal", "label": "Spellcheck panel dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/spellcheck_panel_modal.py:SpellcheckPanelModal"}
+{"area": "modals", "id": "view:modal.standing_pause", "kind": "modal", "label": "Standing pause dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/standing_pause_modal.py:StandingPauseModal"}
 {"area": "modals", "id": "view:modal.stashed_prompts", "kind": "modal", "label": "Stashed prompts dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/stashed_prompts_modal.py:StashedPromptsModal"}
 {"area": "modals", "id": "view:modal.statistics_footprint_finder", "kind": "modal", "label": "Statistics footprint finder dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_footprint_finder_modal.py:StatisticsFootprintFinderModal"}
 {"area": "modals", "id": "view:modal.statistics_footprint_finish_review", "kind": "modal", "label": "Statistics footprint finish review dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/statistics_footprint_review_modal.py:StatisticsFootprintFinishReviewModal"}

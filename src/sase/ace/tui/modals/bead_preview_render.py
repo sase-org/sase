@@ -10,6 +10,7 @@ from rich.text import Text
 
 from sase.ace.tui.models.bead_preview import BeadPreview
 from sase.bead.model import Issue, Status
+from sase.bead.standing import STANDING_STATE_STYLES
 from sase.bead_time_presentation import (
     BEAD_TIME_UNKNOWN_LABEL,
     bead_age_label,
@@ -46,6 +47,13 @@ def build_bead_meta(
     project_label = preview.store.project_label
     if project_label:
         rows.append(("Project", project_label))
+    if preview.standing is not None:
+        glyph, style = STANDING_STATE_STYLES[preview.standing.state]
+        state = Text(f"{glyph} {preview.standing.state}", style=style)
+        if preview.standing.state == "paused":
+            state.append(f" · {issue.task_type_fields.get('paused_reason', '')}")
+        rows.append(("State", state))
+        rows.extend(preview.standing.facts)
     plan_row = _plan_row(preview)
     if plan_row is not None:
         rows.append(plan_row)

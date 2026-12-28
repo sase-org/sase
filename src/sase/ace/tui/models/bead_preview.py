@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from sase.bead.cross_project import (
     BeadStoreSnapshot,
@@ -22,6 +22,9 @@ from sase.bead.cross_project import (
 )
 from sase.bead.model import Issue, IssueType
 from sase.core.bead_read_facade import show, show_issue_detail
+
+if TYPE_CHECKING:
+    from sase.axe.standing_detail import StandingDetail
 
 PlanSource = Literal["self", "parent"]
 
@@ -578,6 +581,8 @@ class BeadPreview:
     plan_research: tuple[str, ...] = ()
     #: The bead this one works on. ``None`` also when it no longer exists.
     works_on_issue: Issue | None = None
+    #: The state, checks and newest runs of a standing task.
+    standing: StandingDetail | None = None
 
 
 def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
@@ -615,7 +620,16 @@ def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
         plan_tier=plan_tier,
         plan_research=plan_research,
         works_on_issue=_load_works_on_issue(issue, detail.blocks, store),
+        standing=_load_standing(issue, store),
     )
+
+
+def _load_standing(issue: Issue, store: BeadStoreRef) -> StandingDetail | None:
+    if issue.task_type != "standing":
+        return None
+    from sase.axe.standing_detail import load_standing_detail
+
+    return load_standing_detail(store.project_key, store.beads_dir, issue)
 
 
 def _load_works_on_issue(

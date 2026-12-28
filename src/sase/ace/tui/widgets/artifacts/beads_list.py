@@ -6,12 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from rich.text import Text
 from textual.widgets.option_list import Option
 
 from sase.bead.stranded_presentation import STRANDED_GLYPH, STRANDED_LEAF_STYLE
 from sase.bead.model import Issue
 
 from .beads_data import BeadsSnapshot, ProjectBead
+from .beads_data_models import StandingRuns
 from .entry_navigation import (
     ArtifactEntryTarget,
     prepend_jump_hint,
@@ -26,7 +28,14 @@ from .beads_rendering import (
     phase_text,
     project_badge,
     single_line_text,
+    standing_text,
     task_text,
+)
+from .beads_standing import (
+    run_row_text,
+    shown_runs,
+    standing_parent,
+    top_level_tasks,
 )
 from .types import ARTIFACTS_ACCENTS
 from .beads_stranded import cached_bead_verdict
@@ -91,11 +100,23 @@ def build_bead_options(
     active_marks = marks or set()
     filter_active = matched_option_ids is not None
     matched_ids = matched_option_ids or frozenset()
-    visible_tasks = tuple(
-        item
+    matched_tasks = {
+        (item.project, item.issue.id)
         for item in snapshot.tasks
         if not filter_active
         or row_option_id(snapshot, "task", item.project, item.issue.id) in matched_ids
+    }
+    # A run that matches brings its standing task along, as a phase does its epic.
+    context_tasks = {
+        parent
+        for item in snapshot.tasks
+        if (item.project, item.issue.id) in matched_tasks
+        and (parent := standing_parent(snapshot, item.project, item.issue))
+    }
+    top_tasks = top_level_tasks(snapshot)
+    shown_tasks = matched_tasks | context_tasks
+    visible_tasks = tuple(
+        item for item in top_tasks if (item.project, item.issue.id) in shown_tasks
     )
     visible_flags = tuple(
         item
@@ -129,19 +150,31 @@ def build_bead_options(
             visible_epics.append(item)
             visible_phases_by_epic[epic_key] = visible_phases
             visible_epic_matches[epic_key] = epic_matches
-    triage_count = sum(
-        (task.project, task.issue.id) in snapshot.triage_gates for task in visible_tasks
-    )
+    triage_count = len(matched_tasks & snapshot.triage_gates.keys())
     options.append(
         _section_option(
             "Tasks",
             len(visible_tasks),
-            total=len(snapshot.tasks) if filter_active else None,
+            total=len(top_tasks) if filter_active else None,
             triage_count=triage_count,
         )
     )
     for item in visible_tasks:
         issue = item.issue
+        task_key = (item.project, issue.id)
+        if (group := snapshot.standing.get(task_key)) is not None:
+            _append_standing_rows(
+                options,
+                rows,
+                snapshot,
+                item,
+                group,
+                matched_tasks=matched_tasks,
+                expanded=task_key in expanded_epics,
+                jump_hints=jump_hints or {},
+                marks=active_marks,
+            )
+            continue
         option_id = row_option_id(snapshot, "task", item.project, issue.id)
         row = BeadRow("task", option_id, item.project, issue)
         rows[option_id] = row
@@ -307,6 +340,65 @@ def build_bead_options(
             )
         )
     return options, rows
+
+
+def _append_standing_rows(
+    options: list[Option],
+    rows: dict[str, BeadRow],
+    snapshot: BeadsSnapshot,
+    item: ProjectBead,
+    group: StandingRuns,
+    *,
+    matched_tasks: set[tuple[str, str]],
+    expanded: bool,
+    jump_hints: Mapping[ArtifactEntryTarget, str],
+    marks: set[ArtifactEntryTarget],
+) -> None:
+    """Append a standing task and, unfolded, its newest runs.
+
+    A filter that hides closed beads still leaves the history to unfold. Only
+    when the task itself does not match do its runs have to.
+    """
+    project, task = item.project, item.issue
+    runs = group.runs
+    if (project, task.id) not in matched_tasks:
+        runs = tuple(run for run in runs if (project, run.id) in matched_tasks)
+        expanded = True
+
+    def append_row(issue: Issue, text: Text) -> None:
+        option_id = row_option_id(snapshot, "task", project, issue.id)
+        row = rows[option_id] = BeadRow("task", option_id, project, issue)
+        target = bead_row_target(row)
+        text = prepend_mark_glyph(text, target in marks)
+        options.append(
+            Option(prepend_jump_hint(text, jump_hints.get(target)), id=option_id)
+        )
+
+    def awaits_triage(issue: Issue) -> bool:
+        return (project, issue.id) in snapshot.triage_gates
+
+    append_row(
+        task,
+        standing_text(
+            task,
+            group,
+            expanded=expanded,
+            triage=any(map(awaits_triage, group.runs)),
+            project_badge=project_badge(snapshot, project),
+        ),
+    )
+    if not expanded:
+        return
+    shown = shown_runs(runs)
+    for run in shown:
+        append_row(run, run_row_text(run, triage=awaits_triage(run)))
+    if not runs:
+        note = "No runs yet"
+    elif (older := len(runs) - len(shown)) > 0:
+        note = f"… {older} older run{'' if older == 1 else 's'}"
+    else:
+        return
+    options.append(Option(single_line_text(f"    {note}", style="dim"), disabled=True))
 
 
 def _section_option(

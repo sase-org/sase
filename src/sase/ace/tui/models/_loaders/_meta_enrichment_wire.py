@@ -124,6 +124,8 @@ def enrich_agent_from_meta_wire(
         agent.epic_plan_ref = meta.epic_plan_ref
     if meta.bead_id:
         agent.bead_id = meta.bead_id
+    if meta.launch_bead_id:
+        agent.launch_bead_id = meta.launch_bead_id
     if meta.epic_bead_id:
         agent.epic_bead_id = meta.epic_bead_id
     if meta.phase_bead_id:

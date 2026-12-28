@@ -2,7 +2,7 @@
 title: Standing tasks
 description:
   List, create, pause and resume standing tasks, read local scheduler results and
-  inspect a task's run history.
+  inspect a task's run history from the command line or the TUI.
 ---
 
 # Standing tasks
@@ -70,6 +70,31 @@ active run. Each run has its own bead and links back through `works_on` with
 `close: never`. Its temporary dependency goes away when it ends. The **RUNS** section
 shows the total and up to 20 runs, newest first, including completed work. Open an
 individual run to see the item, evidence, verdict and return.
+
+## In the TUI
+
+The Beads pane marks a standing task with `⟳` and a state:
+
+| Mark | State   | Meaning                                                    |
+| ---- | ------- | ---------------------------------------------------------- |
+| `●`  | running | A run is open                                              |
+| `‖`  | paused  | No new run starts until you resume it                      |
+| `○`  | open    | Nothing is running                                         |
+| `✓`  | true    | Details only: the last check on this machine found nothing |
+| `!`  | error   | Details only: the last check on this machine failed        |
+
+Runs are folded under their task and don't count as tasks of their own. Press `l` to
+show the newest 20 and a count of the rest, or `h` to fold them. The history unfolds
+even while the filter hides closed beads. A filter that matches only a run shows that
+run under its task.
+
+The details show the last check, how many of the day's runs have started, the items that
+are set aside, and the runs. A machine that doesn't run the job says so instead of
+showing a check. The preview reader and the prompt's bead card show the same facts.
+
+Press `z` to pause a task with a reason, or to resume a paused one. The scheduler owns
+both kinds of bead, so `w` and `s` refuse a standing task or a run. On the Agents tab,
+an agent that a run launched lists the run's bead under **Beads**.
 
 ## Related
 

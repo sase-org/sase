@@ -8,6 +8,7 @@ from rich.text import Text
 
 from sase.bead.flag_fields import flag_fields
 from sase.bead_flag_presentation import FLAG_ACCENT, FlagDuePresentation, flag_key_chip
+from sase.bead.standing import STANDING_STATE_STYLES
 from sase.bead.stranded_presentation import STRANDED_GLYPH, STRANDED_LEAF_STYLE
 from sase.bead.model import Issue, PhaseSize, Status
 from sase.bead.plus_one_presentation import (
@@ -33,7 +34,8 @@ from sase.task_type_presentation import task_type_presentation
 
 from ...keymaps import KeymapRegistry, key_display_name
 from .beads_data import BeadsSnapshot
-from .beads_data_models import ExternalIssueLink
+from .beads_data_models import ExternalIssueLink, StandingRuns
+from .beads_standing import top_level_tasks
 from .beads_stranded import beads_stranded_count, epic_stranded_style, stranded_badge
 from .shell import (
     ArtifactsPaneState,
@@ -109,7 +111,7 @@ def build_beads_status(
             _matched_count_label(
                 matched_counts,
                 "task",
-                len(snapshot.tasks),
+                len(top_level_tasks(snapshot)),
                 "tasks",
             ),
             style=ARTIFACTS_ACCENTS["beads"],
@@ -250,6 +252,39 @@ def task_text(
         external_links=external_links,
         stranded=stranded,
     )
+
+
+def standing_text(
+    task: Issue,
+    group: StandingRuns,
+    *,
+    expanded: bool,
+    triage: bool,
+    project_badge: str | None = None,
+) -> Text:
+    """Render a standing task by what it is doing, not by its bead status."""
+    text = single_line_text()
+    text.append(
+        "▾ " if expanded else "▸ ",
+        style=f"bold {ARTIFACTS_ACCENTS['beads']}",
+    )
+    chip = task_type_presentation(task.task_type)
+    text.append(f"{chip.glyph} ", style=chip.rich_style)
+    # A long title must not push the state out of a narrow list.
+    state_glyph, state_style = STANDING_STATE_STYLES[group.state]
+    text.append(f"{state_glyph} ", style=state_style)
+    if triage:
+        text.append("✦ ", style=f"bold {ARTIFACTS_ACCENTS['beads']}")
+    text.append(f"{task.id} ", style="bold #FFD700")
+    text.append(task.title, style="bold white")
+    if badge := plus_one_badge(task.plus_one_count):
+        text.append(f"  [{badge}]", style=PLUS_ONE_RICH_STYLE)
+    text.append("  ")
+    text.append(group.state, style=state_style)
+    count = len(group.runs)
+    text.append(f"  {count} run{'' if count == 1 else 's'}", style="#87D7FF")
+    _append_metadata(text, task, project_badge)
+    return text
 
 
 def flag_text(
@@ -536,5 +571,6 @@ __all__ = [
     "phase_text",
     "project_badge",
     "single_line_text",
+    "standing_text",
     "task_text",
 ]

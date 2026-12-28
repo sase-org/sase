@@ -109,6 +109,12 @@ def _headline(run: Issue) -> str:
     return summary or run.title
 
 
+def runs_total_label(total: int, shown: int) -> str:
+    """Say how much of a standing task's history the rows below cover."""
+    label = f"{total} total"
+    return f"{label}, newest {shown} shown" if total > shown else label
+
+
 def works_on_close_label(works_on: BeadWorksOn) -> str:
     """Say what the run's end means for the bead it works on."""
     return "closes when done" if works_on.closes_when_done else "stays open"
@@ -118,5 +124,6 @@ __all__ = [
     "RUNS_SECTION_LABEL",
     "WORKS_ON_LABEL",
     "run_view",
+    "runs_total_label",
     "works_on_close_label",
 ]

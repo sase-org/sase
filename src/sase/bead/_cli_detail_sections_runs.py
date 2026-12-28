@@ -11,6 +11,7 @@ from sase.bead.run_presentation import (
     RUNS_SECTION_LABEL,
     WORKS_ON_LABEL,
     run_view,
+    runs_total_label,
     works_on_close_label,
 )
 
@@ -20,9 +21,7 @@ def render_run_lines(detail: IssueDetail, *, palette: DetailPalette) -> list[str
     rows = [run_view(run) for run in detail.runs]
     heading = RUNS_SECTION_LABEL
     if detail.run_history is not None:
-        heading += f" · {detail.run_history.total} total"
-        if detail.run_history.total > len(rows):
-            heading += f", newest {len(rows)} shown"
+        heading += f" · {runs_total_label(detail.run_history.total, len(rows))}"
     if not rows:
         return ["", palette.section(heading)] if detail.run_history is not None else []
     id_width = max(cell_len(row.run_id) for row in rows)

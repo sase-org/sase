@@ -93,6 +93,13 @@ def evaluate_chop_decision(request: Mapping[str, Any]) -> dict[str, Any]:
     return dict(binding(dict(request)))
 
 
+def decide_standing_start(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Read a standing task's limits from its runs, and whether one may start."""
+
+    binding = require_rust_binding("decide_standing_start")
+    return dict(binding({"schema_version": CHOP_ENGINE_SCHEMA_VERSION, **request}))
+
+
 def apply_chop_checkpoint_update(
     request: Mapping[str, Any],
 ) -> dict[str, Any]:

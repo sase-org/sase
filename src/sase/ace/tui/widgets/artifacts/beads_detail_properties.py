@@ -18,7 +18,11 @@ from sase.bead.reopen_presentation import (
     close_record_label,
     reopen_badge,
 )
-from sase.bead.run_presentation import run_view, works_on_close_label
+from sase.bead.run_presentation import (
+    run_view,
+    runs_total_label,
+    works_on_close_label,
+)
 from sase.bead.runs import bead_runs
 from sase.bead.snooze_presentation import (
     SNOOZE_ACCENT,
@@ -46,6 +50,7 @@ from sase.phase_size_presentation import (
 )
 
 from .beads_data import BeadsSnapshot
+from .beads_standing import shown_runs
 from .beads_stranded import cached_bead_verdict, cached_zombie_verdict
 
 
@@ -278,6 +283,9 @@ def snapshot_runs(
     project: str,
 ) -> tuple[Issue, ...]:
     """Return the runs on *issue* that the snapshot holds, newest first."""
+    if snapshot is not None and (group := snapshot.standing.get((project, issue.id))):
+        # Its ended runs released their dependency.
+        return group.runs
     return bead_runs(
         issue.id,
         (
@@ -287,10 +295,14 @@ def snapshot_runs(
     )
 
 
-def runs_text(runs: tuple[Issue, ...]) -> Text:
+def runs_text(runs: tuple[Issue, ...], *, standing: bool = False) -> Text:
+    """Render *runs*, of a standing task only the newest below their total."""
     text = Text()
-    for index, row in enumerate(map(run_view, runs)):
-        if index:
+    shown = shown_runs(runs) if standing else runs
+    if standing:
+        text.append(runs_total_label(len(runs), len(shown)), style="dim")
+    for row in map(run_view, shown):
+        if text:
             text.append("\n")
         text.append(row.glyph, style=row.rich_color)
         text.append(f" {row.run_id}", style="white")

@@ -10,10 +10,11 @@ from sase.ace.tui.util.debounce import DetailPanelDebouncer
 
 from ...models.group_fold import GroupFoldRegistry, GroupKey
 from .beads_data import BeadsSnapshot
-from .beads_list import BeadRow, bead_row_target, row_option_id
+from .beads_list import BeadRow, BeadRowKind, bead_row_target, row_option_id
 from .beads_navigation_detail import BeadsNavigationDetailMixin
 from .beads_navigation_hydration import BeadsNavigationHydrationMixin
 from .beads_option_list import BeadsOptionList
+from .beads_standing import standing_fold_key
 from .entry_navigation import (
     ArtifactEntryNavigator,
     ArtifactEntryTarget,
@@ -243,7 +244,7 @@ class BeadsNavigationMixin(
         return self._option_index_by_target.get(target)
 
     def _seed_new_epic_keys(self) -> None:
-        """Default newly-seen epics to collapsed, without touching known ones.
+        """Default new epics and standing tasks to collapsed, not known ones.
 
         Called once per options refresh so a first-loaded epic starts
         collapsed while an epic the user already toggled keeps its state
@@ -255,8 +256,8 @@ class BeadsNavigationMixin(
         if snapshot is None:
             return
         known_now: set[GroupKey] = set()
-        for item in snapshot.epics:
-            key: GroupKey = (item.project, item.issue.id)
+        epics = [(item.project, item.issue.id) for item in snapshot.epics]
+        for key in (*epics, *snapshot.standing):
             known_now.add(key)
             if key not in self._known_epic_keys:
                 self._known_epic_keys.add(key)
@@ -269,16 +270,24 @@ class BeadsNavigationMixin(
         if snapshot is None:
             return set()
         return {
-            (item.project, item.issue.id)
-            for item in snapshot.epics
-            if not self._epic_fold_registry.is_collapsed((item.project, item.issue.id))
+            key
+            for key in (
+                *((item.project, item.issue.id) for item in snapshot.epics),
+                *snapshot.standing,
+            )
+            if not self._epic_fold_registry.is_collapsed(key)
         }
 
     def set_selected_epic_expanded(self, expanded: bool) -> None:
         row = self.selected_row()
         if row is None:
             return
+        parent_kind: BeadRowKind = "epic"
         epic_id = row.issue.id if row.kind == "epic" else row.issue.parent_id
+        if self._snapshot is not None and (
+            standing := standing_fold_key(self._snapshot, row.project, row.issue)
+        ):
+            parent_kind, epic_id = "task", standing[1]
         if epic_id is None:
             return
         cancel_jump = getattr(
@@ -297,7 +306,7 @@ class BeadsNavigationMixin(
         preferred_id = (
             None
             if self._snapshot is None
-            else row_option_id(self._snapshot, "epic", row.project, epic_id)
+            else row_option_id(self._snapshot, parent_kind, row.project, epic_id)
         )
         self._refresh_options(preferred_id=preferred_id)
 

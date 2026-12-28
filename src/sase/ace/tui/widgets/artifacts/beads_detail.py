@@ -17,7 +17,7 @@ from sase.bead.plus_one_presentation import (
     plus_one_badge,
     plus_one_reports_label,
 )
-from sase.bead.run_presentation import WORKS_ON_LABEL, run_view
+from sase.bead.run_presentation import WORKS_ON_LABEL, run_view, runs_total_label
 from sase.bead.snooze_presentation import (
     SNOOZE_RICH_STYLE,
     snooze_wake_chip,
@@ -28,7 +28,7 @@ from sase.bead_type_presentation import bead_type_chip
 from sase.core.time import format_local
 from sase.phase_size_presentation import phase_size_chip
 from sase.plan_tier_presentation import normalize_plan_tier_value
-from sase.task_type_presentation import task_type_chip
+from sase.task_type_presentation import task_type_chip, task_type_presentation
 from sase.task_types import issue_task_type_slug
 
 from ...keymaps import KeymapRegistry, key_display_name
@@ -64,8 +64,10 @@ from .beads_detail_properties import (
     status_chip as _status_chip,
     works_on_text as _works_on_text,
 )
+from .beads_standing import shown_runs, standing_state_property
 
 if TYPE_CHECKING:
+    from sase.axe.standing_detail import StandingDetail
     from sase.bead.changes.delivery import BeadDelivery
 
 
@@ -76,10 +78,20 @@ def bead_properties_header(
     project: str,
     project_name: str,
     external_links: tuple[ExternalIssueLink, ...] = (),
+    standing: StandingDetail | None = None,
 ) -> RenderableType:
-    """Build a bead title and the complete shared property grid."""
-    status = bead_status_presentation(issue.status)
-    title = Text(f"{status.tui_glyph} ", style=status.rich_style)
+    """Build a bead title and the complete shared property grid.
+
+    *standing* holds what the scheduler on this machine knows about a standing
+    task. It loads after the bead is shown.
+    """
+    group = None if snapshot is None else snapshot.standing.get((project, issue.id))
+    if group is not None:
+        task_type = task_type_presentation(issue.task_type)
+        title = Text(f"{task_type.glyph} ", style=task_type.rich_style)
+    else:
+        status = bead_status_presentation(issue.status)
+        title = Text(f"{status.tui_glyph} ", style=status.rich_style)
     title.append(issue.id, style="bold #FFD700")
     title.append(f" · {issue.title}", style="bold white")
     if badge := plus_one_badge(issue.plus_one_count):
@@ -91,9 +103,15 @@ def bead_properties_header(
     properties: list[DetailProperty] = [
         ("ID", issue.id),
         ("Type", bead_type_chip(issue.issue_type)),
-        ("Status", _status_chip(issue.status)),
+        (
+            ("Status", _status_chip(issue.status))
+            if group is None
+            else ("State", standing_state_property(issue, group, standing))
+        ),
         ("Stranded", stranded_property(issue, project=project)),
     ]
+    if group is not None and standing is not None:
+        properties.extend(standing.facts)
     if issue.issue_type is IssueType.TASK:
         properties.append(("Task type", task_type_chip(issue.task_type)))
         properties.append(
@@ -150,7 +168,7 @@ def bead_properties_header(
             ("Updated", format_local(issue.updated_at, default="")),
             ("Closed", format_local(issue.closed_at, default="")),
             ("Project", project_name),
-            ("Runs", _runs_text(runs)),
+            ("Runs", _runs_text(runs, standing=group is not None)),
             (
                 "Dependencies",
                 _dependencies_text(issue, snapshot, project=project, runs=runs),
@@ -218,7 +236,9 @@ def bead_preview_markdown(
     registry: KeymapRegistry | None = None,
     external_links: tuple[ExternalIssueLink, ...] = (),
     delivery: BeadDelivery | None = None,
+    standing: StandingDetail | None = None,
 ) -> str:
+    group = None if snapshot is None else snapshot.standing.get((project, issue.id))
     triage = (
         None if snapshot is None else snapshot.triage_gates.get((project, issue.id))
     )
@@ -226,8 +246,17 @@ def bead_preview_markdown(
         f"# {issue.id} · {issue.title}",
         "",
         f"**Type:** {issue.issue_type.value}  ",
-        f"**Status:** {issue.status.value}  ",
+        (
+            f"**Status:** {issue.status.value}  "
+            if group is None
+            else f"**State:** {standing_state_property(issue, group, standing).plain}  "
+        ),
     ]
+    if group is not None and standing is not None:
+        lines.extend(
+            f"**{label}:** {', '.join(value.splitlines())}  "
+            for label, value in standing.facts
+        )
     if issue.tier is not None:
         lines.append(f"**Tier:** {issue.tier.value}  ")
     if issue.size is not None:
@@ -291,9 +320,12 @@ def bead_preview_markdown(
         ]
     )
     runs = _snapshot_runs(issue, snapshot, project=project)
+    shown = runs if group is None else shown_runs(runs)
     if runs:
         lines.extend(["", "## Runs", ""])
-        for row in map(run_view, runs):
+        if group is not None:
+            lines.extend([runs_total_label(len(runs), len(shown)), ""])
+        for row in map(run_view, shown):
             lines.append(f"- {row.glyph} {row.run_id} — {row.state} — {row.headline}")
     if dependencies := _dependencies_without_runs(issue, runs):
         lines.extend(["", "## Dependencies", ""])

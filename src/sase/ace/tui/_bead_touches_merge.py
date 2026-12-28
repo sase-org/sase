@@ -78,10 +78,17 @@ def own_bead_ids_for_agent(agent: Agent) -> tuple[str, ...]:
     Mirrors the ``_agent_bead_id`` fallback chain (explicit phase bead,
     explicit epic bead, bead id derived from a ``sase bead work`` agent
     name) but collects every distinct id instead of the first, because an
-    agent assigned but never touching either bead still owns both rows.
+    agent assigned but never touching either bead still owns both rows. The
+    bead its work was launched for comes last: a scheduled run's agents have
+    no other.
     """
     ordered: list[str] = []
-    candidates = [agent.phase_bead_id, agent.epic_bead_id, _derived_bead_id(agent)]
+    candidates = [
+        agent.phase_bead_id,
+        agent.epic_bead_id,
+        _derived_bead_id(agent),
+        agent.launch_bead_id,
+    ]
     for candidate in candidates:
         text = (candidate or "").strip()
         if text and text not in ordered:

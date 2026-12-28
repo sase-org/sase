@@ -136,6 +136,9 @@ def enrich_agent_from_meta(
     raw_bead_id = data.get("bead_id")
     if isinstance(raw_bead_id, str) and raw_bead_id:
         agent.bead_id = raw_bead_id
+    raw_launch_bead_id = data.get("launch_bead_id")
+    if isinstance(raw_launch_bead_id, str) and raw_launch_bead_id:
+        agent.launch_bead_id = raw_launch_bead_id
     raw_epic_bead_id = data.get("epic_bead_id")
     if isinstance(raw_epic_bead_id, str) and raw_epic_bead_id:
         agent.epic_bead_id = raw_epic_bead_id

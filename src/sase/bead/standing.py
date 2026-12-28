@@ -11,9 +11,31 @@ from sase.bead.model import Issue, Status
 _ACTIVE = (Status.OPEN, Status.CLAIMED, Status.IN_PROGRESS, Status.SNOOZED)
 
 
+#: Glyph and Rich style of every state a standing task can be shown in.
+STANDING_STATE_STYLES = {
+    "paused": ("‖", "bold yellow"),
+    "running": ("●", "green"),
+    "open": ("○", "cyan"),
+    "true": ("✓", "green"),
+    "closed": ("×", "dim"),
+    "missing": ("?", "yellow"),
+    "error": ("!", "bold red"),
+    "unavailable": ("!", "red"),
+}
+
+
+#: How many runs a history shows before it only counts the rest.
+SHOWN_RUNS = 20
+
+
 def scheduler_managed(issue: Issue) -> bool:
     """These task types have no ordinary task worker or claim to recover."""
     return issue.task_type in {"standing", "run"}
+
+
+def run_is_active(run: Issue) -> bool:
+    """Return whether *run* has started and not ended. A request has not."""
+    return run.status in _ACTIVE
 
 
 def standing_state(task: Issue, runs: Iterable[Issue]) -> str:
@@ -22,7 +44,7 @@ def standing_state(task: Issue, runs: Iterable[Issue]) -> str:
         return "closed"
     if task.task_type_fields.get("paused_at", "").strip():
         return "paused"
-    if any(run.status in _ACTIVE for run in runs):
+    if any(map(run_is_active, runs)):
         return "running"
     return "open"
 
@@ -49,5 +71,5 @@ def standing_activity(beads_dir: Path, task: Issue) -> StandingActivity:
         active_id = next((r.id for r in live if is_run_on(r, task.id)), "")
         if active_id:
             return StandingActivity(total, tuple(runs), "running", active_id)
-    active_id = next((r.id for r in runs if r.status in _ACTIVE), "")
+    active_id = next((r.id for r in runs if run_is_active(r)), "")
     return StandingActivity(total, tuple(runs), state, active_id)

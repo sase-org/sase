@@ -12,6 +12,7 @@ from sase.bead.run_presentation import (
     RUNS_SECTION_LABEL,
     WORKS_ON_LABEL,
     run_view,
+    runs_total_label,
     works_on_close_label,
 )
 from sase.bead.runs import bead_runs, is_run_on
@@ -49,8 +50,11 @@ def build_bead_related(
     works_on = _works_on_row(preview, palette=palette)
     if works_on is not None:
         sections.append(works_on)
-    runs = bead_runs(preview.issue.id, preview.depends_on)
-    if runs:
+    if preview.standing is not None:
+        shown = preview.standing.runs
+        total = runs_total_label(preview.standing.total, len(shown))
+        sections.append(_runs_block(shown, f"{RUNS_SECTION_LABEL} · {total}"))
+    elif runs := bead_runs(preview.issue.id, preview.depends_on):
         sections.append(_runs_block(runs))
     blocked = _dependency_block(
         "Blocked by",
@@ -86,8 +90,10 @@ def _works_on_row(preview: BeadPreview, *, palette: BeadCardPalette) -> Text | N
     return text
 
 
-def _runs_block(runs: tuple[Issue, ...]) -> RenderableType:
-    rows: list[RenderableType] = [Text(RUNS_SECTION_LABEL, style=COLOR_LABEL)]
+def _runs_block(
+    runs: tuple[Issue, ...], heading: str = RUNS_SECTION_LABEL
+) -> RenderableType:
+    rows: list[RenderableType] = [Text(heading, style=COLOR_LABEL)]
     for row in map(run_view, runs):
         text = Text()
         text.append(row.glyph, style=row.rich_color)

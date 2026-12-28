@@ -988,7 +988,8 @@ ArtifactsView.-split-wide #agents-list-panel {
 BeadEditorModal,
 BeadNoteModal,
 BeadCreateModal,
-BeadCloseModal {
+BeadCloseModal,
+StandingPauseModal {
     align: center middle;
     background: $background 70%;
 }

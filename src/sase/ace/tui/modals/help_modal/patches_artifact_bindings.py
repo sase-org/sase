@@ -187,7 +187,7 @@ def artifact_sections(
                 ("limit:N / limit:all", "Host cap; default page size; all unlimited"),
                 (
                     f"{d(a.beads_expand)} / {d(a.beads_collapse)}",
-                    "Expand / collapse epic",
+                    "Unfold / fold epic or runs",
                 ),
                 *_relation_rows(km, contracts.get("beads")),
                 (d(a.beads_cycle_status), "Cycle selected bead status"),
@@ -200,7 +200,7 @@ def artifact_sections(
                 (d(km.bead_note.toggle_interrupt), "Stop monitor (in note modal)"),
                 (d(a.beads_create), "Create bead"),
                 (d(a.beads_close), "Close / reopen bead"),
-                (d(a.beads_snooze), "Snooze / re-snooze task bead"),
+                (d(a.beads_snooze), "Snooze task / pause standing"),
                 (d(a.beads_launch_work), "Launch / resolve stranded"),
                 (d(a.beads_open_bug), "Open linked issue"),
                 (d(a.beads_open_attachments), "Open cached attachments"),

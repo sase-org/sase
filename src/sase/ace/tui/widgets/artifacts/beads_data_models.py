@@ -91,6 +91,14 @@ class ProjectBead:
 
 
 @dataclass(frozen=True)
+class StandingRuns:
+    """What a standing task is doing, and every run on it, newest first."""
+
+    state: str
+    runs: tuple[Issue, ...] = ()
+
+
+@dataclass(frozen=True)
 class PendingTriage:
     """The pending TaskTriage gate associated with a task bead."""
 
@@ -132,6 +140,7 @@ class BeadsSnapshot:
     )
     plan_tiers: dict[tuple[str, str], str] = field(default_factory=dict)
     plan_research: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+    standing: dict[tuple[str, str], StandingRuns] = field(default_factory=dict)
 
 
 __all__ = [
@@ -142,4 +151,5 @@ __all__ = [
     "ExternalIssueRelation",
     "PendingTriage",
     "ProjectBead",
+    "StandingRuns",
 ]

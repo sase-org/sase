@@ -23,6 +23,10 @@ class AgentStatePlanFields:
     # more specific ``phase_bead_id`` below.
     bead_id: str | None = None
 
+    # The bead this agent's work was launched for. Agents of a scheduled run
+    # have only this one. Compact rows get it with their selected detail.
+    launch_bead_id: str | None = None
+
     # Parent-epic identity is independent from the phase agent's authored plan.
     # Older rows overloaded ``sdd_plan_path``; deferred enrichment recovers
     # their parent relationship from the local bead association instead.

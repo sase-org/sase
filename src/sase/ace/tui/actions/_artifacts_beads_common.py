@@ -39,6 +39,13 @@ class ArtifactsBeadsCommonMixin:
         if callable(notify):
             notify(message, severity=severity)
 
+    def _refuse_scheduler_managed(self, row: BeadRow, why_not: str) -> None:
+        """Say why a bead that the scheduler owns takes no task action."""
+        kind = "A standing task" if row.issue.task_type == "standing" else "A run"
+        self._notify_beads(
+            f"{kind} {why_not}. The scheduler manages it.", severity="warning"
+        )
+
     def _submit_bead_mutation(
         self,
         pane: ArtifactsBeadsPane,

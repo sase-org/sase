@@ -42,6 +42,7 @@ from .beads_data_sources import (
     resolve_plan_link as _resolve_plan_link,
     store_fingerprint_key as _store_fingerprint_key,
 )
+from .beads_standing import group_standing_runs
 from .plans_data_models import PlansProject
 
 _EXTERNAL_ISSUE_CACHE_TTL_SECONDS = 60.0
@@ -266,6 +267,9 @@ def load_beads_snapshot(
         )
 
     tasks.sort(key=task_order)
+    standing = group_standing_runs(tasks)
+    # An open run is a standing task's activity, not something that blocks it.
+    blocked_ids -= standing.keys()
     epics.sort(key=epic_order)
     flags.sort(key=flag_order)
     return BeadsSnapshot(
@@ -295,6 +299,7 @@ def load_beads_snapshot(
         artifact_links=load_artifact_links_snapshot(project),
         plan_tiers=plan_tiers,
         plan_research=plan_research,
+        standing=standing,
     )
 
 

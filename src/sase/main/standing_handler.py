@@ -11,8 +11,8 @@ from rich.console import Console
 from rich.text import Text
 
 from sase.axe.standing_inventory import (
-    LastCheck,
     StandingJob,
+    check_label,
     configured_jobs,
     last_check,
     standing_rows,
@@ -28,26 +28,7 @@ from sase.bead.model import IssueType, Status
 from sase.bead.mutation_commit import require_mutation_commit_message
 from sase.bead.operation_context import resolve_operation_context_for_project
 from sase.bead.relocation import resolve_created_bead_id
-from sase.bead_time_presentation import bead_age_label
-
-_STYLES = {
-    "paused": ("‖", "bold yellow"),
-    "running": ("●", "green"),
-    "open": ("○", "cyan"),
-    "true": ("✓", "green"),
-    "closed": ("×", "dim"),
-    "missing": ("?", "yellow"),
-    "error": ("!", "bold red"),
-    "unavailable": ("!", "red"),
-}
-
-
-def _check_label(check: LastCheck | None) -> str:
-    if check is None:
-        return "No scheduled check recorded on this machine"
-    age = bead_age_label(check.at)
-    when = f"{age} ago" if age and age != "now" else age or check.at
-    return " · ".join(filter(None, (check.status, check.summary, when)))
+from sase.bead.standing import STANDING_STATE_STYLES
 
 
 def _list(args: argparse.Namespace) -> None:
@@ -59,7 +40,7 @@ def _list(args: argparse.Namespace) -> None:
     count = len({row.id for row in rows if row.id and row.state != "closed"})
     console.print(f"Standing tasks · {count} open", style="bold")
     for row in rows:
-        glyph, style = _STYLES[row.state]
+        glyph, style = STANDING_STATE_STYLES[row.state]
         line = Text(f"  {glyph} {row.state:<11}", style=style)
         line.append(row.project, style="bold")
         line.append(f" · {row.title or row.job or 'Bead store'}", style="default")
@@ -71,7 +52,7 @@ def _list(args: argparse.Namespace) -> None:
         if row.job:
             console.print(
                 Text(
-                    f"      {row.job} · {row.key} · {_check_label(row.last_check)}",
+                    f"      {row.job} · {row.key} · {check_label(row.last_check)}",
                     style="dim",
                 )
             )
@@ -129,7 +110,7 @@ def _new(args: argparse.Namespace) -> None:
             (task for task in tasks if task.external_ref == external_ref), None
         )
     print(f"{origin.project_label} · {job.label} · {job.key}")
-    print(f"Last check: {_check_label(last_check(job))}")
+    print(f"Last check: {check_label(last_check(job))}")
     if prior:
         if prior.status is not Status.CLOSED:
             raise ValueError(

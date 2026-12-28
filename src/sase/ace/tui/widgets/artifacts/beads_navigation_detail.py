@@ -8,6 +8,7 @@ from textual.widgets import Markdown, Static
 
 from sase.ace.tui.keymaps import KeymapRegistry
 from sase.bead.model import IssueType, Status
+from sase.bead.standing import scheduler_managed
 from sase.core.artifact_relation_layout import RelationKeymap
 
 from .._prompt_preview_target import PreviewPayload
@@ -102,6 +103,9 @@ class BeadsNavigationDetailMixin(_MixinBase):
                 "reopen" if row.issue.status is Status.CLOSED else "close",
             )
         )
+        if row.issue.task_type == "standing" and row.issue.status is not Status.CLOSED:
+            paused = row.issue.task_type_fields.get("paused_at", "").strip()
+            entries.append(("beads_snooze", "resume" if paused else "pause"))
         if _bead_row_is_snoozable(row):
             entries.append(
                 (
@@ -154,6 +158,7 @@ class BeadsNavigationDetailMixin(_MixinBase):
                 registry=self._registry,
                 external_links=self.external_links_for_row(row),
                 delivery=self._delivery_loader().known(row),
+                standing=self._delivery_loader().known_standing(row),
             ),
             lexer="markdown",
             title=f"{issue.id} · {issue.title}",
@@ -186,18 +191,23 @@ class BeadsNavigationDetailMixin(_MixinBase):
             self.refresh_relation_panel()
             return
         properties.display = True
-        properties.update(
+        self.show_detail_properties(row)
+        self.show_detail_body(row)
+        self._delivery_loader().refresh()
+        self.refresh_relation_panel()
+
+    def show_detail_properties(self, row: BeadRow) -> None:
+        """Render the title and the property grid of *row*."""
+        self.query_one("#beads-detail-properties", Static).update(
             bead_properties_header(
                 row.issue,
                 self._snapshot,
                 project=row.project,
                 project_name=self._project_name(row.project),
                 external_links=self.external_links_for_row(row),
+                standing=self._delivery_loader().known_standing(row),
             )
         )
-        self.show_detail_body(row)
-        self._delivery_loader().refresh()
-        self.refresh_relation_panel()
 
     def show_detail_body(self, row: BeadRow) -> None:
         """Render the description, changes and notes of *row*."""
@@ -234,7 +244,7 @@ def _can_launch_bead_row(
     snapshot: BeadsSnapshot | None,
 ) -> bool:
     issue = row.issue
-    if issue.status is Status.CLOSED:
+    if issue.status is Status.CLOSED or scheduler_managed(issue):
         return False
     from .beads_stranded import cached_bead_verdict
 
@@ -253,11 +263,11 @@ def _can_launch_bead_row(
 
 def _bead_row_is_snoozable(row: BeadRow) -> bool:
     """Return whether *row* is a task bead the store would let us snooze."""
-    return row.issue.issue_type is IssueType.TASK and row.issue.status in {
-        Status.OPEN,
-        Status.READY,
-        Status.SNOOZED,
-    }
+    return (
+        row.issue.issue_type is IssueType.TASK
+        and not scheduler_managed(row.issue)
+        and row.issue.status in {Status.OPEN, Status.READY, Status.SNOOZED}
+    )
 
 
 __all__ = ["BeadsNavigationDetailMixin"]

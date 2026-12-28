@@ -18,13 +18,19 @@ from ...models.group_fold import GroupFoldRegistry
 from .bead_filter_bar import BeadFilterBar
 from .beads_data import BeadsSnapshot
 from .beads_filtering import BeadFilterIndex
-from .beads_list import BeadRow, bead_row_target, build_bead_options
+from .beads_list import (
+    BeadRow,
+    bead_row_target,
+    build_bead_options,
+    row_option_id,
+)
 from .beads_rendering import (
     build_beads_hints,
     build_beads_scope,
     build_beads_status,
     build_empty_bead_detail,
 )
+from .beads_standing import shown_runs, standing_parent
 from .entry_navigation import ArtifactEntryTarget, LinkRequestState
 from .query_session import ArtifactQuerySession
 from .shell import (
@@ -175,8 +181,10 @@ class BeadsOptionsMixin(_MixinBase):
             if not values.is_empty and match_count is not None:
                 matched_counts = dict.fromkeys(("task", "flag", "epic", "phase"), 0)
                 triage_count = 0
+                folded_ids = self._folded_run_option_ids()
                 for record in matching_records:
-                    matched_counts[record.row_kind] += 1
+                    if record.option_id not in folded_ids:
+                        matched_counts[record.row_kind] += 1
                     if record.row_kind == "task" and "triage" in record.has_labels:
                         triage_count += 1
                 self._display_matched_counts = matched_counts
@@ -351,17 +359,35 @@ class BeadsOptionsMixin(_MixinBase):
         if (
             len(target.parts) < 3
             or target.pane_id != "beads"
-            or target.parts[1] != "phase"
+            or target.parts[1] not in {"phase", "task"}
             or snapshot is None
         ):
             return False
         project, bead_id = target.parts[0], target.parts[2]
+        if target.parts[1] == "task":
+            return any(
+                self._epic_fold_registry.expand(key)
+                for key, group in snapshot.standing.items()
+                if key[0] == project
+                and any(run.id == bead_id for run in shown_runs(group.runs))
+            )
         for (phase_project, epic_id), phases in snapshot.phases_by_epic.items():
             if phase_project != project:
                 continue
             if any(phase.issue.id == bead_id for phase in phases):
                 return self._epic_fold_registry.expand((project, epic_id))
         return False
+
+    def _folded_run_option_ids(self) -> set[str]:
+        """Return the runs that count as part of their standing task's row."""
+        snapshot = self._snapshot
+        if snapshot is None or not snapshot.standing:
+            return set()
+        return {
+            row_option_id(snapshot, "task", item.project, item.issue.id)
+            for item in snapshot.tasks
+            if standing_parent(snapshot, item.project, item.issue)
+        }
 
     def _pending_option_id(self) -> str | None:
         target = self._pending_entry_target

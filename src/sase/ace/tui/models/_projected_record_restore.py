@@ -56,6 +56,9 @@ def _apply_full_record(agent: Agent, record: AgentArtifactRecordWire) -> bool:
             changed = True
 
     if record.agent_meta is not None:
+        if record.agent_meta.launch_bead_id != agent.launch_bead_id:
+            agent.launch_bead_id = record.agent_meta.launch_bead_id
+            changed = True
         linked_repos = parse_linked_repos(record.agent_meta.linked_repos)
         if linked_repos != agent.linked_repos:
             agent.linked_repos = linked_repos

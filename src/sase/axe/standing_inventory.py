@@ -9,6 +9,7 @@ from sase.axe.state import read_chop_run, read_chop_run_index
 from sase.bead.cross_project import BeadStoreSnapshot, enabled_project_store_snapshots
 from sase.bead.model import Issue
 from sase.bead.standing import standing_activity
+from sase.bead_time_presentation import bead_age_label
 from sase.core.bead_read_facade import list_issue_page
 
 
@@ -67,10 +68,22 @@ def configured_jobs(stores: tuple[BeadStoreSnapshot, ...]) -> list[StandingJob]:
     return jobs
 
 
+def check_label(check: LastCheck | None) -> str:
+    if check is None:
+        return "No scheduled check recorded on this machine"
+    age = bead_age_label(check.at)
+    when = f"{age} ago" if age and age != "now" else age or check.at
+    return " · ".join(filter(None, (check.status, check.summary, when)))
+
+
 def last_check(job: StandingJob) -> LastCheck | None:
+    return last_scheduled_check(job.routine, job.instance)
+
+
+def last_scheduled_check(routine: str, instance: str) -> LastCheck | None:
     """Use only local scheduled records. Manual checks and dry runs are separate."""
-    for run_id in read_chop_run_index(job.routine, job.instance):
-        run = read_chop_run(job.routine, job.instance, run_id)
+    for run_id in read_chop_run_index(routine, instance):
+        run = read_chop_run(routine, instance, run_id)
         if run is None or run.source != "scheduled" or run.dry_run:
             continue
         result = run.result if isinstance(run.result, dict) else {}
@@ -94,6 +107,23 @@ def last_check(job: StandingJob) -> LastCheck | None:
             len(findings) if isinstance(findings, list) else None,
         )
     return None
+
+
+def checked_state(state: str, check: LastCheck | None) -> str:
+    """Say what the last check found about a task that nothing works on."""
+    if state != "open" or check is None:
+        return state
+    if check.status in {
+        "failure",
+        "timeout",
+        "missing_script",
+        "check_error",
+        "action_failed",
+    }:
+        return "error"
+    if check.findings_count == 0 and check.status in {"success", "no_op"}:
+        return "true"
+    return state
 
 
 def _project_rows(
@@ -133,17 +163,7 @@ def _project_rows(
             except (ValueError, OSError, RuntimeError) as exc:
                 state, reason = "unavailable", str(exc)
         check = last_check(job) if job else None
-        if state == "open" and check:
-            if check.status in {
-                "failure",
-                "timeout",
-                "missing_script",
-                "check_error",
-                "action_failed",
-            }:
-                state = "error"
-            elif check.findings_count == 0 and check.status in {"success", "no_op"}:
-                state = "true"
+        state = checked_state(state, check)
         rows.append(
             _StandingRow(
                 project,

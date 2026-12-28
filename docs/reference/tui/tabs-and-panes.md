@@ -250,6 +250,9 @@ loaded but hidden by the visible `-status:closed limit:<page_size>` default; pre
 to edit or clear that query. Section headings report matched and total counts while a
 filter is active.
 
+A [standing task](../work-units/standing-tasks.md#in-the-tui) shows `⟳` and its state,
+and folds its runs.
+
 `n` collects a standalone task for the selected project. Title, filing reason, size, and
 task type are required. The reason is one or two sentences, at most 2000 characters, and
 is stored separately from the title and description. `Ctrl+S` creates the bead and `Esc`
@@ -263,9 +266,9 @@ The pane supports the full bead workflow:
 | `Enter`             | Open the complete bead detail in the preview reader                             |
 | `f`                 | Edit the bead filter query                                                      |
 | `Ctrl+J` / `Ctrl+K` | Load more matching beads / unload one page (rewrites `limit:`)                  |
-| `l` / `h`           | Expand / collapse the selected epic                                             |
+| `l` / `h`           | Expand / collapse the selected epic, or a standing task's runs                   |
 | `s`                 | Cycle the selected bead's status using the type-aware sequence below            |
-| `z`                 | Snooze the selected task bead (or edit/cancel an existing snooze)               |
+| `z`                 | Snooze the selected task bead, or pause / resume a standing task                |
 | `e`                 | Edit the bead's valid fields                                                    |
 | `N` or `,n`         | Open [Add note](../work-units/bead-attachments.md#from-the-beads-pane) for the selected bead |
 | `n`                 | Create a task bead in the selected project (filing reason required)             |

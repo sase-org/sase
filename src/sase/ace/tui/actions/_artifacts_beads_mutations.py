@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead.model import Issue, IssueType, Status
+from sase.bead.standing import scheduler_managed
 
 from ..widgets.artifacts.beads_list import BeadRow
 from ..widgets.artifacts.beads_pane import ArtifactsBeadsPane
@@ -39,6 +40,9 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
         if selected is None:
             return
         pane, row = selected
+        if scheduler_managed(row.issue):
+            self._refuse_scheduler_managed(row, "has no status to cycle")
+            return
         target = next_bead_status(row.issue)
         settle_triage = (
             row.issue.issue_type is IssueType.TASK and target is Status.CLOSED
@@ -122,6 +126,12 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
             return
         pane, row = selected
         issue = row.issue
+        if issue.task_type == "standing":
+            self._toggle_standing_pause(pane, row)
+            return
+        if scheduler_managed(issue):
+            self._refuse_scheduler_managed(row, "cannot be snoozed")
+            return
         if issue.issue_type is not IssueType.TASK:
             self._notify_beads("Only task beads can be snoozed", severity="warning")
             return
@@ -138,6 +148,51 @@ class ArtifactsBeadsMutationActionsMixin(ArtifactsBeadsCommonMixin):
                 self._submit_bead_snooze(pane, row, choice)
 
         self.push_screen(BeadSnoozeModal(issue), dismissed)  # type: ignore[attr-defined]
+
+    def _toggle_standing_pause(self, pane: ArtifactsBeadsPane, row: BeadRow) -> None:
+        """Pause a standing task with a reason, or offer to resume a paused one."""
+        issue = row.issue
+        if issue.status is Status.CLOSED:
+            self._notify_beads("Reopen this standing task first", severity="warning")
+            return
+
+        def submit(operation: str, done: str, reason: str | None) -> None:
+            self._submit_bead_mutation(
+                pane,
+                row,
+                operation=f"standing-{operation}",
+                display_name=f"{operation.capitalize()} standing task · {issue.id}",
+                success_message=f"{done} {issue.id}",
+                mutation=lambda project: project.set_standing_pause(issue.id, reason),
+                commit_operation="update",
+            )
+
+        if issue.task_type_fields.get("paused_at", "").strip():
+            from ..modals.confirm_action_modal import ConfirmActionModal
+
+            why = issue.task_type_fields.get("paused_reason", "").strip()
+            self.push_screen(  # type: ignore[attr-defined]
+                ConfirmActionModal(
+                    "Resume standing task",
+                    f"Paused: {why or 'no reason recorded'}\n"
+                    "Resuming lets its check start agents again and forgets "
+                    "earlier misses.",
+                    subject=f"{issue.id} · {issue.title}",
+                    confirm_label="Resume",
+                ),
+                lambda confirmed: (
+                    submit("resume", "Resumed", None) if confirmed else None
+                ),
+            )
+            return
+        from ..modals.standing_pause_modal import StandingPauseModal
+
+        self.push_screen(  # type: ignore[attr-defined]
+            StandingPauseModal(issue),
+            lambda reason: (
+                submit("pause", "Paused", reason) if reason is not None else None
+            ),
+        )
 
     def _submit_bead_snooze(
         self,
