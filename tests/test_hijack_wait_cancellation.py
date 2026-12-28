@@ -72,14 +72,30 @@ def test_cancelled_queue_does_not_claim_or_replace_its_tombstone(
     assert waiting.read_bytes() == tombstone
 
 
+@pytest.mark.parametrize("reboot", [False, True])
 def test_waiters_of_hijacked_turn_stay_parked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reboot: bool
 ) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     waiter = make_waiting_agent(tmp_path, "held")
     held = make_agent(
         tmp_path, "proj", "20260506010101", "held", done=True, outcome="hijacked"
     )
+    if reboot:
+        (held / "done.json").write_text(
+            json.dumps(
+                {
+                    "outcome": "hijacked",
+                    "recovery": {
+                        "kind": "hijack",
+                        "state": "pending",
+                        "hijack_id": "h-wait",
+                        "origin": "reboot",
+                        "restart_id": "restart-1",
+                    },
+                }
+            )
+        )
     (held / "waiting.json").write_text(json.dumps({"waiting_for": ["upstream"]}))
     original = (waiter / "waiting.json").read_bytes()
 

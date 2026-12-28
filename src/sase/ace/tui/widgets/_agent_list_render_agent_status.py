@@ -302,7 +302,10 @@ def append_agent_row_status(
         )
     elif agent.status == HIJACKED_STATUS:
         text.append(
-            f"{HIJACKED_GLYPH} {HIJACKED_STATUS}", style=f"bold {HIJACKED_COLOR}"
+            display_status
+            if agent.paused_for_reboot
+            else f"{HIJACKED_GLYPH} {HIJACKED_STATUS}",
+            style=f"bold {HIJACKED_COLOR}",
         )
         if agent.hijack_expired:
             text.append(" · workspace released", style="dim")

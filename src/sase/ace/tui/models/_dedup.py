@@ -194,10 +194,18 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
         target.stitch_id = source.stitch_id
     if target.finalizer_status is None and source.finalizer_status is not None:
         target.finalizer_status = source.finalizer_status
-    if target.hijack_id is None and source.hijack_id is not None:
+    # The done marker owns the whole settlement, including when a stale
+    # workflow row is the survivor of a PID or timestamp merge.
+    if source.status in HIJACK_SETTLED_STATUSES:
+        target.status = source.status
+        target.status_bucket = source.status_bucket
         target.hijack_id = source.hijack_id
-    if not target.hijack_expired and source.hijack_expired:
-        target.hijack_expired = True
+        target.hijack_expired = source.hijack_expired
+        target.paused_for_reboot = source.paused_for_reboot
+    if target.status in HIJACK_SETTLED_STATUSES:
+        target.error_message = None
+        target.error_traceback = None
+        target.runner_is_live = False
 
 
 def dedup_axe_spawned_agents(agents: list[Agent]) -> list[Agent]:
@@ -461,13 +469,14 @@ def dedup_running_vs_workflow(agents: list[Agent]) -> list[Agent]:
             # "Runner exited without recording an error" fallback. The
             # fallback is marked with error_is_synthetic at load time, so
             # this prefers real errors without string-matching the text.
-            if agent.error_message is not None and (
-                matched.error_message is None or matched.error_is_synthetic
-            ):
-                matched.error_message = agent.error_message
-                matched.error_is_synthetic = agent.error_is_synthetic
-            if matched.error_traceback is None and agent.error_traceback is not None:
-                matched.error_traceback = agent.error_traceback
+            if matched.status not in HIJACK_SETTLED_STATUSES:
+                if agent.error_message is not None and (
+                    matched.error_message is None or matched.error_is_synthetic
+                ):
+                    matched.error_message = agent.error_message
+                    matched.error_is_synthetic = agent.error_is_synthetic
+                if matched.error_traceback is None:
+                    matched.error_traceback = agent.error_traceback
             if not matched.extra_files and agent.extra_files:
                 matched.extra_files = agent.extra_files
             if not matched.instruction_bundle_files and agent.instruction_bundle_files:
@@ -487,10 +496,9 @@ def dedup_running_vs_workflow(agents: list[Agent]) -> list[Agent]:
             # done.json instead. Hijack settlement is also terminal: the
             # occupant is SIGTERM'd, so a dead-PID FAILED workflow row must
             # not overwrite HIJACKED / ESCALATED / CONTINUED from done.json.
-            if agent.status in HIJACK_SETTLED_STATUSES:
-                matched.status = agent.status
-            elif matched.status in HIJACK_SETTLED_STATUSES:
-                pass
+            if matched.status in HIJACK_SETTLED_STATUSES:
+                if matched.paused_for_reboot:
+                    matched.pid = None
             elif agent.status in _CLAIM_TERMINAL_STATUSES:
                 matched.status = agent.status
             elif matched.status == "FAILED" and agent.status == "RUNNING":

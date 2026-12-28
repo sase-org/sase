@@ -49,6 +49,8 @@ _ACTIVE_OR_PRE_ACTIVE_STATUSES = ACTIVE_AGENT_STATUSES | {"STARTING", "RUNNING"}
 
 
 def record_status_bucket(record: AgentArtifactRecordWire) -> str:
+    if record.done is not None and record.done.outcome == "hijacked":
+        return status_bucket_for_values(_base_record_status(record))
     meta = record_meta(record)
     if is_monitor(meta, record.done):
         state = monitor_str(record.done, "state")
@@ -74,6 +76,8 @@ def derive_status(
     pending_question: PendingQuestionMarkerWire | None,
     done: DoneMarkerWire | None,
 ) -> str:
+    if done is not None and done.outcome == "hijacked":
+        return status
     derived = status or "RUNNING"
     if waiting is not None and derived in _ACTIVE_OR_PRE_ACTIVE_STATUSES:
         derived = "WAITING"
@@ -139,6 +143,13 @@ def _base_record_status(record: AgentArtifactRecordWire) -> str:
     if record.has_done_marker:
         done = record.done
         outcome = done.outcome if done is not None else None
+        if done is not None and outcome == "hijacked":
+            from sase.agent.hijack.core import agent_hijack_status_for_done_marker
+
+            return (
+                agent_hijack_status_for_done_marker(outcome, done.recovery)
+                or "HIJACKED"
+            )
         if outcome == "monitored":
             return clamp_monitor_status_or_default(
                 done.status_label if done is not None else None,

@@ -58,6 +58,7 @@ class RunningAgentInfo:
     queue_weight_explicit: bool = False
     queue_weight_invalid: bool = False
     queue_weight_error: str | None = None
+    paused_for_reboot: bool = False
 
     @property
     def is_monitor(self) -> bool:

@@ -37,12 +37,15 @@ def test_executor_runs_patch_target(
     assert calls == [("demo", agent.project_file)]
 
 
+@pytest.mark.parametrize("paused", [True, False])
 def test_enter_on_local_hijacked_agent_opens_recovery_panel(
     monkeypatch: pytest.MonkeyPatch,
+    paused: bool,
 ) -> None:
     agent = make_agent(
         name="held-agent", status="HIJACKED", raw_suffix="20260918010101"
     )
+    agent.paused_for_reboot = paused
     agent.hijack_id = "h-123"
     app = _EnterApp(agents=[agent])
     opened: list[Agent] = []
@@ -55,6 +58,7 @@ def test_enter_on_local_hijacked_agent_opens_recovery_panel(
     [target] = resolution.targets
     assert target.kind == "hijack"
     assert target.key == "hijack:h-123"
+    assert target.badge == ("⏻ PAUSED · reboot" if paused else "HIJACKED")
     app._run_agent_enter_target(target, agent_identity=agent.identity)
 
     assert opened == [agent]

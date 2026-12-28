@@ -3,7 +3,12 @@
 from collections.abc import Mapping
 from datetime import datetime
 
-from sase.agent.status_buckets import EPIC_APPROVED_STATUS, valid_status_bucket
+from sase.agent.status_buckets import (
+    EPIC_APPROVED_STATUS,
+    REBOOT_PAUSED_STATUS,
+    status_bucket_for_values,
+    valid_status_bucket,
+)
 from sase.core.agent_clan_context import (
     ClanContextKey,
     clan_context_by_key,
@@ -48,21 +53,16 @@ def done_info_from_record(
 
     meta = record.agent_meta
 
-    if meta is not None and meta.parent_timestamp and not is_monitor_member_meta(meta):
-        return None
-
-    wf_state = record.workflow_state
-    if wf_state is not None and not wf_state.appears_as_agent:
-        return None
-
     outcome = done.outcome or "completed"
     if outcome == "noop":
         return None
+    paused_for_reboot = False
     if outcome == "hijacked":
         from sase.agent.hijack.core import agent_hijack_status_for_done_marker
 
-        status = agent_hijack_status_for_done_marker(outcome, done.recovery)
-        status = status or "HIJACKED"
+        label = agent_hijack_status_for_done_marker(outcome, done.recovery)
+        paused_for_reboot = label == REBOOT_PAUSED_STATUS
+        status = "HIJACKED" if paused_for_reboot else label or "HIJACKED"
     elif outcome == "epic_approved":
         status = EPIC_APPROVED_STATUS
     elif outcome == "monitored":
@@ -86,6 +86,19 @@ def done_info_from_record(
     else:
         status = "DONE"
 
+    # A paused turn needs its own recovery target, including a working
+    # session member that would normally be hidden behind its starter.
+    if not paused_for_reboot:
+        if (
+            meta is not None
+            and meta.parent_timestamp
+            and not is_monitor_member_meta(meta)
+        ):
+            return None
+        wf_state = record.workflow_state
+        if wf_state is not None and not wf_state.appears_as_agent:
+            return None
+
     started_at = parse_started_at(record.timestamp)
     duration = "?"
     duration_seconds: int | None = None
@@ -108,7 +121,9 @@ def done_info_from_record(
         meta,
         done,
     )
-    if status_bucket is None:
+    if outcome == "hijacked":
+        status_bucket = status_bucket_for_values(status)
+    elif status_bucket is None:
         status_bucket = valid_status_bucket(done.status_bucket)
     context = clan_context_for(
         clan_contexts,
@@ -126,7 +141,7 @@ def done_info_from_record(
     return RunningAgentInfo(
         name=name,
         project=record.project_name,
-        pid=pid,
+        pid=None if paused_for_reboot else pid,
         model=model,
         provider=provider,
         workspace_num=done.workspace_num,
@@ -134,6 +149,7 @@ def done_info_from_record(
         approve=approve,
         prompt=record.raw_prompt_snippet,
         status=status,
+        paused_for_reboot=paused_for_reboot,
         status_bucket=status_bucket,
         started_at=started_at,
         duration_seconds=duration_seconds,

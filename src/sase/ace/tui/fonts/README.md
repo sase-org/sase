@@ -36,6 +36,9 @@ while rendering correctly in a real terminal.
   color-emoji font (CBDT/COLR bitmap glyphs are not deterministic in this pipeline), and
   this face's glyphs are plain `glyf` outlines, so it rasterizes the same way the other
   bundled fonts do.
+- `SaseSymbols.ttf` — an original single-glyph face for the power symbol (U+23FB) in
+  reboot pause labels. Its open ring and vertical stroke use a 1200-unit advance on a
+  1950-unit em to match one Fira Code cell. It covers no other codepoints.
 
 Replacing any of these files requires regenerating the goldens with
 `just fix-tui-screenshots` on Linux (`just update-visual-snapshots` is the same update

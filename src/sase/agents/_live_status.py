@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
 from sase.integrations._agent_list_entry_models import AgentListEntry, AgentWaitInfo
 from sase.integrations.agent_live_entry import UNAVAILABLE_STATUS
 
@@ -20,6 +21,8 @@ def live_status_label(entry: AgentListEntry | None) -> str:
     """Return the list-view status token, or ``UNAVAILABLE`` when missing."""
     if entry is None:
         return UNAVAILABLE_STATUS
+    if entry.paused_for_reboot:
+        return REBOOT_PAUSED_STATUS
     return entry.status or UNAVAILABLE_STATUS
 
 

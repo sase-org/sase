@@ -427,7 +427,7 @@ def _title_badge(agent: Agent, record: Mapping[str, Any]) -> str:
     workspace_num = record.get("workspace_num") or getattr(
         agent, "effective_workspace_num", None
     )
-    badge = "HIJACKED"
+    badge = agent.display_status
     if isinstance(workspace_num, int) and workspace_num > 0:
         badge += f" · ws #{workspace_num}"
     if str(record.get("state") or "") == "expired" or getattr(

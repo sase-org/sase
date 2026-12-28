@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from sase.ace.tui.actions.agents._hijack_action import AgentHijackActionMixin
 from sase.ace.tui.actions.agents._kill_action_flow import AgentKillActionFlowMixin
 from sase.ace.tui.models._agent_status_apply import _mirror_root_from_child
@@ -162,10 +164,13 @@ def test_settled_hijack_record_is_loaded_by_done_marker_id(
     assert agent.hijack_record == record
 
 
+@pytest.mark.parametrize("paused", [False, True])
 def test_x_on_hijacked_agent_submits_durable_dismiss(
     monkeypatch: Any,
+    paused: bool,
 ) -> None:
     agent = make_hijack_agent(status="HIJACKED")
+    agent.paused_for_reboot = paused
     agent.hijack_id = "h-123"
     agent.hijack_record = {
         "hijack_id": "h-123",

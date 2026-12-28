@@ -71,6 +71,14 @@ def _hijack_rendering_agents() -> list[Agent]:
         stop_time=started,
         hijack_diff_summary="5 files +212 −31",
     )
+    paused = Agent(
+        **common,
+        cl_name="visual-paused",
+        status="HIJACKED",
+        agent_name="visual.paused",
+        stop_time=started,
+        paused_for_reboot=True,
+    )
     expired = Agent(
         **common,
         cl_name="visual-expired",
@@ -101,7 +109,7 @@ def _hijack_rendering_agents() -> list[Agent]:
         agent_name="visual.stop-failed",
         hijack_stop_failed=True,
     )
-    return [hijacked, expired, hijacking, recovering, stop_failed]
+    return [hijacked, paused, expired, hijacking, recovering, stop_failed]
 
 
 def _pending_hijack_rendering_agents() -> list[Agent]:
@@ -170,6 +178,8 @@ async def test_agent_hijack_rows_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from tests.ace.tui.visual._glyph_audit import bundled_codepoints
+
     pin_agents_visual_now(monkeypatch, datetime(2026, 11, 3, 10, 5, 0))
     patch_startup_loaders(monkeypatch, agents=_hijack_rendering_agents())
 
@@ -177,7 +187,7 @@ async def test_agent_hijack_rows_png_snapshot(
         await wait_for_startup(page)
         await page.press("shift+tab")
         await page.expect_state("tab", "agents")
-        await page.expect_state("agent_count", 5)
+        await page.expect_state("agent_count", 6)
         await wait_for_visual_idle(page)
 
         for _ in range(len(page.app._agents) + 1):
@@ -185,13 +195,15 @@ async def test_agent_hijack_rows_png_snapshot(
             if (
                 selected is not None
                 and selected.status == "HIJACKED"
-                and not selected.hijack_expired
+                and selected.agent_name == "visual.hijacked"
             ):
                 break
             await page.press("j")
             await wait_for_visual_idle(page)
 
         assert_page_svg_contains(page, "⏏ HIJACKED")
+        assert ord("⏻") in bundled_codepoints()
+        assert_page_svg_contains(page, "⏻ PAUSED · reboot")
         assert_page_svg_contains(page, "workspace released")
         assert_page_svg_contains(page, "HIJACKING…")
         assert_page_svg_contains(page, "RECOVERING…")

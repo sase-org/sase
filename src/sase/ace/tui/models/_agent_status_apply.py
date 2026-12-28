@@ -119,6 +119,10 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
     parent.hijack_id = child.hijack_id
     parent.hijack_stop_failed = child.hijack_stop_failed
     parent.hijack_expired = child.hijack_expired
+    parent.paused_for_reboot = child.paused_for_reboot
+    if parent.paused_for_reboot:
+        parent.pid = None
+        parent.runner_is_live = False
 
 
 def mirror_hijack_overlays_to_containers(agents: Iterable[Agent]) -> None:
@@ -497,8 +501,21 @@ def apply_status_overrides(
             )
             aggregate_status = aggregate_agent_group_effective_status(aggregate_entries)
             if aggregate_status is not None:
+                held = [
+                    member
+                    for member in (parent, *parallel_members)
+                    if member.status == "HIJACKED"
+                ]
                 parent.status = aggregate_status
                 parent.status_bucket = aggregate_agent_group_bucket(aggregate_entries)
+                parent.paused_for_reboot = aggregate_status == "HIJACKED" and all(
+                    member.paused_for_reboot for member in held
+                )
+                if parent.paused_for_reboot:
+                    parent.pid = None
+                    parent.runner_is_live = False
+                    if len(held) == 1 and held[0] is not parent:
+                        _mirror_root_from_child(parent, held[0])
             if parent.status in {"WAITING", "QUEUED"}:
                 waiting_members = [
                     member
@@ -624,6 +641,7 @@ def apply_status_overrides(
         if (
             is_plan_root
             or row_is_agent_session_turn(newest)
+            or newest.paused_for_reboot
             or newest_is_failure_frontier
             or (
                 agent_status_bucket(parent) == "Failed"

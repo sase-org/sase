@@ -71,7 +71,10 @@ def build_agent_list_entry(
     status = derive_status(agent.status, meta, waiting, pending_question, done)
     retry = retry_info(meta, done)
     status_bucket: str | None
-    if is_monitor(meta, done):
+    if agent.paused_for_reboot or (done is not None and done.outcome == "hijacked"):
+        # Derive the bucket from the settlement, ignoring stale runner metadata.
+        status_bucket = None
+    elif is_monitor(meta, done):
         status_bucket = monitor_state_bucket(
             monitor_str(done, "state") or monitor_str(meta, "state")
         )
@@ -120,6 +123,7 @@ def build_agent_list_entry(
         prompt=agent.prompt,
         status=status,
         status_bucket=bucket,
+        paused_for_reboot=agent.paused_for_reboot,
         status_glyph=AGENT_STATUS_BUCKET_GLYPHS.get(bucket, ""),
         approve=bool(agent.approve or _bool(meta, "approve") or _bool(done, "approve")),
         artifacts_dir=agent.artifacts_dir,

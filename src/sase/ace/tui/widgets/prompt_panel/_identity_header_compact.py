@@ -418,7 +418,10 @@ def build_hijack_header_callout(agent: Agent) -> Text | None:
         return None
     if agent.hijack_expired:
         return None
-    line = Text("Workspace held: hijacked", style=f"bold {HIJACKED_COLOR}")
+    label = (
+        agent.display_status if agent.paused_for_reboot else "Workspace held: hijacked"
+    )
+    line = Text(label, style=f"bold {HIJACKED_COLOR}")
     if agent.workspace_num is not None:
         line.append(f" · ws #{agent.workspace_num}", style=f"bold {HIJACKED_COLOR}")
     detail = getattr(agent, "hijack_diff_summary", None)
@@ -606,7 +609,7 @@ def build_workflow_compact_lines(*, agent: Agent) -> Text:
     second: list[Text] = []
     status = Text()
     status.append(
-        agent.status,
+        agent.display_status,
         style=WORKFLOW_STATUS_STYLES.get(agent.status, "#D7D7FF"),
     )
     second.append(status)

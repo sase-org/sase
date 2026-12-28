@@ -9,6 +9,7 @@ from typing import Any
 from sase.agent.status_buckets import (
     ACTIVE_PLAN_HANDOFF_STATUSES,
     PENDING_PLAN_REVIEW_STATUSES,
+    REBOOT_PAUSED_STATUS,
 )
 from sase.monitor_status import monitor_status_accent, monitor_status_pair
 from sase.project_display_names import project_display_name_for
@@ -149,7 +150,10 @@ def filter_agents(
         filtered = [agent for agent in filtered if agent.project == request.project]
     if request.status:
         filtered = [
-            agent for agent in filtered if agent.status.upper() == request.status
+            agent
+            for agent in filtered
+            if agent.status.upper() == request.status
+            or (request.status == "PAUSED" and agent.paused_for_reboot)
         ]
     return filtered
 
@@ -165,7 +169,7 @@ def agent_summary(agent: RunningAgentInfo) -> dict[str, Any]:
     return {
         "name": name,
         "project": agent.project or None,
-        "status": agent.status.lower(),
+        "status": "paused" if agent.paused_for_reboot else agent.status.lower(),
         "pid": optional_uint(agent.pid),
         "model": agent.model,
         "provider": agent.provider,
@@ -199,6 +203,7 @@ def agent_summary(agent: RunningAgentInfo) -> dict[str, Any]:
             "can_resume": has_name,
             "can_wait": has_name,
             "can_kill": has_name
+            and not agent.paused_for_reboot
             and (
                 agent.status.upper() in _KILLABLE_ACTIVE_STATUSES
                 or agent.monitor_state == "running"
@@ -208,7 +213,9 @@ def agent_summary(agent: RunningAgentInfo) -> dict[str, Any]:
         "display": {
             "title": name,
             "subtitle": subtitle(agent),
-            "status_label": agent.status.replace("_", " ").title(),
+            "status_label": REBOOT_PAUSED_STATUS
+            if agent.paused_for_reboot
+            else agent.status.replace("_", " ").title(),
         },
     }
 

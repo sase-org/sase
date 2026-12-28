@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     present_agent_name,
@@ -340,6 +341,8 @@ class Agent(AgentState):
     @property
     def display_status(self) -> str:
         """Presentation status label."""
+        if self.status == "HIJACKED" and self.paused_for_reboot:
+            return REBOOT_PAUSED_STATUS
         return self.status
 
     @property

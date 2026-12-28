@@ -11,6 +11,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
 from sase.agents.status_style import agent_status_text
 from sase.integrations.agent_list_entries import AgentListEntry, agent_list_entries
 from sase.monitor_status import monitor_status_pair
@@ -68,6 +69,11 @@ def _agent_to_json(agent: AgentListEntry) -> dict[str, object]:
         "provider": agent.provider,
         "workspace_num": agent.workspace_num,
         "status": agent.status,
+        **(
+            {"paused_for_reboot": True, "status_label": REBOOT_PAUSED_STATUS}
+            if agent.paused_for_reboot
+            else {}
+        ),
         "status_bucket": agent.status_bucket,
         "duration_seconds": agent.duration_seconds,
         "started_at": started_at_iso,
@@ -170,7 +176,7 @@ def _print_pretty(agents: list[AgentListEntry], *, include_all: bool) -> None:
     table.add_column("MODEL")
     table.add_column("PROVIDER")
     table.add_column("DURATION", justify="right")
-    table.add_column("STATUS")
+    table.add_column("STATUS", no_wrap=any(agent.paused_for_reboot for agent in agents))
     table.add_column("AUTO")
     table.add_column("PROMPT")
 
@@ -214,6 +220,8 @@ def _workspace_cell(agent: AgentListEntry) -> Text | str:
 
 
 def _status_badge(agent: AgentListEntry) -> Text:
+    if agent.paused_for_reboot:
+        return Text(REBOOT_PAUSED_STATUS, style="bold #FF5FAF")
     monitor = None
     if agent.monitor_start_status or agent.monitor_stop_status:
         monitor = monitor_status_pair(

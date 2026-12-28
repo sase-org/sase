@@ -80,6 +80,9 @@ def running_info_from_running_record(
     record_is_live: RecordLiveProbe = default_record_is_live,
 ) -> RunningAgentInfo | None:
     """Adapt a snapshot record into RunningAgentInfo, or skip via current filters."""
+    if record.done is not None and record.done.outcome == "hijacked":
+        # A stale running marker (or reused PID) cannot supersede custody.
+        return None
     meta = record.agent_meta
     if meta is None:
         return None

@@ -160,7 +160,7 @@ def resolve_agent_enter_targets(
             key=f"hijack:{hijack_id or name}",
             label="Recover agent",
             detail="workspace held",
-            badge="HIJACKED",
+            badge=agent.display_status,
             badge_style="bold #FF5FAF",
             row_identity=identity_of(agent),
         )

@@ -135,6 +135,8 @@ class AgentStateOperationsFields:
         default=None, compare=False, repr=False
     )
     hijack_expired: bool = field(default=False, compare=False, repr=False)
+    # Durable presentation fact, available even without a local ledger (fleet).
+    paused_for_reboot: bool = False
 
     # Agents-tab-only projection of a reserved or launched question/plan
     # incident. The ledger remains authoritative; this copy is filled by

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone, UTC
 from typing import Any
 
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
 from sase.core.time import to_local
 from sase.gate_turn.state import gate_member_status_bucket, gate_state_is_terminal
 from sase.gate_turn.state import is_real_gate_member
@@ -284,14 +285,19 @@ def _agent_from_summary(
     )
     liveness_token = summary.get("liveness")
     dead = liveness_is_stopped(liveness_token, liveness)
-    status = status_from_summary(
-        summary,
-        lifecycle,
-        liveness,
-        attention,
-        lifecycle_token=summary.get("lifecycle"),
-        liveness_token=liveness_token,
-        owner_resolved=owner_resolved,
+    paused_for_reboot = summary.get("status") == REBOOT_PAUSED_STATUS
+    status = (
+        "HIJACKED"
+        if paused_for_reboot
+        else status_from_summary(
+            summary,
+            lifecycle,
+            liveness,
+            attention,
+            lifecycle_token=summary.get("lifecycle"),
+            liveness_token=liveness_token,
+            owner_resolved=owner_resolved,
+        )
     )
     status_bucket = status_bucket_from_wire(summary.get("status_bucket"))
     revision = int_or_none(
@@ -357,6 +363,7 @@ def _agent_from_summary(
         cl_name=patch_name_value,
         project_file=project_file_value,
         status=status,
+        paused_for_reboot=paused_for_reboot,
         # Owner-resolved rows derive the bucket from the rich status, exactly
         # like local rows; the wire bucket only describes the coarse lifecycle.
         status_bucket=None if owner_resolved else status_bucket,
@@ -491,7 +498,7 @@ def _agent_from_summary(
         queue_weight_invalid=summary.get("queue_weight_invalid") is True,
         queue_weight_error=optional_str(summary.get("queue_weight_error")),
     )
-    if owner_resolved:
+    if owner_resolved and not paused_for_reboot:
         _apply_gate_member_status(agent, shipped_gate_id=optional_str(fact("gate_id")))
     fleet_capacity = int_or_none(summary.get("queue_capacity"))
     fleet_multiplier = (

@@ -168,6 +168,7 @@ class AgentListEntry:
     capacity_state: str | None = None
     capacity_charged: float | None = None
     capacity_reason: str | None = None
+    paused_for_reboot: bool = False
 
     @property
     def is_monitor(self) -> bool:

@@ -85,6 +85,7 @@ class AgentArtifactListRecoveryWire:
     hijack_id: str | None = None
     origin: str | None = None
     restart_id: str | None = None
+    model_changed: bool | None = None
 
 
 @dataclass(frozen=True)

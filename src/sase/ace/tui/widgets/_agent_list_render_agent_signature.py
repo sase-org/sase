@@ -159,6 +159,7 @@ def runtime_signature(
         agent.hijack_stop_failed,
         agent.hijack_diff_summary,
         agent.hijack_expired,
+        agent.paused_for_reboot,
         (
             (agent.hijack_record or {}).get("boundary")
             if agent.hijack_overlay == "pending"

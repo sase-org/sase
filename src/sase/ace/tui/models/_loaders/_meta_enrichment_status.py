@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-from sase.agent.status_buckets import pending_plan_status_for_tier
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS, pending_plan_status_for_tier
 from sase.core.agent_scan_wire_markers import FinalizerStatusSummaryWire
 from sase.core.artifact_file_helpers import select_canonical_plan_path
 from sase.core.time import to_local
@@ -21,47 +21,30 @@ from ..agent_session_members import root_represents_member
 ACTIVE_ENRICHMENT_STATUSES = {"STARTING", "RUNNING"}
 
 
-def hijack_status_from_done_marker(
-    outcome: object,
-    recovery: object = None,
-) -> str | None:
-    """Map hijack done-marker facts onto the user-facing status label.
+def apply_hijack_done_marker(agent: Agent, recovery: object) -> None:
+    """Apply the settled marker after metadata, which can still say running.
 
-    ``outcome: hijacked`` with recovery pending/expired is ``HIJACKED``;
-    resolved recovery is ``ESCALATED`` or ``CONTINUED`` per the Rust
-    derivation. Non-hijack outcomes return ``None``.
+    All loaders use the same Rust label. Keep the action status independent
+    of the label so the existing recovery panel and stopped grouping apply.
     """
-    if outcome != "hijacked":
-        return None
     from sase.agent.hijack.core import agent_hijack_status_for_done_marker
 
-    recovery_payload: dict[str, object] | None
-    if recovery is None:
-        recovery_payload = None
-    elif isinstance(recovery, dict):
-        recovery_payload = recovery
-    else:
-        recovery_payload = {
-            "state": getattr(recovery, "state", None),
-            "kind": getattr(recovery, "kind", None),
-            "hijack_id": getattr(recovery, "hijack_id", None),
-            "action": getattr(recovery, "action", None),
-            "successor": getattr(recovery, "successor", None),
-            "model_changed": getattr(recovery, "model_changed", None),
-        }
-    status = agent_hijack_status_for_done_marker(str(outcome), recovery_payload)
-    return status or "HIJACKED"
-
-
-def hijack_recovery_is_expired(outcome: object, recovery: object = None) -> bool:
-    """Return whether the done marker records an expired hijack hold."""
-    if outcome != "hijacked":
-        return False
     if isinstance(recovery, Mapping):
-        state = recovery.get("state")
+        payload = dict(recovery)
     else:
-        state = getattr(recovery, "state", None)
-    return state == "expired"
+        payload = {
+            key: getattr(recovery, key, None)
+            for key in ("state", "hijack_id", "origin", "restart_id", "model_changed")
+        }
+    label = agent_hijack_status_for_done_marker("hijacked", payload) or "HIJACKED"
+    agent.paused_for_reboot = label == REBOOT_PAUSED_STATUS
+    agent.status = "HIJACKED" if agent.paused_for_reboot else label
+    agent.status_bucket = "Stopped" if agent.status == "HIJACKED" else None
+    if agent.paused_for_reboot:
+        agent.pid = None
+        agent.runner_is_live = False
+    agent.hijack_expired = payload.get("state") == "expired"
+    agent.hijack_id = payload.get("hijack_id")
 
 
 def refresh_agent_plan_path(agent: Agent) -> None:

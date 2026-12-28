@@ -28,10 +28,7 @@ from ._meta_enrichment import (
     enrich_agent_from_meta,
     enrich_agent_from_prompt_markers,
 )
-from ._meta_enrichment_status import (
-    hijack_recovery_is_expired,
-    hijack_status_from_done_marker,
-)
+from ._meta_enrichment_status import apply_hijack_done_marker
 from ._meta_enrichment_identity import (
     apply_archive_source_machine,
     apply_imported_source_owner,
@@ -165,6 +162,10 @@ def load_done_agent_for_dir(
                 data.get("error") if isinstance(data.get("error"), str) else None
             )
             error_traceback = None
+        elif outcome == "hijacked":
+            status = "HIJACKED"
+            error_message = None
+            error_traceback = None
         elif outcome == "stopped" or data.get("repeat_stopped"):
             # Repeat-chain STOP: the slot was skipped by a predecessor's STOP
             # output variable. It keeps ``outcome: "completed"`` (so %wait
@@ -187,13 +188,6 @@ def load_done_agent_for_dir(
             error_traceback = None
         elif outcome == "legend_approved":
             status = LEGEND_APPROVED_STATUS
-            error_message = None
-            error_traceback = None
-        elif outcome == "hijacked":
-            status = (
-                hijack_status_from_done_marker(outcome, data.get("recovery"))
-                or "HIJACKED"
-            )
             error_message = None
             error_traceback = None
         else:
@@ -251,12 +245,6 @@ def load_done_agent_for_dir(
             approve=bool(data.get("approve")),
             monitor_stop_status=status if outcome == "monitored" else None,
             gate_stop_status=status if outcome == "gated" else None,
-            hijack_expired=hijack_recovery_is_expired(outcome, data.get("recovery")),
-            hijack_id=(
-                data.get("recovery", {}).get("hijack_id")
-                if isinstance(data.get("recovery"), dict)
-                else None
-            ),
         )
 
         # Retry-chain lineage from done.json (parent-side: forward pointer
@@ -331,7 +319,10 @@ def load_done_agent_for_dir(
                 gate_followup_degraded_reason=data.get("gate_followup_degraded_reason"),
                 gate_followup_prompt_path=data.get("gate_followup_prompt_path"),
             )
-        _apply_filesystem_auto_restart(agent, data)
+        if outcome == "hijacked":
+            apply_hijack_done_marker(agent, data.get("recovery"))
+        else:
+            _apply_filesystem_auto_restart(agent, data)
         enrich_agent_from_prompt_markers(agent, str(artifact_dir))
         enrich_missing_commit_metadata(agent, artifact_dir)
         enrich_agent_revert_state(agent, artifact_dir)

@@ -135,7 +135,7 @@ def build_workflow_detail_renderable(
     # Status
     fields_text.append("Status: ", style="bold #87D7FF")
     status_style = WORKFLOW_STATUS_STYLES.get(agent.status, "#D7D7FF")
-    fields_text.append(f"{agent.status}\n", style=status_style)
+    fields_text.append(f"{agent.display_status}\n", style=status_style)
     if agent.activity:
         fields_text.append("Activity: ", style="bold #87D7FF")
         fields_text.append(f"{agent.activity}\n", style="bold #D7AF5F")

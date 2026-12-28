@@ -238,7 +238,7 @@ def _append_hijack_section(body: Text, agent: object, done: dict[str, object]) -
         body.append(f"{', '.join(refs)}\n")
     if str(record.get("state") or "") in ACTIVE_CUSTODY_STATES:
         body.append("  Next: ", style="bold")
-        body.append("recover in ACE (Enter on the HIJACKED row)\n")
+        body.append("press Enter on the agent in ACE to recover\n")
 
 
 def _append_autonomy_section(body: Text, meta: dict[str, object]) -> None:

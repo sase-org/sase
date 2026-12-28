@@ -161,6 +161,12 @@ def apply_clan_container_status(
         container.status_bucket = None
         _copy_turn_status_presentation(container, None)
         container.status_display_source = None
+    # Several holds can share a label without sharing a recovery target.
+    container.paused_for_reboot = group.status == "HIJACKED" and all(
+        member.paused_for_reboot
+        for member in unique_members
+        if member.status == "HIJACKED"
+    )
     _set_clan_queued_wait_display_source(
         container,
         unique_members,

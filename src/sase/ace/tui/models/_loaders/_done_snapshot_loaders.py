@@ -28,10 +28,7 @@ from ._meta_enrichment import (
     enrich_agent_from_meta_wire,
     enrich_agent_from_prompt_markers_wire,
 )
-from ._meta_enrichment_status import (
-    hijack_recovery_is_expired,
-    hijack_status_from_done_marker,
-)
+from ._meta_enrichment_status import apply_hijack_done_marker
 from ._meta_enrichment_identity import (
     apply_archive_source_machine,
     apply_imported_source_owner,
@@ -116,6 +113,10 @@ def build_done_agent_from_record(
         status = done.status_label or DEFAULT_GATE_TURN_SETTLED_STATUS
         error_message = done.error
         error_traceback = None
+    elif outcome == "hijacked":
+        status = "HIJACKED"
+        error_message = None
+        error_traceback = None
     elif outcome == "stopped" or done.repeat_stopped:
         # Repeat-chain STOP: skipped by a predecessor's STOP output variable.
         # Keeps ``outcome: "completed"`` for %wait cascading but renders as a
@@ -135,10 +136,6 @@ def build_done_agent_from_record(
         error_traceback = None
     elif outcome == "legend_approved":
         status = LEGEND_APPROVED_STATUS
-        error_message = None
-        error_traceback = None
-    elif outcome == "hijacked":
-        status = hijack_status_from_done_marker(outcome, done.recovery) or "HIJACKED"
         error_message = None
         error_traceback = None
     else:
@@ -186,10 +183,6 @@ def build_done_agent_from_record(
         approve=bool(done.approve),
         monitor_stop_status=status if outcome == "monitored" else None,
         gate_stop_status=status if outcome == "gated" else None,
-        hijack_expired=hijack_recovery_is_expired(outcome, done.recovery),
-        hijack_id=getattr(done.recovery, "hijack_id", None)
-        if done.recovery is not None
-        else None,
     )
 
     if done.retried_as_timestamp:
@@ -319,7 +312,10 @@ def build_done_agent_from_record(
                 else None
             ),
         )
-    _apply_snapshot_auto_restart(agent, done)
+    if outcome == "hijacked":
+        apply_hijack_done_marker(agent, done.recovery)
+    else:
+        _apply_snapshot_auto_restart(agent, done)
     enrich_agent_from_prompt_markers_wire(agent, record.prompt_steps)
     enrich_missing_commit_metadata(agent, record.artifact_dir)
     enrich_agent_revert_state(agent, record.artifact_dir)

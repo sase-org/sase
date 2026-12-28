@@ -33,6 +33,10 @@ AGENT_STATUS_BUCKET_GLYPHS: dict[str, str] = {
 #: the auto-restart package at module scope; that package re-exports it.
 UPDATE_RECOVERY_GLYPH = "↻"
 
+# Rust's agent_hijack_status_for_done_marker and fleet summaries carry this
+# display label. Local actions and waits still operate on HIJACKED.
+REBOOT_PAUSED_STATUS = "⏻ PAUSED · reboot"
+
 QUEUED_STATUS = "QUEUED"
 QUEUED_STATUS_BUCKET = "Queued"
 QUEUED_STATUS_COLOR = "#5F87FF"

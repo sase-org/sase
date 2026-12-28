@@ -329,3 +329,47 @@ def test_session_tribe_unit_uses_the_root_rollup_bucket() -> None:
     assert snapshot.units[0].status_bucket == agent_status_bucket(root) == "Failed"
     assert snapshot.status_bucket == "Failed"
     assert snapshot.counts.failed == 1
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_session_and_clan_mirror_paused_working_member(parallel: bool) -> None:
+    root = _session_root(parallel=parallel)
+    child = _row(
+        "research.8--last", "HIJACKED", minute=1, parent=root.raw_suffix, role="last"
+    )
+    child.agent_session_parallel = parallel
+    child.paused_for_reboot = True
+    child.hijack_id = "h-1"
+    root.runtime_children = [child]
+    container, session = _project(root, (child,))
+    for row in (session, container):
+        assert row.status == "HIJACKED"
+        assert row.display_status == "⏻ PAUSED · reboot"
+        assert agent_status_bucket(row) == "Stopped"
+    assert session.hijack_id == "h-1"
+
+
+@pytest.mark.parametrize("both_paused", [True, False])
+def test_parallel_hold_labels_require_a_common_cause(both_paused: bool) -> None:
+    root = _session_root(parallel=True)
+    children = tuple(
+        _row(
+            f"research.8--{role}",
+            "HIJACKED",
+            minute=i,
+            parent=root.raw_suffix,
+            role=role,
+        )
+        for i, role in enumerate(("first", "last"), 1)
+    )
+    for child in children:
+        child.agent_session_parallel = True
+        child.hijack_id = child.agent_name
+    children[0].paused_for_reboot = True
+    children[1].paused_for_reboot = both_paused
+    root.runtime_children = list(children)
+    container, session = _project(root, children)
+    for row in (session, container):
+        assert row.status == "HIJACKED"
+        assert row.paused_for_reboot is both_paused
+        assert row.hijack_id is None
