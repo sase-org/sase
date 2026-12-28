@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sase.bead.model import BeadNoteAttachment, Issue
+    from sase.bead.operation_context import BeadOperationContext
 
 
 def split_attachment_ref(ref: str) -> tuple[str, str] | None:
@@ -31,20 +32,25 @@ def split_attachment_ref(ref: str) -> tuple[str, str] | None:
     return bead_id, name
 
 
-def roster_for_bead_id(bead_id: str) -> tuple[Issue, dict[str, BeadNoteAttachment]]:
+def roster_for_bead_id(
+    bead_id: str, *, bead_context: BeadOperationContext | None = None
+) -> tuple[Issue, dict[str, BeadNoteAttachment]]:
     """Return ``(issue, roster)`` for *bead_id* or raise ``KeyError``/``ValueError``."""
     from sase.bead.attachments.lifecycle import roster_for_issue
     from sase.bead.cli_common import get_read_view, resolve_bead_operation_context
 
-    bead_context = resolve_bead_operation_context([bead_id], exit_on_error=False)
-    resolved_id = bead_context.resolved_ids[0]
+    if bead_context is None:
+        bead_context = resolve_bead_operation_context([bead_id], exit_on_error=False)
+    resolved_id = bead_context.resolved_ids[0] if bead_context.resolved_ids else bead_id
     with get_read_view(bead_context=bead_context) as view:
         issue = view.show(resolved_id)
     roster = roster_for_issue(issue)
     return issue, roster
 
 
-def materialize_attachment_view(bead_id: str, name: str) -> Path:
+def materialize_attachment_view(
+    bead_id: str, name: str, *, project_key: str | None = None
+) -> Path:
     """Materialize the extension-preserving view path, fetching if needed.
 
     Explicit user actions (``artifact path|open|read attachment:…`` and pager
@@ -54,14 +60,14 @@ def materialize_attachment_view(bead_id: str, name: str) -> Path:
     """
     from sase.bead.attachments.fetch import fetch_context
     from sase.bead.cli_common import resolve_bead_operation_context
+    from sase.bead.operation_context import resolve_operation_context_for_project
 
-    _issue, roster = roster_for_bead_id(bead_id)
-    try:
-        bead_context: object | None = resolve_bead_operation_context(
-            [bead_id], exit_on_error=False
-        )
-    except Exception:
-        bead_context = None
+    bead_context = (
+        resolve_operation_context_for_project(project_key)
+        if project_key is not None
+        else resolve_bead_operation_context([bead_id], exit_on_error=False)
+    )
+    _issue, roster = roster_for_bead_id(bead_id, bead_context=bead_context)
     attachment = roster.get(name)
     if attachment is None:
         raise KeyError(f"attachment not found: {name} on {bead_id}")

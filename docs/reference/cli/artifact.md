@@ -327,14 +327,15 @@ Options:
 ## `sase artifact open`
 
 ```text
-usage: sase artifact open [-h] reference
+usage: sase artifact open [-h] [-p PROJECT] reference
 ```
 
 Options:
 
-| Option         | Description                     | Default |
-| -------------- | ------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit | —       |
+| Option                            | Description                                                                             | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                                         | —       |
+| `-p PROJECT`, `--project PROJECT` | Resolve in a project by display name, alias, or canonical key (default: this workspace) | —       |
 
 Arguments:
 
@@ -386,14 +387,15 @@ Arguments:
 ## `sase artifact path`
 
 ```text
-usage: sase artifact path [-h] reference
+usage: sase artifact path [-h] [-p PROJECT] reference
 ```
 
 Options:
 
-| Option         | Description                     | Default |
-| -------------- | ------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit | —       |
+| Option                            | Description                                                                             | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                                         | —       |
+| `-p PROJECT`, `--project PROJECT` | Resolve in a project by display name, alias, or canonical key (default: this workspace) | —       |
 
 Arguments:
 
@@ -455,18 +457,19 @@ Options:
 
 ```text
 usage: sase artifact read [-h] reference reason [-f {json,markdown,rich}]
-                          [-n LINES]
+                          [-n LINES] [-p PROJECT]
 ```
 
-Resolve an artifact reference, strip leading frontmatter and managed Links / Referenced By tables, print the body, and record an audited read. A non-empty reason is required (positional). Markdown prints to stdout; a TTY pages, a pipe stays raw. Images, PDFs, and video print a metadata card and point at `sase artifact open`. `stitch:` prints the show payload plus the commit subject. The read is refused if the audit row cannot be recorded. Inside a SASE agent run with an identity, a `read` graph edge is also stored. `show`, `path`, and `open` stay silent.
+Resolve an artifact reference, strip leading frontmatter and managed Links / Referenced By tables, print the body, and record an audited read. A non-empty reason is required (positional). Markdown prints to stdout; a TTY pages, a pipe stays raw. Images, PDFs, and video print a metadata card and point at `sase artifact open`. `stitch:` prints the show payload plus the commit subject. For documents, read, show, path and open check this workspace first, then SASE's hidden clone. For another project they use only its hidden clone. A missing document can trigger one fetch or clone. The read is refused if the audit row cannot be recorded. An identified SASE agent also queues a read link for this project. Reads from other projects are audited without a link. `show`, `path`, and `open` do not record reads.
 
 Options:
 
-| Option                         | Description                                                             | Default    |
-| ------------------------------ | ----------------------------------------------------------------------- | ---------- |
-| `-f FORMAT`, `--format FORMAT` | Output format (default: markdown) (choices: `json`, `markdown`, `rich`) | `markdown` |
-| `-h`, `--help`                 | show this help message and exit                                         | —          |
-| `-n LINES`, `--lines LINES`    | Print only the first LINES of stripped text                             | —          |
+| Option                            | Description                                                                             | Default    |
+| --------------------------------- | --------------------------------------------------------------------------------------- | ---------- |
+| `-f FORMAT`, `--format FORMAT`    | Output format (default: markdown) (choices: `json`, `markdown`, `rich`)                 | `markdown` |
+| `-h`, `--help`                    | show this help message and exit                                                         | —          |
+| `-n LINES`, `--lines LINES`       | Print only the first LINES of stripped text                                             | —          |
+| `-p PROJECT`, `--project PROJECT` | Resolve in a project by display name, alias, or canonical key (default: this workspace) | —          |
 
 Arguments:
 
@@ -520,17 +523,18 @@ Arguments:
 ## `sase artifact show`
 
 ```text
-usage: sase artifact show [-h] [-j] reference
+usage: sase artifact show [-h] [-j] [-p PROJECT] reference
 ```
 
 Show artifact metadata, reference-resolution details, and the recorded consumption summary.
 
 Options:
 
-| Option         | Description                                   | Default |
-| -------------- | --------------------------------------------- | ------- |
-| `-h`, `--help` | show this help message and exit               | —       |
-| `-j`, `--json` | Emit one machine-readable resolution envelope | `false` |
+| Option                            | Description                                                                             | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                                         | —       |
+| `-j`, `--json`                    | Emit one machine-readable resolution envelope                                           | `false` |
+| `-p PROJECT`, `--project PROJECT` | Resolve in a project by display name, alias, or canonical key (default: this workspace) | —       |
 
 Arguments:
 

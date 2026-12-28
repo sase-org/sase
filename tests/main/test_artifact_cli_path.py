@@ -31,7 +31,7 @@ def test_path_reports_resolution_failures_without_stdout(
         candidates=(str(candidate),),
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
+        "sase.artifact_cli.path.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -52,7 +52,7 @@ def test_path_prints_exactly_one_absolute_path(
     path = tmp_path / "path with spaces.md"
     result = resolved_reference(path, status=status)
     monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
+        "sase.artifact_cli.path.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -76,7 +76,7 @@ def test_path_accepts_entity_page_references(
     path = tmp_path / "README.md"
     result = resolved_reference(path, reference=reference)
     monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
+        "sase.artifact_cli.path.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -98,7 +98,7 @@ def test_path_nonfilesystem_references_exit_two_with_show_hint(
 ) -> None:
     result = resolved_reference(None, reference=reference)
     monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
+        "sase.artifact_cli.path.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -107,13 +107,8 @@ def test_path_nonfilesystem_references_exit_two_with_show_hint(
 
 
 def test_path_malformed_reference(
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
-        lambda _value: (_ for _ in ()).throw(ValueError("bad reference")),
-    )
 
     assert handle_path(argparse.Namespace(reference="bad")) == 1
     assert "malformed" in capsys.readouterr().err
@@ -143,7 +138,7 @@ def test_path_materializes_vcs_backed_file(
         context=artifact_ref_context(tmp_path),
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.path.resolve_cli_reference",
+        "sase.artifact_cli.path.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(

@@ -25,7 +25,7 @@ def test_show_json_uses_common_envelope(
     path = tmp_path / "doc.md"
     result = resolved_reference(path, reference="plan:doc.md#L3")
     monkeypatch.setattr(
-        "sase.artifact_cli.show.resolve_cli_reference",
+        "sase.artifact_cli.show.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -65,7 +65,7 @@ def test_show_file_pretty_reports_every_field_and_liveness(
         file=file,
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.show.resolve_cli_reference",
+        "sase.artifact_cli.show.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -96,7 +96,7 @@ def test_show_reports_consumption_in_pretty_and_json(
         last_consumed_at="2026-07-30T12:00:00Z",
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.show.resolve_cli_reference",
+        "sase.artifact_cli.show.resolve_query_reference",
         lambda _value: result,
     )
     calls: list[list[str]] = []
@@ -146,7 +146,7 @@ def test_show_joins_fragment_reference_to_fragment_free_consumption_key(
     )
     calls: list[list[str]] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.show.resolve_cli_reference",
+        "sase.artifact_cli.show.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -171,7 +171,7 @@ def test_show_json_includes_links(
 ) -> None:
     result = resolved_reference(tmp_path / "report.md", reference="plan:report.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.show.resolve_cli_reference",
+        "sase.artifact_cli.show.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -179,7 +179,7 @@ def test_show_json_includes_links(
         lambda _refs: {},
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.show._load_links",
+        "sase.sdd.artifact_link_neighborhood.load_neighborhood_rows",
         lambda _reference: [
             {
                 "relation": "implements",

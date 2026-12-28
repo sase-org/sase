@@ -128,8 +128,9 @@ def test_research_host_self_created_dirty_file(
     assert "pre-existing" in diagnostics[0].message
 
 
+@pytest.mark.parametrize("foreign_read", [False, True])
 def test_research_host_unread_ref_in_agent_turn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, foreign_read: bool
 ) -> None:
     import sase.artifact_cli.references as references
     import sase.sdd.plan_research_host as host
@@ -139,7 +140,12 @@ def test_research_host_unread_ref_in_agent_turn(
     monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
     monkeypatch.setattr(host, "_is_registered_kind", lambda _k, _r: True)
     monkeypatch.setattr(host, "_agent_turn_context", lambda _a: (True, "tester"))
-    monkeypatch.setattr(host, "_chain_read_events", lambda _a: ())
+    other = SimpleNamespace(
+        ref="research:202612/r/r.md", agent_name="tester", target_project="atlas"
+    )
+    monkeypatch.setattr(
+        host, "_chain_read_events", lambda _a: (other,) if foreign_read else ()
+    )
     monkeypatch.setattr(
         references,
         "resolve_cli_reference",

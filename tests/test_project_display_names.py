@@ -111,6 +111,22 @@ def test_project_ref_snapshot_resolves_known_refs_and_preserves_unknowns() -> No
         refs.aliases["other"] = project_key  # type: ignore[index]
 
 
+def test_project_ref_snapshot_ignores_state_only_folders_but_keeps_home() -> None:
+    records = [
+        replace(_record("atlas"), is_project=False),
+        replace(_record("home"), is_project=False, system_managed=True),
+        _record("gh_example__atlas", "Atlas"),
+    ]
+    refs = pdn.ProjectRefDisplaySnapshot.from_records(records)
+    assert refs.project_key_for_ref("ATLAS") == "gh_example__atlas"
+    assert refs.project_key_for_ref("home") == "home"
+    records.append(_record("gh_second__atlas", "atlas"))
+    assert (
+        pdn.ProjectRefDisplaySnapshot.from_records(records).project_key_for_ref("atlas")
+        is None
+    )
+
+
 def test_project_ref_display_loader_uses_one_inventory_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

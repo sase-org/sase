@@ -239,6 +239,8 @@ def test_public_long_options_are_alphabetical_and_have_short_aliases() -> None:
         "--since",
         "--unused",
     ]
+    assert _long_options(subcommands.choices["open"]) == ["--project"]
+    assert _long_options(subcommands.choices["path"]) == ["--project"]
     assert _long_options(subcommands.choices["prune"]) == [
         "--apply",
         "--before",
@@ -273,7 +275,7 @@ def test_public_long_options_are_alphabetical_and_have_short_aliases() -> None:
         "--project",
         "--timeout",
     ]
-    assert _long_options(subcommands.choices["show"]) == ["--json"]
+    assert _long_options(subcommands.choices["show"]) == ["--json", "--project"]
     pane_subcommands = _subparser_action(subcommands.choices["pane"])
     assert _long_options(pane_subcommands.choices["show"]) == ["--json"]
     assert list(subcommands.choices) == [
@@ -293,7 +295,11 @@ def test_public_long_options_are_alphabetical_and_have_short_aliases() -> None:
         "stats",
         "trash",
     ]
-    assert _long_options(subcommands.choices["read"]) == ["--format", "--lines"]
+    assert _long_options(subcommands.choices["read"]) == [
+        "--format",
+        "--lines",
+        "--project",
+    ]
     assert _long_options(subcommands.choices["stats"]) == [
         "--json",
         "--project",

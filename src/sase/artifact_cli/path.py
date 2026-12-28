@@ -9,17 +9,15 @@ import sys
 from sase.artifact_cli.references import (
     resolution_error_lines,
     resolved_file_path,
-    resolve_cli_reference,
+    resolve_query_reference,
 )
 
 
 def handle_path(args: argparse.Namespace) -> int:
     """Print exactly one absolute path for a resolved filesystem reference."""
 
-    try:
-        result = resolve_cli_reference(args.reference)
-    except (RuntimeError, ValueError) as exc:
-        print(f"Error: malformed artifact reference: {exc}", file=sys.stderr)
+    result = resolve_query_reference(args)
+    if result is None:
         return 1
 
     if not result.is_filesystem_backed:

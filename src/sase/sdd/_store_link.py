@@ -67,6 +67,7 @@ def ensure_sidecar_sdd_clone(
     strict: bool = False,
     fresh: bool = False,
     require_upstream_alignment: bool = False,
+    require_refresh: bool = False,
     deadline: float | None = None,
     allow_unborn_head: bool = False,
     admission: CloneAdmission | None = None,
@@ -75,6 +76,7 @@ def ensure_sidecar_sdd_clone(
     """Ensure a split-store sidecar clone exists and tracks its real remote.
 
     ``fresh`` forces a remote integration even within the configured TTL.
+    ``require_refresh`` also treats an unavailable remote as a failure.
     ``git_mirror`` (research sidecars only) lets a new clone come from the
     per-host Git mirror cache instead of ``--reference-if-able --dissociate``.
     """
@@ -124,13 +126,17 @@ def ensure_sidecar_sdd_clone(
                 )
             if allow_unborn_head and not _has_resolvable_head(clone_dir):
                 return
-            _pull_sdd_clone(
+            refreshed = _pull_sdd_clone(
                 clone_dir,
                 strict=strict,
                 fresh=fresh,
                 require_upstream_alignment=require_upstream_alignment,
                 deadline=deadline,
             )
+            if require_refresh and not refreshed:
+                raise SddMaterializationError(
+                    "could not refresh the hidden clone from its remote"
+                )
             return
 
         clone_kwargs = {}

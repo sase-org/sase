@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import argparse
 from collections.abc import Iterable
 import json
@@ -84,8 +86,19 @@ def test_suggest_reports_read_log_and_overlapping_read_evidence(
         )
     )
 
+    other = _event(
+        ref="research:private.md",
+        agent_name="alice.athena.worker",
+        reason="another project",
+        timestamp="2026-08-01T02:00:00Z",
+    )
+    append_artifact_read_event(replace(other, target_project="atlas"))
+
     suggestions = _suggest_artifact_links(store, limit=0)
 
+    assert all(
+        other.ref not in (item.source_ref, item.target_ref) for item in suggestions
+    )
     keys = _keys(suggestions)
     assert ("agent:alice.athena.worker", "read", "plan:202608/a.md") in keys
     assert ("agent:alice.athena.worker", "read", "plan:202608/b.md") in keys

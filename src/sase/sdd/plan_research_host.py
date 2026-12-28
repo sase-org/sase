@@ -405,6 +405,8 @@ def _was_read_in_chain(
     if canonical is not None and canonical.strip():
         wanted.add(canonical.strip())
     for event in events:
+        if getattr(event, "target_project", None) is not None:
+            continue
         ref = getattr(event, "ref", None)
         if not isinstance(ref, str) or ref.strip() not in wanted:
             continue

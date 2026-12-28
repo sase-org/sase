@@ -42,6 +42,9 @@ class ArtifactReadEvent:
     artifacts_dir: str | None
     recorded_link: bool
     resolved_path: str | None = None
+    # Only set for reads outside the reader's project. Graph refs have no
+    # project qualifier, so these rows must stay out of local link evidence.
+    target_project: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ def build_artifact_read_event(
     agent: AgentIdentity | None = None,
     env: Mapping[str, str] | None = None,
     resolved_path: str | Path | None = None,
+    target_project: str | None = None,
 ) -> ArtifactReadEvent:
     """Build one attributable artifact-read event.
 
@@ -126,6 +130,7 @@ def build_artifact_read_event(
         agent_source=identity.source,
         artifacts_dir=identity.artifacts_dir,
         recorded_link=recorded_link,
+        target_project=target_project,
         resolved_path=_optional_text(
             None if resolved_path is None else str(resolved_path)
         ),
@@ -148,7 +153,10 @@ def append_artifact_read_event(
     try:
         with locked_file(path.with_suffix(".lock"), fcntl.LOCK_EX):
             with path.open("a", encoding="utf-8") as output_file:
-                json.dump(asdict(event), output_file, sort_keys=True)
+                row = asdict(event)
+                if event.target_project is None:
+                    del row["target_project"]
+                json.dump(row, output_file, sort_keys=True)
                 output_file.write("\n")
                 output_file.flush()
     except OSError as exc:
@@ -244,6 +252,11 @@ def artifact_read_event_from_mapping(
     artifacts_dir = data.get("artifacts_dir")
     if artifacts_dir is not None and not isinstance(artifacts_dir, str):
         return None
+    target_project = data.get("target_project")
+    if target_project is not None and (
+        not isinstance(target_project, str) or not target_project.strip()
+    ):
+        return None
     resolved_path = data.get("resolved_path")
     if resolved_path is not None and not isinstance(resolved_path, str):
         return None
@@ -259,6 +272,7 @@ def artifact_read_event_from_mapping(
         agent_source=data["agent_source"],
         artifacts_dir=artifacts_dir,
         recorded_link=recorded_link,
+        target_project=target_project,
         resolved_path=_optional_text(resolved_path),
     )
 

@@ -17,7 +17,7 @@ from sase.artifact_cli.references import (
     ResolvedArtifactReference,
     resolution_error_lines,
     resolved_file_path,
-    resolve_cli_reference,
+    resolve_query_reference,
 )
 from sase.artifact_read_links import (
     READ_NOT_RECORDED_NOTE,
@@ -41,7 +41,6 @@ from sase.core.artifact_consumption import (
 )
 from sase.core.rust import require_rust_binding
 from sase.sdd.artifact_link_neighborhood import (
-    load_neighborhood_rows,
     neighborhood_footer,
     superseded_by_refs,
 )
@@ -95,14 +94,13 @@ def handle_read(args: argparse.Namespace) -> int:
 
 
 def _handle_read_inner(args: argparse.Namespace) -> int:
-    try:
-        result = resolve_cli_reference(args.reference)
-    except (RuntimeError, ValueError) as exc:
-        print(f"Error: malformed artifact reference: {exc}", file=sys.stderr)
+    result = resolve_query_reference(args)
+    if result is None:
         return 1
 
     try:
-        body, path, recorded_link = _prepare_body(result)
+        body, path = _prepare_body(result)
+        recorded_link = result.target_project is None and should_record_read_link()
         _record_audit_and_consumption(
             result,
             reason=str(args.reason),
@@ -119,11 +117,16 @@ def _handle_read_inner(args: argparse.Namespace) -> int:
                 )
             except Exception as exc:  # noqa: BLE001 - still print the artifact
                 print(f"Error: could not record read link: {exc}", file=sys.stderr)
+        elif result.target_project is not None:
+            print(
+                "This read was audited without a link because the artifact belongs to another project.",
+                file=sys.stderr,
+            )
         else:
             print(_READ_NOT_RECORDED, file=sys.stderr)
         _print_neighborhood(link_ref, link_rows)
     except ArtifactReadError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {str(exc).removeprefix('Error: ')}", file=sys.stderr)
         return 1
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"Error: sase artifact read failed: {exc}", file=sys.stderr)
@@ -158,19 +161,11 @@ def _handle_read_inner(args: argparse.Namespace) -> int:
     return 0
 
 
-def _prepare_body(result: ResolvedArtifactReference) -> tuple[str, Path | None, bool]:
+def _prepare_body(result: ResolvedArtifactReference) -> tuple[str, Path | None]:
     if result.parsed.kind_type in {"stitch", "commit"}:
-        return (
-            _stitch_body(result),
-            result.resolution.resolved_path,
-            should_record_read_link(),
-        )
+        return _stitch_body(result), result.resolution.resolved_path
     if result.parsed.kind_type == "goal":
-        return (
-            goal_card_body(result),
-            result.resolution.resolved_path,
-            should_record_read_link(),
-        )
+        return goal_card_body(result), result.resolution.resolved_path
 
     path = None
     if result.is_filesystem_backed or result.parsed.kind_type == "file":
@@ -183,7 +178,7 @@ def _prepare_body(result: ResolvedArtifactReference) -> tuple[str, Path | None, 
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError, ValueError):
-            return _binary_card(result, path), path, should_record_read_link()
+            return _binary_card(result, path), path
         if result.parsed.kind == "attachment":
             try:
                 from sase.bead.show_images import sanitize_text_line
@@ -193,15 +188,15 @@ def _prepare_body(result: ResolvedArtifactReference) -> tuple[str, Path | None, 
                 ) + ("\n" if text.endswith("\n") else "")
             except Exception:
                 pass
-            return text, path, should_record_read_link()
-        return _strip_managed_text(text), path, should_record_read_link()
+            return text, path
+        return _strip_managed_text(text), path
 
     if path is not None:
-        return _binary_card(result, path), path, should_record_read_link()
+        return _binary_card(result, path), path
 
     if result.resolution.status not in _RESOLVED_STATUSES:
         raise ArtifactReadError("\n".join(resolution_error_lines(result)))
-    return _binary_card(result, path), path, should_record_read_link()
+    return _binary_card(result, path), path
 
 
 def goal_card_body(result: ResolvedArtifactReference) -> str:
@@ -248,12 +243,15 @@ def _stitch_body(result: ResolvedArtifactReference) -> str:
 def _binary_card(result: ResolvedArtifactReference, path: Path | None) -> str:
     kind = result.file.kind if result.file is not None else result.parsed.kind
     mime = result.file.mime_type if result.file is not None else None
+    open_ref = result.canonical_reference
+    if result.target_project and result.context and result.context.selected_project:
+        open_ref = f"-p {result.context.selected_project} {open_ref}"
     lines = [
         f"kind: {kind}",
         f"reference: {result.canonical_reference}",
         f"mime_type: {mime or '-'}",
         f"path: {path if path is not None else '-'}",
-        _NON_TEXT_POINTER.format(ref=result.canonical_reference),
+        _NON_TEXT_POINTER.format(ref=open_ref),
     ]
     return "\n".join(lines) + "\n"
 
@@ -270,6 +268,7 @@ def _record_audit_and_consumption(
         ref=canonical,
         reason=reason,
         recorded_link=recorded_link,
+        target_project=result.target_project,
         resolved_path=resolved_path,
     )
     append_artifact_read_event(event, log_path=artifact_read_log_path(event.project))
@@ -319,7 +318,7 @@ def _link_neighborhood(
         )
     except Exception:  # noqa: BLE001 - neighborhood lookup is best-effort
         return None, ()
-    return canonical, load_neighborhood_rows(canonical)
+    return canonical, result.link_rows(canonical)
 
 
 def _print_neighborhood(

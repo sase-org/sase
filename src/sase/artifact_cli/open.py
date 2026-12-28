@@ -14,7 +14,7 @@ from sase.artifact_cli.references import (
     ResolvedArtifactReference,
     resolution_error_lines,
     resolved_file_path,
-    resolve_cli_reference,
+    resolve_query_reference,
 )
 
 
@@ -30,10 +30,8 @@ _TEXT_APPLICATION_MIME_TYPES = {
 def handle_open(args: argparse.Namespace) -> int:
     """Resolve and open one artifact with a safe, bounded viewer."""
 
-    try:
-        result = resolve_cli_reference(args.reference)
-    except (RuntimeError, ValueError) as exc:
-        print(f"Error: malformed artifact reference: {exc}", file=sys.stderr)
+    result = resolve_query_reference(args)
+    if result is None:
         return 1
 
     if result.parsed.kind_type == "commit":

@@ -16,25 +16,20 @@ from sase.artifact_refs import render_artifact_ref
 from sase.artifact_cli.references import (
     ResolvedArtifactReference,
     artifact_file_json_dict,
-    resolve_cli_reference,
+    resolution_error_lines,
+    resolve_query_reference,
 )
 from sase.core.artifact_consumption_query import (
     ArtifactConsumptionSummary,
     summarize_artifact_consumption,
-)
-from sase.sdd.artifact_link_store import (
-    canonicalize_artifact_link_ref,
-    resolve_artifact_link_store,
 )
 
 
 def handle_show(args: argparse.Namespace) -> int:
     """Render metadata and resolution details for one reference."""
 
-    try:
-        result = resolve_cli_reference(args.reference)
-    except (RuntimeError, ValueError) as exc:
-        print(f"Error: malformed artifact reference: {exc}", file=sys.stderr)
+    result = resolve_query_reference(args)
+    if result is None:
         return 1
 
     consumption_reference = render_artifact_ref(replace(result.parsed, fragment=None))
@@ -42,7 +37,9 @@ def handle_show(args: argparse.Namespace) -> int:
         consumption_reference
     )
     result = replace(result, consumption=summary)
-    links = _load_links(consumption_reference)
+    links = list(result.link_rows(consumption_reference))
+    if result.fallback_error:
+        print("\n".join(resolution_error_lines(result)), file=sys.stderr)
 
     if bool(getattr(args, "json", False)):
         payload = result.to_json_dict()
@@ -188,15 +185,6 @@ def _add_link_rows(table: Table, links: list[dict[str, object]]) -> None:
             f"{row.get('relation')} {row.get('source_ref')} -> {row.get('target_ref')}"
         )
     table.add_row("links", "\n".join(rendered))
-
-
-def _load_links(reference: str) -> list[dict[str, object]]:
-    try:
-        store = resolve_artifact_link_store()
-        canonical = canonicalize_artifact_link_ref(reference)
-        return [dict(row) for row in store.load_artifact_rows(canonical)]
-    except Exception:  # noqa: BLE001 - show still reports metadata
-        return []
 
 
 def _display_value(value: object) -> str:

@@ -99,6 +99,18 @@ def machine_document_sidecar_roots(
     return _hidden_document_roots(project_key, store, deadline=deadline)
 
 
+def existing_hidden_sidecar_clone_root(
+    project_key: str, role: str, remote_url: str, *, deadline: float
+) -> Path | None:
+    """Return a verified local clone without triggering even a TTL-based pull."""
+    from sase.linked_repos import hidden_sidecar_clone_dir
+
+    root = Path(hidden_sidecar_clone_dir(project_key, role))
+    if _matching_hidden_clone(root, remote_url, deadline=deadline):
+        return root.expanduser().resolve(strict=False)
+    return None
+
+
 def ensure_hidden_sidecar_clone_root(
     project_key: str,
     store: SddStore,
@@ -122,6 +134,7 @@ def ensure_hidden_sidecar_clone_root(
         remote_url,
         fresh=fresh,
         deadline=deadline,
+        require_refresh=fresh,
     )
     if hidden_dir is None:
         return None, diagnostic
@@ -258,6 +271,7 @@ def _ensure_hidden_document_root(
     *,
     fresh: bool,
     deadline: float | None,
+    require_refresh: bool = False,
 ) -> tuple[Path | None, str | None]:
     from sase.linked_repos import hidden_sidecar_clone_dir
     from sase.sdd._store_link import ensure_sidecar_sdd_clone
@@ -284,6 +298,7 @@ def _ensure_hidden_document_root(
             strict=True,
             fresh=fresh,
             require_upstream_alignment=fresh,
+            require_refresh=require_refresh,
             deadline=deadline,
         )
     except Exception as exc:  # noqa: BLE001 - one role must not block another.
@@ -392,6 +407,8 @@ def _primary_reference_repo(store: SddStore, role: str) -> Path | None:
 
 __all__ = [
     "MachineArtifactLinkRoot",
+    "ensure_hidden_sidecar_clone_root",
+    "existing_hidden_sidecar_clone_root",
     "machine_document_sidecar_roots",
     "resolve_machine_artifact_link_store",
 ]

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+import argparse
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 import re
-from typing import Any
+import sys
+from typing import TYPE_CHECKING, Any
 
 from sase.artifact_providers.builtin_entries import resolve_builtin_entry
 from sase.artifact_ref_models import ArtifactEntry
@@ -28,6 +30,10 @@ from sase.core.artifact_file_types import (
 from sase.core.artifact_file_vcs import materialize_artifact_file
 
 
+if TYPE_CHECKING:
+    from sase.sdd.artifact_link_store import ArtifactLinkStore
+
+
 _BARE_FILE_ID_RE = re.compile(r"^(?:default|explicit):[0-9a-f]{24}$")
 
 
@@ -43,6 +49,24 @@ class ResolvedArtifactReference:
     context: ArtifactRefContext | None = None
     consumption: ArtifactConsumptionSummary | None = None
     entry: ArtifactEntry | None = None
+    target_project: str | None = None
+    link_store: ArtifactLinkStore | None = None
+    fallback_error: str | None = None
+
+    def link_rows(self, reference: str) -> tuple[dict[str, Any], ...]:
+        """Read only this reference's neighborhood, even on a lookup failure."""
+        from sase.sdd.artifact_link_neighborhood import load_neighborhood_rows
+        from sase.sdd.artifact_link_store import canonicalize_artifact_link_ref
+
+        try:
+            canonical = canonicalize_artifact_link_ref(reference)
+            if self.link_store is not None:
+                return self.link_store.load_artifact_rows(canonical)
+            if self.target_project is None:
+                return load_neighborhood_rows(canonical)
+        except Exception:  # noqa: BLE001 - link discovery is best effort
+            pass
+        return ()
 
     @property
     def is_filesystem_backed(self) -> bool:
@@ -96,10 +120,61 @@ def resolve_cli_reference(
 
     normalized = _normalize_artifact_reference(value)
     parsed = parse_artifact_ref(normalized)
+    return _resolve_parsed_reference(value, parsed, context)
+
+
+def resolve_query_reference(
+    args: argparse.Namespace,
+) -> ResolvedArtifactReference | None:
+    """Resolve a user query. Only the four explicit commands may fetch a document."""
+    try:
+        return _resolve_query(args.reference, getattr(args, "project", None))
+    except (LookupError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+    except (RuntimeError, ValueError) as exc:
+        print(f"Error: malformed artifact reference: {exc}", file=sys.stderr)
+    return None
+
+
+def _resolve_query(value: str, project: str | None) -> ResolvedArtifactReference:
+    from sase.artifact_cli.project_query import query_project, resolve_hidden_document
+
+    target = query_project(project) if project is not None else None
+    if target is None:
+        result = resolve_cli_reference(value)
+        if (
+            result.parsed.kind_type != "document"
+            or result.parsed.kind == "attachment"
+            or result.resolution.status != "missing"
+            or result.context is None
+        ):
+            return result
+        return resolve_hidden_document(
+            value, result.parsed, result.context, local=result
+        )
+
+    key, store, context = target
+    parsed = parse_artifact_ref(_normalize_artifact_reference(value))
+    if parsed.kind_type == "document" and parsed.kind != "attachment":
+        return resolve_hidden_document(value, parsed, context, target=(key, store))
+
+    result = _resolve_parsed_reference(value, parsed, context, project_key=key)
+    return replace(result, target_project=key)
+
+
+def _resolve_parsed_reference(
+    value: str,
+    parsed: ArtifactRef,
+    context: ArtifactRefContext | None,
+    *,
+    project_key: str | None = None,
+) -> ResolvedArtifactReference:
     if parsed.kind == "attachment":
-        return _resolve_attachment_reference(value, parsed, context=context)
+        return _resolve_attachment_reference(
+            value, parsed, context=context, project_key=project_key
+        )
     resolved_context = context or launch_artifact_ref_context(is_home_mode=False)
-    ref_context = explicit_prompt_ref_context(resolved_context)
+    ref_context = explicit_prompt_ref_context(resolved_context, project_key=project_key)
     outcome = resolve_builtin_entry(
         parsed, context=resolved_context, ref_context=ref_context
     )
@@ -175,6 +250,8 @@ def resolution_error_lines(result: ResolvedArtifactReference) -> list[str]:
     )
     if hint is not None:
         lines.append(hint)
+    if result.fallback_error:
+        lines.append(f"Hidden clone lookup failed: {result.fallback_error}")
     return lines
 
 
@@ -203,6 +280,7 @@ def _resolve_attachment_reference(
     parsed: ArtifactRef,
     *,
     context: ArtifactRefContext | None = None,
+    project_key: str | None = None,
 ) -> ResolvedArtifactReference:
     """Resolve ``attachment:<bead-id>/<name>`` to its cached view path.
 
@@ -263,7 +341,7 @@ def _resolve_attachment_reference(
             entry=None,
         )
     try:
-        view = materialize_attachment_view(bead_id, name)
+        view = materialize_attachment_view(bead_id, name, project_key=project_key)
     except (KeyError, ValueError, RuntimeError) as exc:
         resolution = ArtifactRefResolution(
             schema_version=parsed.schema_version,
@@ -351,4 +429,5 @@ __all__ = [
     "resolution_error_lines",
     "resolved_file_path",
     "resolve_cli_reference",
+    "resolve_query_reference",
 ]

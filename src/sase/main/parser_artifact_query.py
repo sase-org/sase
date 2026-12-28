@@ -99,6 +99,14 @@ def register_artifact_list_parser(
     )
 
 
+def _add_project_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-p",
+        "--project",
+        help="Resolve in a project by display name, alias, or canonical key (default: this workspace)",
+    )
+
+
 def register_artifact_open_parser(
     artifact_subparsers: argparse._SubParsersAction,
 ) -> None:
@@ -107,6 +115,7 @@ def register_artifact_open_parser(
         "open",
         help="Open a resolved artifact reference with an appropriate viewer",
     )
+    _add_project_option(open_parser)
     open_parser.add_argument(
         "reference",
         help="Artifact reference or a bare default:/explicit: file id",
@@ -161,6 +170,7 @@ def register_artifact_path_parser(
         "path",
         help="Print the absolute filesystem path for an artifact reference",
     )
+    _add_project_option(path_parser)
     path_parser.add_argument(
         "reference",
         help="Artifact reference or a bare default:/explicit: file id",
@@ -182,15 +192,20 @@ def register_artifact_read_parser(
             "to stdout; a TTY pages, a pipe stays raw. Images, PDFs, and "
             "video print a metadata card and point at `sase artifact open`. "
             "`stitch:` prints the show payload plus the commit subject.\n\n"
-            "The read is refused if the audit row cannot be recorded. Inside "
-            "a SASE agent run with an identity, a `read` graph edge is also "
-            "stored. `show`, `path`, and `open` stay silent."
+            "For documents, read, show, path and open check this workspace "
+            "first, then SASE's hidden clone. For another project they use "
+            "only its hidden clone. A missing document can trigger one "
+            "fetch or clone.\n\n"
+            "The read is refused if the audit row cannot be recorded. "
+            "An identified SASE agent also queues a read link for this "
+            "project. Reads from other projects are audited without a link. "
+            "`show`, `path`, and `open` do not record reads."
         ),
         epilog=(
             "examples:\n"
             "  sase artifact read plan:202608/artifact_link_graph.md "
             '"Need the CLI contract"\n'
-            "  sase artifact read @research:202608/report.md "
+            "  sase artifact read -p atlas research:202608/report.md "
             '"Skim the measurements" -n 80\n'
             "  sase artifact read file:explicit:0123456789abcdef01234567 "
             '"Inspect the diagram" -f json'
@@ -220,6 +235,7 @@ def register_artifact_read_parser(
         metavar="LINES",
         help="Print only the first LINES of stripped text",
     )
+    _add_project_option(read_parser)
 
 
 def register_artifact_resolve_parser(
@@ -288,6 +304,7 @@ def register_artifact_show_parser(
         action="store_true",
         help="Emit one machine-readable resolution envelope",
     )
+    _add_project_option(show_parser)
     show_parser.add_argument(
         "reference",
         help="Artifact reference or a bare default:/explicit: file id",

@@ -168,7 +168,9 @@ def empty_prompt_ref_context(*, is_home_mode: bool) -> PromptRefContext:
     )
 
 
-def explicit_prompt_ref_context(context: ArtifactRefContext) -> PromptRefContext:
+def explicit_prompt_ref_context(
+    context: ArtifactRefContext, *, project_key: str | None = None
+) -> PromptRefContext:
     """Wrap a caller-supplied context unchanged.
 
     For the CLI and test callers where a context is already known and the
@@ -178,7 +180,7 @@ def explicit_prompt_ref_context(context: ArtifactRefContext) -> PromptRefContext
 
     return PromptRefContext(
         artifact_context=context,
-        project=None,
+        project=_prompt_ref_project_for_key(project_key) if project_key else None,
         primary_repo=_primary_repo_name(context),
         workspace_dir=None,
         workspace_num=None,

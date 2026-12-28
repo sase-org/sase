@@ -160,7 +160,12 @@ class ProjectRefDisplaySnapshot:
         records: Iterable[ProjectRecordWire],
     ) -> ProjectRefDisplaySnapshot:
         """Build key, label, and alias projections from one record batch."""
-        record_batch = list(records)
+        # State-only directories (for example, goal ledgers) do not own refs.
+        record_batch = [
+            record
+            for record in records
+            if record.is_project or record.project_name == "home"
+        ]
         return cls(
             display_snapshot=ProjectDisplaySnapshot.from_records(record_batch),
             aliases=project_alias_map_from_records(record_batch, strict=False),

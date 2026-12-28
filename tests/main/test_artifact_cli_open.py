@@ -25,7 +25,7 @@ def test_open_text_falls_back_without_bat_and_preserves_safe_path(
     result = resolved_reference(path, file=artifact_file(path))
     commands: list[list[str]] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -65,7 +65,7 @@ def test_open_entity_pages_use_text_viewer(
     result = resolved_reference(path, reference=reference)
     commands: list[list[str]] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -113,7 +113,7 @@ def test_open_selects_bounded_media_and_external_viewers(
     )
     commands: list[list[str]] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -149,7 +149,7 @@ def test_open_reports_missing_viewer_and_nonzero_child(
         file=artifact_file(path, kind="pdf", mime_type="application/pdf"),
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_open_bug_uses_tracker_url_and_commit_has_show_hint(
         locator="gh_sase-org__sase#123",
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: bug,
     )
     monkeypatch.setattr(
@@ -207,7 +207,7 @@ def test_open_bug_uses_tracker_url_and_commit_has_show_hint(
         reference="commit:sase@0123456789abcdef0123456789abcdef01234567",
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.open.resolve_cli_reference",
+        "sase.artifact_cli.open.resolve_query_reference",
         lambda _value: commit,
     )
     assert handle_open(argparse.Namespace(reference=commit.input)) == 2

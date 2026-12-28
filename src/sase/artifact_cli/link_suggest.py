@@ -297,6 +297,8 @@ def _collect_overlapping_read_sets(
     refs_by_agent: dict[str, set[str]] = defaultdict(set)
     latest_reason: dict[tuple[str, str], ArtifactReadEvent] = {}
     for event in events:
+        if event.target_project is not None:
+            continue
         ref = canonicalize_artifact_link_ref(event.ref)
         refs_by_agent[event.agent_name].add(ref)
         key = (event.agent_name, ref)

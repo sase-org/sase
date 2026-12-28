@@ -22,7 +22,7 @@ from sase.core.project_lifecycle_facade import list_project_records
 from sase.core.project_lifecycle_wire import effective_project_name
 from sase.repo_inventory import collect_repo_inventory
 from sase.sdd.plan_refs import workspace_context_for_plan_resolution
-from sase.sdd.store import document_sidecar_roles, resolve_sdd_store
+from sase.sdd.store import SddStore, document_sidecar_roles, resolve_sdd_store
 from sase.sidecar_ref_config import SidecarRefPolicy, effective_sidecar_ref_policies
 
 
@@ -73,11 +73,14 @@ def artifact_ref_context(
     workspace_dir: str | Path,
     workspace_num: int,
     project: str | None = None,
+    *,
+    store: SddStore | None = None,
 ) -> ArtifactRefContext:
-    """Build resolution context for one project's managed workspace."""
+    """Build resolution context using an explicit store or the workspace's own."""
 
     workspace = Path(workspace_dir).expanduser().resolve(strict=False)
-    store = resolve_sdd_store(workspace, workspace_num)
+    if store is None:
+        store = resolve_sdd_store(workspace, workspace_num)
     store_roles = document_sidecar_roles(
         store.split_sidecar_roles(),
         include_plans=True,

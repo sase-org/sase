@@ -42,6 +42,8 @@ def rank_read_citation_candidates(
     counts: dict[tuple[str, str], int] = {}
     latest: dict[tuple[str, str], ArtifactReadEvent] = {}
     for event in events:
+        if event.target_project is not None:
+            continue
         key = (event.agent_name, event.ref)
         counts[key] = counts.get(key, 0) + 1
         current = latest.get(key)

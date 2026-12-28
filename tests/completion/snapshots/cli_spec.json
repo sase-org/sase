@@ -6852,7 +6852,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "3dcbcae4fad3c471",
+            "description_digest": "72cf9566f5d01398",
             "hidden": false,
             "mutex_groups": [],
             "name": "open",
@@ -6871,6 +6871,22 @@
                   "--help"
                 ],
                 "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
                 "value_hint": null
               }
             ],
@@ -7003,7 +7019,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "82e53090d7580380",
+            "description_digest": "b8fd254a9738efad",
             "hidden": false,
             "mutex_groups": [],
             "name": "path",
@@ -7022,6 +7038,22 @@
                   "--help"
                 ],
                 "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
                 "value_hint": null
               }
             ],
@@ -7414,7 +7446,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "1e2562959cb5a1cf",
+            "description_digest": "0f75876d72be6420",
             "hidden": false,
             "mutex_groups": [],
             "name": "read",
@@ -7470,6 +7502,22 @@
                 ],
                 "takes_value": true,
                 "value_hint": "int"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
+                "value_hint": null
               }
             ],
             "path": [
@@ -7715,7 +7763,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "0297f3e24d4ef1c5",
+            "description_digest": "e52f90d460ed8c08",
             "hidden": false,
             "mutex_groups": [],
             "name": "show",
@@ -7750,6 +7798,22 @@
                   "--json"
                 ],
                 "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
                 "value_hint": null
               }
             ],

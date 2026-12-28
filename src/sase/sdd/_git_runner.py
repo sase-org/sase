@@ -1,6 +1,8 @@
 """Bounded local git execution for SDD operations."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 import selectors
@@ -28,6 +30,20 @@ from sase.sdd._git_config import (
 _logger = logging.getLogger(__name__)
 
 _TRANSFER_COMMANDS = frozenset({"clone", "fetch", "push"})
+_transfer_deadline: ContextVar[float | None] = ContextVar(
+    "sdd_git_transfer_deadline", default=None
+)
+
+
+@contextmanager
+def git_transfer_deadline(deadline: float) -> Iterator[None]:
+    """Bound all streaming transfers in this operation by one monotonic deadline."""
+    outer = _transfer_deadline.get()
+    token = _transfer_deadline.set(deadline if outer is None else min(outer, deadline))
+    try:
+        yield
+    finally:
+        _transfer_deadline.reset(token)
 
 
 def run_sdd_git(
@@ -153,6 +169,9 @@ def _run_streaming_sdd_git(
     start_monotonic = time.monotonic()
     last_progress = start_monotonic
     ceiling_seconds = _network_transfer_ceiling_timeout()
+    deadline = _transfer_deadline.get()
+    if deadline is not None:
+        ceiling_seconds = min(ceiling_seconds, max(0.0, deadline - start_monotonic))
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
 
@@ -231,7 +250,16 @@ def _run_streaming_sdd_git(
                     if key.data is stderr_chunks:
                         last_progress = time.monotonic()
 
-        returncode = process.wait()
+        # Both pipes may close before the transfer process exits.
+        if deadline is None:
+            returncode = process.wait()
+        else:
+            try:
+                returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired as exc:
+                raise SddGitCommandTimeout(
+                    f"git operation {op!r} exceeded its deadline in {cwd}"
+                ) from exc
         completed = True
     finally:
         if not completed and not termination_attempted:

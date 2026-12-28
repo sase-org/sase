@@ -52,7 +52,7 @@ def test_read_strips_frontmatter_and_managed_blocks_and_audits(
     )
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -89,7 +89,7 @@ def test_read_refuses_to_print_when_audit_cannot_be_written(
     path.write_text("# Doc\n", encoding="utf-8")
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -118,7 +118,7 @@ def test_read_records_prepared_path_not_resolution_path(
     prepared.write_text("# Heading\nbody line\n", encoding="utf-8")
     result = resolved_reference(stored, reference="plan:doc.md", status="vcs_backed")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -153,7 +153,7 @@ def test_agent_read_appends_artifact_link_outbox_entry(
     )
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_read_json_and_line_limit(
     path.write_text("one\ntwo\nthree\n", encoding="utf-8")
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -294,7 +294,7 @@ def test_read_prints_link_neighborhood_footer(
     path.write_text("# Heading\nbody line\n", encoding="utf-8")
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     from sase.sdd.artifact_link_store import canonicalize_artifact_link_ref
@@ -313,7 +313,7 @@ def test_read_prints_link_neighborhood_footer(
         },
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.read.load_neighborhood_rows",
+        "sase.sdd.artifact_link_neighborhood.load_neighborhood_rows",
         lambda _canonical: rows,
     )
 
@@ -333,7 +333,7 @@ def test_read_warns_when_artifact_is_superseded(
     path.write_text("# Heading\nbody line\n", encoding="utf-8")
     result = resolved_reference(path, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     from sase.sdd.artifact_link_store import canonicalize_artifact_link_ref
@@ -347,7 +347,7 @@ def test_read_warns_when_artifact_is_superseded(
         },
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.read.load_neighborhood_rows",
+        "sase.sdd.artifact_link_neighborhood.load_neighborhood_rows",
         lambda _canonical: rows,
     )
 
@@ -369,7 +369,7 @@ def test_read_binary_prints_open_pointer(
         path, reference="file:explicit:0123456789abcdef01234567"
     )
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
 
@@ -396,7 +396,7 @@ def test_read_classifies_python_from_original_source_name(
     )
     captured: list[object] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(
@@ -424,7 +424,7 @@ def test_read_classifies_plan_artifacts_as_markdown(
     result = resolved_reference(path, reference="plan:doc.md")
     captured: list[object] = []
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: result,
     )
     monkeypatch.setattr(

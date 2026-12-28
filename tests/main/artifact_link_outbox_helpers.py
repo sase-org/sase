@@ -80,7 +80,7 @@ def _patch_read_context(
     )
     plan_result = resolved_reference(doc, reference="plan:doc.md")
     monkeypatch.setattr(
-        "sase.artifact_cli.read.resolve_cli_reference",
+        "sase.artifact_cli.read.resolve_query_reference",
         lambda _value: plan_result,
     )
     monkeypatch.setattr(
