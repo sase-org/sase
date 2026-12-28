@@ -262,6 +262,9 @@ _SENDERS: dict[str, _Sender] = {
     "noninteractive_subprocess.py::_terminate_process_group": _other(2, _HELPER),
     "notification_gates/command_runner.py::_run_command_streaming": _other(1, _HELPER),
     "pager/_resolve_path_search.py::_kill_and_reap_process": _other(2, _HELPER),
+    "reboot/helper.py::_disarm_and_reap": _other(
+        2, "its own sudo child after closing the reboot control pipe"
+    ),
     "sdd/_git_runner.py::_signal_streaming_git_group": _other(1, _HELPER),
     "sdd/_git_runner.py::_signal_streaming_git_process": _other(2, _HELPER),
     "vcs_provider/_command_runner.py::CommandRunner._run_streaming": _other(1, _HELPER),
