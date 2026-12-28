@@ -142,9 +142,7 @@ def test_resume_after_settlement_without_a_runner_start(work: Paused) -> None:
     assert len(work.txn.bundles()) == 1
 
 
-def test_same_boot_cancel_keeps_planned_consent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _plan_same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
     work = Paused(tmp_path, monkeypatch)
     machine = work.machine
     live = {work.turn.pid}
@@ -182,6 +180,14 @@ def test_same_boot_cancel_keeps_planned_consent(
             ],
             turns=[work.turn],
         )
+    return work
+
+
+def test_same_boot_cancel_keeps_planned_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = _plan_same_boot(tmp_path, monkeypatch)
+    machine = work.machine
     paused = pause_turn(machine.store, "planned", work.turn)
     assert paused.hold and paused.hijack_id
     work.txn.hijack_id = paused.hijack_id
@@ -190,6 +196,74 @@ def test_same_boot_cancel_keeps_planned_consent(
     assert result.outcome == "back", result
     (call,) = work.txn.provider_calls
     assert "has not restarted" in call["prompt"]
+
+
+@pytest.mark.parametrize("path", ["reboot", "cancel", "retry_on_cancel"])
+def test_planned_failure_survives_until_an_explicit_resume_or_verified_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from sase.reboot.status import agent_statuses
+
+    work = _plan_same_boot(tmp_path, monkeypatch)
+    machine = work.machine
+    monkeypatch.setattr("sase.config.get_reboot_continue_after_unplanned", lambda: True)
+    # A broken inventory makes actual snapshot verification fail even if
+    # every known checkout saved successfully.
+    broken = work.txn.parent / "opened_siblings.json"
+    broken.write_text("{}")
+    first = pause_turn(machine.store, "planned", work.turn)
+    assert first.custody and not first.work_saved and first.hold and first.hijack_id, (
+        first
+    )
+    assert "missing opened repository list" in first.reason
+    assert work.row()["state"] == "pausing"
+    work.txn.hijack_id = first.hijack_id
+    if path == "reboot":
+        accepted = pause_turn(
+            machine.store, "planned", work.turn, accept_unsaved=first.hold
+        )
+        assert accepted == first
+        assert work.row()["state"] == "paused" and not work.row()["continue_agreed"]
+        machine.advance({"event": "reboot_ordered"})
+        machine.boot("b")
+        assert machine.scan().complete
+        assert work.row()["reason"] == "work_not_saved"
+        machine.advance({"event": "settled"})
+        machine.boot("c")
+        assert machine.scan().complete
+        machine.advance({"event": "settled"})
+        work.txn.token = process_identity_token(work.txn.pid)
+    else:
+        # Simulate losing the caller before it could answer. Reopen the
+        # original turn from disk, including the claim as it was before pinning.
+        machine.advance({"event": "cancel_began"})
+        if path == "retry_on_cancel":
+            broken.unlink()
+        repaired = pause_turn(machine.store, "planned", machine.state().turns[work.key])
+        assert repaired.custody and repaired.hijack_id == first.hijack_id
+        if path == "retry_on_cancel":
+            assert repaired.work_saved and work.row()["continue_agreed"]
+            assert work.run().outcome == "back"
+            machine.advance({"event": "canceled"})
+            assert len(work.txn.provider_calls) == 1
+            return
+        assert not repaired.work_saved
+        assert work.run(continue_after_unplanned=True).outcome == "left"
+        machine.advance({"event": "canceled"})
+
+    assert work.row()["state"] == "held"
+    assert work.row()["hold"] == first.hold and work.row()["note"] == first.reason
+    assert not work.row()["continue_agreed"] and not work.row()["resume_requested"]
+    assert read_claims(work.turn.project_file)[0].pinned
+    status = agent_statuses(machine.state())[work.key]
+    assert (
+        status.action == "resume" and status.save_state == "failed" and status.warnings
+    )
+    assert not work.txn.provider_calls
+    broken.unlink()
+    work.hold = first.hold
+    assert work.run(resume=True).outcome == "back"
+    assert len(work.txn.provider_calls) == 1
 
 
 def test_bare_predecessor_promoted_before_reservation(

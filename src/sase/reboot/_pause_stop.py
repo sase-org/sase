@@ -351,6 +351,12 @@ def _reserve(
             return target, record
 
     intent = read_record(user_kill_intent_path(turn.turn_dir))
+    if (
+        state.record
+        and state.record["state"] == "canceling"
+        and (not record or (record["state"] == "requested" and not intent))
+    ):
+        raise ValueError("the restart was canceled before the stop began")
     if intent and (
         record is None
         or intent.get("mode") != "hijack"

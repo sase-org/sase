@@ -30,7 +30,6 @@ from sase.agent.hijack.recovery_successor import (
     decode_recovery_descriptor,
     enforce_recovery_bootstrap,
 )
-from sase.core import paths as paths_module
 from sase.llm_provider.commit_finalizer_inheritance import commit_inheritance_source
 
 _BASELINE_FILENAME = "commit_finalizer_baseline.json"
@@ -87,7 +86,10 @@ class Transaction:
     ) -> None:
         self.monkeypatch = monkeypatch
         self.root = tmp_path
-        self.state_root = tmp_path / ".sase"
+        # Share the reboot fixture's home. Patching paths.sase_subdir leaks
+        # this test's directory into providers imported during recovery.
+        self.state_root = tmp_path / "sase-home"
+        monkeypatch.setenv("SASE_HOME", str(self.state_root))
         self.parent = tmp_path / "parent"
         self.parent.mkdir()
         # The session root is the attach parent used for naming; it is not
@@ -116,11 +118,6 @@ class Transaction:
         self.child_bead: str | None = "sase-1"
         self._env_lock = threading.Lock()
         self._write_fixture_files()
-        # The ledger and typed-launch modules resolve through the paths
-        # module at call time, so one definition-site patch covers them.
-        monkeypatch.setattr(
-            paths_module, "sase_subdir", lambda name: self.state_root / name
-        )
         _install_deterministic_inputs(monkeypatch)
         _enable_providers(monkeypatch)
         self.hijack_id = "h-123"

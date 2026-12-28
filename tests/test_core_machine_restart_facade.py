@@ -408,3 +408,88 @@ def test_legacy_rows_confer_no_consent_or_launch_permission() -> None:
             [{"event": "agent_starting", "key": "a", "launch_id": "bad"}],
             at=NOW,
         )
+
+
+def test_planned_actions_require_the_same_finisher_and_a_live_checkpoint() -> None:
+    key = "a"
+    (finishing, working) = facade.judge_before_restart(
+        [
+            _working(key, liveness="alive", turn_phase="finalizing"),
+            _working("b", liveness="alive"),
+        ]
+    )
+    observation = _observation("planned", saved=False)
+    finisher = {
+        "turn": observation["turn"],
+        "verdict": finishing,
+        "finishing_seconds": 180,
+    }
+    worker = {"turn": {**observation["turn"], "turn_dir": "b"}, "verdict": working}
+    action = facade.next_restart_action
+    record = _begin()
+    assert action(
+        record, [finisher, worker], canceled=False, interactive=True, rescanned=False
+    ) == {"action": "ask_finishers", "keys": [key]}
+    assert action(
+        record,
+        [finisher, worker],
+        confirmed=[finisher],
+        worker_wait_seconds=5.0,
+        worker_elapsed_seconds=5.0,
+        canceled=False,
+        interactive=True,
+        rescanned=False,
+    ) == {"action": "pause", "keys": ["b"]}
+    changed = {**finisher, "turn": {**observation["turn"], "pid": 45}}
+    assert action(
+        record,
+        [changed],
+        confirmed=[finisher],
+        canceled=False,
+        interactive=False,
+        rescanned=True,
+    ) == {"action": "cancel"}
+
+    (preview,) = facade.judge_before_restart([_working(key, liveness="alive")])
+    record = facade.advance_restart(
+        record,
+        [
+            {"event": "agent_listed", "verdict": preview},
+            {"event": "pausing_began"},
+            {"event": "agent_pausing", "key": key},
+        ],
+        at=NOW + 1,
+    )
+    choice = action(
+        record,
+        [],
+        observations=[observation],
+        canceled=False,
+        interactive=True,
+        rescanned=False,
+    )
+    assert choice["action"] == "ask_failures"
+    (hold,) = choice["holds"]
+    event = {
+        "event": "agent_pause_unsaved",
+        "key": key,
+        "hold": hold,
+        "observation": observation,
+    }
+    record = facade.advance_restart(record, [event], at=NOW + 2)
+    assert not record["agents"][key]["continue_agreed"]
+    record = json.loads(json.dumps(record))
+    assert action(record, [], canceled=False, interactive=True, rescanned=False) == {
+        "action": "rescan"
+    }
+    assert action(record, [], canceled=False, interactive=True, rescanned=True) == {
+        "action": "cancel"
+    }
+    assert action(
+        record,
+        [],
+        observations=[observation],
+        canceled=False,
+        interactive=True,
+        rescanned=True,
+    ) == {"action": "ready_to_order"}

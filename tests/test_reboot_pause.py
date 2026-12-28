@@ -586,3 +586,54 @@ def test_verified_live_tree_is_stopped_before_readback(
         finally:
             if child.poll() is None:
                 child.kill()
+
+
+@pytest.mark.parametrize("change", ["revision", "claim", "marker"])
+def test_accepting_a_failed_save_rechecks_the_exact_hold(
+    machine: Machine, agents: Agents, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    turn = _turn(agents)
+    signals = _plan(machine, turn, monkeypatch)
+    marker = Path(turn.turn_dir, "opened_siblings.json")
+    marker.write_text("{}")
+    failed = pause_turn(machine.store, "planned", turn)
+    assert failed.custody and failed.hold and not failed.work_saved
+    assert failed.hijack_id
+    if change == "revision":
+        record = ledger.load_record(failed.hijack_id)
+        assert record
+        ledger.cas_advance_record(
+            record,
+            {
+                "event": "record_save",
+                "save_result": {"state": "failed", "reason": "changed"},
+            },
+        )
+    elif change == "claim":
+        project = Path(turn.project_file)
+        project.write_text(project.read_text().replace(str(PID), "5555"))
+    else:
+        write_json(Path(turn.turn_dir, "done.json"), {"outcome": "completed"})
+    before = machine.state()
+    monkeypatch.setattr(
+        pause, "verify_workspace_snapshots", lambda *a: pytest.fail("readback")
+    )
+    accepted = pause_turn(machine.store, "planned", turn, accept_unsaved=failed.hold)
+    assert not accepted.custody and machine.state() == before
+    assert signals == [PID]
+    with pytest.raises(ValueError, match="unsettled"):
+        machine.advance({"event": "reboot_ordered"})
+
+
+def test_an_unstarted_pause_cannot_signal_during_cancellation(
+    machine: Machine, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn = _turn(agents)
+    signals = _plan(machine, turn, monkeypatch)
+    machine.advance(
+        {"event": "agent_pausing", "key": turn.turn_dir}, {"event": "cancel_began"}
+    )
+    assert not pause_turn(machine.store, "planned", turn).custody
+    assert not signals and not ledger.list_active_records()
+    assert not read_claims(turn.project_file)[0].pinned
+    machine.advance({"event": "canceled"})

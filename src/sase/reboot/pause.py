@@ -9,6 +9,7 @@ canceling the restart can use the ordinary continuation service too.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,16 +47,31 @@ class _PauseResult:
     hold: _Json | None = None
 
 
-def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
+def pause_turn(
+    store: RebootStore,
+    restart_id: str,
+    turn: Turn,
+    *,
+    accept_unsaved: Mapping[str, Any] | None = None,
+) -> _PauseResult:
     """Pause *turn* exactly once for the current restart. Call outside store locks.
 
     Supply the original Turn, including its pre-pin claim, on every retry.
     A recovering restart may be completing a transfer begun by an earlier
     one. That first restart's ID remains on the ledger and both markers.
+
+    A failed save remains retryable. Pass its exact displayed hold in
+    *accept_unsaved* to checkpoint it without another stop or snapshot.
+    During cancellation, retry an unfinished transfer with no answer.
+    If readback still fails, the workspace waits for a manual resume.
     """
     hijack_id = None
     try:
-        origin = _checkpoint(store, restart_id, turn)
+        origin = (
+            _checkpoint(store, restart_id, turn)
+            if accept_unsaved is None
+            else restart_id
+        )
         # Deterministic even if the process died between the target slot
         # reservation and exclusive record creation. Only calls for this
         # pause serialize across the stop and the slower offline readback.
@@ -65,6 +81,17 @@ def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
             state = store.read()
             if state is None or _origin(state, restart_id, turn) != origin:
                 raise ValueError("the restart changed before the stop")
+            if accept_unsaved is not None:
+                held = ledger.load_record(hijack_id)
+                if (
+                    not held
+                    or held["state"] != "held"
+                    or held["hijack_id"] != hijack_id
+                ):
+                    raise ValueError("the failed save no longer has custody")
+                return _publish(
+                    store, restart_id, turn, state, held, None, dict(accept_unsaved)
+                )
             existing = state.agent_row(turn.turn_dir).get("hold")
             if existing and (
                 existing["hijack_id"] != hijack_id or not ledger.load_record(hijack_id)
@@ -200,6 +227,7 @@ def _publish(
     state: RebootState,
     record: _Json,
     result: _Json | None,
+    accept_unsaved: _Json | None = None,
 ) -> _PauseResult:
     """Recheck custody at the same revision, then publish in ledger-first order."""
     hijack_id = record["hijack_id"]
@@ -240,9 +268,27 @@ def _publish(
             row = restart["agents"][turn.turn_dir]
             if row.get("hold") and row["hold"] != hold:
                 raise ValueError("the planned pause has changed")
-            if (
+            if accept_unsaved is not None and restart["state"] != "pausing":
+                raise ValueError("the restart changed while awaiting an answer")
+            unfinished = row["state"] == "pausing"
+            if accept_unsaved is not None or (
+                restart["state"] == "canceling"
+                and unfinished
+                and not hold["work_saved"]
+            ):
+                change.advance(
+                    [
+                        {
+                            "event": "agent_pause_unsaved",
+                            "key": turn.turn_dir,
+                            "hold": hold if accept_unsaved is None else accept_unsaved,
+                            "observation": observation,
+                        }
+                    ]
+                )
+            elif (
                 restart["state"] in {"pausing", "canceling"}
-                and row["state"] == "pausing"
+                and unfinished
                 and hold["work_saved"]
             ):
                 change.advance(

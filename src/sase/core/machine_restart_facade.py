@@ -31,6 +31,52 @@ def judge_before_restart(agents: Sequence[Mapping[str, Any]]) -> list[_Json]:
     return list(binding({"agents": [dict(agent) for agent in agents]}))
 
 
+def next_restart_action(
+    record: Mapping[str, Any],
+    agents: Sequence[Mapping[str, Any]],
+    *,
+    canceled: bool,
+    interactive: bool,
+    rescanned: bool,
+    confirmed: Sequence[Mapping[str, Any]] = (),
+    observations: Sequence[Mapping[str, Any]] = (),
+    worker_wait_seconds: float = 0.0,
+    worker_elapsed_seconds: float = 0.0,
+    churn_limit_reached: bool = False,
+) -> _Json:
+    """Choose the next step of the current planned restart.
+
+    Each live row has a full ``turn`` mapping, its ``verdict`` from
+    `judge_before_restart`, and optional ``finishing_seconds`` since this
+    exact finisher was seen or given another interval. Pass accepted risk
+    and timed-out finisher rows unchanged in *confirmed*. Times are monotonic
+    durations. Set *rescanned* only after refreshing the inventory since
+    entering pausing and after each pause batch.
+
+    Supply fresh `judge_restart_hold` observations for every pause. Only the
+    returned ``ask_failures`` holds can be offered to ``pause_turn`` for
+    acceptance. A failed stop without proof needs a rescan. ``pause`` can
+    have no keys when it is time to enter pausing for the final rescan.
+    """
+    binding = require_rust_binding("machine_restart_next")
+    return dict(
+        binding(
+            dict(record),
+            {
+                "agents": [dict(row) for row in agents],
+                "confirmed": [dict(row) for row in confirmed],
+                "observations": [dict(row) for row in observations],
+                "worker_wait_seconds": worker_wait_seconds,
+                "worker_elapsed_seconds": worker_elapsed_seconds,
+                "canceled": canceled,
+                "interactive": interactive,
+                "rescanned": rescanned,
+                "churn_limit_reached": churn_limit_reached,
+            },
+        )
+    )
+
+
 def judge_after_restart(
     agents: Sequence[Mapping[str, Any]],
     *,
@@ -202,6 +248,7 @@ __all__ = [
     "judge_after_restart",
     "judge_before_restart",
     "judge_restart_hold",
+    "next_restart_action",
     "open_restart_for_boot",
     "outstanding_agents",
     "restart_claim_owners",
