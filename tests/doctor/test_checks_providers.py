@@ -34,6 +34,7 @@ def test_provider_check_specs_registers_llm_auth(tmp_path) -> None:
         "llm.cli_shadow",
         "llm.model_advisory",
         "llm.usage",
+        "llm.pacing",
     ]
 
 

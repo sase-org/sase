@@ -6,7 +6,7 @@ import logging
 import sys
 import time
 from collections.abc import Mapping
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Any
 
 from sase.llm_provider.usage.probe import default_probe_context, run_usage_probe
@@ -31,6 +31,7 @@ from sase.ops.cli import finish_operation, load_request
 log = logging.getLogger(__name__)
 
 _CLEANUP_SECONDS = 2.0
+_ProbeOutcome = tuple[dict[str, Any], dict[str, Any] | None]
 
 
 def main(argv: list[str] | None = None) -> int:  # noqa: ARG001
@@ -95,7 +96,23 @@ def _run_admitted_refresh(
     work_deadline = started + max(batch_deadline - _CLEANUP_SECONDS, 1.0)
     pending = list(jobs)
     results: list[dict[str, Any]] = []
-    in_flight: dict[Any, dict[str, Any]] = {}
+    in_flight: dict[Future[_ProbeOutcome], dict[str, Any]] = {}
+    recorded: list[dict[str, Any]] = []
+
+    def collect(future: Future[_ProbeOutcome], job: dict[str, Any]) -> None:
+        try:
+            result, observation = future.result()
+        except Exception:
+            log.warning(
+                "usage refresh probe crashed for %r", job.get("provider"), exc_info=True
+            )
+            results.append(_deadline_result(job, time.time(), "probe_failed"))
+            _finish_job(job, "error", cadence, time.time(), reason_code="probe_failed")
+            return
+        results.append(result)
+        if observation is not None:
+            recorded.append(observation)
+
     with ThreadPoolExecutor(max_workers=max_concurrent) as pool:
         while pending or in_flight:
             clock = time.time()
@@ -124,19 +141,7 @@ def _run_admitted_refresh(
             if not done:
                 break
             for future in done:
-                job = in_flight.pop(future)
-                try:
-                    results.append(future.result())
-                except Exception:
-                    log.warning(
-                        "usage refresh probe crashed for %r",
-                        job.get("provider"),
-                        exc_info=True,
-                    )
-                    results.append(_deadline_result(job, time.time(), "probe_failed"))
-                    _finish_job(
-                        job, "error", cadence, time.time(), reason_code="probe_failed"
-                    )
+                collect(future, in_flight.pop(future))
     clock = time.time()
     for job in pending:
         results.append(_deadline_result(job, clock, "deadline_exceeded"))
@@ -145,17 +150,16 @@ def _run_admitted_refresh(
     # records its real observation and attempt itself, so each future here is
     # done and ``cancel()`` could never succeed. Collect each result as-is
     # so a success is never rewritten into backoff.
-    for future, job in list(in_flight.items()):
+    for future, job in in_flight.items():
+        collect(future, job)
+    # Wait for all writes so the next @large pick includes this whole batch.
+    if recorded:
         try:
-            results.append(future.result())
+            from sase.llm_provider.usage.pacing_alerts import notify_pacing_reserves
+
+            notify_pacing_reserves(recorded)
         except Exception:
-            log.warning(
-                "usage refresh probe crashed for %r",
-                job.get("provider"),
-                exc_info=True,
-            )
-            results.append(_deadline_result(job, time.time(), "probe_failed"))
-            _finish_job(job, "error", cadence, time.time(), reason_code="probe_failed")
+            log.warning("could not check usage pacing reserves", exc_info=True)
     return results
 
 
@@ -165,7 +169,8 @@ def _run_one_provider(
     deadline_seconds: float,
     cadence: float,
     now: float,
-) -> dict[str, Any]:
+) -> _ProbeOutcome:
+    """Return the public result and, separately, any newly stored reading."""
     provider = str(job["provider"])
     context = _probe_context(job, deadline_seconds, now)
     spec = dict(plugin_spec) if isinstance(plugin_spec, dict) else None
@@ -184,13 +189,16 @@ def _run_one_provider(
             reason_code="probe_failed",
             diagnostic=result.skipped or "usage collection is disabled",
         )
+    outcome = str(observation.get("outcome") or "error")
+    recorded = None
     try:
-        record_provider_usage_observation(observation, now=time.time())
+        write = record_provider_usage_observation(observation, now=time.time())
+        if outcome == "ok" and observation.get("windows") and write.accepted:
+            recorded = observation
     except Exception:
         log.warning(
             "could not persist usage observation for %r", provider, exc_info=True
         )
-    outcome = str(observation.get("outcome") or "error")
     _finish_job(
         job,
         outcome,
@@ -204,7 +212,7 @@ def _run_one_provider(
         "outcome": outcome,
         "reason_code": observation.get("reason_code"),
         "skipped": result.skipped,
-    }
+    }, recorded
 
 
 def _probe_context(

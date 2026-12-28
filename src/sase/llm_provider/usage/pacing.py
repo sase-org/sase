@@ -27,6 +27,7 @@ from sase.llm_provider.provider_priority import (
 from sase.llm_provider.provider_priority_peek import peek_provider_routing_context
 from sase.llm_provider.registry import provider_routing_facts
 from sase.llm_provider.temporary_override_peek import peek_active_alias_overrides
+from sase.llm_provider.temporary_override_state import TemporaryLLMOverride
 from sase.llm_provider.usage.config import (
     UsagePacingSettings,
     get_usage_pacing_settings,
@@ -218,12 +219,26 @@ def _project(inputs: _PacingInputs, context: ProviderRoutingContext) -> dict[str
     return result
 
 
-def preview_usage_pacing(
+@dataclass(frozen=True)
+class UsagePacingInspection:
+    """Keep configured membership and live controls alongside the preview.
+
+    Picks and runners-up omit ineligible entries, including exhausted providers.
+    """
+
+    preview: dict[str, Any]
+    size_providers: dict[str, frozenset[str]]
+    context: ProviderRoutingContext
+    temporary: Mapping[str, TemporaryLLMOverride]
+    launch: Mapping[str, str]
+
+
+def inspect_usage_pacing(
     snapshot: Mapping[str, Any],
     *,
     known_providers: Sequence[str],
     settings: UsagePacingSettings,
-) -> dict[str, Any]:
+) -> UsagePacingInspection:
     """Project all sizes at one snapshot time and mark live personal choices.
 
     A provider priority would demote other providers to backups. Remove it
@@ -232,6 +247,15 @@ def preview_usage_pacing(
     now = snapshot["generated_at"]
     context = peek_provider_routing_context(now)
     temporary = peek_active_alias_overrides(now)
+    # A hard disable suspends overrides for that provider. Pacing can still
+    # act on the underlying pool, just as it does during alias resolution.
+    if context.provider_disables:
+        temporary = {
+            name: override
+            for name, override in temporary.items()
+            if not (disable := context.provider_disables.get(override.provider))
+            or not disable.is_hard
+        }
     launch = active_launch_alias_overrides()
     inputs = _capture_inputs(snapshot, context, known_providers, settings)
     result = _project(inputs, replace(context, priority=None))
@@ -249,4 +273,25 @@ def preview_usage_pacing(
         if context.priority:
             controls.append("provider_priority")
         decision["controls"] = controls
-    return result
+    return UsagePacingInspection(
+        preview=result,
+        size_providers={
+            size: frozenset(entry["provider"] for entry in entries if entry["provider"])
+            for size, entries in inputs.sizes.items()
+        },
+        context=context,
+        temporary=temporary,
+        launch=launch,
+    )
+
+
+def preview_usage_pacing(
+    snapshot: Mapping[str, Any],
+    *,
+    known_providers: Sequence[str],
+    settings: UsagePacingSettings,
+) -> dict[str, Any]:
+    """Return the public preview without the routing context or live overrides."""
+    return inspect_usage_pacing(
+        snapshot, known_providers=known_providers, settings=settings
+    ).preview

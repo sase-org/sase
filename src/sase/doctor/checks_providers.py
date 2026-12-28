@@ -83,6 +83,8 @@ _RERUN_LLM_AUTH = "Rerun `sase doctor -C llm.auth -v` before `sase run`."
 
 def provider_check_specs(context: DoctorContext) -> tuple[CheckSpec, ...]:
     """Return default LLM provider check specs."""
+    from sase.doctor.checks_providers_pacing import check_llm_pacing
+
     return (
         CheckSpec(
             id="llm.registry",
@@ -125,6 +127,12 @@ def provider_check_specs(context: DoctorContext) -> tuple[CheckSpec, ...]:
             group="llm",
             title="Subscription usage cache",
             runner=lambda: _check_llm_usage(context),
+        ),
+        CheckSpec(
+            id="llm.pacing",
+            group="llm",
+            title="Weekly usage pacing",
+            runner=check_llm_pacing,
         ),
     )
 

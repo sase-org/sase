@@ -228,7 +228,7 @@ def test_run_one_provider_passes_observation_reason_to_attempt(
         )
 
     monkeypatch.setattr(refresh_runner, "run_usage_probe", _rate_limited)
-    result = refresh_runner._run_one_provider(
+    result, recorded = refresh_runner._run_one_provider(
         {
             "provider": "codex",
             "context_id": "default",
@@ -241,6 +241,7 @@ def test_run_one_provider_passes_observation_reason_to_attempt(
         1_800_000_000.0,
     )
 
+    assert recorded is None
     assert result["outcome"] == "error"
     assert result["reason_code"] == "rate_limited"
     assert len(attempts) == 1
