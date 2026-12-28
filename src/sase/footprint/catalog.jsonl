@@ -1,4 +1,4 @@
-{"count": 3865, "rev": "5d090bf67438", "schema": "sase.footprint.catalog/1"}
+{"count": 3867, "rev": "c421b7ed0c21", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3671,6 +3671,8 @@
 {"area": "views", "id": "view:admin.updates", "kind": "view", "label": "Config center updates", "ns": "view", "parent": null, "src": null}
 {"area": "modals", "id": "view:modal.__capacity_input", "kind": "modal", "label": "Capacity input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/approve_options_modal.py:_CapacityInputModal"}
 {"area": "modals", "id": "view:modal.__overlay_name", "kind": "modal", "label": "Overlay name dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/config_edit_overlay_modal.py:_OverlayNameModal"}
+{"area": "modals", "id": "view:modal.__pacing_card", "kind": "modal", "label": "Pacing card dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingCard"}
+{"area": "modals", "id": "view:modal.__pacing_edit_preview", "kind": "modal", "label": "Pacing edit preview dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingEditPreviewModal"}
 {"area": "modals", "id": "view:modal.__wait_spec_input", "kind": "modal", "label": "Wait spec input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/approve_options_modal.py:_WaitSpecInputModal"}
 {"area": "modals", "id": "view:modal.add_macro", "kind": "modal", "label": "Add macro dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/add_macro_modal.py:AddMacroModal"}
 {"area": "modals", "id": "view:modal.add_property", "kind": "modal", "label": "Add property dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/add_property_modal.py:AddPropertyModal"}

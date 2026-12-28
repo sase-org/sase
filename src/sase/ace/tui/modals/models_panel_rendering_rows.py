@@ -62,7 +62,7 @@ def _override_chip(override: TemporaryLLMOverride, now: float) -> str:
     return f"override · {format_remaining(override.expires_at - now)} left"
 
 
-def state_tag(view: AliasView, now: float) -> Text:
+def state_tag(view: AliasView, now: float, *, pacing_waits: bool = False) -> Text:
     """Return the styled provenance / override state column for *view*."""
     if view.is_override_paused:
         disable = view.override_paused_by_provider_disable
@@ -73,7 +73,14 @@ def state_tag(view: AliasView, now: float) -> Text:
             style=_PAUSED_OVERRIDE_TAG_STYLE,
         )
     if view.override is not None:
+        if pacing_waits and view.kind == "role":
+            return Text("override · pacing waits", style=_OVERRIDE_TAG_STYLE)
         return Text(_override_chip(view.override, now), style=_OVERRIDE_TAG_STYLE)
+    if view.pacing is not None and view.kind == "role":
+        return Text.assemble(
+            ("paced", "bold #5FE5CC"),
+            (" · " + view.pacing["reason"].replace("_", " "), "#A0B5C5"),
+        )
     reference = ""
     if view.configured and view.references is not None:
         reference = view.references
@@ -226,7 +233,14 @@ def panel_value_column_width(
     return min(widest, cap)
 
 
-def render_alias_row(view: AliasView, *, now: float, provider_model_width: int) -> Text:
+def render_alias_row(
+    view: AliasView,
+    *,
+    now: float,
+    provider_model_width: int,
+    pacing_waits: bool = False,
+    compact_width: int | None = None,
+) -> Text:
     """Render one alias row as a single-line Rich ``Text``.
 
     Layout: ``<ownership> <name> <PROVIDER(model)> <state>``.
@@ -239,12 +253,23 @@ def render_alias_row(view: AliasView, *, now: float, provider_model_width: int) 
     text = Text(no_wrap=True, overflow="ellipsis")
     append_ownership_gutter(text, user_owned=view.is_user_owned)
     name = view.name
+    state = state_tag(view, now, pacing_waits=pacing_waits)
+    name_width = _NAME_CELL
+    if compact_width and view.kind == "role":
+        name_width = 8
+        provider_model_width = max(
+            10,
+            min(
+                provider_model_width,
+                compact_width - name_width - 6 - (23 if pacing_waits else 20),
+            ),
+        )
     if view.is_custom_builtin_shadow:
-        text.append(pad_to_width(f"! {name}", _NAME_CELL), style=_WARNING_STYLE)
+        text.append(pad_to_width(f"! {name}", name_width), style=_WARNING_STYLE)
     else:
         name_style = MODEL_ALIAS_KIND_STYLES.get(view.kind, "bold")
         text.append(
-            pad_to_width(name, _NAME_CELL),
+            pad_to_width(name, name_width),
             style=name_style,
         )
     text.append(" ")
@@ -252,11 +277,13 @@ def render_alias_row(view: AliasView, *, now: float, provider_model_width: int) 
     badge.truncate(provider_model_width, overflow="ellipsis", pad=True)
     text.append_text(badge)
     text.append(_STATE_GAP)
-    text.append_text(state_tag(view, now))
+    text.append_text(state)
     return text
 
 
-def _launch_setting_state_tag(row: LaunchModelSettingRow, now: float) -> Text:
+def _launch_setting_state_tag(
+    row: LaunchModelSettingRow, now: float, *, pacing_waits: bool
+) -> Text:
     """Return the provenance/override state for one launch-setting row."""
     snapshot = row.snapshot
     if row.is_override_paused:
@@ -267,6 +294,8 @@ def _launch_setting_state_tag(row: LaunchModelSettingRow, now: float) -> Text:
             style=_PAUSED_OVERRIDE_TAG_STYLE,
         )
     if snapshot.override is not None:
+        if pacing_waits:
+            return Text("override · pacing waits", style=_OVERRIDE_TAG_STYLE)
         return Text(_override_chip(snapshot.override, now), style=_OVERRIDE_TAG_STYLE)
     return Text(snapshot.provenance.replace("_", " "), style="dim #9E9E9E")
 
@@ -322,12 +351,13 @@ def _render_launch_setting_row(
     *,
     now: float,
     value_width: int,
+    pacing_waits: bool,
 ) -> Text:
     """Render one launch model-setting row."""
     return _render_setting_row(
         name=row.label,
         value=_launch_value_text(row),
-        state=_launch_setting_state_tag(row, now),
+        state=_launch_setting_state_tag(row, now, pacing_waits=pacing_waits),
         value_width=value_width,
     )
 
@@ -381,10 +411,14 @@ def render_panel_row(
     *,
     now: float,
     value_width: int,
+    pacing_waits: bool = False,
+    compact_width: int | None = None,
 ) -> Text:
     """Render any data row in the Models panel."""
     if isinstance(row, LaunchModelSettingRow):
-        return _render_launch_setting_row(row, now=now, value_width=value_width)
+        return _render_launch_setting_row(
+            row, now=now, value_width=value_width, pacing_waits=pacing_waits
+        )
     if isinstance(row, DefaultEffortSettingRow):
         return _render_default_effort_row(row, now=now, value_width=value_width)
     if isinstance(row, RunnerLimitSettingRow):
@@ -393,7 +427,13 @@ def render_panel_row(
         return _render_threshold_row(row, value_width=value_width)
     if isinstance(row, BucketView):
         return render_bucket_row(row, provider_model_width=value_width)
-    return render_alias_row(row, now=now, provider_model_width=value_width)
+    return render_alias_row(
+        row,
+        now=now,
+        provider_model_width=value_width,
+        pacing_waits=pacing_waits,
+        compact_width=compact_width,
+    )
 
 
 def render_bucket_row(bucket: BucketView, *, provider_model_width: int) -> Text:

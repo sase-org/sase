@@ -28,6 +28,7 @@ from sase.llm_provider.registry import provider_cli_status_color_map
 from sase.macro.effort import split_model_effort
 
 from .models_panel_duration import format_remaining
+from .models_panel_pacing_state import PacingSnapshot, load_pacing_snapshot
 from .models_panel_rows import (
     BigEpicPhaseThresholdSettingRow,
     LaunchModelSettingRow,
@@ -51,6 +52,7 @@ class ProviderRoutingSnapshot:
         LaunchModelSettingRow | BigEpicPhaseThresholdSettingRow, ...
     ] = ()
     big_epic_phase_threshold: int = DEFAULT_BIG_EPIC_PHASE_THRESHOLD
+    pacing: PacingSnapshot = PacingSnapshot()
 
     @property
     def visible_statuses(self) -> tuple[ProviderRoutingStatus, ...]:
@@ -104,6 +106,7 @@ def load_provider_routing_snapshot(
         provider_priority=routing_context.priority,
         routing_diagnostics=routing_context.diagnostics,
         launch_model_rows=launch_rows,
+        pacing=load_pacing_snapshot(routing_context, views, launch_rows),
         big_epic_phase_threshold=threshold,
         provider_colors=provider_cli_status_color_map(),
         captured_at=captured_at,

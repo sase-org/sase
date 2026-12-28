@@ -17,6 +17,7 @@ from sase.llm_provider import (
     split_models_panel_rows,
 )
 
+from .models_panel_pacing_rendering import pacing_lines
 from .models_panel_rendering import (
     PROVIDER_MODEL_CELL_MAX,
     apply_jump_gutter,
@@ -41,6 +42,7 @@ from .models_panel_rows import (
 if TYPE_CHECKING:
     from textual.css.query import QueryType
     from textual.widget import Widget
+    from .models_panel_provider_state import ProviderRoutingSnapshot
 
 _SECTION_ID_PREFIX = "__models-section__:"
 _HINT_ID_PREFIX = "__models-hint__:"
@@ -57,6 +59,7 @@ class ModelsPanelDisplayOptionsMixin:
         _hidden_refresh_pending: bool
         _host_visible: bool
         _jump_rendered_row_ids: tuple[str, ...] | None
+        _provider_snapshot: ProviderRoutingSnapshot
         _row_by_id: dict[str, ModelsPanelDisplayRow]
         _runner_limit_snapshot: Any
         _top_rows: list[ModelsPanelDisplayRow]
@@ -94,6 +97,8 @@ class ModelsPanelDisplayOptionsMixin:
         ) -> list[ModelsPanelDisplayRow]: ...
 
         def _models_panel_now(self) -> float: ...
+
+        def _models_panel_content_width(self) -> int: ...
 
         def _start_provider_snapshot_load(
             self,
@@ -203,6 +208,10 @@ class ModelsPanelDisplayOptionsMixin:
             )
 
         options: list[Option] = []
+        snapshot = self._provider_snapshot
+        width = max(1, self._models_panel_content_width() - 6 - gutter_width)
+        compact = snapshot.pacing.enabled and width < 86
+        blocked = dict(snapshot.pacing.hand_over.overrides)
         if self._active_bucket is None:
             launch_rows = [
                 row
@@ -220,6 +229,8 @@ class ModelsPanelDisplayOptionsMixin:
             model_rows = [
                 row for row in rows if isinstance(row, (AliasView, BucketView))
             ]
+            if compact:
+                cap = min(cap, max(12, width - 40))
             value_width = panel_value_column_width(rows, now=now, cap=cap)
             if launch_rows:
                 launch_header_id = f"{_SECTION_ID_PREFIX}launch"
@@ -241,14 +252,33 @@ class ModelsPanelDisplayOptionsMixin:
                     options.append(
                         Option(
                             _decorate(
-                                render_panel_row(row, now=now, value_width=value_width),
+                                render_panel_row(
+                                    row,
+                                    now=now,
+                                    value_width=value_width,
+                                    pacing_waits=isinstance(row, LaunchModelSettingRow)
+                                    and row.override_key in blocked,
+                                ),
                                 row_id,
                             ),
                             id=row_id,
                         )
                     )
+            for index, line in enumerate(
+                pacing_lines(
+                    snapshot.pacing, snapshot.provider_colors, width, value_width
+                )
+            ):
+                line_id = f"{_SECTION_ID_PREFIX}pacing:{index}"
+                options.append(
+                    Option(_decorate(line, line_id), id=line_id, disabled=True)
+                )
             sections, show_headers = self._current_sections(model_rows)
-            provider_model_width = value_width
+            provider_model_width = (
+                panel_value_column_width(model_rows, now=now)
+                if compact
+                else value_width
+            )
         else:
             alias_rows = [row for row in rows if isinstance(row, AliasView)]
             provider_model_width = provider_model_column_width(alias_rows, cap=cap)
@@ -260,7 +290,7 @@ class ModelsPanelDisplayOptionsMixin:
             )
             if not section_visible:
                 continue
-            if options and visible_section_index >= 0:
+            if options and visible_section_index >= 0 and section.is_user_owned:
                 spacer_id = (
                     f"{_SPACER_ID_PREFIX}"
                     f"{self._active_bucket or 'top'}:{section.ownership}"
@@ -280,7 +310,7 @@ class ModelsPanelDisplayOptionsMixin:
                         _decorate(
                             render_section_header(
                                 section,
-                                provider_model_width=provider_model_width,
+                                provider_model_width=min(cap, provider_model_width),
                             ),
                             section_header_id,
                         ),
@@ -296,7 +326,11 @@ class ModelsPanelDisplayOptionsMixin:
                     )
                 else:
                     prompt = render_panel_row(
-                        section_row, now=now, value_width=provider_model_width
+                        section_row,
+                        now=now,
+                        value_width=provider_model_width,
+                        pacing_waits=section_row.name in blocked,
+                        compact_width=width if compact else None,
                     )
                 options.append(Option(_decorate(prompt, row_id), id=row_id))
             if (

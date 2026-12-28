@@ -253,6 +253,10 @@ def cls_bindings(
                     "Config > Launch",
                 ),
                 (
+                    f"{d(lm.prefix)}{d(sk(lm.keys, 'models_panel'))} P",
+                    "Usage pacing and hand over",
+                ),
+                (
                     f"{d(lm.prefix)}{d(sk(lm.keys, 'update_sase'))}",
                     "Update panel (SASE, providers)",
                 ),

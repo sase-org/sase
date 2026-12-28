@@ -8,17 +8,15 @@ from rich.text import Text
 
 from sase.config import (
     AppliedResult,
-    ConfigEditError,
     ConfigEditOp,
     ConfigInventory,
     EditPlanResult,
-    build_config_inventory,
-    plan_config_edit,
 )
 
 from .config_commit import ConfigCommitOffer, build_config_commit_offer
 from .config_edit_types import _ACCENT, _MOD_COLOR, _MUTED, _OK_COLOR
 from .models_panel_edit import AliasEditPreviewModal
+from .models_panel_edit_helpers import plan_user_base_edit
 
 DEFAULT_EFFORT_FIELD_PATH = "llm_provider.default_effort"
 
@@ -38,25 +36,13 @@ def _plan_default_effort_edit(
     use_chezmoi: bool | None = None,
 ) -> EditPlanResult:
     """Plan an edit against the writable user-base ``sase.yml`` layer."""
-    inv = inventory if inventory is not None else build_config_inventory()
-    target = next(
-        (
-            source.name
-            for source in inv.sources
-            if source.name == "user" and source.writable
-        ),
-        None,
-    )
-    if target is None:
-        raise ConfigEditError("no writable user base config layer available")
     # The schema's empty string is the explicit provider-default sentinel.  A
     # set (rather than unset) masks lower-precedence package/plugin values.
     op = ConfigEditOp.set_value(effort or "")
-    return plan_config_edit(
-        inv,
+    return plan_user_base_edit(
         DEFAULT_EFFORT_FIELD_PATH,
-        target,
         op,
+        inventory=inventory,
         use_chezmoi=use_chezmoi,
     )
 

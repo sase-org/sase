@@ -14,7 +14,7 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.worker import Worker
+from textual.worker import Worker, WorkerState
 
 from .config_commit import ConfigCommitOffer
 from sase.config import (
@@ -68,6 +68,7 @@ from .models_panel_edit_helpers import (
 )
 from .models_panel_history import ModelsPanelHistoryMixin
 from .models_panel_override import ModelsPanelOverrideMixin
+from .models_panel_pacing import ModelsPanelPacingMixin
 from .models_panel_providers import ModelsPanelProvidersMixin
 from .models_panel_provider_state import (
     ProviderRoutingSnapshot,
@@ -136,6 +137,8 @@ _LAUNCH_PANE_BINDINGS: list[Binding | tuple[str, str] | tuple[str, str, str]] = 
     ("ctrl+e", "manage_default_effort", "Effort"),
     ("ctrl+r", "manage_runner_limit", "Limit"),
     ("p", "providers", "Providers"),
+    ("P", "pacing", "Usage pacing"),
+    ("O", "hand_over", "Hand over"),
     ("u", "providers_usage", "Usage"),
     ("t", "tmux_agent", "tmux Agent"),
 ]
@@ -146,6 +149,7 @@ class _LaunchPaneBehavior(
     ModelsPanelRunnerLimitMixin,
     ModelsPanelEffortMixin,
     ModelsPanelProvidersMixin,
+    ModelsPanelPacingMixin,
     ModelsPanelOverrideMixin,
     ModelsPanelThresholdMixin,
     ModelsPanelAliasEditMixin,
@@ -198,6 +202,7 @@ class _LaunchPaneBehavior(
         self._provider_disables = {}
         self._provider_statuses = ()
         self._provider_snapshot_worker = None
+        self._pacing_requested = False
         self._provider_snapshot_keep = None
         self._provider_snapshot_signal_changes = False
         self._provider_snapshot_update_rows = False
@@ -564,6 +569,15 @@ class _LaunchPaneBehavior(
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if self._on_provider_snapshot_worker_state(event):
+            if self._pacing_requested and self._provider_snapshot_worker is None:
+                self._pacing_requested = False
+                if (
+                    event.state == WorkerState.SUCCESS
+                    and self._host_visible
+                    and self.is_mounted
+                    and self.screen is self.app.screen
+                ):
+                    self.action_pacing()
             return
         if self._on_config_commit_offer_worker_state(event):
             return

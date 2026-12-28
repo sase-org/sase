@@ -138,8 +138,17 @@ class ModelsPanelProvidersMixin(_MixinBase):
         self._update_context()
         now = self._models_panel_now()
         priority = self._provider_snapshot.provider_priority
+        snapshot = self._provider_snapshot
+        pacing_due = snapshot.pacing.enabled and (
+            now - snapshot.captured_at >= 60
+            or any(
+                record.expires_at is not None and now >= record.expires_at
+                for _, record in snapshot.pacing.hand_over.overrides
+            )
+        )
         if not (
-            any(
+            pacing_due
+            or any(
                 disable.expires_at is not None and now >= disable.expires_at
                 for disable in self._provider_disables.values()
             )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sase.core.paths import sase_home
@@ -274,6 +274,12 @@ def enable_provider(provider: str) -> bool:
     provider = require_provider_id(provider)
     binding = require_rust_binding("provider_disable_clear")
     return bool(binding(str(sase_home()), provider))
+
+
+def clear_matching_provider_disable(expected: TemporaryProviderDisable) -> bool:
+    """Clear only the record that the user reviewed."""
+    binding = require_rust_binding("provider_disable_clear_if_matches")
+    return bool(binding(str(sase_home()), asdict(expected)))
 
 
 def _snapshot_from_wire(payload: object) -> dict[str, TemporaryProviderDisable]:

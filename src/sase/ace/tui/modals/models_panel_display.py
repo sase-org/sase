@@ -15,6 +15,7 @@ from sase.llm_provider import (
     BucketView,
 )
 
+from .models_panel_duration import format_remaining
 from .models_panel_display_options import ModelsPanelDisplayOptionsMixin
 from .models_panel_rendering import (
     OWNERSHIP_ACCENT,
@@ -182,8 +183,16 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
             return f"JUMP ' {action}  <esc> cancel"
         row = self._selected_row()
         history_hint = _history_footer_hint(row)
+        pacing = "[green]P[/green]=Pacing  "
+        if self._provider_snapshot.pacing.hand_over.available:
+            pacing += "[green]O[/green]=Hand over  "
+        navigation = "[dim]j/k[/dim]=Navigate  [dim]'[/dim]=Jump  [dim]esc[/dim]=Close"
+        if self._models_panel_content_width() < 86:
+            # Keep navigation together and give the tmux hint a full line.
+            pacing += navigation + "\n"
+            navigation = ""
         if self._active_bucket is None and isinstance(row, BucketView):
-            return (
+            return pacing + (
                 "[green]ctrl+e[/green]=Effort  "
                 "[green]ctrl+r[/green]=Limit  "
                 "[green]p[/green]=Providers  "
@@ -191,12 +200,10 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
                 "[green]t[/green]=tmux Agent\n"
                 "[green]l/enter[/green]=Open  "
                 f"{history_hint}"
-                "[dim]j/k[/dim]=Navigate  "
-                "[dim]'[/dim]=Jump  "
-                "[dim]esc[/dim]=Close"
+                f"{navigation}"
             )
         if isinstance(row, DefaultEffortSettingRow):
-            return (
+            return pacing + (
                 "[green]o[/green]=Override  "
                 "[green]x[/green]=Clear  "
                 "[green]e[/green]=Edit  "
@@ -205,12 +212,10 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
                 "[green]u[/green]=Usage  "
                 "[green]t[/green]=tmux Agent\n"
                 "[green]ctrl+e[/green]=Effort  "
-                "[dim]j/k[/dim]=Navigate  "
-                "[dim]'[/dim]=Jump  "
-                "[dim]esc[/dim]=Close"
+                f"{navigation}"
             )
         if isinstance(row, RunnerLimitSettingRow):
-            return (
+            return pacing + (
                 "[green]o[/green]=Override  "
                 "[green]x[/green]=Clear  "
                 "[green]e[/green]=Edit  "
@@ -218,12 +223,10 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
                 "[green]u[/green]=Usage  "
                 "[green]t[/green]=tmux Agent\n"
                 "[green]ctrl+r[/green]=Limit  "
-                "[dim]j/k[/dim]=Navigate  "
-                "[dim]'[/dim]=Jump  "
-                "[dim]esc[/dim]=Close"
+                f"{navigation}"
             )
         if isinstance(row, BigEpicPhaseThresholdSettingRow):
-            return (
+            return pacing + (
                 "[green]e/enter[/green]=Edit  "
                 "[green]r[/green]=Reset  "
                 "[green]p[/green]=Providers  "
@@ -231,11 +234,9 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
                 "[green]t[/green]=tmux Agent\n"
                 "[green]ctrl+e[/green]=Effort  "
                 "[green]ctrl+r[/green]=Limit  "
-                "[dim]j/k[/dim]=Navigate  "
-                "[dim]'[/dim]=Jump  "
-                "[dim]esc[/dim]=Close"
+                f"{navigation}"
             )
-        footer = (
+        footer = pacing + (
             "[green]ctrl+e[/green]=Effort  "
             "[green]ctrl+r[/green]=Limit  "
             "[green]p[/green]=Providers  "
@@ -249,9 +250,7 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
         if self._active_bucket is not None:
             footer += "  [green]h[/green]=Back"
         footer += f"  {history_hint.rstrip()}" if history_hint else ""
-        return footer + (
-            "  [dim]j/k[/dim]=Navigate  [dim]'[/dim]=Jump  [dim]esc[/dim]=Close"
-        )
+        return f"{footer}  {navigation}" if navigation else footer
 
     def _title_text(self) -> Text:
         title = (
@@ -291,16 +290,31 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
             description = self.query_one("#models-panel-description", Static)
         except Exception:
             return
-        description.update(
-            description_text_for_row(
-                self._selected_row(),
-                self._default_effort,
-                now=self._models_panel_now(),
-            )
-        )
+        row = self._selected_row()
+        now = self._models_panel_now()
+        if isinstance(row, (AliasView, LaunchModelSettingRow)):
+            key = row.name if isinstance(row, AliasView) else row.override_key
+            hand_over = self._provider_snapshot.pacing.hand_over
+            override = dict(hand_over.overrides).get(key)
+            if override:
+                until = (
+                    "until cleared"
+                    if override.expires_at is None
+                    else f"for {format_remaining(override.expires_at - now)}"
+                )
+                text = Text(f"Your override selects {override.raw_model} {until}.")
+                text.append(
+                    "\nx clears this override · O reviews all choices blocking pacing",
+                    style="#A0B5C5",
+                )
+                description.update(text)
+                return
+        description.update(description_text_for_row(row, self._default_effort, now=now))
 
     def _models_panel_content_width(self) -> int:
         """Return the resolved content width shared by title/list/description/footer."""
+        if not self.is_mounted:
+            return _MODAL_WIDTH - _MODAL_CHROME_COLS
         if self.display_mode == "embedded":
             container_width = self.size.width
             try:
@@ -312,6 +326,13 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
             return max(1, int(container_width))
         container_width = min(_MODAL_WIDTH, int(self.size.width * 0.95))
         return max(1, container_width - _MODAL_CHROME_COLS)
+
+    def on_resize(self) -> None:
+        if self.is_mounted:
+            if self._provider_snapshot.pacing.enabled:
+                self._replace_display(keep=self._highlighted_row_id())
+            else:
+                self._update_context()
 
     def _sync_option_list_viewport(self) -> None:
         """Shrink the alias list's viewport, never the description or footer.
@@ -341,7 +362,7 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
         footer_budget = _FOOTER_CHROME_ROWS + footer_rows
 
         max_height = (
-            _MODAL_MAX_HEIGHT_ROWS
+            min(_MODAL_MAX_HEIGHT_ROWS, self.size.height or _MODAL_MAX_HEIGHT_ROWS)
             if self.display_mode == "standalone"
             else max(_LIST_MIN_VIEWPORT_ROWS, int(self.size.height))
         )
@@ -393,15 +414,8 @@ class ModelsPanelDisplayMixin(ModelsPanelDisplayOptionsMixin, _MixinBase):
         if self._updating_highlight:
             return
         if event.option is not None and event.option.id is not None:
-            row = self._row_by_id.get(str(event.option.id))
+            self._update_description_strip()
             try:
-                self.query_one("#models-panel-description", Static).update(
-                    description_text_for_row(
-                        row,
-                        self._default_effort,
-                        now=self._models_panel_now(),
-                    )
-                )
                 self.query_one("#models-panel-footer", Static).update(
                     self._footer_markup()
                 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -13,6 +14,7 @@ import sase.ace.tui.modals.models_panel as models_panel_module
 import sase.ace.tui.modals.models_panel_provider_state as provider_state
 import sase.ace.tui.modals.models_panel_providers as providers
 from sase.ace.tui.modals.models_panel import LaunchPane, ModelsPanel, ModelsPanelResult
+from sase.ace.tui.modals.models_panel_pacing import _PacingCard
 from sase.ace.tui.modals.models_panel_provider_modal import ProviderRoutingModal
 from sase.ace.tui.modals.models_panel_provider_state import (
     ProviderRoutingSnapshot,
@@ -27,6 +29,7 @@ from tests._models_panel_helpers import (
     wait_and_highlight,
     wait_for,
 )
+from tests._models_panel_pacing_helpers import setup_pacing
 from tests._models_panel_provider_routing_helpers import (
     disable as _disable,
     launch_setting_rows as _launch_setting_rows,
@@ -56,6 +59,42 @@ class _LaunchPaneWidgetApp(App[None]):
 
     def compose(self) -> ComposeResult:
         yield self.pane
+
+
+async def test_embedded_pacing_waits_for_initial_snapshot_then_updates_host(
+    monkeypatch, tmp_path
+) -> None:
+    setup_pacing(monkeypatch, tmp_path, "blocked")
+    ready = Event()
+    host = _ProviderLaunchHost()
+    pane = LaunchPane(host=host)
+    load = pane._load_provider_routing_snapshot
+
+    def delayed_load():
+        assert ready.wait(timeout=10)
+        return load()
+
+    monkeypatch.setattr(pane, "_load_provider_routing_snapshot", delayed_load)
+    async with _LaunchPaneWidgetApp(pane).run_test() as pilot:
+        try:
+            await pilot.press("P")
+            assert not isinstance(pilot.app.screen, _PacingCard)
+        finally:
+            ready.set()
+        await wait_for(
+            pilot,
+            lambda: (
+                isinstance(pilot.app.screen, _PacingCard)
+                and pilot.app.screen.is_mounted
+            ),
+        )
+        assert "Turn off" in pilot.app.screen.query_one("#pacing-hints", Static).content
+        await pilot.press("O", "y")
+        await wait_for(
+            pilot, lambda: not pane._provider_snapshot.pacing.hand_over.available
+        )
+        assert host.changed_results[-1].provider_routing_changed
+        assert host.close_result is None
 
 
 def test_panel_sync_row_build_uses_captured_rows_without_provider_read(

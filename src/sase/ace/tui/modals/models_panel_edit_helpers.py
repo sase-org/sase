@@ -90,6 +90,28 @@ def alias_reset_path(
     return _alias_field_path(alias)
 
 
+def plan_user_base_edit(
+    path: str,
+    op: ConfigEditOp,
+    *,
+    inventory: ConfigInventory | None = None,
+    use_chezmoi: bool | None = None,
+) -> EditPlanResult:
+    """Use the writable user base for persistent Launch Control preferences."""
+    inv = inventory if inventory is not None else build_config_inventory()
+    target = next(
+        (
+            source.name
+            for source in inv.sources
+            if source.name == "user" and source.writable
+        ),
+        None,
+    )
+    if target is None:
+        raise ConfigEditError("no writable user base config layer available")
+    return plan_config_edit(inv, path, target, op, use_chezmoi=use_chezmoi)
+
+
 def plan_alias_edit(
     alias: str,
     op: ConfigEditOp,
@@ -184,4 +206,5 @@ __all__ = [
     "build_alias_commit_offer",
     "build_model_setting_commit_offer",
     "plan_alias_edit",
+    "plan_user_base_edit",
 ]

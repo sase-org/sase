@@ -59,12 +59,14 @@ def test_help_modal_includes_models_panel_on_main_tabs(build_sections) -> None:
     reg = full_registry()
     flat = flatten_help_keys(build_sections(reg))
     assert ",m|Config > Launch" in flat
+    assert ",m P|Usage pacing and hand over" in flat
 
 
 def test_help_modal_axe_tab_includes_models_panel() -> None:
     reg = full_registry()
     flat = flatten_help_keys(axe_bindings(reg))
     assert ",m|Config > Launch" in flat
+    assert ",m P|Usage pacing and hand over" in flat
 
 
 def test_help_modal_keybinding_uses_configured_leader_prefix() -> None:
@@ -73,6 +75,7 @@ def test_help_modal_keybinding_uses_configured_leader_prefix() -> None:
     )
     flat = flatten_help_keys(cls_bindings(reg))
     assert ";m|Config > Launch" in flat
+    assert ";m P|Usage pacing and hand over" in flat
 
 
 def test_help_modal_keybinding_uses_configured_models_panel_key() -> None:
@@ -81,6 +84,7 @@ def test_help_modal_keybinding_uses_configured_models_panel_key() -> None:
     )
     flat = flatten_help_keys(cls_bindings(reg))
     assert ",P|Config > Launch" in flat
+    assert ",P P|Usage pacing and hand over" in flat
 
 
 # ---------------------------------------------------------------------------

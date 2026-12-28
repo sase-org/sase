@@ -18,6 +18,7 @@ from sase.llm_provider.usage.hints import (
 )
 from sase.llm_provider.usage.peek import cached_usage_peek
 
+from .models_panel_pacing_rendering import pacing_description
 from .models_panel_rendering_layout import (
     _DESCRIPTION_MISSING_STYLE,
     _DESCRIPTION_STYLE,
@@ -90,6 +91,8 @@ def _description_text_for_launch_setting(row: LaunchModelSettingRow) -> Text:
             f"\nConfigured {snapshot.config_path}: {snapshot.raw_value}", style="dim"
         )
         return text
+    if snapshot.pacing:
+        return pacing_description(snapshot.pacing)
     text.append(row.detail, style=_DESCRIPTION_STYLE)
     text.append("\n")
     text.append(f"{snapshot.config_path}: {snapshot.raw_value}", style="dim")
@@ -169,6 +172,8 @@ def description_text_for_view(
         return Text("", style=_DESCRIPTION_STYLE)
     if view.is_custom_builtin_shadow:
         return _custom_builtin_shadow_description((view.name,))
+    if view.pacing and view.override is None:
+        return pacing_description(view.pacing)
     text = Text()
     if view.is_override_paused:
         disable = view.override_paused_by_provider_disable

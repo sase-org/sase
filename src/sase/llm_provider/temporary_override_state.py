@@ -23,7 +23,7 @@ import math
 import os
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import fcntl
@@ -360,6 +360,25 @@ def store_alias_override(alias: str, override: TemporaryLLMOverride) -> None:
         overrides = _load_active_overrides_unlocked(now=override.created_at)
         overrides[alias] = override
         _atomic_write_json(state_path(), _serialize_overrides(overrides))
+
+
+def remove_matching_alias_overrides(
+    expected: Mapping[str, TemporaryLLMOverride],
+) -> bool:
+    """Clear a confirmed group together, leaving newer choices untouched."""
+    if not expected:
+        return False
+    with _locked_state():
+        overrides = _load_active_overrides_unlocked()
+        if any(overrides.get(key) != record for key, record in expected.items()):
+            return False
+        for key in expected:
+            del overrides[key]
+        if overrides:
+            _atomic_write_json(state_path(), _serialize_overrides(overrides))
+        else:
+            state_path().unlink()
+        return True
 
 
 def remove_alias_override(alias: str) -> bool:
