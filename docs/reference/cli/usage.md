@@ -12,10 +12,10 @@ Inspect and refresh cached LLM subscription usage
 Reference for `sase usage`. Run `sase usage --help` for the exact output on this checkout.
 
 ```text
-usage: sase usage [-h] {list,refresh} ...
+usage: sase usage [-h] {list,pace,refresh} ...
 ```
 
-Inspect cached provider subscription-usage observations and submit explicit refreshes. Running `sase usage` defaults to `sase usage list`. The list command never calls provider CLIs or APIs; use `sase usage refresh` to submit bounded refresh work.
+Inspect cached provider subscription-usage observations and submit explicit refreshes. Running `sase usage` defaults to `sase usage list`. Both list and pace work offline. Use `sase usage refresh` to submit bounded refresh work.
 
 Bare `sase usage` defaults to `sase usage list`.
 
@@ -30,6 +30,7 @@ Subcommands:
 | Subcommand           | Summary                                                  |
 | -------------------- | -------------------------------------------------------- |
 | `sase usage list`    | List cached subscription usage without probing providers |
+| `sase usage pace`    | Preview size alias picks from cached weekly allowances   |
 | `sase usage refresh` | Submit explicit subscription-usage refresh work          |
 
 ## `sase usage list`
@@ -49,6 +50,23 @@ Options:
 | `-P`, `--plain`                      | Emit undecorated line-oriented text                  | `false` |
 | `-p PROVIDER`, `--provider PROVIDER` | Filter to one provider; repeatable                   | —       |
 | `-v`, `--verbose`                    | Show source, diagnostic, and exact timestamp details | `false` |
+
+## `sase usage pace`
+
+```text
+usage: sase usage pace [-h] [-j] [-P] [-p PROVIDER]
+```
+
+Show weekly allowances, even-pace marks and the model pacing would choose for each size. The preview ignores alias overrides and provider priority and marks the sizes you control. It works while pacing is off and never refreshes usage or changes routing.
+
+Options:
+
+| Option                               | Description                                                                                        | Default |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                       | show this help message and exit                                                                    | —       |
+| `-j`, `--json`                       | Emit one stable JSON document                                                                      | `false` |
+| `-P`, `--plain`                      | Emit undecorated line-oriented text                                                                | `false` |
+| `-p PROVIDER`, `--provider PROVIDER` | Limit provider rows only. Repeat to show more providers. Size picks still consider every provider. | —       |
 
 ## `sase usage refresh`
 

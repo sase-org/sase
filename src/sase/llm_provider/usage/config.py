@@ -1,11 +1,11 @@
-"""Parse ``llm_provider.usage_metrics`` configuration."""
+"""Parse subscription usage and pacing configuration."""
 
 from __future__ import annotations
 
 import logging
 import time
 from dataclasses import dataclass, field
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sase.config.core import current_config_token
@@ -27,6 +27,36 @@ DEFAULT_USAGE_HISTORY_DAYS = 90
 
 _indicator_settings_cache: tuple[tuple[Any, ...], UsageIndicatorSettings] | None = None
 _indicator_diagnostics_token: tuple[Any, ...] | None = None
+
+
+@dataclass(frozen=True)
+class UsagePacingSettings:
+    """Validated preferences grouped by rank and weekly reserve."""
+
+    prefer: tuple[tuple[str, ...], ...]
+    reserve_percent: float
+
+
+def get_usage_pacing_settings(
+    known_providers: Sequence[str] | None = None,
+) -> UsagePacingSettings:
+    """Normalize pacing settings or report the first invalid field."""
+    from sase.llm_provider.config import get_llm_provider_config
+    from sase.llm_provider.registry import registered_provider_names
+
+    raw = get_llm_provider_config().get("pacing")
+    if known_providers is None:
+        known_providers = registered_provider_names()
+    validate = require_rust_binding("provider_usage_validate_pacing_config")
+    result = validate(raw, list(known_providers))
+    if result["diagnostics"]:
+        error = result["diagnostics"][0]
+        raise ValueError(f"{error['path']}: {error['message']}")
+    config = result["config"]
+    return UsagePacingSettings(
+        prefer=tuple(tuple(group) for group in config["prefer"]),
+        reserve_percent=config["reserve_percent"],
+    )
 
 
 @dataclass(frozen=True)

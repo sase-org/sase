@@ -76,15 +76,17 @@ def handle_usage_command(args: argparse.Namespace) -> int:
         return 2
 
     subcommand = getattr(args, "usage_subcommand", "list")
-    if subcommand == "list":
-        return _handle_usage_list(args, providers)
+    if subcommand in ("list", "pace"):
+        return _handle_usage_inspection(args, providers, known)
     if subcommand == "refresh":
         return _handle_usage_refresh(args, providers)
     print(f"sase usage: unknown subcommand {subcommand!r}", file=sys.stderr)
     return 2
 
 
-def _handle_usage_list(args: argparse.Namespace, providers: tuple[str, ...]) -> int:
+def _handle_usage_inspection(
+    args: argparse.Namespace, providers: tuple[str, ...], known: tuple[str, ...]
+) -> int:
     try:
         read = _load_provider_usage_read()
     except (
@@ -100,7 +102,35 @@ def _handle_usage_list(args: argparse.Namespace, providers: tuple[str, ...]) -> 
             json_output=bool(getattr(args, "json", False)),
         )
         return 1
-    _emit_usage_snapshot(read, args, providers)
+    if getattr(args, "usage_subcommand", "list") == "pace":
+        from sase.llm_provider.usage.config import get_usage_pacing_settings
+        from sase.llm_provider.usage.pacing import preview_usage_pacing
+        from sase.main.usage_pace import emit_pacing_preview
+
+        try:
+            preview = preview_usage_pacing(
+                read.snapshot,
+                known_providers=known,
+                settings=get_usage_pacing_settings(known),
+            )
+        except (
+            ValueError,
+            TypeError,
+            RuntimeError,
+            AttributeError,
+            ImportError,
+        ) as exc:
+            _emit_usage_error("usage_pacing_failed", str(exc), json_output=args.json)
+            return 1
+        emit_pacing_preview(
+            preview,
+            read.diagnostics,
+            providers,
+            json_output=args.json,
+            plain=_plain_output(args),
+        )
+    else:
+        _emit_usage_snapshot(read, args, providers)
     return 0
 
 

@@ -106,13 +106,17 @@ def _resolve_model_alias_result(
     routing_context: ProviderRoutingContext | None = None,
     initial_seen: set[str] | None = None,
     active_selector: str | None = None,
+    configured_members: list[ResolvedModelAlias] | None = None,
 ) -> ResolvedModelAlias:
     """Internal alias resolver retaining effort and selector provenance."""
     from . import config
     from .launch_alias_overrides import active_launch_alias_overrides
 
     aliases = config._get_model_aliases()
-    launch_overrides = active_launch_alias_overrides(model_alias_overrides)
+    configured_only = configured_members is not None
+    launch_overrides = (
+        {} if configured_only else active_launch_alias_overrides(model_alias_overrides)
+    )
     original = model
     # Bound once and shared by recursive member resolutions rather than
     # re-calling the (cheap but cached-lookup-backed) accessors per step.
@@ -123,7 +127,7 @@ def _resolve_model_alias_result(
         routing_context=routing_context,
     )
     # Loaded lazily and shared by recursive member resolutions.
-    overrides: dict[str, Any] | None = None
+    overrides: dict[str, Any] | None = {} if configured_only else None
 
     def fail() -> ResolvedModelAlias:
         return ResolvedModelAlias(original, valid=False)
@@ -158,6 +162,11 @@ def _resolve_model_alias_result(
                 )
                 for member in concatenated_selector_members(selector)
             ]
+            if configured_members is not None:
+                # The preview consumes all members in written order. Only a
+                # scalar target needs the resolver's single return value.
+                configured_members.extend(member_results)
+                return member_results[0]
             return _pick_selector_member(
                 alias=owner,
                 selector=selector,
@@ -320,6 +329,19 @@ def _resolve_model_alias_result(
         inherited_effort=None,
         trail=(),
     )
+
+
+def resolve_configured_alias_members(
+    alias: str, *, routing_context: ProviderRoutingContext
+) -> tuple[ResolvedModelAlias, ...]:
+    """Follow configured aliases without applying overrides or selecting a pool."""
+    members: list[ResolvedModelAlias] = []
+    scalar = _resolve_model_alias_result(
+        f"@{alias}",
+        routing_context=routing_context,
+        configured_members=members,
+    )
+    return tuple(members) if members else (scalar,)
 
 
 def resolve_model_alias_with_effort(

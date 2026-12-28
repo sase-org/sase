@@ -1,4 +1,4 @@
-{"count": 3858, "rev": "d3c728764ee9", "schema": "sase.footprint.catalog/1"}
+{"count": 3864, "rev": "0e570e210108", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2073,6 +2073,10 @@
 {"area": "cli.usage", "id": "cli:usage.list#plain", "kind": "option", "label": "Option --plain of cli:usage.list", "ns": "cli", "parent": "cli:usage.list", "src": "sase/main/parser_usage.py:register_usage_parser"}
 {"area": "cli.usage", "id": "cli:usage.list#provider", "kind": "option", "label": "Option --provider of cli:usage.list", "ns": "cli", "parent": "cli:usage.list", "src": "sase/main/parser_usage.py:register_usage_parser"}
 {"area": "cli.usage", "id": "cli:usage.list#verbose", "kind": "option", "label": "Option --verbose of cli:usage.list", "ns": "cli", "parent": "cli:usage.list", "src": "sase/main/parser_usage.py:register_usage_parser"}
+{"area": "cli.usage", "id": "cli:usage.pace", "kind": "command", "label": "Preview size alias picks from cached weekly allowances", "ns": "cli", "parent": null, "src": "sase/main/parser_usage.py:register_usage_parser"}
+{"area": "cli.usage", "id": "cli:usage.pace#json", "kind": "option", "label": "Option --json of cli:usage.pace", "ns": "cli", "parent": "cli:usage.pace", "src": "sase/main/parser_usage.py:register_usage_parser"}
+{"area": "cli.usage", "id": "cli:usage.pace#plain", "kind": "option", "label": "Option --plain of cli:usage.pace", "ns": "cli", "parent": "cli:usage.pace", "src": "sase/main/parser_usage.py:register_usage_parser"}
+{"area": "cli.usage", "id": "cli:usage.pace#provider", "kind": "option", "label": "Option --provider of cli:usage.pace", "ns": "cli", "parent": "cli:usage.pace", "src": "sase/main/parser_usage.py:register_usage_parser"}
 {"area": "cli.usage", "id": "cli:usage.refresh", "kind": "command", "label": "Submit explicit subscription-usage refresh work", "ns": "cli", "parent": null, "src": "sase/main/parser_usage.py:register_usage_parser"}
 {"area": "cli.usage", "id": "cli:usage.refresh#background", "kind": "option", "label": "Option --background of cli:usage.refresh", "ns": "cli", "parent": "cli:usage.refresh", "src": "sase/main/parser_usage.py:register_usage_parser"}
 {"area": "cli.usage", "id": "cli:usage.refresh#json", "kind": "option", "label": "Option --json of cli:usage.refresh", "ns": "cli", "parent": "cli:usage.refresh", "src": "sase/main/parser_usage.py:register_usage_parser"}
@@ -2935,6 +2939,8 @@
 {"area": "config.llm_provider", "id": "config:llm_provider.default_model", "kind": "config", "label": "Default model", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.epic_lander_model", "kind": "config", "label": "Epic lander model", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.model_alias_history_limit", "kind": "config", "label": "Model alias history limit", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.llm_provider", "id": "config:llm_provider.pacing.prefer", "kind": "config", "label": "Prefer", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.llm_provider", "id": "config:llm_provider.pacing.reserve_percent", "kind": "config", "label": "Reserve percent", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.provider", "kind": "config", "label": "Provider", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.retry.claude.error_patterns", "kind": "config", "label": "Error patterns", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.retry.claude.fallback_model", "kind": "config", "label": "Fallback model", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

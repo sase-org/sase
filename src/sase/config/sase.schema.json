@@ -4812,6 +4812,42 @@
             }
           }
         },
+        "pacing": {
+          "type": "object",
+          "description": "Weekly allowance settings for the size alias preview in `sase usage pace`.",
+          "additionalProperties": false,
+          "properties": {
+            "prefer": {
+              "type": "array",
+              "description": "Registered providers in preference order. A nested list gives its members equal priority. Name each provider at most once. An empty list follows @xlarge order. Unlisted providers tie for last.",
+              "default": [],
+              "uniqueItems": true,
+              "items": {
+                "description": "A provider name or a group of equally preferred providers.",
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A registered provider in this group."
+                    }
+                  }
+                ]
+              }
+            },
+            "reserve_percent": {
+              "type": "number",
+              "description": "Percentage of each provider's weekly allowance to hold back, from 0 to 50.",
+              "default": 5,
+              "minimum": 0,
+              "maximum": 50
+            }
+          }
+        },
         "usage_metrics": {
           "type": "object",
           "description": "Subscription-capacity collection settings. Distinct from usage_limit auto-disable. \"enabled\" is the durable user preference for probes and passive observation writes.",

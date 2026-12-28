@@ -2224,6 +2224,12 @@ llm_provider:
   #       # null inherits the global usage-window fallback policy; true/false
   #       # overrides it.
   #       honor_usage_windows: null
+  # Preview weekly allowance and size alias picks with `sase usage pace`.
+  pacing:
+    # Empty follows @xlarge order. Group equal choices in a nested list,
+    # e.g. [claude, codex, agy, [grok, muse]]. Unlisted providers tie last.
+    prefer: []
+    reserve_percent: 5  # Weekly allowance to hold back, from 0 to 50.
   # Subscription-capacity collection. Distinct from usage_limit auto-disable.
   # enabled is the durable user preference. Do not hard-code provider names in
   # the generic schema — keys under providers are registered names.

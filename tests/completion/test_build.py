@@ -112,7 +112,7 @@ def test_relation_show_slug_is_artifact_relation_kinded() -> None:
 
 def test_usage_provider_filters_are_provider_kinded() -> None:
     spec = build_spec()
-    for path in (("usage", "list"), ("usage", "refresh")):
+    for path in (("usage", "list"), ("usage", "pace"), ("usage", "refresh")):
         command = _by_path(spec.root, path)
         provider = next(
             option for option in command.options if option.dest == "provider"

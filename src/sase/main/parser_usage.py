@@ -16,14 +16,16 @@ def register_usage_parser(subparsers: argparse._SubParsersAction) -> None:
         description=(
             "Inspect cached provider subscription-usage observations and submit "
             "explicit refreshes. Running `sase usage` defaults to "
-            "`sase usage list`. The list command never calls provider CLIs or "
-            "APIs; use `sase usage refresh` to submit bounded refresh work."
+            "`sase usage list`. Both list and pace work offline. "
+            "Use `sase usage refresh` to submit bounded refresh work."
         ),
         epilog=(
             "examples:\n"
             "  sase usage\n"
             "  sase usage list -p codex\n"
             "  sase usage list --json\n"
+            "  sase usage pace\n"
+            "  sase usage pace -p claude -p codex --plain\n"
             "  sase usage refresh -p codex\n"
             "  sase usage refresh --background --json"
         ),
@@ -44,6 +46,18 @@ def register_usage_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     _add_common_usage_options(list_parser)
 
+    pace_parser = usage_sub.add_parser(
+        "pace",
+        help="Preview size alias picks from cached weekly allowances",
+        description=(
+            "Show weekly allowances, even-pace marks and the model pacing would "
+            "choose for each size. The preview ignores alias overrides and provider "
+            "priority and marks the sizes you control. It works while pacing is "
+            "off and never refreshes usage or changes routing."
+        ),
+    )
+    _add_common_usage_options(pace_parser, preview=True)
+
     refresh_parser = usage_sub.add_parser(
         "refresh",
         help="Submit explicit subscription-usage refresh work",
@@ -62,7 +76,9 @@ def register_usage_parser(subparsers: argparse._SubParsersAction) -> None:
     _add_common_usage_options(refresh_parser)
 
 
-def _add_common_usage_options(parser: argparse.ArgumentParser) -> None:
+def _add_common_usage_options(
+    parser: argparse.ArgumentParser, *, preview: bool = False
+) -> None:
     parser.add_argument(
         "-j",
         "--json",
@@ -81,9 +97,16 @@ def _add_common_usage_options(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="PROVIDER",
-        help="Filter to one provider; repeatable",
+        help=(
+            "Limit provider rows only. Repeat to show more providers. "
+            "Size picks still consider every provider."
+            if preview
+            else "Filter to one provider; repeatable"
+        ),
     )
     set_completion_kind(provider_action, ValueKind.PROVIDER)
+    if preview:
+        return
     parser.add_argument(
         "-v",
         "--verbose",
