@@ -30,15 +30,18 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
     pin_agents_visual_now,
 )
 from tests.ace.tui.visual._ace_axe_png_snapshot_fixtures import axe_bgcmd_data
+from tests.ace.tui.visual._ace_model_completion_png_snapshot_fixtures import alias_row
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     agents,
     patches,
     patch_startup_loaders,
     wait_for_startup,
     wait_for_state,
+    wait_for_svg_contains,
     wait_for_visual_idle,
 )
 from tests.ace.tui.visual._provider_usage_indicator_fixtures import quiet_top_bar
+from tests.ace.tui.visual._ace_prompt_png_snapshot_helpers import mount_prompt_bar
 from tests.ace.tui.visual.png_diff import AcePngSnapshotFixture
 
 pytestmark = pytest.mark.visual
@@ -50,6 +53,7 @@ def _pin_launch_default(
     provider: str = "claude",
     model: str = "opus-5",
     effort: str = "high",
+    pacing_reason: str | None = None,
 ) -> None:
     """Pin the resolved launch default (and its pill label) to one provider."""
 
@@ -63,6 +67,7 @@ def _pin_launch_default(
             provider=provider,
             model=model,
             effort=effort,
+            pacing={"sentence": pacing_reason} if pacing_reason else None,
             provenance="shipped",
             referenced_alias=None,
             override_key=launch_model_setting_override_key(field),  # type: ignore[arg-type]
@@ -135,6 +140,64 @@ async def test_launch_context_bar_agents_row_png_snapshot(
             page,
             "launch_context_bar_agents_120x40",
             title="ACE launch-context cluster on the Agents status row",
+        )
+
+
+async def test_usage_pacing_surfaces_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = agents()[0]
+    agent.llm_provider = "claude"
+    agent.model = "opus"
+    agent.model_alias = "medium"
+    agent.reasoning_effort = "high"
+    agent.model_pacing = {
+        "size": "medium",
+        "sentence": "claude has 3 points to spare, so @medium steps up to its @large model.",
+    }
+    patch_startup_loaders(monkeypatch, agents=[agent])
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 12, 12, 3, 0))
+    quiet_top_bar(monkeypatch)
+    _pin_launch_default(monkeypatch, model="opus", pacing_reason="claude is on pace.")
+
+    async with AcePage(query='"visual"', patches=patches(), size=(132, 42)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 1)
+        await _wait_for_cluster(page, "launch-context-bar-agents", pill="opus@high")
+        await wait_for_svg_contains(page, "3 points to spare")
+        bar = await mount_prompt_bar(page, "%model:@")
+        rows = [
+            alias_row(
+                f"@{size}",
+                kind="implicit_alias",
+                alias_kind="role",
+                target_provider=provider,
+                target_model=model,
+                target_effort=effort,
+                provenance=f"paced · {reason}",
+                pool_available=3,
+                pool_total=3,
+            )
+            for size, provider, model, effort, reason in (
+                ("xsmall", "codex", "gpt-6-luna", "medium", "own model"),
+                ("small", "agy", "gemini-4-neon-xhigh", "", "stepped up"),
+                ("medium", "codex", "gpt-6.3-astra", "xhigh", "stepped up"),
+                ("large", "claude", "opus", "high", "first choice"),
+                ("xlarge", "claude", "opus", "xhigh", "first choice"),
+            )
+        ]
+        bar.show_file_completions(
+            "@", rows, selected_index=2, completion_kind="directive_arg"
+        )
+        await wait_for_svg_contains(page, "stepped up")
+        await wait_for_visual_idle(page)
+        ace_png_visual.assert_page_png(
+            page,
+            "usage_pacing_surfaces_132x42",
+            title="Current paced sizes and the selected agent's saved decision",
         )
 
 

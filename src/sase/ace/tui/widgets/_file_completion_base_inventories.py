@@ -32,10 +32,16 @@ from sase.macro.model_completion import peek_cached_model_completion_catalog
 
 if TYPE_CHECKING:
     from sase.ace.tui.agent_completion import AgentCompletionCandidate
+    from sase.ace.tui.widgets._file_completion_worker_results import (
+        ModelCompletionCatalogWorkerResult,
+    )
 
 
 class FileCompletionBaseInventoriesMixin(FileCompletionBasePanelMixin):
     """Mixin providing directive-argument and catalog inventory state."""
+
+    if TYPE_CHECKING:
+        _paced_catalog: ModelCompletionCatalogWorkerResult | None
 
     def _snapshot_agent_completion_candidates(self) -> list[AgentCompletionCandidate]:
         """Return the per-menu visible-agent completion snapshot."""
@@ -69,11 +75,35 @@ class FileCompletionBaseInventoriesMixin(FileCompletionBasePanelMixin):
             clause_needs_bead_inventory,
             clause_needs_finalizer_inventory,
             clause_needs_machine_inventory,
+            clause_needs_model_inventory,
         )
         from sase.ace.tui.widgets.file_completion import build_completion_candidates
 
         if not isinstance(clause, DirectiveClauseCompletion):
             return [], ""
+
+        if clause_needs_model_inventory(clause) and (
+            self._model_completion_catalog_inflight
+            or self._model_completion_catalog_loaded
+        ):
+            from sase.ace.tui.widgets._directive_completion_candidates import (
+                catalog_placeholder,
+            )
+
+            state, entries = self._model_completion_catalog_state()
+            if state == "warm" and entries is not None:
+                return build_directive_clause_candidates(clause, model_entries=entries)
+            if state == "loading":
+                self._remember_model_completion_catalog_request("directive_arg")
+                self._schedule_model_completion_catalog_load()
+                return [
+                    catalog_placeholder("loading", "loading models…", catalog="models")
+                ], ""
+            return [
+                catalog_placeholder(
+                    "unavailable", "models unavailable", catalog="models"
+                )
+            ], ""
 
         if clause_needs_bead_inventory(clause):
             self._ensure_wait_bead_inventory()
@@ -264,12 +294,24 @@ class FileCompletionBaseInventoriesMixin(FileCompletionBasePanelMixin):
                     return "warm", tuple(rows)
                 return "unavailable", ()
 
-        cached = peek_cached_model_completion_catalog(
-            overrides=peek_active_alias_overrides(),
-            routing_context=peek_provider_routing_context(),
-        )
-        if cached is not None:
-            return "warm", tuple(cached)
+        from sase.llm_provider.usage.pacing import pacing_display_token
+
+        overrides = peek_active_alias_overrides()
+        context = peek_provider_routing_context()
+        token = pacing_display_token()
+        if token is not None:
+            # Live alias resolution can inspect pool cursors. Reuse the
+            # worker's complete overlay, including for the %model menu.
+            result = self._paced_catalog
+            key = (token, overrides, context.provider_disables, context.priority)
+            if result and result.available and result.routing_key == key:
+                return "warm", result.rows
+        else:
+            cached = peek_cached_model_completion_catalog(
+                overrides=overrides, routing_context=context
+            )
+            if cached is not None:
+                return "warm", tuple(cached)
         if (
             self._model_completion_catalog_loaded
             and not self._model_completion_catalog_available

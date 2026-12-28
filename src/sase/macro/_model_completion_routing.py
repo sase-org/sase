@@ -43,7 +43,11 @@ def overlay_live_model_completion_entries(
             provider_disables=provider_disables,
         )
     )
-    if context.provider_disables or context.priority is not None:
+    if (
+        context.provider_disables
+        or context.priority is not None
+        or context.usage_pacing
+    ):
         return _apply_provider_routing(
             entries,
             context,
@@ -98,8 +102,11 @@ def _apply_provider_routing(
 ) -> list[ModelCompletionEntry]:
     """Drop unavailable concrete entries and refresh alias target metadata."""
     filtered: list[ModelCompletionEntry] = []
+    filter_providers = (
+        bool(routing_context.provider_disables) or routing_context.priority is not None
+    )
     for entry in entries:
-        if entry.kind not in {"model", "provider"}:
+        if not filter_providers or entry.kind not in {"model", "provider"}:
             filtered.append(entry)
             continue
         routing = _completion_provider_routing(entry.provider, routing_context)
@@ -130,7 +137,10 @@ def _apply_provider_routing(
             member for member in view.selector_members if not member.last_resort
         )
         provenance = "configured" if view.configured else "implicit"
-        if view.override is not None:
+        if view.pacing:
+            reason = view.pacing["reason"].replace("_", " ")
+            provenance = f"paced · {reason}"
+        elif view.override is not None:
             provenance = "override_paused" if view.is_override_paused else "override"
         elif "actual_soft_disable" in view.provenance:
             provenance = "soft"

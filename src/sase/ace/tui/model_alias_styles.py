@@ -98,6 +98,11 @@ def alias_state_text(
     pool_total: int = 0,
 ) -> Text:
     """Return a styled alias provenance/reference/pool state cell."""
+    if provenance.startswith("paced · "):
+        # The target can be outside this pool. Show its actual provenance.
+        text = Text("paced", style="#00D7AF")
+        text.append(provenance[len("paced") :], style="dim")
+        return text
     styles = {
         "override": _OVERRIDE_TAG_STYLE,
         "configured": _CONFIGURED_TAG_STYLE,

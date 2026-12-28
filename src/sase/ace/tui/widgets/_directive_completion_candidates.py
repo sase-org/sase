@@ -37,10 +37,10 @@ def build_bead_clause_candidates(
 ) -> tuple[list[CompletionCandidate], str]:
     """Build candidates for a bead-valued directive clause."""
     if beads_state == "loading":
-        return [_catalog_placeholder("loading", "loading beads…", catalog="beads")], ""
+        return [catalog_placeholder("loading", "loading beads…", catalog="beads")], ""
     if beads_state != "warm":
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "unavailable",
                 "bead store unavailable — type a bead ID",
                 catalog="beads",
@@ -64,7 +64,7 @@ def build_bead_clause_candidates(
     ]
     if not candidates:
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "unavailable",
                 "no matching open beads",
                 catalog="beads",
@@ -82,7 +82,7 @@ def build_finalizer_clause_candidates(
     """Build candidates for a finalizer-valued directive clause."""
     if finalizers_state == "loading":
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "loading",
                 "loading finalizers…",
                 catalog="finalizers",
@@ -90,7 +90,7 @@ def build_finalizer_clause_candidates(
         ], ""
     if finalizers_state != "warm":
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "unavailable",
                 "finalizer catalog unavailable — type a selector",
                 catalog="finalizers",
@@ -122,11 +122,11 @@ def build_machine_clause_candidates(
     """Build candidates for a machine-valued dispatch directive."""
     if machines_state == "loading":
         return [
-            _catalog_placeholder("loading", "loading machines…", catalog="machines")
+            catalog_placeholder("loading", "loading machines…", catalog="machines")
         ], ""
     if machines_state != "warm":
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "unavailable",
                 "machine registry unavailable — type an alias",
                 catalog="machines",
@@ -148,7 +148,7 @@ def build_machine_clause_candidates(
     ]
     if not candidates:
         return [
-            _catalog_placeholder(
+            catalog_placeholder(
                 "unavailable",
                 "no matching remote machines",
                 catalog="machines",
@@ -310,11 +310,11 @@ def static_or_keyword_candidate(
     )
 
 
-def _catalog_placeholder(
+def catalog_placeholder(
     kind: Literal["loading", "unavailable"],
     message: str,
     *,
-    catalog: Literal["beads", "finalizers", "machines"] = "beads",
+    catalog: Literal["beads", "finalizers", "machines", "models"] = "beads",
 ) -> CompletionCandidate:
     """Build a non-selectable dynamic-catalog status candidate."""
     return CompletionCandidate(

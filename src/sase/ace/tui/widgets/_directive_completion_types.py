@@ -114,4 +114,4 @@ class DirectiveCatalogPlaceholder:
 
     kind: Literal["loading", "unavailable"]
     message: str
-    catalog: Literal["beads", "finalizers", "machines"] = "beads"
+    catalog: Literal["beads", "finalizers", "machines", "models"] = "beads"

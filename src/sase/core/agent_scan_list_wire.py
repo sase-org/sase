@@ -106,6 +106,7 @@ class AgentArtifactListMetaWire:
     llm_provider: str | None = None
     reasoning_effort: str | None = None
     model_alias: str | None = None
+    model_pacing: dict[str, Any] | None = None
     vcs_provider: str | None = None
     workspace_dir: str | None = None
     workspace_num: int | None = None

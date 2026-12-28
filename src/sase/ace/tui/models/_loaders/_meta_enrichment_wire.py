@@ -111,6 +111,7 @@ def enrich_agent_from_meta_wire(
         agent.reasoning_effort = meta.reasoning_effort
     if meta.model_alias:
         agent.model_alias = meta.model_alias
+    agent.model_pacing = meta.model_pacing
     if meta.vcs_provider:
         agent.vcs_provider = meta.vcs_provider
     if meta.workspace_dir:

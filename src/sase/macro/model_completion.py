@@ -10,6 +10,7 @@ payload remains a launch-time configuration snapshot.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 from sase.config.core import current_config_token
 from sase.llm_provider.alias_view import build_alias_views
@@ -22,6 +23,7 @@ from sase.llm_provider.provider_disable import (
 )
 from sase.llm_provider.provider_priority import (
     ProviderRoutingContext,
+    provider_routing_context_from_parts,
     resolve_provider_routing_context,
 )
 from sase.llm_provider.provider_priority_peek import peek_provider_routing_context
@@ -134,9 +136,14 @@ def _build_static_catalog() -> list[ModelCompletionEntry]:
     payload = get_llm_metadata_payload()
     hidden_providers = model_picker_hidden_provider_names()
     try:
+        # This cache outlives usage readings. Keep it a clean fallback even
+        # when the first lookup happens to find a borrowed model.
+        context = replace(
+            provider_routing_context_from_parts({}, None), allow_usage_pacing=False
+        )
         alias_views = {
             view.name: view
-            for view in build_alias_views(overrides={}, provider_disables={})
+            for view in build_alias_views(overrides={}, routing_context=context)
         }
     except Exception:  # noqa: BLE001 - plain aliases are the safe fallback.
         alias_views = {}

@@ -35,6 +35,9 @@ class AgentStateQueueFields:
     # as a provenance chip and never re-resolved at display time.
     model_alias: str | None = None
 
+    # The runner's final decision, independent of current provider readings.
+    model_pacing: dict[str, Any] | None = None
+
     # VCS provider display name (e.g., "GitHub", "Mercurial")
     vcs_provider: str | None = None
 

@@ -32,6 +32,8 @@ from sase.ace.tui.widgets.vcs_repo_completion import (
     VCS_REPO_COMPLETION_KIND,
     vcs_repo_completion_candidates,
 )
+from sase.llm_provider.provider_priority_peek import peek_provider_routing_context
+from sase.llm_provider.temporary_override import peek_active_alias_overrides
 from sase.macro.model_completion import build_model_completion_catalog
 from sase.macro.vcs_repo_completion import (
     VcsRepoTrigger,
@@ -46,6 +48,8 @@ if TYPE_CHECKING:
 
 class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
     """Mixin providing background inventory loading and result routing."""
+
+    _paced_catalog: ModelCompletionCatalogWorkerResult | None = None
 
     if TYPE_CHECKING:
         _file_completion_candidates: list[CompletionCandidate]
@@ -112,10 +116,28 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
 
         def task() -> ModelCompletionCatalogWorkerResult:
             try:
-                rows = tuple(build_model_completion_catalog())
+                from sase.llm_provider.usage.pacing import pacing_display_token
+
+                overrides = peek_active_alias_overrides()
+                context = peek_provider_routing_context()
+                # Capture before building rows so a concurrent usage write
+                # cannot mark an older result fresh.
+                token = pacing_display_token()
+                rows = tuple(
+                    build_model_completion_catalog(
+                        overrides=overrides, routing_context=context
+                    )
+                )
+                key = (
+                    (token, overrides, context.provider_disables, context.priority)
+                    if token is not None
+                    else None
+                )
             except Exception:  # noqa: BLE001 - degrade rather than freeze the prompt.
                 return ModelCompletionCatalogWorkerResult(rows=(), available=False)
-            return ModelCompletionCatalogWorkerResult(rows=rows, available=True)
+            return ModelCompletionCatalogWorkerResult(
+                rows=rows, available=True, routing_key=key
+            )
 
         self.run_worker(
             task,
@@ -132,6 +154,7 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
         request_current = self._model_completion_catalog_request_is_current()
         self._model_completion_catalog_loaded = True
         self._model_completion_catalog_available = result.available
+        self._paced_catalog = result if result.routing_key is not None else None
         if (
             not self._file_completion_active
             or self._completion_kind
@@ -139,6 +162,7 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
                 MODEL_ALIAS_COMPLETION_KIND,
                 MODEL_EXPLICIT_COMPLETION_KIND,
                 "macro_arg_model",
+                "directive_arg",
             }
             or not request_current
         ):

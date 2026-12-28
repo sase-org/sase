@@ -70,6 +70,7 @@ class LaunchDefaultSnapshot:
     effort: str | None = None
     directive_label: str | None = None
     palette: ProviderTextPalette | None = None
+    pacing_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +128,7 @@ def _resolve_default_snapshot() -> LaunchDefaultSnapshot | None:
         member_count=len(snapshot.selector_members),
         effort=level,
         directive_label=format_model_directive_label(snapshot.provider, snapshot.model),
+        pacing_reason=snapshot.pacing["sentence"] if snapshot.pacing else None,
         # Resolved here, not at render time: the first palette lookup walks
         # plugin metadata, which must never land on the UI thread.
         palette=provider_text_palette(snapshot.provider),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -48,6 +49,23 @@ class _PacingInputs:
 # Publish the worker inputs together. Age, resets, provider disables and room
 # are evaluated again for every context, even if the file hasn't changed.
 _snapshot_cache: tuple[tuple[Any, ...], tuple[Any, ...], _PacingInputs] | None = None
+
+
+def pacing_display_token(*, poll: bool = False) -> tuple[object, ...] | None:
+    """Revalidate warmed pacing on usage writes and as readings age or reset.
+
+    The launch-context tick polls. Completion only sees published tokens.
+    """
+    cached = _snapshot_cache
+    if cached is None or cached[0] != peek_config_token():
+        return None
+    from .peek import usage_peek_change_token
+
+    return (
+        cached[0],
+        usage_peek_change_token(cached_only=not poll),
+        int(time.time() // 60),
+    )
 
 
 @lru_cache(maxsize=16)

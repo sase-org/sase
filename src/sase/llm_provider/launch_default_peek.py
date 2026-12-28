@@ -59,7 +59,8 @@ def peek_launch_default_change_token() -> tuple[object, ...]:
     file, the temporary-override state file, the provider-disable state
     file, the provider-priority state plus active-priority route key, the
     default-effort override state file, and the currently active peeked
-    effort (or ``None``). The active-effort slot makes an expiry without a
+    effort (or ``None``), and the usage snapshot token for paced defaults.
+    The active-effort slot makes an expiry without a
     rewrite flip the token. Filesystem metadata is checked at most once per
     short monotonic floor. Reads never take routing-state locks or perform
     self-cleaning writes.
@@ -74,6 +75,8 @@ def peek_launch_default_change_token() -> tuple[object, ...]:
         _token_cache_deadline = current_monotonic + _PEEK_STAT_FLOOR_SECONDS
         token: tuple[object, ...]
         try:
+            from .usage.pacing import pacing_display_token
+
             active_effort = peek_active_effort_override()
             token = (
                 current_config_token(),
@@ -83,6 +86,7 @@ def peek_launch_default_change_token() -> tuple[object, ...]:
                 peek_provider_priority_change_token(),
                 _stat_token(effort_override_state_path()),
                 None if active_effort is None else active_effort.effort,
+                pacing_display_token(poll=True),
             )
         except Exception:  # noqa: BLE001 - display reads always degrade.
             token = _TOKEN_ERROR_SENTINEL

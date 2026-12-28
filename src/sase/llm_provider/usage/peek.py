@@ -128,10 +128,12 @@ def _empty_usage_indicator_projection(now: float) -> ProviderUsageIndicatorProje
     )
 
 
-def usage_peek_change_token() -> tuple[Any, ...]:
-    """Return a config-and-state change token, checking file metadata on a floor."""
+def usage_peek_change_token(*, cached_only: bool = False) -> tuple[Any, ...]:
+    """Check metadata on a floor, or reuse the last poll on keystroke paths."""
     global _peek_deadline, _peek_state_token, _peek_token  # noqa: PLW0603
 
+    if cached_only:
+        return _peek_token or ()
     config_token = current_config_token()
     current_monotonic = time.monotonic()
     with _peek_lock:

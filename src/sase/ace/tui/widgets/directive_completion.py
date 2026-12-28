@@ -112,7 +112,9 @@ def build_directive_clause_candidates(
         token = clause.token if clause.token else "./"
         return path_candidates(token)
 
-    if _offers_model_values(clause):
+    if clause_needs_model_inventory(clause) or (
+        clause.directive_name == "model" and clause.kind == "directive_argument_keyword"
+    ):
         catalog_builder = (
             build_model_completion_catalog
             if model_entries is None
@@ -228,12 +230,15 @@ def clause_needs_machine_inventory(clause: DirectiveClauseCompletion) -> bool:
     return clause.directive_name == "dispatch" or clause.value_role == "machine"
 
 
-def _offers_model_values(clause: DirectiveClauseCompletion) -> bool:
-    if clause.directive_name != "model":
+def clause_needs_model_inventory(clause: DirectiveClauseCompletion) -> bool:
+    """Only model values use the catalog. Keyword names come from config."""
+    if (
+        clause.is_name
+        or clause.directive_name != "model"
+        or clause.kind == "directive_argument_keyword"
+    ):
         return False
     if clause.value_role == "model":
-        return True
-    if clause.kind == "directive_argument_keyword":
         return True
     return clause.syntax_form == "parenthesized" and clause.clause_kind == "positional"
 
@@ -307,6 +312,7 @@ __all__ = [
     "clause_needs_bead_inventory",
     "clause_needs_finalizer_inventory",
     "clause_needs_machine_inventory",
+    "clause_needs_model_inventory",
     "extract_directive_arg_token_around_cursor",
     "extract_directive_token_around_cursor",
     "is_directive_catalog_placeholder",

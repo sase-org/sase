@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import blake2b
 from typing import Any, cast
 
+from sase.agent.status_buckets import PRE_RUN_WAIT_STATUSES
 from ...models._agent_associated_plan_paths import agent_project_name
 from ...models.agent import Agent
 from ...models.agent_associated_plan import associated_plan_cache_key
@@ -27,6 +28,7 @@ class DetailHeaderSummaryCacheEntry:
     cached_monotonic: float
     associated_plan_key: tuple[object, ...]
     content_token: int
+    reservation_checked: bool = False
     questions_key: tuple[tuple[str, str | None], ...] | None = None
     lane_cached_monotonic: Mapping[DetailContextLane, float] = field(
         default_factory=dict
@@ -88,14 +90,14 @@ _LANE_FIELDS: dict[DetailContextLane, tuple[str, ...]] = {
     "tool-runs": ("tool_run_summary",),
     "macros": ("macros_used",),
     "page-url": ("agent_page_url",),
-    "wait-beads": ("wait_bead_statuses",),
+    "wait-beads": ("wait_bead_statuses", "provisional_model_alias"),
     "questions": ("question_rounds",),
 }
 
 # Cheapest-first resolution batches for the streaming worker (bead
 # sase-l6.4), derived from the bead sase-l6 trace baseline
 # (plans/202608/sase_context_incremental.md). Batch 1 lanes measure ~0 ms
-# even cold: `wait-beads` is derived from data already on the `Agent` row,
+# even cold: `wait-beads` uses row data plus a queued agent's cached metadata,
 # `plan-bead` hits `_PLAN_ASSOCIATION_CACHE`, `workspaces` stats marker
 # files instead of parsing a log, and `macros`/`page-url` are cheap
 # lookups. Batch 2 lanes each parse a multi-MB append-only store on a
@@ -244,6 +246,9 @@ def should_refresh_detail_header_summary(
 
     if entry.questions_key != questions_cache_key(agent):
         stale_lanes.add("questions")
+    # The selection may predate the runner writing a queued reservation.
+    if agent.status in PRE_RUN_WAIT_STATUSES and not entry.reservation_checked:
+        stale_lanes.add("wait-beads")
     return frozenset(stale_lanes)
 
 
@@ -465,6 +470,11 @@ def cache_detail_header_summary(
         cached_monotonic=now,
         associated_plan_key=current_plan_key,
         content_token=content_token,
+        reservation_checked=(
+            agent.status in PRE_RUN_WAIT_STATUSES
+            if "wait-beads" in summary.ready_lanes
+            else previous_entry is not None and previous_entry.reservation_checked
+        ),
         questions_key=new_questions_key,
         lane_cached_monotonic=lane_cached_monotonic,
         project=agent_project_name(agent),

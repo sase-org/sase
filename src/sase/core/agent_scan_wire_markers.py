@@ -222,6 +222,7 @@ class AgentMetaWire:
     llm_provider: str | None = None
     reasoning_effort: str | None = None
     model_alias: str | None = None
+    model_pacing: dict[str, Any] | None = None
     model_alias_trail: list[str] = field(default_factory=list)
     model_alias_origin: str | None = None
     vcs_provider: str | None = None

@@ -61,6 +61,7 @@ def append_agent_metadata_fields(
     runner_queue_ahead_count: int | None = None,
     responsive_ranges: MutableMapping[str, tuple[int, int]] | None = None,
     detach_identity: bool = False,
+    context_text: Text | None = None,
     session_model_summary: AgentModelSummary | None = None,
     session_turn_rows: Sequence[Agent] | None = None,
 ) -> _AgentMetadataFields:
@@ -95,6 +96,8 @@ def append_agent_metadata_fields(
         text,
         agent,
         responsive_ranges,
+        summary=summary,
+        context_text=context_text,
         model_summary=session_model_summary,
         session_turn_rows=session_turn_rows,
     )

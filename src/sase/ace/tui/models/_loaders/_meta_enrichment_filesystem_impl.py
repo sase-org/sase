@@ -118,6 +118,8 @@ def enrich_agent_from_meta(
         agent.reasoning_effort = data["reasoning_effort"]
     if data.get("model_alias"):
         agent.model_alias = data["model_alias"]
+    pacing = data.get("model_pacing")
+    agent.model_pacing = pacing if isinstance(pacing, dict) else None
     if data.get("vcs_provider"):
         agent.vcs_provider = data["vcs_provider"]
     if data.get("workspace_dir"):

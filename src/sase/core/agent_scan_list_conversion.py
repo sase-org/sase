@@ -152,6 +152,8 @@ def _meta_from_dict(data: Mapping[str, Any]) -> AgentArtifactListMetaWire:
     kwargs["imported_source_owner"] = (
         dict(imported_owner) if isinstance(imported_owner, dict) else None
     )
+    pacing = payload.get("model_pacing")
+    kwargs["model_pacing"] = dict(pacing) if isinstance(pacing, dict) else None
     auto_restart = payload.get("auto_restart")
     kwargs["auto_restart"] = (
         dict(auto_restart) if isinstance(auto_restart, dict) else None

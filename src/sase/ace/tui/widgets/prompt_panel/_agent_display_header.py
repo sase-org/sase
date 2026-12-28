@@ -229,6 +229,7 @@ def build_header_text(
             ),
             responsive_ranges=identity_ranges,
             detach_identity=True,
+            context_text=header_text,
             session_model_summary=session_model_summary,
             session_turn_rows=session_turn_rows,
         )

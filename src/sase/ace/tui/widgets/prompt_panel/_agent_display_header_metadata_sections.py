@@ -129,6 +129,8 @@ def append_turn_or_model_fields(
     agent: Agent,
     responsive_ranges: MutableMapping[str, tuple[int, int]] | None,
     *,
+    summary: DetailHeaderSummary | None = None,
+    context_text: Text | None = None,
     model_summary: AgentModelSummary | None = None,
     session_turn_rows: Sequence[Agent] | None = None,
 ) -> ResponsiveTurnSection | None:
@@ -149,6 +151,14 @@ def append_turn_or_model_fields(
             responsive_ranges[TURN_SECTION_ID] = (start, len(text))
         return section
     if should_render_agent_detail_model(agent):
+        from ._agent_model_pacing import paced_model_field
+
+        paced = paced_model_field(agent, summary)
+        if paced is not None:
+            # With a sticky identity header, keep the explanation visible
+            # in Context even while that header is collapsed.
+            (context_text if context_text is not None else text).append_text(paced)
+            return None
         append_model_field(
             text,
             agent.model,

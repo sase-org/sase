@@ -418,6 +418,13 @@ def _append_model_alias_shortcut_row(
 
     if available_width > 0:
         detail_width = _model_alias_detail_width(pieces)
+        if (
+            name_width + detail_width > available_width
+            and metadata.provenance.startswith("paced · ")
+        ):
+            # Preserve the prediction and reason before the generic role label.
+            pieces = pieces[1:]
+            detail_width = _model_alias_detail_width(pieces)
         if name_width + detail_width > available_width:
             detail_width = _model_alias_detail_width(pieces[:1])
             if name_width + detail_width > available_width:

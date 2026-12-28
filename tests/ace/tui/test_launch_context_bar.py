@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from textual.widgets import Static
 
@@ -146,6 +148,29 @@ async def test_full_cluster_reads_label_chip_separator_label_chip() -> None:
 
         assert bar.density == "full"
         assert _bar_plain(bar) == "model: o3@high · project: +sase"
+
+
+async def test_pacing_reason_refreshes_and_override_wins() -> None:
+    async with AcePage() as page:
+        bar = await _mounted_bar(page)
+        label = bar.query_one("#launch-model-label", Static)
+        model = bar.query_one(LLMOverrideIndicator)
+        for reason in ("codex is on pace.", "codex has 3 points to spare."):
+            snapshot = replace(
+                _snapshot(), pacing_reason=reason, selector_mode="round_robin"
+            )
+            bar.apply_launch_context(_state(snapshot=snapshot))
+            assert _bar_plain(bar) == "paced: o3@high · project: +sase"
+            assert str(label.tooltip) == reason
+            assert reason in str(model.tooltip)
+            assert "rotates" not in str(model.tooltip)
+        active = replace(_override(), expires_at=None)
+        bar.apply_launch_context(_state(snapshot=snapshot, override=active))
+        assert _bar_plain(bar).startswith("override ")
+        assert reason not in str(label.tooltip) and reason not in str(model.tooltip)
+        bar.apply_launch_context(_state())
+        assert _bar_plain(bar).startswith("model: ")
+        assert not label.has_class("-paced")
 
 
 async def test_compact_cluster_hides_both_labels() -> None:

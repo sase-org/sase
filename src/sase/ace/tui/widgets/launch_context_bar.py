@@ -51,6 +51,7 @@ from .panel_tab_strip import PanelTabStrip
 LaunchContextDensity = Literal["full", "compact"]
 
 _MODEL_LABEL_CALM = "model:"
+_MODEL_LABEL_PACED = "paced:"
 _MODEL_LABEL_OVERRIDE = "override"
 _PROJECT_LABEL = "project:"
 
@@ -141,7 +142,9 @@ class LaunchContextBar(Horizontal):
         self, *args: Any, density: LaunchContextDensity = "full", **kwargs: Any
     ) -> None:
         self._density: LaunchContextDensity = density
-        self._chrome_cache: tuple[bool, bool, LaunchContextDensity] | None = None
+        self._chrome_cache: (
+            tuple[bool, str | None, bool, LaunchContextDensity] | None
+        ) = None
         super().__init__(*args, **kwargs)
 
     @property
@@ -257,22 +260,28 @@ class LaunchContextBar(Horizontal):
         except Exception:  # noqa: BLE001 - pre-compose broadcast is a no-op.
             return
         override_active = state.override is not None
+        reason = (
+            state.default_snapshot.pacing_reason
+            if state.default_snapshot and not override_active
+            else None
+        )
         project_empty = _plain(project_view) == ""
-        chrome = (override_active, project_empty, self._density)
+        chrome = (override_active, reason, project_empty, self._density)
         if chrome == self._chrome_cache:
             return
         self._chrome_cache = chrome
-        wanted_label = (
-            f"{_MODEL_LABEL_OVERRIDE} " if override_active else f"{_MODEL_LABEL_CALM} "
-        )
+        if override_active:
+            label, tooltip = _MODEL_LABEL_OVERRIDE, _MODEL_LABEL_TOOLTIP_OVERRIDE
+        elif reason:
+            label, tooltip = _MODEL_LABEL_PACED, reason
+        else:
+            label, tooltip = _MODEL_LABEL_CALM, _MODEL_LABEL_TOOLTIP_CALM
+        wanted_label = f"{label} "
         if _plain(model_label) != wanted_label:
             model_label.update(wanted_label)
         model_label.set_class(override_active, "-override")
-        model_label.tooltip = (
-            _MODEL_LABEL_TOOLTIP_OVERRIDE
-            if override_active
-            else _MODEL_LABEL_TOOLTIP_CALM
-        )
+        model_label.set_class(bool(reason), "-paced")
+        model_label.tooltip = tooltip
         separator.display = not project_empty
         project_label.display = (not project_empty) and self._density == "full"
         model_label.display = self._density == "full"

@@ -114,6 +114,11 @@ LaunchContextBar #launch-model-label.-override {
     color: #D7AF5F;
 }
 
+LaunchContextBar #launch-model-label.-paced {
+    color: #00D7AF;
+    text-style: none;
+}
+
 #artifacts-pane-brief {
     width: 100%;
     height: auto;

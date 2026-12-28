@@ -239,7 +239,10 @@ class LLMOverrideIndicator(Static):
 
         lines = [f"Launch default: {default_label}"]
         snapshot = self._cached_snapshot
-        if snapshot is not None and snapshot.selector_mode == "round_robin":
+        if snapshot is not None and snapshot.pacing_reason:
+            lines.append(snapshot.pacing_reason)
+            lines.append("The final model is decided when the agent starts.")
+        elif snapshot is not None and snapshot.selector_mode == "round_robin":
             subject = (
                 f"@{snapshot.referenced_alias}"
                 if snapshot.referenced_alias

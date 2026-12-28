@@ -70,3 +70,4 @@ class ModelCompletionCatalogWorkerResult:
 
     rows: tuple[Any, ...]
     available: bool
+    routing_key: tuple[object, ...] | None = None

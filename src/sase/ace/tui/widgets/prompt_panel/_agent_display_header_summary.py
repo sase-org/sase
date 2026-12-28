@@ -9,10 +9,8 @@ the 5 s slow-tool tick, live-reply updates), so a stationary selection paid a
 full twelve-resolver recompute on almost every one of those triggers. Each
 lane below instead gets a cadence sized to what actually invalidates it:
 
-- ``wait-beads``: derived only from data already loaded on the ``Agent`` row.
-  Nothing about it changes between repaints of the same selection, so it gets
-  no time-based TTL at all; only a new cache entry (a new selection, or a
-  plan/bead identity change) re-resolves it.
+- ``wait-beads``: wait targets and the queued model reservation. Resolve once
+  per cache entry and again if a selected agent enters the queue.
 - ``artifacts``, ``memory``, ``glossary``, ``skills``, ``workspaces``,
   ``plan-bead``, ``macros``, ``page-url``: store- or lookup-backed but each already has
   (or gains, in the sibling `stores` phase) its own mtime-keyed cache, so a
@@ -349,7 +347,11 @@ def _build_detail_header_summary_impl(
             opened_workspaces = load_opened_workspaces_for_agent_context(agent)
 
     wait_bead_statuses = None
+    provisional_model_alias = None
     if "wait-beads" in lanes:
+        from ._agent_model_pacing import queued_model_alias
+
+        provisional_model_alias = queued_model_alias(agent)
         with tui_trace(f"{DETAIL_HEADER_TRACE_SPAN_PREFIX}.wait_bead_statuses"):
             wait_bead_statuses = resolve_wait_bead_statuses(agent)
 
@@ -362,6 +364,7 @@ def _build_detail_header_summary_impl(
         macros_used=macros_used,
         bead_display=bead_display,
         wait_bead_statuses=wait_bead_statuses,
+        provisional_model_alias=provisional_model_alias,
         phase_bead=phase_bead,
         associated_plan=associated_plan,
         plan_decision_sheet=plan_decision_sheet,

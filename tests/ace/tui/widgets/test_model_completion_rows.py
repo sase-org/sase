@@ -291,6 +291,14 @@ def test_model_alias_shortcut_row_highlights_typed_prefix() -> None:
     )
 
 
+def test_narrow_paced_alias_keeps_the_model_and_reason_before_the_role() -> None:
+    candidate = _candidate("@medium", provenance="paced · stepped up")
+    row = _render(candidate, available_width=43)
+    assert row.cell_len <= 43
+    assert row.plain == "@medium  CLAUDE(opus)  paced · stepped up"
+    assert _render(candidate, available_width=24).plain == "@medium  CLAUDE(opus)"
+
+
 def test_model_alias_shortcut_row_drops_optional_columns_before_name() -> None:
     candidate = _candidate(
         "@observability_super_router_alias_with_extra_segments",
