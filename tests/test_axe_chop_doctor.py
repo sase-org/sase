@@ -277,6 +277,47 @@ def test_build_chop_checks_accepts_telegram_chop_env(
     assert statuses["telegram_bot_token"] == "WARN"
 
 
+@pytest.mark.parametrize(
+    ("machine", "status"),
+    [("athena", "OK"), ("work_laptop", "OK"), ("mac", "WARN"), (None, "WARN")],
+)
+def test_build_chop_checks_knows_the_telegram_group(
+    machine: str | None,
+    status: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The group replaces the chat environment only on a machine it lists."""
+    python_bin = tmp_path / "venv" / "bin"
+    _point_python_bin(monkeypatch, python_bin)
+    _make_executable(python_bin / "sase_job_tg_outbound")
+    _point_home(monkeypatch, tmp_path)
+    monkeypatch.delenv("SASE_TELEGRAM_BOT_CHAT_ID", raising=False)
+    monkeypatch.delenv("SASE_TELEGRAM_BOT_USERNAME", raising=False)
+    group = {
+        "chat_id": "-1001234567890",
+        "owner_id": "1234567890",
+        "default": "athena",
+        "machines": {
+            "athena": {"bot": "sase_athena_bot"},
+            "mac": {"bot": "sase_mac_bot", "machine_name": "work_laptop"},
+        },
+    }
+    monkeypatch.setattr(
+        "sase.axe.chop_doctor.load_merged_config",
+        lambda: {"telegram": {"group": group}},
+    )
+    monkeypatch.setattr("sase.axe.chop_doctor.get_machine_name", lambda: machine)
+
+    checks = _build_chop_checks(
+        collect_chop_inventory(AxeConfig()), which_fn=lambda _: None
+    )
+
+    check = next(check for check in checks if check.id == "telegram_env")
+    assert check.status == status
+    assert ("telegram.group" in check.summary) is (status == "OK")
+
+
 def test_build_chop_checks_accepts_telegram_token_from_chop_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

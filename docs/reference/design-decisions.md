@@ -561,6 +561,26 @@ that the mechanism is the right shape.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/corpus-before-mechanism.md)
 
+## One Telegram Bot Per Machine {#one-telegram-bot-per-machine}
+
+_Status: accepted · Decided: 2026-12-27._
+
+_Also known as: one-telegram-bot-per-machine, telegram.group, telegram group._
+
+Each machine runs its own Telegram bot in one shared private group, and every bot
+applies the same rules so that exactly one machine acts on a message.
+
+**Claim.** Each machine runs all of `sase-telegram` with a bot of its own, and all the
+bots sit in one private group with the owner. Every bot sees every message, so each
+machine applies the same ordered rules and exactly one acts: the bot that was tapped or
+replied to, then the machine named by a leading `@<machine>` tag, then the default
+machine. `@all` reaches every machine, for `/list` and `/usage` only. Only the owner's
+messages and taps count. A machine without `telegram.group`, or not listed in it, keeps
+its private chat. A broken section or another machine's token stops Telegram on that
+machine and never falls back to the private chat.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/one-telegram-bot-per-machine.md)
+
 ## Plugins May Mount Top-Level Commands {#plugin-commands}
 
 _Also known as: plugin commands, sase_commands, command plugins._

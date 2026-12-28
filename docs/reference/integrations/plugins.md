@@ -232,7 +232,8 @@ sase doctor -C axe.jobs
 - `sase axe job list` shows configured jobs with status; add `--available` to include
   discoverable executable job scripts. `sase axe job doctor` checks for missing
   configured script jobs (`ERROR`), unconfigured available scripts (`WARN`), and
-  Telegram job `pass`/environment prerequisites (`WARN`). It also reports which Telegram
+  Telegram job `pass`/environment prerequisites (`WARN`). A machine listed in
+  `telegram.group` needs no chat environment variables. It also reports which Telegram
   job entrypoints are in use: the canonical `sase_job_tg_inbound` and
   `sase_job_tg_outbound` scripts are `OK`, while an install or config that only has the
   compatibility `sase_chop_tg_inbound` / `sase_chop_tg_outbound` names still work but

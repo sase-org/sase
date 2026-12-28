@@ -124,39 +124,42 @@ what it costs, and the condition that would reopen it.
 27. **No Retrieval Mechanism Before Its Corpus** (`corpus-before-mechanism`)
     - SASE does not build memory retrieval or linking machinery ahead of a corpus that
       demonstrably needs it.
-28. **Plugins May Mount Top-Level Commands** (`plugin-commands`)
+28. **One Telegram Bot Per Machine** (`one-telegram-bot-per-machine`)
+    - Each machine runs its own Telegram bot in one shared private group, and every bot
+      applies the same rules so that exactly one machine acts on a message.
+29. **Plugins May Mount Top-Level Commands** (`plugin-commands`)
     - Plugins may mount top-level `sase <name>` commands through `sase_commands`;
       listen's standalone-only stance is superseded.
-29. **Projects Are Shown By Name, Never By Directory Key** (`project-labels-never-keys`)
+30. **Projects Are Shown By Name, Never By Directory Key** (`project-labels-never-keys`)
     - Project surfaces show PROJECT_NAME through the display snapshot; the directory key
       and spec filename are identity only, and long-lived processes revalidate at
       refresh boundaries.
-30. **Receipts Prove Before They Skip** (`receipts-prove-before-they-skip`)
+31. **Receipts Prove Before They Skip** (`receipts-prove-before-they-skip`)
     - Verdict receipts are proof for host completion, never execution skip or reuse;
       reuse waits for measured content-equivalent repeat opportunity plus a hermeticity
       proof.
-31. **Rosters Load On Demand** (`rosters-load-on-demand`)
+32. **Rosters Load On Demand** (`rosters-load-on-demand`)
     - A web descriptor can replace its generated roster with an audited read pointer and
       declare when agents must read that roster.
-32. **Running Agents Follow The Live Bead** (`live-bead-not-snapshot`)
+33. **Running Agents Follow The Live Bead** (`live-bead-not-snapshot`)
     - _[partly superseded by `canceled-bead-stops-agents`]_ A running agent is judged
       against its bead as it is now, not as it was at launch; it must read each change
       before it finishes.
-33. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
+34. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
     - Built-in size aliases run a model at xhigh on its first appearance from @xlarge
       down and one rung lower on each reappearance; every alias should span more than
       one provider.
-34. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
+35. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
     - The repo commits the full runtime AGENTS.md projection plus a CLAUDE.md copy,
       checked by CI; SASE runs still get per-invocation bundles, and agy, Qwen, and
       OpenCode stay on native AGENTS.md discovery.
-35. **The Rust Core Is Required** (`rust-core-required`)
+36. **The Rust Core Is Required** (`rust-core-required`)
     - Shared backend behavior lives in sase-core with no Python fallback and no env-var
       backend switch.
-36. **Triage Annotates; It Never Changes an Exit Code**
+37. **Triage Annotates; It Never Changes an Exit Code**
     (`triage-annotates-does-not-change-exit-codes`) - KNOWN needs an independent
     witness; triage classifies failure evidence without changing command outcomes.
-37. **Verification Is Two-Speed** (`two-speed-verification`)
+38. **Verification Is Two-Speed** (`two-speed-verification`)
     - _[superseded by `check-full-is-explicit`]_ just check is the agent default and
       just check-full gates landing, because host capacity is the constraint, not test
       speed.

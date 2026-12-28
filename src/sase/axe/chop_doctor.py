@@ -27,6 +27,7 @@ from sase.axe.config import AxeConfig, AxeConfigError
 from sase.axe.config import ChopConfig
 from sase.axe.chop_env import ChopEnvValue, secret_reference_description
 from sase.axe.chop_policy import check_chop_trigger_runtime
+from sase.config import get_machine_name, load_merged_config
 from sase.diagnostics import CheckStatus
 
 _TELEGRAM_ENV_VARS = ("SASE_TELEGRAM_BOT_CHAT_ID", "SASE_TELEGRAM_BOT_USERNAME")
@@ -295,12 +296,21 @@ def _telegram_checks(
         return ()
 
     checks: list[ChopCheck] = []
+    in_group = _telegram_group_lists_this_machine()
     missing_env = tuple(
         name
         for name in _TELEGRAM_ENV_VARS
-        if not _telegram_env_is_set(inventory, name, which_fn=which_fn)
+        if not in_group and not _telegram_env_is_set(inventory, name, which_fn=which_fn)
     )
-    if missing_env:
+    if in_group:
+        checks.append(
+            ChopCheck(
+                id="telegram_env",
+                status="OK",
+                summary="`telegram.group` names this machine's Telegram chat and bot, so no chat environment variables are needed.",
+            )
+        )
+    elif missing_env:
         checks.append(
             ChopCheck(
                 id="telegram_env",
@@ -429,6 +439,27 @@ def _configured_telegram_chops(
 def _is_telegram_chop_name(name: str) -> bool:
     normalized = name.removeprefix("sase_chop_").removeprefix("sase_job_")
     return normalized in _TELEGRAM_CHOP_NAMES or "telegram" in normalized
+
+
+def _telegram_group_lists_this_machine() -> bool:
+    """Return whether the shared Telegram group replaces the chat environment.
+
+    On a machine that ``telegram.group.machines`` lists, sase-telegram takes the
+    chat and the bot from there. Any other machine keeps its private chat, which
+    comes from the environment.
+    """
+    telegram = load_merged_config().get("telegram")
+    group = telegram.get("group") if isinstance(telegram, dict) else None
+    machines = group.get("machines") if isinstance(group, dict) else None
+    this_machine = get_machine_name()
+    if not isinstance(machines, dict) or not this_machine:
+        return False
+    names = (
+        entry.get("machine_name", key)
+        for key, entry in machines.items()
+        if isinstance(entry, dict)
+    )
+    return any(str(name).casefold() == this_machine.casefold() for name in names)
 
 
 def _telegram_env_is_set(
