@@ -2228,6 +2228,7 @@ llm_provider:
   #       honor_usage_windows: null
   # Preview weekly allowance and size alias picks with `sase usage pace`.
   pacing:
+    enabled: false  # Use weekly allowance to choose models for size aliases.
     # Empty follows @xlarge order. Group equal choices in a nested list,
     # e.g. [claude, codex, agy, [grok, muse]]. Unlisted providers tie last.
     prefer: []

@@ -17,6 +17,7 @@ from ._registry_state import LLM_EXEC_PROVIDER_ENV, cached_metadata_payload
 from .base import LLMProvider
 from .config import get_llm_provider_config, resolve_model_alias_with_effort
 from .load_balancing import MemberAvailability
+from .model_alias_resolution_types import ResolvedModelAlias
 from .provider_priority import ProviderRoutingContext, resolve_provider_routing_context
 from .types import ModelTier
 
@@ -178,39 +179,19 @@ def resolve_model_provider_with_cursor(
         provider_disables=provider_disables,
         routing_context=routing_context,
     )
-    model_override = resolved.target
+    provider, model = split_resolved_model_provider(resolved)
+    return provider, model, resolved.effort, resolved.alias_trail, resolved.cursor_alias
 
-    # 1. Check for explicit provider/model syntax
-    if "/" in model_override:
-        prefix, rest = model_override.split("/", 1)
+
+def split_resolved_model_provider(
+    resolved: ResolvedModelAlias,
+) -> tuple[str | None, str]:
+    """Split an already selected alias without peeking at the cursor again."""
+    if "/" in resolved.target:
+        prefix, rest = resolved.target.split("/", 1)
         if prefix in registered_provider_names() or resolved.selector_alias is not None:
-            return (
-                prefix,
-                rest,
-                resolved.effort,
-                resolved.alias_trail,
-                resolved.cursor_alias,
-            )
-
-    # 2. Check the plugin-supplied model-to-provider map
-    provider = model_to_provider_map().get(model_override)
-    if provider:
-        return (
-            provider,
-            model_override,
-            resolved.effort,
-            resolved.alias_trail,
-            resolved.cursor_alias,
-        )
-
-    # 3. Unknown model — fall back to default provider
-    return (
-        None,
-        model_override,
-        resolved.effort,
-        resolved.alias_trail,
-        (resolved.cursor_alias),
-    )
+            return prefix, rest
+    return model_to_provider_map().get(resolved.target) or None, resolved.target
 
 
 def get_configured_default_provider_name(

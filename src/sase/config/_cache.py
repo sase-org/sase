@@ -316,6 +316,11 @@ def _ensure_config_token_revalidator_locked() -> threading.Thread | None:
     return worker
 
 
+def peek_config_token() -> tuple[Any, ...] | None:
+    """Return the last published token without starting a refresh or taking a lock."""
+    return _current_config_token_cache_value
+
+
 def current_config_token() -> tuple[Any, ...]:
     """Return the cache key for the current merged-config state.
 

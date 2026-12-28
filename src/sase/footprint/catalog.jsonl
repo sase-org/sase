@@ -1,4 +1,4 @@
-{"count": 3864, "rev": "0e570e210108", "schema": "sase.footprint.catalog/1"}
+{"count": 3865, "rev": "5d090bf67438", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2939,6 +2939,7 @@
 {"area": "config.llm_provider", "id": "config:llm_provider.default_model", "kind": "config", "label": "Default model", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.epic_lander_model", "kind": "config", "label": "Epic lander model", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.model_alias_history_limit", "kind": "config", "label": "Model alias history limit", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.llm_provider", "id": "config:llm_provider.pacing.enabled", "kind": "config", "label": "Enabled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.pacing.prefer", "kind": "config", "label": "Prefer", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.pacing.reserve_percent", "kind": "config", "label": "Reserve percent", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.llm_provider", "id": "config:llm_provider.provider", "kind": "config", "label": "Provider", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

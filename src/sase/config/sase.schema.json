@@ -4814,9 +4814,14 @@
         },
         "pacing": {
           "type": "object",
-          "description": "Weekly allowance settings for the size alias preview in `sase usage pace`.",
+          "description": "Weekly allowance settings for size aliases. Preview picks with `sase usage pace`.",
           "additionalProperties": false,
           "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Use weekly allowance to choose models for size aliases. Pins, overrides and provider priority take precedence.",
+              "default": false
+            },
             "prefer": {
               "type": "array",
               "description": "Registered providers in preference order. A nested list gives its members equal priority. Name each provider at most once. An empty list follows @xlarge order. Unlisted providers tie for last.",

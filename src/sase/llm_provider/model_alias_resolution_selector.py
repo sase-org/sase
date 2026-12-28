@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sase.macro.effort import split_model_effort
 
@@ -18,6 +18,7 @@ from .load_balancing import (
     select_model_alias_selector_index,
     split_pool_member_weight_prefix,
 )
+from .model_alias_policy import BUILTIN_MODEL_ALIAS_NAMES
 from .model_alias_resolution_resolve import resolve_model_alias_with_effort
 from .model_alias_resolution_types import (
     ModelAliasSelectorMember,
@@ -41,6 +42,7 @@ class _ModelAliasSelectorDetails:
 
     mode: ModelAliasSelectorMode
     members: tuple[ModelAliasSelectorMember, ...]
+    pacing: dict[str, Any] | None = None
 
 
 def _model_alias_selector(name: str) -> ModelAliasSelector | None:
@@ -64,6 +66,9 @@ def model_alias_selector_details(
     *,
     provider_disables: ProviderDisableSnapshot | None = None,
     routing_context: ProviderRoutingContext | None = None,
+    resolution: ResolvedModelAlias | None = None,
+    model_alias_overrides: Mapping[str, str] | None = None,
+    temporary_overrides: Mapping[str, Any] | None = None,
 ) -> _ModelAliasSelectorDetails | None:
     """Return selector mode and resolved member details for alias *name*."""
     from . import config
@@ -86,9 +91,11 @@ def model_alias_selector_details(
     for value in values:
         result = resolve_model_alias_with_effort(
             value,
+            model_alias_overrides,
             routing_context=context,
             initial_seen={alias},
             active_selector=alias,
+            temporary_overrides=temporary_overrides,
         )
         provider_lookup = config.__dict__.get(
             "_provider_for_resolved_target",
@@ -112,12 +119,28 @@ def model_alias_selector_details(
         )
         resolved.append((value, result, provider, available, routing))
 
-    selected_index = select_model_alias_selector_index(
-        alias,
-        selector,
-        [item[4] for item in resolved],
-        consume=False,
-    )
+    if (
+        resolution is None
+        and alias in BUILTIN_MODEL_ALIAS_NAMES
+        and context.usage_pacing
+    ):
+        resolution = resolve_model_alias_with_effort(
+            f"@{alias}",
+            model_alias_overrides,
+            routing_context=context,
+            temporary_overrides=temporary_overrides,
+        )
+    if resolution is not None and resolution.selector_alias == alias:
+        # None means a borrowed entry outside the pool. Do not invent a
+        # member or change availability: escalation uses the original list.
+        selected_index = resolution.selector_index
+    else:
+        selected_index = select_model_alias_selector_index(
+            alias,
+            selector,
+            [item[4] for item in resolved],
+            consume=False,
+        )
 
     members: list[ModelAliasSelectorMember] = []
     for index, (value, result, provider, available, routing) in enumerate(resolved):
@@ -140,7 +163,11 @@ def model_alias_selector_details(
                 eligible_for_priority=routing.eligible_for_priority,
             )
         )
-    return _ModelAliasSelectorDetails(mode=selector.mode, members=tuple(members))
+    return _ModelAliasSelectorDetails(
+        mode=selector.mode,
+        members=tuple(members),
+        pacing=resolution.pacing if resolution is not None else None,
+    )
 
 
 def validate_model_alias_selector_value(name: str, value: str) -> tuple[str, ...]:

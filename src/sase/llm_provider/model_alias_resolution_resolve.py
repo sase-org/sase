@@ -16,7 +16,11 @@ from .load_balancing import (
     pool_availability_mask,
     select_model_alias_selector_index,
 )
-from .model_alias_policy import implicit_alias_targets, role_alias_fallbacks
+from .model_alias_policy import (
+    BUILTIN_MODEL_ALIAS_NAMES,
+    implicit_alias_targets,
+    role_alias_fallbacks,
+)
 from .model_alias_resolution_types import (
     ProviderDisableSnapshot,
     ResolvedModelAlias,
@@ -87,7 +91,7 @@ def _pick_selector_member(
         states,
         consume=consume,
     )
-    result = member_results[index]
+    result = replace(member_results[index], selector_index=index)
     if selector.mode != "round_robin":
         return result
     pool_mask = pool_availability_mask(states[: len(selector.members)])
@@ -107,6 +111,7 @@ def _resolve_model_alias_result(
     initial_seen: set[str] | None = None,
     active_selector: str | None = None,
     configured_members: list[ResolvedModelAlias] | None = None,
+    temporary_overrides: Mapping[str, Any] | None = None,
 ) -> ResolvedModelAlias:
     """Internal alias resolver retaining effort and selector provenance."""
     from . import config
@@ -127,7 +132,7 @@ def _resolve_model_alias_result(
         routing_context=routing_context,
     )
     # Loaded lazily and shared by recursive member resolutions.
-    overrides: dict[str, Any] | None = {} if configured_only else None
+    overrides: Mapping[str, Any] | None = {} if configured_only else temporary_overrides
 
     def fail() -> ResolvedModelAlias:
         return ResolvedModelAlias(original, valid=False)
@@ -167,6 +172,23 @@ def _resolve_model_alias_result(
                 # scalar target needs the resolver's single return value.
                 configured_members.extend(member_results)
                 return member_results[0]
+            size = next(
+                (name for name in member_trail if name in BUILTIN_MODEL_ALIAS_NAMES),
+                None,
+            )
+            if size is not None and not any(
+                not member.valid
+                or member.applied_override is not None
+                or any(name in launch_overrides for name in member.alias_trail)
+                for member in member_results
+            ):
+                from .usage.pacing import paced_selector_result
+
+                paced = paced_selector_result(
+                    context, size, member_trail, member_results, effort
+                )
+                if paced is not None:
+                    return paced
             return _pick_selector_member(
                 alias=owner,
                 selector=selector,
@@ -354,6 +376,7 @@ def resolve_model_alias_with_effort(
     routing_context: ProviderRoutingContext | None = None,
     initial_seen: set[str] | None = None,
     active_selector: str | None = None,
+    temporary_overrides: Mapping[str, Any] | None = None,
 ) -> ResolvedModelAlias:
     """Resolve *model*, retaining alias-borne effort and selector provenance.
 
@@ -373,6 +396,7 @@ def resolve_model_alias_with_effort(
         routing_context=routing_context,
         initial_seen=initial_seen,
         active_selector=active_selector,
+        temporary_overrides=temporary_overrides,
     )
 
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from .config import (
     LARGE_MODEL_ALIAS_NAME,
@@ -41,6 +41,7 @@ from .config import (
     model_alias_names,
     model_alias_selector_details,
     normalize_model_alias_reference,
+    resolve_model_alias_with_effort,
 )
 from .load_balancing import ModelAliasSelectorMode
 from .load_balancing import MemberAvailability
@@ -120,6 +121,7 @@ class AliasView:
     availability: MemberAvailability = MemberAvailability.PREFERRED
     provenance: tuple[ProviderAvailabilityProvenance, ...] = ()
     priority: TemporaryProviderPriority | None = None
+    pacing: dict[str, Any] | None = None
 
     @property
     def is_overridden(self) -> bool:
@@ -334,36 +336,6 @@ def _sort_key(view: AliasView) -> tuple[int, int, str]:
     return (1, 0, view.name)
 
 
-def _effective_provider_model(
-    name: str,
-    override: TemporaryLLMOverride | None,
-    provider_disables: Mapping[str, TemporaryProviderDisable],
-    routing_context: ProviderRoutingContext,
-) -> tuple[str | None, str, str | None]:
-    """Return the currently-effective provider, model, and effort for *name*.
-
-    An active temporary override always wins (this is what the panel and the
-    top-bar pill show); otherwise the configured/implicit alias chain is
-    resolved and split into a provider/model pair. Only a *hard* disable on
-    the override's provider bypasses it — a soft disable keeps the override
-    applying.
-    """
-    override_disable = (
-        provider_disables.get(override.provider) if override is not None else None
-    )
-    if override is not None and (override_disable is None or override_disable.is_soft):
-        return override.provider, override.model, override.effort
-
-    # Lazy import to avoid an import cycle: registry imports this package's
-    # config at import time.
-    from .registry import resolve_model_provider_with_effort
-
-    return resolve_model_provider_with_effort(
-        name,
-        routing_context=routing_context,
-    )
-
-
 def selector_member_provider_model_effort(
     member: ModelAliasSelectorMember,
 ) -> tuple[str | None, str, str | None]:
@@ -398,6 +370,8 @@ def build_alias_views(
             the authoritative self-cleaning load used by Launch Control;
             an explicit mapping, including ``{}``, is consumed verbatim.
     """
+    from .registry import provider_routing_availability, split_resolved_model_provider
+
     names = model_alias_names()
     configured = get_model_aliases()
     active_overrides = (
@@ -413,26 +387,18 @@ def build_alias_views(
     views: list[AliasView] = []
     for name in names:
         override = active_overrides.get(name)
+        resolution = resolve_model_alias_with_effort(
+            name,
+            routing_context=context,
+            temporary_overrides=active_overrides,
+        )
         selector = model_alias_selector_details(
             name,
             routing_context=context,
+            resolution=resolution,
+            temporary_overrides=active_overrides,
         )
-        selected_member = (
-            next((member for member in selector.members if member.selected), None)
-            if selector is not None
-            else None
-        )
-        if override is None and selected_member is not None:
-            provider, model, effort = selector_member_provider_model_effort(
-                selected_member
-            )
-        else:
-            provider, model, effort = _effective_provider_model(
-                name,
-                override,
-                active_provider_disables,
-                context,
-            )
+        provider, model = split_resolved_model_provider(resolution)
         paused_disable = (
             active_provider_disables.get(override.provider)
             if override is not None
@@ -440,7 +406,6 @@ def build_alias_views(
         )
         if paused_disable is not None and paused_disable.is_soft:
             paused_disable = None
-        from .registry import provider_routing_availability
 
         routing = (
             provider_routing_availability(provider, routing_context=context)
@@ -462,7 +427,8 @@ def build_alias_views(
                 implicit_value=implicit_model_alias_value(name),
                 selector_mode=selector.mode if selector is not None else None,
                 selector_members=selector.members if selector is not None else (),
-                effort=effort,
+                effort=resolution.effort,
+                pacing=resolution.pacing,
                 override_paused_by_provider_disable=paused_disable,
                 availability=(
                     routing.availability

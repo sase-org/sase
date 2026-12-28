@@ -6,7 +6,6 @@ import json
 
 import pytest
 
-from sase.core.rust import require_rust_binding
 from sase.llm_provider import config, load_balancing
 from sase.llm_provider.provider_disable import TemporaryProviderDisable
 from sase.llm_provider.provider_priority import (
@@ -15,55 +14,10 @@ from sase.llm_provider.provider_priority import (
 )
 from sase.llm_provider.usage import pacing
 from sase.llm_provider.usage.config import get_usage_pacing_settings
-from sase.llm_provider.usage.store import ProviderUsageStoreRead
 from sase.main import usage_handler
 from tests.llm_provider._provider_config_helpers import mock_provider_config
+from tests.llm_provider._usage_pacing_helpers import NOW, READINGS, usage_read
 from tests.main.parser_cli_helpers import parse_sase_args
-
-_NOW = 1_800_000_000.0
-_WEEK = 604_800
-# Weekly percentages left and even-pace marks from the five-provider example.
-_READINGS = {
-    "claude": (83, 88),
-    "codex": (94, 87),
-    "agy": (96, 55),
-    "grok": (97, 58),
-    "muse": (85, 7),
-}
-
-
-def _read(readings: dict[str, tuple[int, int]]) -> ProviderUsageStoreRead:
-    observations = [
-        {
-            "schema_version": 1,
-            "provider": name,
-            "context_id": "test",
-            "account_generation": 1,
-            "ordering_token": _NOW,
-            "received_at": _NOW,
-            "source": "probe",
-            "outcome": "ok",
-            "completeness": "complete",
-            "windows": [
-                {
-                    "key": "weekly",
-                    "label": "Weekly",
-                    "used_percent": 100 - left,
-                    "applicability": {"kind": "account"},
-                    "observed_at": _NOW,
-                    "resets_at": _NOW + _WEEK * (even - 5) / 95,
-                    "duration_seconds": _WEEK,
-                    "source": "probe",
-                    "vendor_state": "allowed",
-                }
-            ],
-        }
-        for name, (left, even) in readings.items()
-    ]
-    snapshot = require_rust_binding("provider_usage_project_snapshot")(
-        observations, _NOW
-    )
-    return ProviderUsageStoreRead(version=1, snapshot=snapshot, diagnostics=())
 
 
 @pytest.fixture(autouse=True)
@@ -72,10 +26,10 @@ def _offline(monkeypatch, real_model_alias_defaults):
     mock_provider_config(monkeypatch, {})
     monkeypatch.delenv("SASE_MODEL_ALIAS_OVERRIDES", raising=False)
     monkeypatch.setattr(
-        usage_handler, "_registered_provider_names", lambda: tuple(_READINGS)
+        usage_handler, "_registered_provider_names", lambda: tuple(READINGS)
     )
     monkeypatch.setattr(
-        usage_handler, "_load_provider_usage_read", lambda: _read(_READINGS)
+        usage_handler, "_load_provider_usage_read", lambda: usage_read(READINGS)
     )
     monkeypatch.setattr(pacing, "peek_active_alias_overrides", lambda now: {})
     monkeypatch.setattr(
@@ -110,13 +64,14 @@ def _run(*args: str) -> int:
 
 def test_pace_defaults_and_grouped_preferences(monkeypatch) -> None:
     settings = get_usage_pacing_settings()
+    assert not settings.enabled
     assert settings.prefer == ()
     assert settings.reserve_percent == 5
     mock_provider_config(
         monkeypatch,
         {"pacing": {"prefer": ["codex", ["grok", "muse"]], "reserve_percent": 12.5}},
     )
-    settings = get_usage_pacing_settings(tuple(_READINGS))
+    settings = get_usage_pacing_settings(tuple(READINGS))
     assert settings.prefer == (("codex",), ("grok", "muse"))
     assert settings.reserve_percent == 12.5
 
@@ -124,6 +79,7 @@ def test_pace_defaults_and_grouped_preferences(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("bad", "message"),
     [
+        ({"enabled": "true"}, "must be a boolean"),
         ({"prefer": ["unknown"]}, "unknown provider"),
         ({"prefer": ["codex", ["grok", "codex"]]}, "repeated provider"),
         ({"reserve_percent": 51}, "0 to 50"),
@@ -213,8 +169,8 @@ def test_edited_pool_uses_written_alias_despite_overrides_and_priority(
     monkeypatch.setattr(
         pacing, "peek_active_alias_overrides", lambda now: {"large": object()}
     )
-    priority = TemporaryProviderPriority(1, "codex", _NOW - 10, None, "test")
-    context = provider_routing_context_from_parts({}, priority, captured_at=_NOW)
+    priority = TemporaryProviderPriority(1, "codex", NOW - 10, None, "test")
+    context = provider_routing_context_from_parts({}, priority, captured_at=NOW)
     monkeypatch.setattr(pacing, "peek_provider_routing_context", lambda now: context)
     assert _run("--json") == 0
     preview = json.loads(capsys.readouterr().out)
@@ -234,10 +190,10 @@ def test_edited_pool_uses_written_alias_despite_overrides_and_priority(
 
 def test_pace_preserves_soft_and_hard_disables(monkeypatch, capsys) -> None:
     disables = {
-        name: TemporaryProviderDisable(2, name, _NOW - 10, None, "test", mode)
+        name: TemporaryProviderDisable(2, name, NOW - 10, None, "test", mode)
         for name, mode in (("claude", "soft"), ("codex", "hard"))
     }
-    context = provider_routing_context_from_parts(disables, None, captured_at=_NOW)
+    context = provider_routing_context_from_parts(disables, None, captured_at=NOW)
     monkeypatch.setattr(pacing, "peek_provider_routing_context", lambda now: context)
     assert _run("-j") == 0
     preview = json.loads(capsys.readouterr().out)
@@ -249,7 +205,9 @@ def test_pace_preserves_soft_and_hard_disables(monkeypatch, capsys) -> None:
 
 
 def test_pace_no_readings_leaves_normal_routing(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(usage_handler, "_load_provider_usage_read", lambda: _read({}))
+    monkeypatch.setattr(
+        usage_handler, "_load_provider_usage_read", lambda: usage_read({})
+    )
     assert _run("--plain") == 0
     output = capsys.readouterr().out
     assert "unknown" in output

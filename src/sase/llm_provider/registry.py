@@ -57,6 +57,7 @@ from ._registry_resolution import (
     resolve_model_provider,
     resolve_model_provider_with_cursor,
     resolve_model_provider_with_effort,
+    split_resolved_model_provider,
 )
 from ._registry_routing import (
     ProviderRoutingStatus,
@@ -110,4 +111,5 @@ __all__ = [
     "resolve_model_provider",
     "resolve_model_provider_with_cursor",
     "resolve_model_provider_with_effort",
+    "split_resolved_model_provider",
 ]

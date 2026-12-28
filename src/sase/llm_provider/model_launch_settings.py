@@ -77,6 +77,7 @@ class LaunchModelSettingSnapshot:
     override_paused_by_provider_disable: TemporaryProviderDisable | None = None
     cursor_alias: str | None = None
     routing_context: ProviderRoutingContext | None = None
+    pacing: dict[str, Any] | None = None
 
 
 def get_default_model() -> str:
@@ -145,8 +146,7 @@ def build_launch_model_setting_snapshot(
     from .provider_priority import resolve_provider_routing_context
     from .registry import (
         get_configured_default_provider_name,
-        resolve_model_provider_with_effort,
-        resolve_model_provider_with_cursor,
+        split_resolved_model_provider,
     )
     from .temporary_override import get_active_alias_override
     from .config import model_alias_selector_details
@@ -186,121 +186,102 @@ def build_launch_model_setting_snapshot(
         )
 
     referenced_alias, _alias_effort = normalize_model_alias_reference(raw_value)
-    selector = (
-        model_alias_selector_details(referenced_alias, routing_context=context)
-        if referenced_alias is not None
-        else None
-    )
     selector_members: tuple[ModelAliasSelectorMember, ...] = ()
-    selector_mode = selector.mode if selector is not None else None
-    alias_trail: tuple[str, ...] = ()
+    selector_mode: str | None = None
     cursor_alias: str | None = None
-    if selector is not None:
-        provider, model, effort, alias_trail, cursor_alias = (
-            resolve_model_provider_with_cursor(
-                raw_value,
+    raw_selector = parse_model_alias_selector(raw_value)
+    if raw_selector is None:
+        selected = resolve_model_alias_with_effort(
+            raw_value,
+            overrides,
+            consume=consume,
+            model_tier=model_tier,
+            routing_context=context,
+        )
+        cursor_alias = selected.cursor_alias
+        if referenced_alias is not None:
+            selector = model_alias_selector_details(
+                referenced_alias,
+                routing_context=context,
+                resolution=selected,
+                model_alias_overrides=overrides,
+            )
+            if selector is not None:
+                selector_mode = selector.mode
+                selector_members = selector.members
+    else:
+        values = concatenated_selector_members(raw_selector)
+        pool_count = len(raw_selector.members)
+        weights = raw_selector.weights + (1,) * len(raw_selector.fallback_members)
+        resolved_members = [
+            resolve_model_alias_with_effort(
+                member,
                 overrides,
-                consume=consume,
                 model_tier=model_tier,
                 routing_context=context,
+            )
+            for member in values
+        ]
+        availability = [
+            member.valid
+            and resolved_target_is_available(
+                member.target,
+                routing_context=context,
+            )
+            for member in resolved_members
+        ]
+        member_routing = [
+            resolved_target_routing(
+                member.target,
+                routing_context=context,
+                available=is_available,
+            )
+            for member, is_available in zip(resolved_members, availability, strict=True)
+        ]
+        selected_index = select_model_alias_selector_index(
+            override_key,
+            raw_selector,
+            member_routing,
+            consume=consume,
+        )
+        if raw_selector.mode == "round_robin":
+            pool_mask = pool_availability_mask(member_routing[:pool_count])
+            if any(pool_mask) and selected_index < pool_count:
+                cursor_alias = override_key
+        selected = resolved_members[selected_index]
+        selector_mode = raw_selector.mode
+        selector_members = tuple(
+            ModelAliasSelectorMember(
+                value=value,
+                target=result.target,
+                effort=result.effort,
+                provider=provider_for_resolved_target(result.target)
+                if result.valid
+                else None,
+                available=available,
+                valid=result.valid,
+                selected=index == selected_index,
+                weight=weight,
+                sparing=state.availability == MemberAvailability.SPARING,
+                last_resort=index >= pool_count,
+                availability=state.availability,
+                provenance=state.provenance,
+                actual_disable=state.actual_disable,
+                priority=state.priority,
+                eligible_for_priority=state.eligible_for_priority,
+            )
+            for index, (value, result, available, weight, state) in enumerate(
+                zip(
+                    values,
+                    resolved_members,
+                    availability,
+                    weights,
+                    member_routing,
+                    strict=True,
+                )
             )
         )
-        selector_members = selector.members
-    else:
-        raw_selector = parse_model_alias_selector(raw_value)
-        if raw_selector is not None:
-            values = concatenated_selector_members(raw_selector)
-            pool_count = len(raw_selector.members)
-            weights = raw_selector.weights + (1,) * len(raw_selector.fallback_members)
-            resolved_members = [
-                resolve_model_alias_with_effort(
-                    member,
-                    overrides,
-                    model_tier=model_tier,
-                    routing_context=context,
-                )
-                for member in values
-            ]
-            availability = [
-                member.valid
-                and resolved_target_is_available(
-                    member.target,
-                    routing_context=context,
-                )
-                for member in resolved_members
-            ]
-            member_routing = [
-                resolved_target_routing(
-                    member.target,
-                    routing_context=context,
-                    available=is_available,
-                )
-                for member, is_available in zip(
-                    resolved_members, availability, strict=True
-                )
-            ]
-            selected_index = select_model_alias_selector_index(
-                override_key,
-                raw_selector,
-                member_routing,
-                consume=consume,
-            )
-            if raw_selector.mode == "round_robin":
-                pool_mask = pool_availability_mask(member_routing[:pool_count])
-                if any(pool_mask) and selected_index < pool_count:
-                    cursor_alias = override_key
-            selected = resolved_members[selected_index]
-            provider, model, _target_effort = resolve_model_provider_with_effort(
-                selected.target,
-                overrides,
-                consume=False,
-                model_tier=model_tier,
-                routing_context=context,
-            )
-            effort = selected.effort
-            alias_trail = selected.alias_trail
-            selector_mode = raw_selector.mode
-            selector_members = tuple(
-                ModelAliasSelectorMember(
-                    value=value,
-                    target=result.target,
-                    effort=result.effort,
-                    provider=provider_for_resolved_target(result.target)
-                    if result.valid
-                    else None,
-                    available=available,
-                    valid=result.valid,
-                    selected=index == selected_index,
-                    weight=weight,
-                    sparing=state.availability == MemberAvailability.SPARING,
-                    last_resort=index >= pool_count,
-                    availability=state.availability,
-                    provenance=state.provenance,
-                    actual_disable=state.actual_disable,
-                    priority=state.priority,
-                    eligible_for_priority=state.eligible_for_priority,
-                )
-                for index, (value, result, available, weight, state) in enumerate(
-                    zip(
-                        values,
-                        resolved_members,
-                        availability,
-                        weights,
-                        member_routing,
-                        strict=True,
-                    )
-                )
-            )
-        else:
-            provider, model, effort, alias_trail, cursor_alias = (
-                resolve_model_provider_with_cursor(
-                    raw_value,
-                    overrides,
-                    consume=consume,
-                    model_tier=model_tier,
-                    routing_context=context,
-                )
-            )
+    provider, model = split_resolved_model_provider(selected)
     return LaunchModelSettingSnapshot(
         field=field,
         config_path=f"llm_provider.{field}",
@@ -309,11 +290,12 @@ def build_launch_model_setting_snapshot(
             provider or get_configured_default_provider_name(routing_context=context)
         ),
         model=model,
-        effort=effort,
+        effort=selected.effort,
+        pacing=selected.pacing,
         provenance=provenance,
         referenced_alias=referenced_alias,
         override_key=override_key,
-        alias_trail=alias_trail,
+        alias_trail=selected.alias_trail,
         override=override,
         selector_mode=selector_mode,
         selector_members=selector_members,

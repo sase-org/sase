@@ -35,6 +35,7 @@ class UsagePacingSettings:
 
     prefer: tuple[tuple[str, ...], ...]
     reserve_percent: float
+    enabled: bool = False
 
 
 def get_usage_pacing_settings(
@@ -56,6 +57,7 @@ def get_usage_pacing_settings(
     return UsagePacingSettings(
         prefer=tuple(tuple(group) for group in config["prefer"]),
         reserve_percent=config["reserve_percent"],
+        enabled=config["enabled"],
     )
 
 

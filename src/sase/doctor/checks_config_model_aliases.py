@@ -362,6 +362,10 @@ def check_config_model_aliases() -> DiagnosticCheck:
                 selector = model_alias_selector_details(alias)
                 if selector is None:
                     continue
+                if selector.pacing and not any(m.selected for m in selector.members):
+                    # A borrowed model sits outside the configured selector.
+                    notes.append(f"{target_key}: {selector.pacing['sentence']}")
+                    continue
                 if selector.mode == "round_robin":
                     pool_members = [
                         member for member in selector.members if not member.last_resort

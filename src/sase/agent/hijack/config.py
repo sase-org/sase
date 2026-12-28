@@ -10,9 +10,12 @@ silently flattens the escalation walk.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 from collections.abc import Mapping
+
+if TYPE_CHECKING:
+    from sase.llm_provider.provider_priority import ProviderRoutingContext
 
 LOG = logging.getLogger(__name__)
 
@@ -121,6 +124,20 @@ def build_alias_candidates(
     """
     if ladder is None:
         ladder = agent_hijack_config().escalation_ladder
+    from sase.llm_provider.model_alias_resolution import (
+        capture_provider_routing_context,
+    )
+
+    # Escalation asks for the available targets, even for a custom rung
+    # pointing to a size. A paced launch must not change that ladder.
+    try:
+        context = replace(
+            capture_provider_routing_context(provider_disables=provider_disables),
+            allow_usage_pacing=False,
+        )
+    except Exception:
+        # Preserve the existing empty-candidate fallback on a routing read error.
+        context = None
     candidates: dict[str, list[str]] = {}
     for rung in ladder:
         rung_str = rung.strip() if isinstance(rung, str) else ""
@@ -129,14 +146,13 @@ def build_alias_candidates(
         if not rung_str.startswith("@"):
             rung_str = f"@{rung_str}"
         bare = rung_str[1:]
-        targets = _candidates_for_alias(bare, provider_disables)
-        candidates[rung_str] = targets
+        candidates[rung_str] = _candidates_for_alias(bare, context) if context else []
     return candidates
 
 
 def _candidates_for_alias(
     bare: str,
-    provider_disables: Mapping[str, Any] | None,
+    context: ProviderRoutingContext,
 ) -> list[str]:
     try:
         from sase.llm_provider.model_alias_resolution_selector import (
@@ -148,7 +164,7 @@ def _candidates_for_alias(
         try:
             details = model_alias_selector_details(
                 bare,
-                provider_disables=provider_disables,  # type: ignore[arg-type]
+                routing_context=context,
             )
         except Exception:
             details = None
@@ -175,7 +191,7 @@ def _candidates_for_alias(
 
         target = resolve_model_alias(
             f"@{bare}",
-            provider_disables=provider_disables,  # type: ignore[arg-type]
+            routing_context=context,
         )
     except Exception:
         return []
@@ -184,7 +200,7 @@ def _candidates_for_alias(
     try:
         if not resolved_target_is_available(
             target,
-            provider_disables=provider_disables,  # type: ignore[arg-type]
+            routing_context=context,
         ):
             return []
     except Exception:

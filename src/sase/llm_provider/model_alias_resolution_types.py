@@ -165,6 +165,8 @@ class ResolvedModelAlias:
     valid: bool = True
     alias_trail: tuple[str, ...] = ()
     cursor_alias: str | None = None
+    selector_index: int | None = None
+    pacing: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)

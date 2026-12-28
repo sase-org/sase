@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, Literal
 
 from sase.core.paths import sase_home
@@ -51,7 +52,7 @@ _PROVIDER_AVAILABILITY_PROVENANCE_VALUES = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ProviderRoutingContext:
     """Actual disables and priority captured once for one routing decision."""
 
@@ -60,6 +61,20 @@ class ProviderRoutingContext:
     provider_disables: dict[str, TemporaryProviderDisable]
     priority: TemporaryProviderPriority | None
     diagnostics: tuple[str, ...] = ()
+    allow_usage_pacing: bool = True
+
+    @cached_property
+    def usage_pacing(self) -> dict[str, Any] | None:
+        """Share one projection across all alias lookups using this context.
+
+        Keep it lazy and off the routing wire. Provider classification and
+        explicit model launches never need to consult the usage store.
+        """
+        if self.priority is not None or not self.allow_usage_pacing:
+            return None
+        from .usage.pacing import routing_usage_pacing
+
+        return routing_usage_pacing(self)
 
     @classmethod
     def from_wire(cls, payload: object) -> ProviderRoutingContext:
