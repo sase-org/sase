@@ -108,7 +108,11 @@ def test_prepare_workspace_holds_agents_lock_across_the_clean(
     observed: list[bool] = []
 
     def _clean(
-        workspace_dir: str, diff_name: str, *, workspace_num: int = 1
+        workspace_dir: str,
+        diff_name: str,
+        *,
+        workspace_num: int = 1,
+        raise_unsavable_content: bool = False,
     ) -> tuple[bool, None]:
         assert workspace_dir and diff_name and workspace_num >= 1
         observed.append(_lock_is_free(_lock_path(repo)))
@@ -138,7 +142,11 @@ def test_prepare_workspace_leaves_workspace_scoped_agents_clone_unguarded(
     observed: list[bool] = []
 
     def _clean(
-        workspace_dir: str, diff_name: str, *, workspace_num: int = 1
+        workspace_dir: str,
+        diff_name: str,
+        *,
+        workspace_num: int = 1,
+        raise_unsavable_content: bool = False,
     ) -> tuple[bool, None]:
         assert workspace_dir and diff_name and workspace_num >= 1
         observed.append(_lock_is_free(_lock_path(repo)))

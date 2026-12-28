@@ -159,7 +159,11 @@ def clean_workspace(workspace_dir: str, *, workspace_num: int = 1) -> bool:
 
 
 def run_sase_hg_clean(
-    workspace_dir: str, diff_name: str, *, workspace_num: int = 1
+    workspace_dir: str,
+    diff_name: str,
+    *,
+    workspace_num: int = 1,
+    raise_unsavable_content: bool = False,
 ) -> tuple[bool, str]:
     """Save changes and clean the workspace.
 
@@ -173,10 +177,15 @@ def run_sase_hg_clean(
         workspace_dir: The workspace directory to clean.
         diff_name: Name for the backup diff file (without .diff extension).
         workspace_num: Owning workspace identity for rescue entry naming.
+        raise_unsavable_content: Raise ``UnsavableContentError`` instead of
+            flattening it into the error message, so the caller can tell
+            contents that can never be saved from a failure worth retrying.
 
     Returns:
         Tuple of (success, error_message).
     """
+    from sase.workspace_provider.snapshot import UnsavableContentError
+
     try:
         _verified_snapshot_before_cleanup(
             workspace_dir,
@@ -185,6 +194,8 @@ def run_sase_hg_clean(
             reason=f"run_sase_hg_clean before stash_and_clean ({diff_name})",
         )
     except Exception as exc:
+        if raise_unsavable_content and isinstance(exc, UnsavableContentError):
+            raise
         return False, f"verified preservation failed: {exc}"
     try:
         provider = get_vcs_provider(workspace_dir)

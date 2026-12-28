@@ -335,11 +335,21 @@ Preparing a numbered workspace (`#2` and above) for a launch evicts everything u
 `sase/repos/` directory — the sidecar and linked-repo clones — which would otherwise
 carry stale state into the new run. Before eviction or re-creation, SASE captures a
 verified snapshot of every nested `sase/repos/` clone and the main checkout. The
-snapshot pack stores only objects beyond remote-tracking history; restore fetches the
-recorded base commits first. If a recorded remote no longer has those commits, restore
-fails closed. An unpreservable checkout fails preparation with `sidecar-protection` and
+snapshot pack stores only objects beyond the tracking refs of configured remotes;
+restore fetches the recorded base commits first. If a recorded remote no longer has
+those commits, restore fails closed. An unpreservable checkout fails preparation and
 stays in place. This includes unpublished snapshot payloads over 64 MiB, corrupt Git
 objects, and dirty submodules.
+
+Some of those failures also refuse the slot, so later launches use another workspace. A
+main checkout is refused only when its contents cannot be saved: a payload over the size
+limit or unsupported nested repository content. Timeouts, disk errors, and changes
+during capture leave the slot available for another attempt. A nested `sase/repos/`
+clone that cannot be saved before eviction also refuses the slot. Each refusal sends one
+notification listing the affected repository and its dirty paths. Automatic allocation
+skips the slot, and a launch pinned to it fails. The refusal clears once that repository
+is clean or gone. To clear it by hand, run
+`sase workspace repair -C <num> -p <project>`.
 
 After verified snapshots, the legacy bundle-and-patch rescue still attempts to preserve
 local-only commits and worktree edits in the durable rescue store outside the workspace

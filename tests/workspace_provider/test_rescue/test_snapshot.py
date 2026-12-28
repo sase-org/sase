@@ -34,9 +34,13 @@ from tests.workspace_provider.test_rescue._snapshot_capture_tests import (
     test_published_snapshot_carries_local_commits_and_dirty_edits,
     test_published_snapshot_fails_before_worktree_write_when_base_is_unavailable,
     test_published_snapshot_thins_a_large_checkout_and_restores_exact_state,
+    test_snapshot_ignores_tracking_ref_without_a_configured_remote,
+    test_snapshot_is_consistent_when_a_tracking_ref_moves_between_walks,
+    test_snapshot_packs_unpushed_commit_held_by_a_stray_tracking_ref,
     test_snapshot_refuses_non_git_path,
     test_snapshot_restores_tracked_and_untracked,
     test_snapshot_returns_none_when_checkout_is_clean,
+    test_snapshot_with_only_stray_tracking_refs_is_self_contained,
     test_snapshot_without_remote_is_self_contained_and_legacy_manifest_restores,
 )
 from tests.workspace_provider.test_rescue._snapshot_conflict_tests import (
@@ -97,8 +101,11 @@ __all__ = [
     "test_snapshot_detects_untracked_source_change_during_capture",
     "test_snapshot_excludes_gitlink_commits_from_pack_and_restore",
     "test_snapshot_hashes_only_dirty_candidates_in_a_large_clean_index",
+    "test_snapshot_ignores_tracking_ref_without_a_configured_remote",
     "test_snapshot_ids_are_unique_for_same_head_and_timestamp",
+    "test_snapshot_is_consistent_when_a_tracking_ref_moves_between_walks",
     "test_snapshot_manifest_failure_does_not_publish",
+    "test_snapshot_packs_unpushed_commit_held_by_a_stray_tracking_ref",
     "test_snapshot_refuses_non_git_path",
     "test_snapshot_restores_conflict_stages_and_worktree_bytes",
     "test_snapshot_restores_delete_modify_and_add_conflict_shapes",
@@ -108,5 +115,6 @@ __all__ = [
     "test_snapshot_returns_none_when_checkout_is_clean",
     "test_snapshot_size_cap_fails_closed",
     "test_snapshot_source_fingerprint_tracks_untracked_bytes",
+    "test_snapshot_with_only_stray_tracking_refs_is_self_contained",
     "test_snapshot_without_remote_is_self_contained_and_legacy_manifest_restores",
 ]

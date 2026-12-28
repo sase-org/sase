@@ -38,6 +38,15 @@ class PreservationError(RuntimeError):
     """
 
 
+class UnsavableContentError(PreservationError):
+    """The checkout's own contents cannot be saved in a snapshot.
+
+    Retrying fails the same way until those contents change. Timeouts, disk
+    errors, concurrent edits, and unknown failures stay plain
+    :class:`PreservationError` because a later attempt may succeed.
+    """
+
+
 class NestedPreservationError(PreservationError):
     """A nested repository could not be fully preserved before removal.
 

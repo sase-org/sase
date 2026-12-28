@@ -9,7 +9,7 @@ class WorkspacePreparationError(RuntimeError):
             stderr, exit detail, or guard refusal message).
         step: Which preparation step failed (``clean``, ``checkout``,
             ``sync``, ``fetch``, ``verify``, ``heal``,
-            ``sidecar-protection``, or ``agents-sync-guard``).
+            ``reclone``, ``sidecar-protection``, or ``agents-sync-guard``).
         workspace_dir: The workspace that could not be prepared.
         reclone_eligible: Whether the failure is a local-state failure the
             reclone phase may repair by re-creating the workspace. Fetch and

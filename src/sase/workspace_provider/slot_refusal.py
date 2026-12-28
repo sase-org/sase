@@ -1,11 +1,12 @@
-"""Durable nested-preservation refusals that quarantine a workspace slot.
+"""Durable preservation refusals that quarantine a workspace slot.
 
-A launch-time ``PreservationError`` that cannot snapshot a dirty nested repo
-is recorded against ``(project, workspace_num)``. While the record stands,
-new auto-allocations skip the slot (the Rust allocator treats it as busy)
-and an explicit pin fails fast with the same actionable message. Exactly
-one notification is raised per standing record. The record clears when the
-nested repo is clean or gone, when a later preservation succeeds, or when
+A launch-time failure to snapshot a dirty nested repo, or a main checkout
+whose contents cannot be saved, is recorded against
+``(project, workspace_num)``. While the record stands, new auto-allocations
+skip the slot (the Rust allocator treats it as busy) and an explicit pin
+fails fast with the same actionable message. Exactly one notification is
+raised per standing record. The record clears when the affected repo is
+clean or gone, when a later preservation succeeds, or when
 ``sase workspace repair --clear-refusal`` force-clears it.
 """
 
@@ -54,13 +55,18 @@ __all__ = [
     "nested_repo_still_refuses",
     "raise_if_workspace_quarantined",
     "record_slot_refusal",
+    "refusal_project_key",
     "skip_workspace_nums_for_project",
 ]
 
 
 @dataclass(frozen=True)
 class SlotRefusalRecord:
-    """One standing nested-preservation refusal for a numbered workspace."""
+    """One standing preservation refusal for a numbered workspace.
+
+    ``nested_repo`` is the affected repository: a nested clone or the main
+    checkout itself. The stored name predates main-checkout refusals.
+    """
 
     project: str
     workspace_num: int
@@ -116,6 +122,18 @@ def _slot_refusal_store_path(*, root: str | Path | None = None) -> Path:
     """Return the durable slot-refusal store path under SASE home."""
     base = sase_home() if root is None else Path(root)
     return base / _SLOT_REFUSAL_STORE_FILENAME
+
+
+def refusal_project_key(project_file: str | None, fallback: str) -> str:
+    """Return the project key that the workspace allocator uses for refusals.
+
+    The allocator reads the key from the project spec's filename, so records
+    and explicit-pin checks must do the same. *fallback* covers callers that
+    have no project file.
+    """
+    from sase.ace.patch.project_spec_path import project_spec_basename
+
+    return project_spec_basename(project_file) if project_file else fallback
 
 
 def record_slot_refusal(
@@ -174,7 +192,7 @@ def clear_refusal(project: str, workspace_num: int) -> SlotRefusalRecord | None:
 
 
 def clear_stale_refusals(project: str | None = None) -> list[SlotRefusalRecord]:
-    """Clear refusals whose nested repo is now clean or gone."""
+    """Clear refusals whose affected repo is now clean or gone."""
     cleared: list[SlotRefusalRecord] = []
     with _store_lock() as payload:
         existing = _records_from_payload(payload)
@@ -243,24 +261,27 @@ def raise_if_workspace_quarantined(project: str, workspace_num: int) -> None:
 
 def format_actionable_message(record: SlotRefusalRecord) -> str:
     """Render the human-facing refusal diagnostic, including the clear path."""
+    from sase.project_display_names import project_display_name_for
+
     dirty = ", ".join(record.dirty_paths) if record.dirty_paths else "(none listed)"
     if len(record.dirty_paths) >= _DIRTY_PATHS_LIMIT:
         dirty += ", ..."
+    project = project_display_name_for(record.project)
     clear_cmd = _CLEAR_REFUSAL_COMMAND.format(
         workspace_num=record.workspace_num,
-        project=record.project,
+        project=project,
     )
     return (
-        f"workspace #{record.workspace_num} in project {record.project} is "
-        f"quarantined: nested preservation refused for {record.nested_repo} "
+        f"workspace #{record.workspace_num} in project {project} is "
+        f"quarantined: preservation refused for {record.nested_repo} "
         f"({record.reason}). Dirty paths: {dirty}. "
-        f"New launches skip this slot until the nested repo is clean or gone. "
+        f"New launches skip this slot until that repo is clean or gone. "
         f"Force-clear with `{clear_cmd}`."
     )
 
 
 def nested_repo_still_refuses(nested_repo: str | Path) -> bool:
-    """Return True when the nested checkout is still present and dirty."""
+    """Return True when the affected checkout is still present and dirty."""
     path = Path(nested_repo).expanduser()
     git_marker = path / ".git"
     try:
@@ -404,7 +425,7 @@ def _notify_refusal(record: SlotRefusalRecord) -> None:
 
         notes = [
             format_actionable_message(record),
-            f"Nested repo: {record.nested_repo}",
+            f"Affected repo: {record.nested_repo}",
             f"Recorded at: {record.recorded_at}",
         ]
         upsert_notification(
@@ -434,7 +455,7 @@ def _notify_refusal(record: SlotRefusalRecord) -> None:
         )
     except Exception:  # noqa: BLE001 - notification must not hide the refusal.
         LOGGER.warning(
-            "failed to notify nested-preservation refusal for %s #%s",
+            "failed to notify preservation refusal for %s #%s",
             record.project,
             record.workspace_num,
             exc_info=True,

@@ -22,6 +22,7 @@ from sase.workspace_provider._snapshot_model import (
     NestedPreservationError,
     PreservationError,
     SnapshotRecord,
+    UnsavableContentError,
 )
 from sase.workspace_provider._snapshot_nested import (
     NestedPreservation,
@@ -38,6 +39,7 @@ __all__ = [
     "NestedPreservationError",
     "PreservationError",
     "SnapshotRecord",
+    "UnsavableContentError",
     "format_preservation_locations",
     "preserve_nested_repositories",
     "restore_git_snapshot",

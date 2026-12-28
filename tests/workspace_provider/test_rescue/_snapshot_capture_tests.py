@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,6 +17,7 @@ from sase.workspace_provider.snapshot import (
 from tests.workspace_provider.test_rescue._helpers import (
     commit_file,
     git,
+    holds_object,
     init_repo,
     redirect_state,
     rescue_entries,
@@ -32,6 +35,13 @@ from tests.workspace_provider.test_rescue._snapshot_helpers import (
 )
 
 payload_objects_module = workspace_provider._snapshot_capture_payload_objects
+
+SELF_CONTAINED_BASE = {
+    "mode": "self-contained",
+    "boundary_commits": [],
+    "remotes": [],
+    "remote_tracking_refs": [],
+}
 
 
 def test_snapshot_returns_none_when_checkout_is_clean(
@@ -189,12 +199,7 @@ def test_snapshot_without_remote_is_self_contained_and_legacy_manifest_restores(
     record = snapshot(clone, workspace, reason="self-contained")
     assert record is not None
     manifest = json.loads(record.manifest_path.read_text(encoding="utf-8"))
-    assert manifest["base"] == {
-        "mode": "self-contained",
-        "boundary_commits": [],
-        "remotes": [],
-        "remote_tracking_refs": [],
-    }
+    assert manifest["base"] == SELF_CONTAINED_BASE
 
     dest = restore_dest(tmp_path)
     restore_git_snapshot(record.manifest_path, dest)
@@ -232,3 +237,132 @@ def test_published_snapshot_fails_before_worktree_write_when_base_is_unavailable
     assert recorded_url in str(exc_info.value)
     assert not (dest / "base.txt").exists()
     assert [path.name for path in dest.iterdir()] == [".git"]
+
+
+def _fresh_clone(remote: Path, dest: Path) -> Path:
+    subprocess.run(
+        ["git", "clone", "-q", str(remote), str(dest)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return dest
+
+
+def _assert_same_checkout(restored: Path, source: Path) -> None:
+    assert head(restored) == head(source)
+    assert worktree_map(restored) == worktree_map(source)
+    assert ls_stage(restored) == ls_stage(source)
+
+
+def test_snapshot_ignores_tracking_ref_without_a_configured_remote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_state(tmp_path, monkeypatch)
+    workspace, clone, _remote = seed_remote_clone(tmp_path)
+    seed = tmp_path / "seed"
+    pr_tip = commit_file(seed, "pr.txt", "pull request\n", "pull request")
+    git(seed, "push", "origin", "HEAD:refs/pull/327/head")
+    git(clone, "fetch", "origin", "refs/pull/327/head:refs/remotes/pr/327")
+    (clone / "untracked.txt").write_text("left behind\n", encoding="utf-8")
+    before = source_probe(clone)
+
+    record = snapshot(clone, workspace, reason="stray tracking ref")
+    assert record is not None
+    base = json.loads(record.manifest_path.read_text(encoding="utf-8"))["base"]
+    assert base["mode"] == "published"
+    assert base["boundary_commits"] == [head(clone)]
+    assert {remote["name"] for remote in base["remotes"]} == {"origin"}
+    refs = [ref["ref"] for ref in base["remote_tracking_refs"]]
+    assert "refs/remotes/origin/main" in refs
+    assert all(ref.startswith("refs/remotes/origin/") for ref in refs)
+    assert_source_unchanged(clone, before)
+    assert git(clone, "rev-parse", "refs/remotes/pr/327").stdout.strip() == pr_tip
+
+    dest = restore_dest(tmp_path)
+    restore_git_snapshot(record.manifest_path, dest)
+    _assert_same_checkout(dest, clone)
+
+
+def test_snapshot_packs_unpushed_commit_held_by_a_stray_tracking_ref(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_state(tmp_path, monkeypatch)
+    workspace, clone, remote = seed_remote_clone(tmp_path)
+    pushed_tip = head(clone)
+    unpushed = commit_file(clone, "one.txt", "one\n", "unpushed one")
+    git(clone, "update-ref", "refs/remotes/pr/327", unpushed)
+    commit_file(clone, "two.txt", "two\n", "unpushed two")
+    (clone / "staged.txt").write_text("staged\n", encoding="utf-8")
+    git(clone, "add", "--", "staged.txt")
+    (clone / "untracked.txt").write_text("untracked\n", encoding="utf-8")
+
+    record = snapshot(clone, workspace, reason="stray ref at unpushed commit")
+    assert record is not None
+    manifest = json.loads(record.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["base"]["boundary_commits"] == [pushed_tip]
+
+    # The remote never had this commit, so only the pack can supply it.
+    dest = _fresh_clone(remote, tmp_path / "fresh-clone")
+    assert not holds_object(dest, unpushed)
+    restore_git_snapshot(record.manifest_path, dest)
+    assert holds_object(dest, unpushed)
+    _assert_same_checkout(dest, clone)
+
+
+def test_snapshot_is_consistent_when_a_tracking_ref_moves_between_walks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_state(tmp_path, monkeypatch)
+    workspace, clone, remote = seed_remote_clone(tmp_path)
+    pushed_tip = head(clone)
+    commit_file(clone, "local.txt", "local\n", "unpushed")
+    (clone / "untracked.txt").write_text("untracked\n", encoding="utf-8")
+    real_run_git_bytes = payload_objects_module.run_git_bytes
+    walks: list[tuple[str, ...]] = []
+
+    def move_ref_after_first_walk(
+        repo: Path, *args: str, **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        result = real_run_git_bytes(repo, *args, **kwargs)
+        if args[0] == "rev-list":
+            walks.append(args)
+            if len(walks) == 1:
+                git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+        return result
+
+    monkeypatch.setattr(
+        payload_objects_module, "run_git_bytes", move_ref_after_first_walk
+    )
+    record = snapshot(clone, workspace, reason="moving tracking ref")
+    assert record is not None
+    assert len(walks) == 2
+    base = json.loads(record.manifest_path.read_text(encoding="utf-8"))["base"]
+    assert base["boundary_commits"] == [pushed_tip]
+    assert {ref["sha"] for ref in base["remote_tracking_refs"]} == {pushed_tip}
+
+    dest = _fresh_clone(remote, tmp_path / "fresh-clone")
+    restore_git_snapshot(record.manifest_path, dest)
+    _assert_same_checkout(dest, clone)
+
+
+def test_snapshot_with_only_stray_tracking_refs_is_self_contained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_state(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    clone = tmp_path / "standalone"
+    init_repo(clone)
+    commit_file(clone, "tracked.txt", "base\n", "standalone file")
+    git(clone, "update-ref", "refs/remotes/pr/327", "HEAD")
+    (clone / "new.txt").write_text("untracked\n", encoding="utf-8")
+
+    record = snapshot(clone, workspace, reason="only stray refs")
+    assert record is not None
+    manifest = json.loads(record.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["base"] == SELF_CONTAINED_BASE
+
+    dest = restore_dest(tmp_path)
+    restore_git_snapshot(record.manifest_path, dest)
+    _assert_same_checkout(dest, clone)

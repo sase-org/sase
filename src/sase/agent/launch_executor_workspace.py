@@ -73,13 +73,12 @@ def spawn_slot_with_workspace_retry(
     current_extra_env = dict(extra_env) if extra_env else None
 
     if is_pinned and pinned_num is not None:
-        from pathlib import Path
-
         from sase.workspace_provider.slot_refusal import (
             raise_if_workspace_quarantined,
+            refusal_project_key,
         )
 
-        project = context.project_name or Path(context.project_file).stem
+        project = refusal_project_key(context.project_file, context.project_name)
         try:
             raise_if_workspace_quarantined(project, pinned_num)
         except WorkspaceClaimError as exc:

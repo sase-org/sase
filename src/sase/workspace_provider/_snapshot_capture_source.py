@@ -36,6 +36,7 @@ from sase.workspace_provider._snapshot_model import (
     SnapshotRecord,
     SourceFingerprint,
     SourceState,
+    UnsavableContentError,
 )
 
 
@@ -389,7 +390,7 @@ def _refuse_nested_repositories(repo_root: Path, state: SourceState) -> None:
                     seen.add(path)
     if seen:
         names = ", ".join(sorted(str(path) for path in seen))
-        raise PreservationError(
+        raise UnsavableContentError(
             f"refusing to snapshot nested repository content: {names}"
         )
 

@@ -171,9 +171,9 @@ def register_workspace_parser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         metavar="NUM",
         help=(
-            "Clear a nested-preservation workspace refusal. Pass NUM to "
-            "force-clear that slot; omit NUM to clear refusals whose nested "
-            "repo is now clean or gone"
+            "Clear a workspace preservation refusal. Pass NUM to force-clear "
+            "that slot; omit NUM to clear refusals whose affected repo is now "
+            "clean or gone"
         ),
     )
     set_completion_kind(clear_refusal, ValueKind.WORKSPACE)

@@ -13,6 +13,7 @@ from sase.workspace_provider._snapshot_model import (
     PreservationError,
     SNAPSHOT_MAX_BYTES,
     SourceState,
+    UnsavableContentError,
 )
 
 
@@ -34,7 +35,7 @@ def validate_index_objects(
 def base_commit_objects(
     repo_root: Path, *, state: SourceState, env: dict[str, str]
 ) -> tuple[dict[str, object], set[str]]:
-    refs = _remote_tracking_refs(repo_root, env=env)
+    refs, remote_names = _configured_remote_refs(repo_root, env=env)
     if not refs:
         commits = _rev_list_objects(repo_root, state.head, env=env)
         return (
@@ -47,30 +48,16 @@ def base_commit_objects(
             commits,
         )
 
-    commits_output = require_git(
-        run_git_bytes(
-            repo_root,
-            "rev-list",
-            "--objects",
-            state.head,
-            "--not",
-            "--remotes",
-            env=env,
-        ),
-        "git rev-list --objects HEAD --not --remotes",
+    # Both walks exclude the recorded tips rather than rereading ``--remotes``,
+    # so a ref that moves between them cannot make the two results disagree.
+    published = "".join(f"^{sha}\n" for sha in sorted({ref["sha"] for ref in refs}))
+    commits = _shas_from_object_list(
+        _rev_list_unpublished(
+            repo_root, "--objects", state.head, published=published, env=env
+        )
     )
-    commits = _shas_from_object_list(commits_output)
-    boundary_output = require_git(
-        run_git_bytes(
-            repo_root,
-            "rev-list",
-            "--boundary",
-            state.head,
-            "--not",
-            "--remotes",
-            env=env,
-        ),
-        "git rev-list --boundary HEAD --not --remotes",
+    boundary_output = _rev_list_unpublished(
+        repo_root, "--boundary", state.head, published=published, env=env
     )
     boundaries = sorted(
         {
@@ -82,35 +69,54 @@ def base_commit_objects(
     if not commits and not boundaries:
         boundaries = [state.head]
 
+    return (
+        {
+            "mode": "published",
+            "boundary_commits": boundaries,
+            "remotes": _remote_fetch_urls(repo_root, remote_names, env=env),
+            "remote_tracking_refs": refs,
+        },
+        commits,
+    )
+
+
+def _configured_remote_refs(
+    repo_root: Path, *, env: dict[str, str]
+) -> tuple[list[dict[str, str]], set[str]]:
+    """Return tracking refs a configured remote can supply, and their remotes.
+
+    A ref such as ``refs/remotes/pr/327`` with no remote named ``pr`` proves
+    nothing about what a restore can fetch, so its commits count as unpublished.
+    """
     configured_names = (
         require_git(run_git_bytes(repo_root, "remote", env=env), "git remote")
         .decode("utf-8", "surrogateescape")
         .splitlines()
     )
-    remote_names = {
-        name
-        for ref in refs
-        if (name := _remote_name_for_ref(ref["ref"], configured_names))
-    }
-    if any(_remote_name_for_ref(ref["ref"], configured_names) is None for ref in refs):
-        invalid = sorted(
-            ref["ref"]
-            for ref in refs
-            if _remote_name_for_ref(ref["ref"], configured_names) is None
-        )
-        raise PreservationError(
-            "remote-tracking refs have no matching configured remote: "
-            + ", ".join(invalid)
-        )
-    remotes = _remote_fetch_urls(repo_root, remote_names, env=env)
-    return (
-        {
-            "mode": "published",
-            "boundary_commits": boundaries,
-            "remotes": remotes,
-            "remote_tracking_refs": refs,
-        },
-        commits,
+    refs: list[dict[str, str]] = []
+    names: set[str] = set()
+    for ref in _remote_tracking_refs(repo_root, env=env):
+        name = _remote_name_for_ref(ref["ref"], configured_names)
+        if name is not None:
+            refs.append(ref)
+            names.add(name)
+    return refs, names
+
+
+def _rev_list_unpublished(
+    repo_root: Path, mode: str, head: str, *, published: str, env: dict[str, str]
+) -> bytes:
+    return require_git(
+        run_git_bytes(
+            repo_root,
+            "rev-list",
+            mode,
+            head,
+            "--stdin",
+            env=env,
+            input_bytes=published.encode("ascii"),
+        ),
+        f"git rev-list {mode} HEAD excluding published commits",
     )
 
 
@@ -396,7 +402,7 @@ def verify_pack(pack_path: Path, *, required_shas: set[str]) -> None:
 def _account_bytes(total: int, added: int, label: str) -> int:
     new_total = total + added
     if added > SNAPSHOT_MAX_BYTES or new_total > SNAPSHOT_MAX_BYTES:
-        raise PreservationError(
+        raise UnsavableContentError(
             f"snapshot payload {label} is {added} bytes; "
             f"total {new_total} exceeds the {SNAPSHOT_MAX_BYTES}-byte cap"
         )

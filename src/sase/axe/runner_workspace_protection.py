@@ -248,24 +248,24 @@ def prepare_launch_workspace_repos(
                 "verified nested preservation failed before launch eviction: "
                 f"{exc}{loc}"
             )
-            raise _quarantine_preparation_error(
+            raise quarantine_preparation_error(
                 detail,
                 workspace_dir=workspace_dir,
                 workspace_num=workspace_num,
                 project=project_name,
-                nested_root=exc.nested_root,
+                affected_repo=exc.nested_root or _workspace_repos_dir(workspace_dir),
                 dirty_paths=exc.dirty_paths,
             ) from exc
         except PreservationError as exc:
             detail = (
                 f"verified nested preservation failed before launch eviction: {exc}"
             )
-            raise _quarantine_preparation_error(
+            raise quarantine_preparation_error(
                 detail,
                 workspace_dir=workspace_dir,
                 workspace_num=workspace_num,
                 project=project_name,
-                nested_root="",
+                affected_repo=_workspace_repos_dir(workspace_dir),
                 dirty_paths=(),
             ) from exc
         if nested.locations:
@@ -338,27 +338,37 @@ def _clear_slot_refusal(project: str, workspace_num: int) -> None:
         pass
 
 
-def _quarantine_preparation_error(
+def _workspace_repos_dir(workspace_dir: str) -> str:
+    return str(Path(workspace_dir).expanduser() / "sase" / "repos")
+
+
+def quarantine_preparation_error(
     detail: str,
     *,
     workspace_dir: str,
     workspace_num: int,
     project: str,
-    nested_root: str,
-    dirty_paths: tuple[str, ...],
+    affected_repo: str,
+    dirty_paths: tuple[str, ...] | None = None,
+    step: str = "sidecar-protection",
 ) -> "WorkspacePreparationError":
+    """Record a standing refusal for the slot and return the error to raise.
+
+    *project* is the storage key the allocator uses. *affected_repo* is the
+    checkout whose contents could not be saved; the refusal stands while it is
+    dirty. Its dirty paths are read when *dirty_paths* is ``None``.
+    """
     from sase.axe.runner_workspace_errors import WorkspacePreparationError
     from sase.workspace_provider.slot_refusal import (
         format_actionable_message,
         record_slot_refusal,
     )
 
-    nested = nested_root or str(Path(workspace_dir).expanduser() / "sase" / "repos")
     try:
         record = record_slot_refusal(
             project=project,
             workspace_num=workspace_num,
-            nested_repo=nested,
+            nested_repo=affected_repo,
             reason=detail,
             dirty_paths=dirty_paths,
         )
@@ -367,7 +377,7 @@ def _quarantine_preparation_error(
         message = detail
     return WorkspacePreparationError(
         message,
-        step="sidecar-protection",
+        step=step,
         workspace_dir=str(workspace_dir),
         reclone_eligible=False,
     )
@@ -377,6 +387,7 @@ __all__ = [
     "agents_sidecar_sync_guard",
     "protect_unpushed_sidecar_commits",
     "prepare_launch_workspace_repos",
+    "quarantine_preparation_error",
     "rescue_repo_clones_before_eviction",
     "rescue_sidecars_before_eviction",
 ]

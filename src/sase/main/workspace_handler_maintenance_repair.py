@@ -54,7 +54,7 @@ def _refusal_repair_plan(
     *,
     dry_run: bool,
 ) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """Plan (and optionally apply) nested-preservation refusal clears.
+    """Plan (and optionally apply) preservation refusal clears.
 
     *clear_refusal* is ``None`` (auto-clear stale records during repair),
     ``"*"`` (``--clear-refusal`` without a number), or a workspace number
@@ -81,7 +81,7 @@ def _refusal_repair_plan(
         }
         record = records.get(workspace_num)
         if record is None:
-            skips.append((workspace_num, "no standing nested-preservation refusal"))
+            skips.append((workspace_num, "no standing preservation refusal"))
             return clears, skips
         if not dry_run:
             force_clear_refusal(project, workspace_num)
@@ -107,7 +107,7 @@ def _refusal_repair_plan(
             skips.append(
                 (
                     record.workspace_num,
-                    "nested repo is still dirty; pass "
+                    "affected repo is still dirty; pass "
                     f"--clear-refusal {record.workspace_num} to force-clear",
                 )
             )
@@ -277,7 +277,7 @@ def handle_repair(
         print(f"failed #{num}: {detail}", file=sys.stderr)
     for num, nested in refusal_clears:
         verb = "would clear" if args.dry_run else "clearing"
-        print(f"{verb} nested-preservation refusal for #{num}: {nested}")
+        print(f"{verb} preservation refusal for #{num}: {nested}")
     for num, detail in refusal_skips:
         print(f"skipping refusal #{num}: {detail}")
 

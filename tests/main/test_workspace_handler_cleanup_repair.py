@@ -598,7 +598,7 @@ class TestRepair:
             handle_workspace_command(args)
         assert exc.value.code == 0
         out = capsys.readouterr().out
-        assert "clearing nested-preservation refusal for #10" in out
+        assert "clearing preservation refusal for #10" in out
         assert list_refusals(project_name) == []
 
     def test_repair_auto_clears_stale_refusal_and_skips_still_dirty(
@@ -640,7 +640,7 @@ class TestRepair:
             handle_workspace_command(args)
         assert exc.value.code == 0
         out = capsys.readouterr().out
-        assert "clearing nested-preservation refusal for #11" in out
+        assert "clearing preservation refusal for #11" in out
         assert "skipping refusal #10:" in out
         assert "pass --clear-refusal 10 to force-clear" in out
         remaining = list_refusals(project_name)

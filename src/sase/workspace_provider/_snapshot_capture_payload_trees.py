@@ -22,6 +22,7 @@ from sase.workspace_provider._snapshot_model import (
     IndexEntry,
     PreservationError,
     SourceState,
+    UnsavableContentError,
 )
 
 
@@ -61,7 +62,7 @@ def collect_worktree_entries(
             if nested is not None:
                 if is_managed_sidecar_rel(nested.relative_to(repo_root).as_posix()):
                     continue
-                raise PreservationError(
+                raise UnsavableContentError(
                     f"refusing to snapshot nested repository content: {nested}"
                 )
             continue

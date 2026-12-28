@@ -141,6 +141,7 @@ def _prepare_workspace_locked(
     """
 
     from sase.workflows.commit_utils import run_sase_hg_clean
+    from sase.workspace_provider.snapshot import UnsavableContentError
 
     # An index.lock left behind by a crashed or SIGTERM-killed git process
     # blocks every subsequent operation in this clone ("Another git process
@@ -212,9 +213,17 @@ def _prepare_workspace_locked(
     # the first source-mutating cleanup. A preservation failure must not
     # fall through to the destructive reset/clean fallback below.
     print("Cleaning workspace...")
-    success, error = run_sase_hg_clean(
-        workspace_dir, f"{cl_name}-{backup_suffix}", workspace_num=workspace_num
-    )
+    unsavable: UnsavableContentError | None = None
+    try:
+        success, error = run_sase_hg_clean(
+            workspace_dir,
+            f"{cl_name}-{backup_suffix}",
+            workspace_num=workspace_num,
+            raise_unsavable_content=True,
+        )
+    except UnsavableContentError as exc:
+        unsavable = exc
+        success, error = False, f"verified preservation failed: {exc}"
     if error and "verified preservation failed" in error:
         print(f"sase_hg_clean failed: {error}", file=sys.stderr)
         raise WorkspacePreparationError(
@@ -222,7 +231,7 @@ def _prepare_workspace_locked(
             step="clean",
             workspace_dir=workspace_dir,
             reclone_eligible=False,
-        )
+        ) from unsavable
     # (Healing implies a resolved provider; the extra conjunct is for typing.)
     if not success and healing and provider is not None:
         print(
