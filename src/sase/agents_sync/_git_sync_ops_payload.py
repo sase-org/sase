@@ -25,6 +25,7 @@ _AGENTS_PAYLOAD_PATHS = (
     "sessions",
 )
 _LEGACY_MANIFEST_PATH = "manifest.json"
+_ALL_AGENTS_PAYLOAD_PATHS = (_LEGACY_MANIFEST_PATH, *_AGENTS_PAYLOAD_PATHS)
 
 
 def commit_agents_payload_if_dirty(
@@ -382,6 +383,30 @@ def _tracked_legacy_manifest(repo: Path, git_runner: GitRunner) -> bool:
         op="agents_sync.legacy_manifest_tracked",
     )
     return tracked.returncode == 0
+
+
+def is_agents_payload_worktree_clean(repo: Path, git_runner: GitRunner) -> bool:
+    """Return whether every agents payload path is clean in one git status call.
+
+    Checks tracked modifications, untracked files, and ignored files under all
+    payload paths (including the legacy root ``manifest.json``). Any non-zero
+    exit code or non-empty output returns ``False`` so callers fall back to a
+    full worktree cleanup.
+    """
+
+    status = git_runner(
+        repo,
+        [
+            "status",
+            "--porcelain",
+            "--ignored",
+            "--untracked-files=all",
+            "--",
+            *_ALL_AGENTS_PAYLOAD_PATHS,
+        ],
+        op="agents_sync.payload_status_clean",
+    )
+    return status.returncode == 0 and not status.stdout
 
 
 def clean_agents_payload_worktree(

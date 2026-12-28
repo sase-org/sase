@@ -240,12 +240,6 @@ class CheckCycleRunner:
         """
         updates: list[str] = []
 
-        # Get workspace directory
-        try:
-            workspace_dir = get_workspace_directory(patch.project_basename)
-        except RuntimeError:
-            workspace_dir = None
-
         # Check if we should run status checks
         if not self.should_check_status(patch, bypass_cache):
             return updates
@@ -256,6 +250,10 @@ class CheckCycleRunner:
         # Start PR submitted check if not already pending
         if not has_pending_check(patch, CHECK_TYPE_CL_SUBMITTED):
             if is_parent_submitted(patch) and patch.pr_url:
+                try:
+                    workspace_dir = get_workspace_directory(patch.project_basename)
+                except RuntimeError:
+                    workspace_dir = None
                 update = start_cl_submitted_check(patch, workspace_dir, self._log)
                 if update:
                     updates.append(update)
@@ -275,7 +273,27 @@ class CheckCycleRunner:
         """
         updates: list[str] = []
 
-        # Get workspace directory
+        if get_base_status(patch.status) != "Mailed":
+            return updates
+
+        if has_pending_check(patch, CHECK_TYPE_REVIEWER_COMMENTS):
+            return updates
+
+        # Check if we need to start
+        existing_reviewer_entry = None
+        if patch.comments:
+            for entry in patch.comments:
+                if entry.reviewer == "critique":
+                    existing_reviewer_entry = entry
+                    break
+        should_start = existing_reviewer_entry is None or (
+            existing_reviewer_entry.suffix is not None
+            and not is_timestamp_suffix(existing_reviewer_entry.suffix)
+        )
+        if not should_start:
+            return updates
+
+        # Get workspace directory last so ineligible patches avoid workspace lookups
         try:
             workspace_dir = get_workspace_directory(patch.project_basename)
         except RuntimeError:
@@ -284,25 +302,8 @@ class CheckCycleRunner:
         if not workspace_dir:
             return updates
 
-        # Start reviewer comments check if conditions are met
-        if not has_pending_check(patch, CHECK_TYPE_REVIEWER_COMMENTS):
-            if get_base_status(patch.status) == "Mailed":
-                # Check if we need to start
-                existing_reviewer_entry = None
-                if patch.comments:
-                    for entry in patch.comments:
-                        if entry.reviewer == "critique":
-                            existing_reviewer_entry = entry
-                            break
-                should_start = existing_reviewer_entry is None or (
-                    existing_reviewer_entry.suffix is not None
-                    and not is_timestamp_suffix(existing_reviewer_entry.suffix)
-                )
-                if should_start:
-                    update = start_reviewer_comments_check(
-                        patch, workspace_dir, self._log
-                    )
-                    if update:
-                        updates.append(update)
+        update = start_reviewer_comments_check(patch, workspace_dir, self._log)
+        if update:
+            updates.append(update)
 
         return updates

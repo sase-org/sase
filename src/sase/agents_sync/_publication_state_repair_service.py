@@ -295,7 +295,9 @@ def _apply_project_locked(
     from sase.agents_sync.git_sync_ops import (
         abort_agents_rebase,
         clean_agents_payload_worktree,
+        is_agents_payload_worktree_clean,
         pull_agents_rebase,
+        sweep_publication_scratch,
     )
 
     mode = "apply"
@@ -330,7 +332,16 @@ def _apply_project_locked(
         allow_retry=True,
         unresolved_verdict_memo=unresolved_verdict_memo,
     )
-    cleanup_error = clean_agents_payload_worktree(repo, git_runner)
+    if (
+        pulled.returncode == 0
+        and report.error is None
+        and report.changed == 0
+        and not report.committed
+        and is_agents_payload_worktree_clean(repo, git_runner)
+    ):
+        cleanup_error = sweep_publication_scratch(repo)
+    else:
+        cleanup_error = clean_agents_payload_worktree(repo, git_runner)
     if cleanup_error is not None and report.error is None:
         return StateRepairReport(
             target.project_key,

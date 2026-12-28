@@ -23,6 +23,7 @@ from sase.agents_sync._git_sync_ops_payload import (
     clean_agents_payload_worktree,
     commit_agents_payload_if_dirty,
     drop_unacknowledged_agents_commit,
+    is_agents_payload_worktree_clean,
 )
 from sase.agents_sync.publication_scratch import (
     list_publication_scratch_dirs,
@@ -44,6 +45,7 @@ __all__ = [
     "configured_agents_lock_timeout",
     "ensure_agents_clone",
     "is_agents_non_fast_forward",
+    "is_agents_payload_worktree_clean",
     "list_publication_scratch_dirs",
     "lock_holder_diagnostic",
     "pull_agents_rebase",
