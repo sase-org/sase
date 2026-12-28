@@ -387,6 +387,13 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             ),
         )
     ),
+    "src/sase/ace/tui/widgets/prompt_panel/_agent_model_pacing.py:queued_model_alias": PathPassingReview(
+        exemption=(
+            "Read-only Context card enrichment: agent_meta.json is read to learn "
+            "whether a queued agent's model reservation is still provisional; no "
+            "marker is written."
+        ),
+    ),
     "src/sase/ace/tui/widgets/decks/record/facts.py:_load_chat_path": (
         PathPassingReview(
             exemption=(
