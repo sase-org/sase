@@ -1,9 +1,8 @@
 """Custody exemptions so every release path respects an active hijack.
 
 Stale cleanup, kill persistence, and listing/show consult this module. The
-Rust ledger owns the ``held → expired`` transition; Python owns the
-snapshot-before-release effects and the TTL clock (``hijacked_at``, not the
-claim launch stamp).
+Rust ledger owns the ``held → expired`` transition. Reboot holds also need a
+warning and fresh workspace readback before that transition.
 """
 
 from __future__ import annotations
@@ -339,18 +338,7 @@ def hijacked_at_exceeds_ttl(
     return current_naive - parsed_naive > timedelta(days=ttl_days)
 
 
-def expire_hijack_hold(
-    project_file: str,
-    claim: WorkspaceClaim,
-    record: dict[str, Any],
-) -> bool:
-    """Snapshot, expire the ledger record, then release the claim.
-
-    A snapshot failure keeps the hold. Returns True only after the claim
-    is released.
-    """
-    if str(record.get("state") or "") != "held":
-        return False
+def _expire_personal_hold(record: dict[str, Any]) -> dict[str, Any] | None:
     snapshots, error = _ensure_expiry_snapshots(record)
     if error:
         LOG.warning(
@@ -358,22 +346,47 @@ def expire_hijack_hold(
             record.get("hijack_id"),
             error,
         )
-        return False
+        return None
     if snapshots:
         try:
             _merge_record_fields(str(record["hijack_id"]), {"snapshots": snapshots})
         except Exception as exc:
             LOG.warning("could not record expiry snapshots: %s", exc)
-            return False
+            return None
         record = dict(record)
         record["snapshots"] = snapshots
     try:
-        expired = cas_advance_record(record, {"event": HIJACK_EVENT_EXPIRE})
+        return cas_advance_record(record, {"event": HIJACK_EVENT_EXPIRE})
     except HijackLedgerConflict as exc:
         LOG.warning("hijack expiry lost the CAS: %s", exc)
-        return False
+        return None
     except Exception as exc:
         LOG.warning("hijack expiry transition failed: %s", exc)
+        return None
+
+
+def expire_hijack_hold(
+    project_file: str,
+    claim: WorkspaceClaim,
+    record: dict[str, Any],
+    *,
+    held_ttl_days: int | None = None,
+) -> bool:
+    """Sweep a reboot pause or an overdue personal hijack. Only release after CAS."""
+    from sase.agent.hijack.core import agent_hijack_provenance
+
+    if record.get("state") != "held":
+        return False
+    owner = agent_hijack_provenance(record)["held_by"]
+    if owner == "person":
+        expired = _expire_personal_hold(record)
+    elif owner == "reboot" and held_ttl_days is not None:
+        from sase.reboot.expiry import sweep_reboot_hold
+
+        expired = sweep_reboot_hold(project_file, claim, record, held_ttl_days)
+    else:
+        return False
+    if expired is None:
         return False
     artifacts_dir = str(
         expired.get("artifacts_dir") or record.get("artifacts_dir") or ""

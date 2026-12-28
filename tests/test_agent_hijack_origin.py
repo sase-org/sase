@@ -408,15 +408,17 @@ def _expire(record: dict[str, Any]) -> None:
     claim = WorkspaceClaim(WS, "ace(run)-1", "feature", pid=PID, pinned=True)
     with (
         patch(
-            "sase.agent.hijack.custody._ensure_expiry_snapshots",
-            return_value=([], None),
+            "sase.reboot.expiry.sweep_reboot_hold",
+            side_effect=lambda *_: ledger.cas_advance_record(
+                record, {"event": "expire"}
+            ),
         ),
         patch(
             "sase.running_field.release_workspace",
             return_value=ClaimResult(success=True),
         ),
     ):
-        assert expire_hijack_hold("/projects/proj.sase", claim, record)
+        assert expire_hijack_hold("/projects/proj.sase", claim, record, held_ttl_days=1)
 
 
 def _resolve(record: dict[str, Any], action: str) -> dict[str, Any]:

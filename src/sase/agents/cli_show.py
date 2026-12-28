@@ -220,6 +220,26 @@ def _append_hijack_section(body: Text, agent: object, done: dict[str, object]) -
     if hijack_id:
         body.append("  Id: ", style="bold")
         body.append(f"{hijack_id}\n")
+    if state == "held" and record.get("origin") == "reboot":
+        from sase.core.time import format_local
+        from sase.reboot.expiry import expiry_status
+        from sase.workspace_provider.retention_record import (
+            configured_held_claim_ttl_days,
+        )
+
+        ttl = configured_held_claim_ttl_days()
+        if ttl is not None:
+            expiry = expiry_status(record, ttl)
+            if expiry["expires_at"] is not None:
+                deadline = format_local(expiry["expires_at"], "%Y-%m-%d %H:%M:%S %Z")
+                body.append(f"  Workspace hold expires on {deadline}\n")
+                if problem := expiry["warning_error"]:
+                    body.append(
+                        f"  Expiry warning failed ({problem})\n", style="yellow"
+                    )
+        save = record.get("save_result") or {}
+        if save.get("state") == "failed":
+            body.append(f"  Work not saved ({save['reason']})\n", style="yellow")
     summary = format_diff_summary(record)
     if summary:
         body.append("  Evidence: ", style="bold")

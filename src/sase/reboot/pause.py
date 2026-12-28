@@ -77,7 +77,6 @@ def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
                 if current is None or current["state"] == "finished_first":
                     _not_stopped(store, restart_id, turn, str(refusal))
                 raise
-            save = record.get("save_result")
             if record["state"] == "stopping":
                 try:
                     evidence = collect_stop_evidence(target, deps=StopDeps())
@@ -91,18 +90,7 @@ def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
                     )
             result = None
             if state.agent_row(turn.turn_dir)["state"] == "pausing":
-                try:
-                    result = verify_workspace_snapshots(record).as_save_result()
-                except Exception as error:
-                    result = {
-                        "state": "failed",
-                        "reason": str(error) or "snapshot verification failed",
-                        "snapshots": (save or {}).get("snapshots", []),
-                    }
-                if save and all(
-                    save.get(key) == value for key, value in result.items()
-                ):
-                    result = None  # Rechecking identical evidence doesn't invalidate consent.
+                result = recheck_pause_save(record)
             return _publish(store, restart_id, turn, state, record, result)
     except Exception as error:
         # Keep the checkpoint and partial custody for a later pass. No
@@ -116,6 +104,26 @@ def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
             (current or {}).get("hijack_id"),
             (current or {}).get("revision"),
         )
+
+
+def recheck_pause_save(record: _Json) -> _Json | None:
+    """Read back the workspace again. Return only changes to the save evidence.
+
+    A retry with identical evidence must not bump the revision and invalidate
+    consent. The caller must still recheck custody before using the result.
+    """
+    save = record.get("save_result") or {}
+    try:
+        result = verify_workspace_snapshots(record).as_save_result()
+    except Exception as error:
+        result = {
+            "state": "failed",
+            "reason": str(error) or "snapshot verification failed",
+            "snapshots": save.get("snapshots", []),
+        }
+    if all(save.get(key) == value for key, value in result.items()):
+        return None
+    return result
 
 
 def _checkpoint(store: RebootStore, restart_id: str, turn: Turn) -> str:
@@ -252,4 +260,4 @@ def _publish(
         )
 
 
-__all__ = ["pause_turn"]
+__all__ = ["pause_turn", "recheck_pause_save"]

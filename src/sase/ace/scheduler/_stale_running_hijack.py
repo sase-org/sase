@@ -41,7 +41,9 @@ def apply_hijack_custody(
     log_fn: Callable[[str, str | None], None] | None = None,
 ) -> tuple[bool, int | None]:
     """Retain or expire one hijack-owned claim. Never fall through to generic release."""
+    from sase.agent.hijack.core import agent_hijack_provenance
     from sase.agent.hijack.custody import expire_hijack_hold, hijacked_at_exceeds_ttl
+    from sase.core.process_identity import identity_from_previous_boot
 
     state = str(record.get("state") or "")
     if state == "stopping" and record.get("latched_at") is not None:
@@ -52,8 +54,6 @@ def apply_hijack_custody(
     if state in {"requested", "stopping"}:
         # The restart owns repair through verified readback. A dead PID
         # here may already belong to another boot.
-        from sase.agent.hijack.core import agent_hijack_provenance
-
         if agent_hijack_provenance(record)["held_by"] == "person":
             _reconcile_abandoned_stop_record(project_file, claim, record, log_fn=log_fn)
         return False, held_ttl_days
@@ -62,16 +62,25 @@ def apply_hijack_custody(
         return False, held_ttl_days
     if state != "held":
         return False, held_ttl_days
-    if is_process_running(claim.pid):
+    owner = agent_hijack_provenance(record)["held_by"]
+    # A number reused after boot says nothing about the paused writer.
+    if not (
+        owner == "reboot"
+        and identity_from_previous_boot(record.get("process_identity_token"))
+    ) and is_process_running(claim.pid):
         return False, held_ttl_days
     if held_ttl_days is None:
         held_ttl_days = held_claim_ttl_days()
-    hijacked_at = record.get("hijacked_at")
-    stamp = hijacked_at if isinstance(hijacked_at, str) else None
-    if not hijacked_at_exceeds_ttl(stamp, held_ttl_days):
-        return False, held_ttl_days
+    # A reboot hold needs a sweep *before* its deadline to warn the user.
+    if owner == "person":
+        hijacked_at = record.get("hijacked_at")
+        stamp = hijacked_at if isinstance(hijacked_at, str) else None
+        if not hijacked_at_exceeds_ttl(stamp, held_ttl_days):
+            return False, held_ttl_days
     try:
-        expired = expire_hijack_hold(project_file, claim, record)
+        expired = expire_hijack_hold(
+            project_file, claim, record, held_ttl_days=held_ttl_days
+        )
     except Exception:
         return False, held_ttl_days
     if not expired:
