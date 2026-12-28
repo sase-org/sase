@@ -1187,7 +1187,8 @@ jobs:
     needs:
       - identity
       - publish
-    if: ${{ inputs.mode == 'release' || inputs.mode == 'resume' }}
+    # An advisory CI failure or a skipped build on resume must not skip confirmation.
+    if: ${{ !cancelled() && (inputs.mode == 'release' || inputs.mode == 'resume') && needs.publish.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -1216,19 +1217,20 @@ jobs:
       - name: Install the released version from public PyPI
         run: |
           set -euo pipefail
-          CONFIRM_HOME="$RUNNER_TEMP/confirm-home"
-          mkdir -p "$CONFIRM_HOME" "$RUNNER_TEMP/confirm-tool-dir" "$RUNNER_TEMP/confirm-tool-bin"
-          {
-            echo "HOME=$CONFIRM_HOME"
-            echo "SASE_HOME=$CONFIRM_HOME"
-            echo "XDG_CONFIG_HOME=$CONFIRM_HOME/.config"
-            echo "XDG_DATA_HOME=$CONFIRM_HOME/.local/share"
-            echo "XDG_CACHE_HOME=$CONFIRM_HOME/.cache"
-            echo "UV_TOOL_DIR=$RUNNER_TEMP/confirm-tool-dir"
-            echo "UV_TOOL_BIN_DIR=$RUNNER_TEMP/confirm-tool-bin"
-            echo "UV_NO_CACHE=1"
-          } >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/confirm-tool-bin" >> "$GITHUB_PATH"
+          export HOME="$RUNNER_TEMP/confirm-home"
+          export SASE_HOME="$HOME"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          export UV_TOOL_DIR="$RUNNER_TEMP/confirm-tool-dir"
+          export UV_TOOL_BIN_DIR="$RUNNER_TEMP/confirm-tool-bin"
+          export UV_NO_CACHE=1
+          mkdir -p "$HOME" "$UV_TOOL_DIR" "$UV_TOOL_BIN_DIR"
+          for name in HOME SASE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME \
+            UV_TOOL_DIR UV_TOOL_BIN_DIR UV_NO_CACHE; do
+            printf '%s=%s\n' "$name" "${!name}"
+          done >> "$GITHUB_ENV"
+          echo "$UV_TOOL_BIN_DIR" >> "$GITHUB_PATH"
           version="$(python3 -c 'import json; print(json.load(open("confirm-work/candidate-manifest.json"))["version"])')"
           uv tool install --python 3.12 --refresh "sase==${version}"
       - name: Prove the exact install reports the manifest core
@@ -1245,9 +1247,12 @@ jobs:
                   check=True, capture_output=True, text=True,
               ).stdout
           )
-          packages = payload.get("packages", {})
-          core = packages.get("sase-core-rs") or payload.get("core_version")
-          if core != manifest["core_version"]:
+          packages = {
+              record["name"]: record.get("distribution_version")
+              for record in payload.get("packages", [])
+          }
+          core = packages.get("sase-core-rs")
+          if not core or core != manifest["core_version"]:
               print(
                   f"::error::installed core {core!r} != "
                   f"manifest core {manifest['core_version']!r}"
@@ -1275,7 +1280,7 @@ jobs:
       - identity
       - publish
       - confirm-install
-    if: ${{ inputs.mode == 'release' || inputs.mode == 'resume' }}
+    if: ${{ !cancelled() && (inputs.mode == 'release' || inputs.mode == 'resume') && needs.publish.result == 'success' && needs.confirm-install.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -1352,7 +1357,8 @@ jobs:
           export HOME="$CANARY_HOME" SASE_HOME="$CANARY_HOME"
           export UV_TOOL_DIR="$RUNNER_TEMP/canary-tool-dir" UV_TOOL_BIN_DIR="$RUNNER_TEMP/canary-tool-bin"
           export UV_NO_CACHE=1
-          uv tool install --python 3.12 --refresh "sase==${version}"
+          uv tool install --python 3.12 --refresh "sase==${version}" \
+            --with sase-github --with sase-telegram --with sase-research-artifacts
           "$RUNNER_TEMP/canary-tool-bin/sase" version -j
           "$RUNNER_TEMP/canary-tool-bin/sase" core health --json
           uv run --no-project --with packaging tools/check_family_install \

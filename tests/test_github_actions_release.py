@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import json
+import os
 import re
+import runpy
+import subprocess
+from itertools import product
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests._github_actions_ci_helpers import REPO_ROOT
 from tests._github_actions_ci_helpers import _job_run_text
 from tests._github_actions_ci_helpers import _load_release_workflow
 from tests._github_actions_ci_helpers import _workflow_triggers
+from tests._github_actions_ci_helpers import _write_executable
+from tests._github_actions_ci_helpers import expression_holds
 
 
 pytestmark = pytest.mark.contract
@@ -119,13 +128,29 @@ def test_release_job_graph_and_mode_gates() -> None:
         "|| needs.stash.result == 'success') }}"
     )
     assert jobs["confirm-install"]["needs"] == ["identity", "publish"]
-    assert jobs["confirm-install"]["if"] == (
-        "${{ inputs.mode == 'release' || inputs.mode == 'resume' }}"
-    )
     assert jobs["confirm"]["needs"] == ["identity", "publish", "confirm-install"]
-    assert jobs["confirm"]["if"] == (
-        "${{ inputs.mode == 'release' || inputs.mode == 'resume' }}"
-    )
+
+
+def test_release_confirmation_requires_success_even_on_resume() -> None:
+    jobs = _load_release_workflow()["jobs"]
+    results = ("success", "failure", "skipped", "cancelled")
+    for mode, cancelled, publish, install in product(
+        ("release", "resume", "rehearse"), (True, False), results, results
+    ):
+        context: dict[str, object] = {
+            "inputs.mode": mode,
+            "cancelled()": cancelled,
+            "needs.publish.result": publish,
+            "needs.confirm-install.result": install,
+        }
+        run_install = (
+            not cancelled and mode in ("release", "resume") and publish == "success"
+        )
+        run_confirm = run_install and install == "success"
+        assert (
+            expression_holds(jobs["confirm-install"]["if"], context) is run_install
+        ), context
+        assert expression_holds(jobs["confirm"]["if"], context) is run_confirm, context
 
 
 def test_release_resume_never_rebuilds_or_requalifies() -> None:
@@ -562,6 +587,96 @@ def test_release_confirm_matrix_proves_the_exact_install() -> None:
     assert "manifest core" in run_text
     assert "sase core health --json" in run_text
     assert "confirm-install-${{ matrix.os }}" in str(legs["steps"])
+
+
+def _confirm_install_env(tmp_path: Path) -> dict[str, str]:
+    work = tmp_path / "confirm-work"
+    work.mkdir()
+    (work / "candidate-manifest.json").write_text(
+        '{"version": "0.18.1", "core_version": "0.42.6"}'
+    )
+    return {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_ENV": str(tmp_path / "github-env"),
+        "GITHUB_PATH": str(tmp_path / "github-path"),
+    }
+
+
+def test_release_confirm_isolates_uv_and_later_steps(tmp_path: Path) -> None:
+    job = _load_release_workflow()["jobs"]["confirm-install"]
+    install = _named_step(job, "Install the released version from public PyPI")
+    _write_executable(tmp_path / "uv", "#!/bin/sh\nenv\n")
+    result = subprocess.run(
+        ["bash", "-c", install["run"]],
+        cwd=tmp_path,
+        env=_confirm_install_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    home = tmp_path / "confirm-home"
+    expected = {
+        f"HOME={home}",
+        f"SASE_HOME={home}",
+        f"XDG_CONFIG_HOME={home}/.config",
+        f"XDG_DATA_HOME={home}/.local/share",
+        f"XDG_CACHE_HOME={home}/.cache",
+        f"UV_TOOL_DIR={tmp_path}/confirm-tool-dir",
+        f"UV_TOOL_BIN_DIR={tmp_path}/confirm-tool-bin",
+        "UV_NO_CACHE=1",
+    }
+    assert expected.issubset(result.stdout.splitlines())
+    assert expected.issubset((tmp_path / "github-env").read_text().splitlines())
+    added_path = (tmp_path / "github-path").read_text().strip()
+    assert added_path == str(tmp_path / "confirm-tool-bin")
+
+
+@pytest.mark.parametrize("core", ["0.42.6", "0.42.5", None])
+def test_release_confirm_checks_installed_core(
+    tmp_path: Path, core: str | None
+) -> None:
+    job = _load_release_workflow()["jobs"]["confirm-install"]
+    proof = _named_step(job, "Prove the exact install reports the manifest core")
+    # Reduced from the public 0.18.1 wheel's `sase version -j` output.
+    packages = [{"name": "sase", "distribution_version": "0.18.1"}]
+    if core is not None:
+        packages.append({"name": "sase-core-rs", "distribution_version": core})
+    payload = json.dumps({"packages": packages, "schema_version": 1})
+    _write_executable(
+        tmp_path / "sase",
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f"  'version -j') echo '{payload}' ;;\n"
+        "  'core health --json') echo '{}' ;;\n"
+        "  *) exit 2 ;;\n"
+        "esac\n",
+    )
+    result = subprocess.run(
+        ["bash", "-c", proof["run"]],
+        cwd=tmp_path,
+        env=_confirm_install_env(tmp_path),
+        capture_output=True,
+        text=True,
+    )
+    if core == "0.42.6":
+        assert result.returncode == 0, result.stderr
+        assert "exact install reports the manifest core 0.42.6" in result.stdout
+    else:
+        assert result.returncode == 1, result.stderr
+        assert f"installed core {core!r} != manifest core '0.42.6'" in result.stdout
+
+
+def test_release_confirm_installs_the_family_plugins() -> None:
+    job = _load_release_workflow()["jobs"]["confirm"]
+    canary = _named_step(job, "Run the family canary with the exact rule")
+    script = canary["run"].replace("\\\n", " ")
+    install = next(line for line in script.splitlines() if "uv tool install" in line)
+    helper = runpy.run_path(str(REPO_ROOT / "tools" / "check_family_install"))
+    assert "sase==${version}" in install
+    assert set(re.findall(r"--with (\S+)", install)) == set(
+        helper["LOAD_PROOF_PLUGINS"]
+    )
 
 
 def test_release_confirm_never_undrafts_before_every_check() -> None:
