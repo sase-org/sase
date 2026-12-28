@@ -44,7 +44,9 @@ def judge_after_restart(
 
     *ended_boot_ids* are the earlier boots being recovered; an agent from any
     other earlier boot stays down. *repeated* comes from the restart record.
-    With *recovery_off*, no agent comes back by itself.
+    With *recovery_off*, no agent comes back by itself. For ``needs_pause``,
+    checkpoint ``agent_pausing`` before effects, then use `judge_restart_hold`
+    to decide again. A preliminary ``continue`` cannot authorize a launch.
     """
     binding = require_rust_binding("machine_restart_after")
     return list(
@@ -59,6 +61,27 @@ def judge_after_restart(
             }
         )
     )
+
+
+def judge_restart_hold(
+    record: Mapping[str, Any], observation: Mapping[str, Any]
+) -> _Json:
+    """Verify the exact live hold and judge a continuation or manual resume.
+
+    *observation* contains the saved ``turn``, fresh ``agent`` facts with
+    ``pause=restart``, the ``hijack`` ledger record, ``pinned_claim`` row and
+    the two recovery settings. The core reads phases and save evidence from
+    the ledger and consent from *record*. A refusal may have no verdict.
+
+    Use the returned verdict's ``hold`` for a verified planned ``agent_paused``
+    and for ``agent_starting``. Only offer ``eligible`` holds for resume. Pass
+    the fresh observation to ``agent_resumed``, then judge again before launch
+    and save the verdict via ``agent_decided``. Use ``agent_carried`` with the
+    saved agent row before reconciling a launch from an earlier boot, and
+    ``agent_hold_ended`` with the terminal hijack for an independent resolution.
+    """
+    binding = require_rust_binding("machine_restart_hold")
+    return dict(binding(dict(record), dict(observation)))
 
 
 def begin_planned_restart(
@@ -178,6 +201,7 @@ __all__ = [
     "begin_planned_restart",
     "judge_after_restart",
     "judge_before_restart",
+    "judge_restart_hold",
     "open_restart_for_boot",
     "outstanding_agents",
     "restart_claim_owners",

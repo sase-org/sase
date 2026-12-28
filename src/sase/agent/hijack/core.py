@@ -52,6 +52,27 @@ def agent_hijack_provenance(source: Mapping[str, Any]) -> dict[str, Any]:
     return dict(binding(origin, restart_id))
 
 
+def agent_hijack_reboot_pause(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Decide a processless reboot stop, separately from interactive hijack.
+
+    Pass the saved ``turn`` and freshly read ``observed`` Turn mappings, the
+    restart ID, current and ended boot IDs, restart agent facts and explicit
+    ``finalizer_alive`` and ``has_staged_handoff`` observations. Only an
+    eligible processless decision permits taking custody without a signal.
+    """
+    return dict(require_rust_binding("agent_hijack_reboot_pause")(dict(request)))
+
+
+def agent_hijack_reboot_expiry(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Decide when to warn about a held workspace and when to verify expiry.
+
+    Supply the ledger record, parsed ``hijacked_at``, ``ttl_days``, ``now`` and
+    any successful ``warned_key`` and ``warned_at`` receipt. Times are Unix
+    seconds. A ``verify`` decision still requires fresh readback and ledger CAS.
+    """
+    return dict(require_rust_binding("agent_hijack_reboot_expiry")(dict(request)))
+
+
 def agent_hijack_latch_wire_schema_version() -> int:
     """Return the latch observation and reconciliation schema version."""
     binding = require_rust_binding("agent_hijack_latch_wire_schema_version")
@@ -266,6 +287,8 @@ __all__ = [
     "agent_hijack_eligibility",
     "agent_hijack_eligibility_wire_schema_version",
     "agent_hijack_provenance",
+    "agent_hijack_reboot_expiry",
+    "agent_hijack_reboot_pause",
     "agent_hijack_select_occupant",
     "agent_hijack_status_for_done_marker",
     "agent_hijack_wire_schema_version",

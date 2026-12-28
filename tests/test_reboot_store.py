@@ -560,3 +560,30 @@ def test_a_busy_lock_ends_the_wait(machine: Machine) -> None:
         # Reading never waits.
         assert machine.store.read() is not None
     assert machine.store.observe_boot(timeout=0).boot.boot_id == "a"
+
+
+def test_a_pause_checkpoint_survives_another_boot_and_blocks_retirement(
+    machine: Machine,
+) -> None:
+    machine.restart("a")
+    machine.restart("b")
+    turn = _turn("working", "a")
+    key = turn.turn_dir
+    with machine.store.change("boot-b") as change:
+        change.advance([{"event": "agent_pausing", "key": key}], turns=[turn])
+    with pytest.raises(ValueError, match="nothing is decided"):
+        _settle(machine)
+
+    state = machine.restart("c")
+    row = state.carried[key].agent
+    assert row["pause_restart_id"] == "boot-b"
+    event = {"event": "agent_carried", "key": key, "agent": row}
+    with pytest.raises(ValueError, match="carried restart row has changed"):
+        machine.advance({**event, "agent": {**row, "name": "other"}})
+    machine.advance(event)
+    with pytest.raises(ValueError, match="nothing is decided"):
+        _settle(machine)
+    assert _read(machine).unhandled_boot_ids == ("a", "b")
+    # A real stop that arrived while custody was incomplete wins.
+    _decide(machine, turn, started=True, turn_phase="running", stop_requested=True)
+    assert _settle(machine).unhandled_boot_ids == ()

@@ -626,7 +626,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # sase-252.1.2 (rules) exports the machine-restart facade, whose preview and planned
 # records sase-252.1.8 (reboot) consumes. That phase drops its rows.
-# The pause transaction in sase-252.1.7.1.5 consumes the local snapshot verifier.
+# The pause, expiry and continuation phases consume the reboot policy adapters
+# and the pause transaction also uses the local snapshot verifier.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -638,6 +639,9 @@ _lint-symvision *args: _setup
         --external-repo-path sase/repos/linked/sase-bob \
         --epic-symbol 'sase-252.1.8(begin_planned_restart)' \
         --epic-symbol 'sase-252.1.8(judge_before_restart)' \
+        --epic-symbol 'sase-252.1.7.1.5(agent_hijack_reboot_pause)' \
+        --epic-symbol 'sase-252.1.7.1.6(agent_hijack_reboot_expiry)' \
+        --epic-symbol 'sase-252.1.7.1.7(judge_restart_hold)' \
         --epic-symbol 'sase-252.1.7.1.5(verify_workspace_snapshots)' \
         {{ args }}
 

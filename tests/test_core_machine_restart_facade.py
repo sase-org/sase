@@ -131,6 +131,40 @@ def test_an_agent_that_was_left_to_the_user_is_not_started() -> None:
     assert verdict["reason"] == "left_to_user"
 
 
+def _observation(restart_id: str, *, saved: bool = True) -> dict[str, Any]:
+    turn = {
+        "turn_dir": "a",
+        "artifacts_dir": "/launch/20261226121512",
+        "project_file": "/project",
+        "pid": 42,
+        "process_identity": f"{OLD_BOOT}:555",
+        "claim": "#4 | 42 | agent | demo | 20261226121512",
+    }
+    return {
+        "turn": turn,
+        "agent": _working("a", pause="restart"),
+        "hijack": {
+            "schema_version": 1,
+            "revision": 3,
+            "hijack_id": "h1",
+            "state": "held",
+            "origin": "reboot",
+            "restart_id": restart_id,
+            "project_file": "/project",
+            "artifacts_dir": "a",
+            "workspace_num": 4,
+            "expected_claim_owner_pid": 42,
+            "interrupted_turn": {**turn, "turn_phase": "provider_running"},
+            "save_result": (
+                {"state": "verified"}
+                if saved
+                else {"state": "failed", "reason": "broken pack"}
+            ),
+        },
+        "pinned_claim": f"{turn['claim']} | PINNED",
+    }
+
+
 def test_a_planned_restart_survives_json_and_brings_its_agent_back() -> None:
     [preview] = facade.judge_before_restart([_working("a", liveness="alive")])
     record = facade.advance_restart(
@@ -139,7 +173,15 @@ def test_a_planned_restart_survives_json_and_brings_its_agent_back() -> None:
             {"event": "agent_listed", "verdict": preview, "name": "agent-a"},
             {"event": "pausing_began"},
             {"event": "agent_pausing", "key": "a"},
-            {"event": "agent_paused", "key": "a"},
+        ],
+        at=NOW + 1,
+    )
+    observation = _observation("planned")
+    hold = facade.judge_restart_hold(record, observation)["verdict"]["hold"]
+    record = facade.advance_restart(
+        record,
+        [
+            {"event": "agent_paused", "key": "a", "hold": hold},
             {"event": "reboot_ordered"},
         ],
         at=NOW + 1,
@@ -151,14 +193,20 @@ def test_a_planned_restart_survives_json_and_brings_its_agent_back() -> None:
     assert opened["outcome"] == "came_back"
     assert opened["superseded"] is None
 
-    paused = _working("a", pause="restart", continue_agreed=True, work_saved=True)
-    [verdict] = _after(paused, repeated=opened["record"]["repeated"])
-    assert verdict["verdict"] == "continue"
+    decision = facade.judge_restart_hold(opened["record"], observation)
+    assert decision["continue_agreed"] and not decision["resume_requested"]
+    verdict = decision["verdict"]
+    assert verdict["verdict"] == "continue" and verdict["consent"] == "planned"
     record = facade.advance_restart(
         opened["record"],
         [
             {"event": "agent_decided", "verdict": verdict},
-            {"event": "agent_starting", "key": "a", "launch_id": "launch-1"},
+            {
+                "event": "agent_starting",
+                "key": "a",
+                "launch_id": "launch-1",
+                "hold": hold,
+            },
             {"event": "agent_back", "key": "a", "launch_id": "launch-1"},
             {"event": "settled"},
         ],
@@ -209,4 +257,154 @@ def test_refusals_raise_value_error() -> None:
     with pytest.raises(ValueError, match="missing current_boot_id"):
         facade.judge_after_restart(
             [], current_boot_id="", ended_boot_ids=[], repeated=False
+        )
+
+
+def test_resume_after_settlement_is_exact_and_survives_a_deferral() -> None:
+    def advance(record: dict[str, Any], *events: dict[str, Any]) -> dict[str, Any]:
+        return facade.advance_restart(record, events, at=NOW + 30)
+
+    record = advance(_open()["record"], {"event": "agent_pausing", "key": "a"})
+    observation = _observation(record["restart_id"], saved=False)
+    decision = facade.judge_restart_hold(record, observation)
+    assert not decision["eligible"]
+    verdict = decision["verdict"]
+    assert verdict["reason"] == "work_not_saved"
+    record = advance(
+        record, {"event": "agent_decided", "verdict": verdict}, {"event": "settled"}
+    )
+    assert facade.judge_restart_hold(record, observation)["eligible"]
+
+    resume = {"event": "agent_resumed", "key": "a", "observation": observation}
+    for facts in [
+        {"stop_requested": True},
+        {"bead_canceled": True},
+        {"finished": True},
+    ]:
+        unsafe = {**observation, "agent": {**observation["agent"], **facts}}
+        assert not facade.judge_restart_hold(record, unsafe)["eligible"]
+        with pytest.raises(ValueError, match="ineligible hold"):
+            advance(record, {**resume, "observation": unsafe})
+
+    record = advance(
+        record, resume, {"event": "agent_deferred", "key": "a", "note": "offline"}
+    )
+    decision = facade.judge_restart_hold(json.loads(json.dumps(record)), observation)
+    assert decision["resume_requested"] and not decision["eligible"]
+    assert decision["verdict"]["consent"] == "explicit"
+    start = {
+        "event": "agent_starting",
+        "key": "a",
+        "launch_id": "l",
+        "hold": verdict["hold"],
+    }
+    with pytest.raises(ValueError, match="unconfirmed continuation"):
+        advance(record, start)
+    record = advance(
+        record, {"event": "agent_decided", "verdict": decision["verdict"]}, start
+    )
+    assert record["agents"]["a"]["state"] == "starting"
+
+
+def test_processless_pause_and_expiry_use_real_bindings() -> None:
+    from sase.agent.hijack.core import (
+        agent_hijack_reboot_expiry,
+        agent_hijack_reboot_pause,
+    )
+
+    observation = _observation("restart")
+    request = {
+        "restart_id": "restart",
+        "current_boot_id": NEW_BOOT,
+        "ended_boot_ids": [OLD_BOOT],
+        "turn": observation["turn"],
+        "observed": observation["turn"],
+        "agent": _working("a"),
+        "finalizer_alive": False,
+        "has_staged_handoff": False,
+    }
+    assert agent_hijack_reboot_pause(request)["adapter"] == "processless"
+    assert not agent_hijack_reboot_pause({**request, "finalizer_alive": True})[
+        "eligible"
+    ]
+    expiry = {
+        "record": observation["hijack"],
+        "hijacked_at": NOW,
+        "ttl_days": 1,
+        "now": NOW + 86400,
+    }
+    warning = agent_hijack_reboot_expiry(expiry)
+    assert warning["action"] == "warn"
+    assert warning["warn_at"] == NOW + 43200
+    expiry.update(warned_at=expiry["now"], warned_key=warning["warning_key"])
+    assert agent_hijack_reboot_expiry(expiry)["action"] == "keep"
+    expiry["now"] = NOW + 86500
+    assert agent_hijack_reboot_expiry(expiry)["action"] == "verify"
+
+
+def test_a_planned_pause_requires_its_own_verified_hold() -> None:
+    [preview] = facade.judge_before_restart([_working("a", liveness="alive")])
+    record = facade.advance_restart(
+        _begin(),
+        [
+            {"event": "agent_listed", "verdict": preview},
+            {"event": "pausing_began"},
+            {"event": "agent_pausing", "key": "a"},
+        ],
+        at=NOW + 1,
+    )
+    observation = _observation("planned")
+    hold = facade.judge_restart_hold(record, observation)["verdict"]["hold"]
+    for change in [
+        {"restart_id": "earlier"},
+        {"turn_dir": "b"},
+        {"revision": 0},
+        {"hijack_id": ""},
+        {"work_saved": False},
+    ]:
+        with pytest.raises(ValueError, match="unverified pause"):
+            facade.advance_restart(
+                record,
+                [{"event": "agent_paused", "key": "a", "hold": {**hold, **change}}],
+                at=NOW + 2,
+            )
+    paused = facade.advance_restart(
+        record,
+        [
+            {"event": "agent_paused", "key": "a", "hold": hold},
+            {"event": "cancel_began"},
+        ],
+        at=NOW + 3,
+    )
+    assert (
+        facade.judge_restart_hold(paused, observation)["verdict"]["consent"]
+        == "planned"
+    )
+    off = facade.judge_restart_hold(paused, {**observation, "recovery_off": True})
+    assert off["verdict"]["reason"] == "recovery_off"
+    for change in [{"hijack_id": "h2"}, {"restart_id": "r2"}, {"revision": 2}]:
+        different = {**observation, "hijack": {**observation["hijack"], **change}}
+        decision = facade.judge_restart_hold(paused, different)
+        assert decision["reason"] == "stale_hold" and decision["verdict"] is None
+
+
+def test_legacy_rows_confer_no_consent_or_launch_permission() -> None:
+    record = _open()["record"]
+    record["agents"]["a"] = {
+        "state": "held",
+        "after": "hold",
+        "how": "continue",
+        "reason": "working",
+        "updated_at": NOW,
+    }
+    observation = _observation(record["restart_id"])
+    assert not facade.judge_restart_hold(record, observation)["eligible"]
+    with pytest.raises(ValueError, match="no live hold"):
+        facade.advance_restart(record, [{"event": "agent_resumed", "key": "a"}], at=NOW)
+    record["agents"]["a"].update(state="pending", after="continue")
+    with pytest.raises(ValueError, match="unconfirmed continuation"):
+        facade.advance_restart(
+            record,
+            [{"event": "agent_starting", "key": "a", "launch_id": "bad"}],
+            at=NOW,
         )

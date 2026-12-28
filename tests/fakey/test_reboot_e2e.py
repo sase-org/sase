@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.agent.cut_off import cut_off_notes
 from tests.fakey._reboot_harness import RebootHarness
 
@@ -99,7 +100,19 @@ def test_everybody_comes_back_in_their_place(
     assert sorted(turns[3:]) == ["plain", "swarm.a", "swarm.b", "timer"]
     assert "Sum it all up." in world.prompt_of("swarm.b")
 
-    # The command in the summary gets the epic going again.
+    # A phase waiting for custody keeps its workspace. Even an explicit
+    # relaunch of the whole epic must not start a second copy of the phase.
+    original = world.turn_dir(working)
+    world.person(*command.split()[1:], "--yes-to-all")
+    assert world.turn_dir(working) == original
+    assert original.name in world.claims()
+    assert len(world.runners(working)) == 1
+
+    # The user can still abandon this turn before asking for a replacement.
+    # Record the stop without signaling a PID from the previous boot.
+    assert write_user_kill_intent(
+        original, pid=world.meta(working)["pid"], source="user"
+    )
     world.let_finish(working)
     world.person(*command.split()[1:], "--yes-to-all")
     world.wait_until_done(working)

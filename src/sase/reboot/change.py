@@ -53,6 +53,11 @@ class RebootChange:
         """
         if self.state.unhandled_boot_ids and _names(events, "settled"):
             raise ValueError("cut-off turns are still being looked for")
+        for event in events:
+            if event.get("event") == "agent_carried":
+                carried = self.state.carried.get(str(event.get("key")))
+                if carried is None or event.get("agent") != carried.agent:
+                    raise ValueError("the carried restart row has changed")
         record = advance_restart(self._record(), events, at=_time(at))
         agents = record["agents"]
         added = {turn.turn_dir: turn for turn in turns}

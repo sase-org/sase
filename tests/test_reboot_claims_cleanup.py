@@ -110,8 +110,9 @@ def test_the_sweep_frees_nobody_before_the_search_is_done(
     assert _claimed(*everybody) == [True] * 5
 
     assert machine.scan().complete
-    assert cleanup_stale_running_entries() == 3
-    assert _claimed(*everybody) == [True, True, False, False, False]
+    # Working turns stay protected until the hijack ledger takes custody.
+    assert cleanup_stale_running_entries() == 2
+    assert _claimed(*everybody) == [True, True, False, True, False]
     assert _claims()[shared.name].workspace_num == 0
 
 
@@ -224,7 +225,7 @@ def test_a_noted_run_gets_no_result_before_the_search_saw_it(
     machine.scan()
     assert machine.outcomes() == {"working": ("held", "working")}
     cleanup_stale_running_entries()
-    assert (working / "done.json").exists() and cut_off_notes() == []
+    assert not (working / "done.json").exists() and cut_off_notes() == [note]
 
 
 def test_the_note_about_the_old_process_does_not_end_the_returned_agent(

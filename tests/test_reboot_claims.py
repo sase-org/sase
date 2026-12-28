@@ -67,7 +67,7 @@ def test_an_agent_is_kept_from_the_boot_until_it_is_back(
     assert {_owner(turn) for turn in everybody} == {"restart"}
 
     assert machine.scan().complete
-    assert [_owner(turn) for turn in everybody] == ["restart", "nobody", "nobody"]
+    assert [_owner(turn) for turn in everybody] == ["restart", "nobody", "restart"]
 
     machine.advance(_launch(waiting, "agent_starting"))
     assert _owner(waiting) == "restart"
