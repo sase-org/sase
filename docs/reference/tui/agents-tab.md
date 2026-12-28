@@ -194,7 +194,7 @@ See
 
 ### Enter: act on an agent
 
-`Enter` on a local `HIJACKED` row opens its
+`Enter` on a local `HIJACKED` or `⏻ PAUSED · reboot` row opens its
 [recovery panel](agents-tab-modes.md#hijack-recovery-panel).
 
 `Enter` on an Agents-tab row opens that agent node's pending gate (every gate kind,
@@ -353,14 +353,11 @@ something else.
 
 See [feature flags](../config/feature-flags.md#featureflags).
 
-The dismissed projection that hides agents from the visible inbox is rebuilt from the
-in-memory dismissed set _unioned with every dismissed-bundle summary_. Reviving an agent
-now purges its dismissed bundle, so a revived agent stays visible. For archives that
-accumulated stale bundles before that fix, plain `sase agent index gc` is **not** a
-repair on its own -- it rebuilds the projection _from_ those lingering bundles and
-re-hides the revived agents. Run `sase agent index gc --purge-revived-bundles` (`-r`) to
-first delete dismissed-bundle files and summary rows for suffixes that are no longer
-present in `dismissed_agents.json`, then rebuild the corrected projection.
+[Reviving an agent](agent-statuses.md#agent-revival) restores it to the Inbox and
+keeps its archive bundle. If an older dismissal hides a restored run after an index
+rebuild, `sase agent index gc -r` marks bundles whose suffixes are absent from
+`dismissed_agents.json` as visible before rebuilding the index. The bundle files
+remain available for recovery.
 
 When one or more agents are marked, `e` edits the marked set instead of only the focused
 row. sase's TUI opens editable completed transcripts in visible row order, deduplicates

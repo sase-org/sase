@@ -222,12 +222,12 @@ the saved evidence.
 
 ### After a reboot
 
-| Evidence at restart                                                    | Result                                                                                                        |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| SASE saved the command outcome before the reboot                       | The recorded outcome stands. Follow-up delivery depends on [how far settlement got](#interrupted-settlement). |
-| The command was exactly `sleep <duration>` and its deadline has passed | SASE can recover the wait as `completed` with reason `reboot` and run the requested follow-up once.           |
-| Someone stopped the command before the machine went down               | The monitor becomes `stopped`, and nothing starts.                                                            |
-| The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`, and SASE sends one `monitor` notification. Its follow-up agent starts once.       |
+| Evidence at restart                                                    | Result                                                                                                                           |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| SASE saved the command outcome before the reboot                       | The recorded outcome stands. Follow-up delivery depends on [how far settlement got](#interrupted-settlement).                    |
+| The command was exactly `sleep <duration>` and its deadline has passed | SASE can recover the wait as `completed` with reason `reboot` and run the requested follow-up once.                              |
+| Someone stopped the command before the machine went down               | The monitor becomes `stopped`, and nothing starts.                                                                               |
+| The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`. A `monitor` notification reports whether a [follow-up](#a-command-with-an-unknown-result) can start. |
 
 A recoverable sleep uses a single number of seconds or one duration with an `s`, `m`,
 `h`, or `d` suffix. For example, `sleep 90` and `sleep 1.5m` qualify. `sleep 1m 30s` and
@@ -238,16 +238,17 @@ remains.
 
 #### A command with an unknown result
 
-[Reboot recovery](reboot-recovery.md) starts the follow-up agent of a lost command, once
-the network, the Git login, the provider, and the beads are ready. Until then the
-monitor keeps its workspace. The agent gets the saved output and the requested next
-step. Its prompt says that the machine restarted, that the result is unknown and the
-command may have run in part, and that it has to check before it runs the command again.
+[Reboot recovery](reboot-recovery.md) waits for the network, Git login, provider, and
+bead records before launching an eligible follow-up. The monitor keeps its workspace
+while it waits. The new agent receives the saved output and requested next step. Its
+prompt explains that the command may have run in part and asks the agent to check its
+effects before repeating it.
 
-`sase monitor resume <id>` starts the same agent right away. Whoever comes second finds
-the agent that is already there. If SASE tried to start the agent and cannot show that
-it began, it locks that one out. The summary then names
-`sase monitor resume <id> -m MODEL`, which starts another.
+For an eligible monitor, `sase monitor resume <id>` requests the follow-up immediately.
+Manual and automatic recovery share the same delivery record, so only one can launch
+that follow-up. If SASE cannot confirm a launch and blocks the original delivery, the
+[restart summary](reboot-recovery.md#the-summary) gives
+`sase monitor resume <id> -m MODEL` to start another agent.
 
 | The lost command                                                   | What SASE does                                                       |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------- |

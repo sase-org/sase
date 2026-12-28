@@ -280,17 +280,18 @@ next step.
 
 ### Agents that were cut off {#cut-off-agents}
 
-An agent is cut off when it gets a stop signal that nobody asked for. A shutdown does
-that, and so does an out-of-memory kill or a manual `kill`. The runner then leaves its
-records and claims as they are, and `stale_running_cleanup` decides what happens:
+When a process dies without a SASE stop request, `stale_running_cleanup` checks whether
+the machine restarted before releasing its workspace.
 
-- **The machine stayed up.** About 30 seconds later the job records the agent as killed,
-  with `kill_source: external`, and frees its workspace.
-- **The machine restarted.** An agent that was working is recorded as killed in the same
-  way. One that was still waiting or queued keeps its records and its claim, so that it
-  can be started again. The claim expires after `workspace.held_claim_ttl_days`.
+- **Same boot.** After a 30-second grace period for an unexpected stop signal, cleanup
+  records the agent as killed with `kill_source: external` and releases its workspace.
+- **New boot.** [Reboot recovery](reboot-recovery.md) protects claims while it checks
+  the interrupted turns. Eligible waiting and queued agents return in place. An agent
+  interrupted while working needs review. A
+  [paused workspace](reboot-recovery.md#paused-workspaces) stays reserved until
+  recovery, dismissal, or verified expiry.
 
-An agent that somebody stopped cleans up after itself, as does one that had finished.
+A deliberate stop recorded by SASE prevents automatic recovery.
 
 ## State Directory
 

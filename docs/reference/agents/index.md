@@ -32,7 +32,9 @@ Reference pages describe agent sessions, setup, workspace storage, and shared ho
 ## Shared data and other topics
 
 - [Agent hood synchronization](hood-sync.md) — shared hood data and publication.
-- [Agent auto-restart](../agent-auto-restart.md) — update-skew recovery.
+- [Agent auto-restart](../agent-auto-restart.md) — failures during live updates.
+- [Reboot recovery](../automation/reboot-recovery.md) — interrupted turns and paused
+  workspaces after a machine restart.
 - [Agent revive log](../agent-revive-log.md) — revival audit records.
 - [Runner slots](../runner-slots.md) — queued agent admission.
 - [Agent providers](../providers/agent-clis.md) — supported agent CLIs.

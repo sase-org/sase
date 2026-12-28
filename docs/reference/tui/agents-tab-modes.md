@@ -171,14 +171,17 @@ bead is already closed runs attached to that closed bead and records
 a `CLOSED-BEAD LAUNCH:` audit note, rather than failing; see
 [Bead Claim Lifecycle](../work-units/bead-lifecycles.md#bead-claim-lifecycle).
 
-SASE also has a scheduler-driven [Agent Auto-Restart](../agent-auto-restart.md)
-service for update-skew failures. An in-flight recovery appears as amber `↻ RESTARTING`
-with a dim reason. A replacement keeps the same name and shows a `↻` chip plus
-provenance describing the update and preserved error report (`v`). It allows at most one
-automatic restart per lineage (the original run and its retries); see the reference's
-[probe and deferral rules](../agent-auto-restart.md#when-a-restart-happens) before
-assuming that an eligible failure will relaunch. Inspect recovery with
-`sase agent auto-restart list -a` and `sase agent auto-restart show NAME`.
+For failures during a live update, [Agent auto-restart](../agent-auto-restart.md)
+allows at most one automatic attempt across a run and its retries. An in-flight
+recovery appears as amber `↻ RESTARTING` with a dim reason. A replacement keeps the
+same name and shows a `↻` chip with the update and saved error report (`v`).
+`sase agent auto-restart list -a` lists attempts and `sase agent auto-restart show NAME`
+shows the evidence for one.
+
+If the turn finished and only its [handoff](../agent-auto-restart.md#a-handoff-that-broke)
+failed, recovery can start that handoff again. The original row stays failed. For a
+handoff that remains held, `sase agent readopt NAME` retries the saved handoff after
+the cause is fixed. Using `,x` would run the finished turn again.
 
 On a focused session, `,x` asks you to confirm any running descendants, including
 monitors hidden under a collapsed `DONE` row. If a new target appears while the dialog
@@ -303,14 +306,16 @@ row stays visible while its process stops and its workspace is retained. The act
 unavailable for bulk selections. Eligibility and recovery ownership are documented
 under [Hijack recovery](../agents/agent-sessions.md#hijack-recovery).
 
-The pink `⏏ HIJACKED` row belongs to the Stopped bucket. Operations show `HIJACKING…`
-while stopping and `RECOVERING…` while resolving recovery. An expired hijack adds
-`workspace released`. After Continue, Instruct, or Escalate, the predecessor reads
-`CONTINUED` or `ESCALATED` in grey; the successor determines when the session finishes.
+The Stopped bucket shows `⏏ HIJACKED` for a personal hijack and
+[`⏻ PAUSED · reboot`](../automation/reboot-recovery.md#paused-workspaces) for a pending
+reboot hold. `Enter` opens the recovery panel on either local row. Its header shows the
+workspace, model, run duration, time since the stop, captured diff totals, and last
+tool. Model choices initially show `computing…`. Unavailable choices show the reason.
 
-`Enter` on a local `HIJACKED` row opens the recovery panel. Its header shows the
-workspace, model, run duration, time since hijack, captured diff totals, and last tool. Model
-choices initially show `computing…`; unavailable choices show their refusal reason.
+Operations show `HIJACKING…` while stopping and `RECOVERING…` during recovery. Once
+the workspace expires, the row reads `⏏ HIJACKED · workspace released`. After Continue,
+Instruct, or Escalate, the previous turn reads `CONTINUED` or `ESCALATED` in grey.
+The successor determines when the session finishes.
 
 | Choice | Effect |
 | --- | --- |

@@ -37,13 +37,24 @@ The following events generate notifications:
 | `bead_cancel_checks`           | An agent of a [canceled bead](../work-units/bead-lifecycles.md#canceling-a-bead) did not stop within a minute, or some of its work could not be saved. One notice per agent and problem                                                                                           |
 | `epic_liveness`                | An epic's automatic recovery ended and the epic is still stranded (one row per attempt); the notes say whether the recovery failed, the machine, the last log line, and `sase bead work <epic> --yes-to-all`                                                                      |
 | `epic_rearm`                   | SASE relaunched a whole epic after a reboot because its waiters could not come back one by one (one row per re-arm, live owner left alone, or failed re-arm), or an epic waiter crashed in the current boot (one row per waiter); each names `sase bead work <epic> --yes-to-all` |
-| `reboot_recovery`              | A reboot cut agents off. One [summary](reboot-recovery.md#the-summary) per restart, once nobody is left to start: who is back, who needs you and why, and the command for each. Its tags are `reboot` and, if somebody needs you, `needs-you`                                     |
+| `reboot_recovery`              | A [restart summary](reboot-recovery.md#the-summary) carries the `reboot` tag and adds `needs-you` when review is required. A separate [workspace expiry warning](reboot-recovery.md#paused-workspaces) carries both tags.                                                         |
+| `llm.pacing`                   | A provider in the `@large` or `@xlarge` pool reached its [weekly reserve](../providers/usage.md#usage-pacing). Selecting the notice opens [Launch Control](../tui/launch-control.md#usage-pacing).                                                                                |
 | `monitor`                      | A [monitor lost after a reboot](monitor-operations.md#after-a-reboot) has no recorded command outcome. One notice per monitor identifies the command and says who starts its follow-up agent.                                                                                     |
 | `wait_checks`                  | A `%wait` dependency ended in a terminal state that can never satisfy its waiters (one row per failed blocker, with an ExpireWaiters action), or a live waiter is blocked on a stranded bead                                                                                      |
 | `gate`                         | A gate turn's follow-up handoff failed; the notes name the failed stage and the resume command                                                                                                                                                                                    |
 | `agent_hold`                   | A `%hold` or `sase agent hold` admission hold was armed or released                                                                                                                                                                                                               |
 | `runner_slot_admission`        | A held agent and the agent holding it are blocking each other (hold deadlock)                                                                                                                                                                                                     |
 | Workflow-specific sender label | Workflow completion (success or failure)                                                                                                                                                                                                                                          |
+
+### Weekly reserve notifications
+
+With usage pacing enabled, a refresh can post one notice per provider and weekly reset
+time. The refresh must include a weekly reading at or below the reserve. A refresh of
+only the short window cannot trigger a notice from an older weekly reading.
+
+The notice gives the reset time and the current destination for `@large`, or says that
+ordinary routing applies. Reaching the reserve leaves the provider enabled. The action
+is `OpenLaunchControl`. The tags are `llm`, `usage-pacing`, and the provider name.
 
 ### Task Triage Notification
 
@@ -313,8 +324,9 @@ notification that names the exact `(cl_name, raw_suffix)` of an agent row or of 
 on its `parent_timestamp` chain is acknowledged with that row — read, dismissed, or
 marked — exactly like the row's completion notification. Manually toggling a row unread
 with `U` overrides this projection locally so a deliberately re-flagged row is not
-immediately re-cleared. Plan approvals and user questions still require an explicit `y`
-/ `n` response and are never auto-dismissed by row navigation.
+immediately re-cleared. Row navigation leaves pending plans and questions open. The
+[copy keys](../tui/notifications-modal.md#copy-keys-on-other-gates) in their review
+dialogs also leave the decision pending.
 
 A newly arrived completion notification also drives a targeted Agents-tab refresh:
 sase's TUI reloads only the matching agents' artifact directories rather than rebuilding
@@ -358,23 +370,22 @@ entry, preventing premature firing on `Draft → Ready` transitions.
 
 ### Auto-Restart Episode Notifications
 
-See [Agent auto-restart](../agent-auto-restart.md) for the full feature guide.
+[Agent auto-restart](../agent-auto-restart.md) groups recoveries caused by the same live
+update in one amber `↻` row (`sender: agent.auto-restart`, `action: ViewReport`). The
+title counts relaunched agents and resumed handoffs separately. For a
+[resumed handoff](../agent-auto-restart.md#a-handoff-that-broke), the original turn had
+already finished. Its row stays failed while the report tracks the work it handed off.
 
-The update-skew healer (`sase agent auto-restart run`) posts one upserted amber `↻` row
-per update episode under sender `agent.auto-restart` (`action: "ViewReport"`). The first
-relaunch in an episode creates the row — and its single information toast. Every further
-relaunch in the episode appends one `+1` note (which never toasts) and refreshes the
-title, notes, and inline report snapshot in place without moving delivery cursors, so
-the refresh never re-toasts or re-pushes. `notes[0]` is the calm title
-(`↻ Restarted 5 agents after sase update 9fd8a08`, or the single-agent form) and never
-contains "fail" or "error"; exception text appears only in note 2 or later. The live
-report at `~/.sase/agent_auto_restart/episodes/<slug>.report.json` is a projection of
-the episode's ledger records (headline, update/culprit/witness kv, per-agent rows with a
-live Now column, left-alone bullets, why-text, prevention line) and is re-rendered on
-every ledger change. A dismissed episode row is never revived: the next restart in that
-episode opens `<episode>#2`. Declined, post-provider, and re-broken replacements
-re-surface the agent's own failure notification (`sender=user-agent`, `ViewErrorReport`,
-Errors bucket) with the escalation sentence appended; only the storm breaker posts as
+The first recovery creates the row and one information toast. Each additional recovery
+adds a `+1` note and refreshes the title and report without another toast or push.
+`notes[0]` holds the title. Exception text appears only in later notes. The live report
+at `~/.sase/agent_auto_restart/episodes/<slug>.report.json` updates its **Now** column
+as each recovery settles. After dismissal, the next recovery for the same update opens
+`<episode>#2`.
+
+When a decline, a failure after the model started, or a failed replacement needs
+attention, the agent's own failure notification carries the escalation message
+(`sender=user-agent`, `ViewErrorReport`, Errors bucket). Only the storm breaker posts as
 `agent.auto-restart` at error severity.
 
 ### Report Notifications

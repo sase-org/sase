@@ -5,17 +5,22 @@ description: Recovery service for agents interrupted by a live update, and its l
 
 # Agent Auto-Restart
 
-SASE has a recovery service for agents interrupted by a live update. It classifies the
-failure, records its evidence, and can relaunch an eligible agent under the same name —
-or, for a row that died before acquiring a name, by resubmitting its prompt. When the
-update broke only the handoff of a finished turn, it starts that handoff again instead.
-It is enabled by default and runs through the scheduler's `agent_auto_restart` job.
+The scheduler's `agent_auto_restart` job recovers eligible agents and handoffs
+interrupted by a live SASE update.
 
-An automatic restart uses the same stop, wipe, and relaunch machinery as
-[`sase agent restart NAME`](cli/agent.md#sase-agent-restart), with preserved failure
-evidence and the live autonomy profile. Each lineage (the original run and its retry
-chain) gets at most one automatic attempt, whichever kind it is. A claimed lineage that
-is later declined cannot be automatically retried. Manual restart remains available.
+The job runs by default. It records evidence of the failure and checks how far the turn
+got before choosing a recovery action.
+
+| Where the update interrupted work                                              | What SASE can start again                                                                                                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the agent received a name                                               | Resubmit the [saved prompt](#rows-without-a-name).                                                                                                                |
+| After naming but before the model started                                      | Relaunch under the same name as [`sase agent restart NAME`](cli/agent.md#sase-agent-restart) would, preserving failure evidence and the current autonomy profile. |
+| While the host was starting a finished turn's [handoff](#a-handoff-that-broke) | Start the saved monitor, gate, or successor. The finished turn keeps its original result.                                                                         |
+
+Each lineage (the original run and its retries) gets at most one automatic attempt
+across all three cases. Once the job claims a lineage, even a subsequent decline ends
+automatic retries. The [troubleshooting messages](#troubleshooting) identify the manual
+recovery action.
 
 ## When a restart happens
 
@@ -45,9 +50,9 @@ have elapsed since the first claim, the healer declines the lineage and does not
 forever. A silenced row escalates with "Couldn't restart \<name> automatically"; a row
 that was not silenced declines quietly.
 
-For a Python or binding failure whose first verdict is `defer` (`probe_pending`), the
-healer runs the import probe and classifies again with that W4 witness. It relaunches
-only when the second verdict is `relaunch`.
+For a `defer` verdict with reason `probe_pending`, the healer runs the import probe and
+classifies the failure again. Only `relaunch` repeats the prompt. A `readopt` verdict
+retries just the saved handoff.
 
 ## Who the healer considers
 
@@ -196,11 +201,12 @@ sase agent auto-restart show my-agent
 sase agent auto-restart scan -s 7d -l 50
 ```
 
-`show` accepts a ledger key, lineage root, or agent name. `scan` defaults to the last
-seven days and 50 displayed rows; `-l` must be positive and limits only the human table.
-The summary and `-j` output cover the entire matching set. A scan collects evidence and
-classifies history without running W4, so `defer` can mean that the import probe is
-still needed.
+`show` accepts a ledger key, lineage root, agent name, or episode ID. It returns the
+most recently updated matching record. The **Verdict** line includes the recovery mode.
+`scan` defaults to the last seven days and 50 displayed rows. `-l` must be positive and
+limits only the human table. The summary and `-j` output cover the entire matching set.
+A scan collects evidence and classifies history without running W4, so `defer` can mean
+that the import probe is still needed.
 
 For a non-empty resolved target set, `run -j` returns one JSON envelope and currently
 exits `0` even when an individual outcome is `error`. Inspect every `outcomes[].action`
@@ -307,3 +313,11 @@ A bare invocation delegates to `list`. `run --dry-run` is read-only, and a succe
 `run -j` exit does not guarantee a relaunch. See the [CLI](#cli) for options and output
 contracts, and [When a restart happens](#when-a-restart-happens) for probe and deferral
 rules.
+
+## Related
+
+- [Reboot recovery](automation/reboot-recovery.md) — a machine restart or power loss.
+- [Handoff recovery](agents/agent-sessions.md#handoff-recovery) — manual recovery of a
+  saved handoff.
+- [Recover an interrupted agent](../guides/recover-interrupted-agent.md) — retry or
+  restore a run in the TUI.

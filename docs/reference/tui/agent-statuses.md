@@ -30,6 +30,7 @@ Running bucket when it handed off to a successor.
 | ----------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | **RUNNING**       | Gold                          | Agent subprocess is executing                                                                                    |
 | **HIJACKED** | Pink | Stopped, workspace held; settles as `ESCALATED`/`CONTINUED` ([panel](agents-tab-modes.md#hijack-recovery-panel)) |
+| **⏻ PAUSED · reboot** | Pink | [Workspace held after a reboot](../automation/reboot-recovery.md#paused-workspaces). The stopped turn uses no runner slot. |
 | **HIJACK PENDING** | Pink overlay | Latch accepted; applies after finalizer, staged handoff, or pending monitor follow-up settlement |
 | **QUEUED**        | Cornflower blue               | Cleared dependency, bead, and time waits; parked for runner capacity                                             |
 | **WAITING**       | Amethyst/purple               | Paused on a dependency, bead, or time wait; `?N` marks unknown targets; matching bead tokens follow agent tokens |
@@ -169,19 +170,17 @@ the same rows, so the toast count matches the header. The toast reads
 within 10 seconds restores the still-loaded terminal agents
 (`Restored N completed agents unread`), unless a new unread completion cancels the
 undo. With nothing unread and no valid undo, `,u` reports `No unread completed agents`.
-This undo belongs to the current TUI session. Plan approvals and user questions are
-never auto-dismissed by this flow; they always require explicit `y` / `n` confirmation
-from their respective modals.
+Undo lasts for the current TUI session. Marking rows read leaves pending plans and
+questions open. In their dialogs, [`y`](notifications-modal.md#copy-keys-on-other-gates)
+copies the plan path or opens the question copy panel.
 
 ### Agent Revival
 
-Press `!R` on the Agents tab to revive previously dismissed work. sase's TUI opens the
-saved-group revival modal first, showing newest saved groups with a right-hand preview
-of included agents, projects, PRs, statuses, provider/model labels, and revival count.
-Select a group and press Enter to revive it, choose **Load more saved groups...** to
-page older groups, or choose **Browse the Archive** to read dismissed runs on the Agents
-tab. Archive rows open read-only; press Enter on a run when you want to restore it to
-the Inbox.
+On the Agents tab, `!R` lists saved groups and recent dismissals. The preview shows
+agents, projects, PRs, statuses, providers, models, and revival count. `Enter` restores
+the selected group. **Load more saved groups...** lists older groups. **Browse the
+Archive** opens dismissed runs read-only. Press `Enter` on a run to restore it to the
+Inbox.
 
 Use `m` to mark related Agents-tab rows and then `s` to save and dismiss them as a
 group. The save modal accepts an optional human name. Leaving it blank keeps the

@@ -12,27 +12,26 @@ have the agent's name; if the run never started, see
 
 ## Before you start
 
-You need the agent's name as shown on the Agents tab or in `sase agent list`. Recovery
-keeps the same name and preserves the failure evidence with the new run.
+Find the agent's name on the Agents tab or in `sase agent list -a`. For a machine
+restart, check [Reboot recovery](../reference/automation/reboot-recovery.md).
 
 ## 1. Check whether it restarts itself
 
-Agents interrupted by a live update restart automatically, once per run. List the
-pending and settled records, newest first:
+After a live update, check the recovery records.
 
 ```bash
 sase agent auto-restart list -a
 ```
 
-A `launching` or `launched` record means recovery is already moving; watch the Agents
-tab for the amber `↻ RESTARTING` row. A `declined` record names its reason: provider
-errors, rate limits, kills, and post-model-turn deaths never restart automatically.
+For `launching` or `launched`, follow the recovery on the Agents tab. For `declined`,
+check `sase agent auto-restart show NAME` and inspect any saved changes.
 
 ## 2. Retry a declined agent by hand
 
-When the record says the run could not restart automatically, retry it yourself from the
-Agents tab. Its one automatic restart is spent only when a replacement already ran and
-broke again; anything else is a real failure worth investigating as one.
+- If the turn finished with a
+  [held handoff](../reference/agents/agent-sessions.md#handoff-recovery), fix the cause
+  and run `sase agent readopt NAME` with the starter's name.
+- If the turn itself needs repeating, select it on the Agents tab and press `,x`.
 
 ## 3. Re-arm after a storm pause
 
@@ -45,8 +44,8 @@ sase agent auto-restart resume
 
 ## 4. Revive a dismissed agent
 
-Dismissed runs never restart on their own. Select the run on the Agents tab and revive
-it (`!R`, or `R` to retry), then audit what happened:
+On the Agents tab, press `!R`, choose **Browse the Archive**, and press `Enter` on the
+dismissed run. Check the [revival log](../reference/agent-revive-log.md).
 
 ```bash
 sase revive-log --limit 20
@@ -60,9 +59,8 @@ Replay the classifier over recent failures without touching anything:
 sase agent auto-restart scan -s 7d -l 50
 ```
 
-The scan is read-only and explains each verdict. A row that sits `pending` with no
-ledger record means the scheduler is not running; start it and nothing was spent. For
-anything else, start with [Diagnose problems with sase doctor](diagnose-with-doctor.md).
+For a persistent `pending` row with no ledger record, check that the scheduler is
+running. See [Diagnose problems with sase doctor](diagnose-with-doctor.md).
 
 ## Related
 

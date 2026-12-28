@@ -464,16 +464,22 @@ that becomes clean or changes evidence is released or re-settled within one re-p
 interval (30 minutes). Undismissed holds also get at most one "Workspace still held" +1
 per hour; dismissed holds never tick again.
 
-An Agent Hijack keeps its numbered workspace claim pinned after the process stops. The
-TUI shows **⏏ HIJACKED**. Keep-work recovery continues in that workspace, including
-Re-run command for a hijacked monitor. Restart in a fresh workspace is an agent-turn
-release action and is hidden for monitors. Dismiss snapshots and then releases the
-claim. A keep-work successor inherits the held claim and repository obligations. Restart
-and dismissal take a verified snapshot before releasing the claim. The hijack hold uses
-`workspace.held_claim_ttl_days` (14 days by default), measured from `hijacked_at` rather
-than the original run start. Before expiry releases the workspace, cleanup verifies or
-refreshes snapshots for the primary repository and recorded linked or sidecar
-repositories. A snapshot failure leaves the claim held.
+A [hijack](agent-sessions.md#hijack-recovery) pins the numbered workspace after the
+process stops. **Continue** transfers the claim and repository obligations to a new turn
+in that workspace. A hijacked monitor can also **Re-run command** there. **Restart**
+uses a fresh workspace and is available only for agent turns. Restart and dismissal
+normally require a verified snapshot before release.
+
+| Held row                                                                    | When cleanup can release the workspace                                                                                 |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **⏏ HIJACKED**                                                              | After the retention period and a successful snapshot check.                                                            |
+| [**⏻ PAUSED · reboot**](../automation/reboot-recovery.md#paused-workspaces) | After the retention period, a delivered expiry warning, and a fresh check of ownership and saved work on a later pass. |
+
+Both holds use
+[`workspace.held_claim_ttl_days`](../config/repositories.md#workspace-held_claim_ttl_days)
+from the time of the stop. The default is 14 days. Zero disables expiry. Cleanup
+verifies or refreshes snapshots for the main checkout and recorded linked or sidecar
+repositories. If verification fails, the workspace stays held.
 
 For a saved handoff, repair the reported cause before
 [re-adopting it](agent-sessions.md#handoff-recovery). Held-work details name

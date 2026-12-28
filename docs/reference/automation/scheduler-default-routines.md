@@ -54,9 +54,9 @@ interrupted work.
 | `epic_launch_flush`  | Flush planner completions orphaned by unsettled epic launches |
 | `epic_liveness`      | Recover eligible stranded epic plans through durable procs    |
 | `epic_rearm`         | Relaunch epics whose waiters a reboot cannot bring back alone |
-| `reboot_recovery`    | Start waiting agents again in their place after a reboot      |
+| `reboot_recovery`    | Recover waits, queues, and monitor follow-ups after a reboot  |
 | `escalation_chop`    | Reconcile escalations and recover eligible stranded beads     |
-| `agent_auto_restart` | Sweep update-skew recoveries; submit the healer as a proc     |
+| `agent_auto_restart` | Retry eligible agents and handoffs after a live update        |
 
 `epic_liveness` runs once a minute with a 30-second work budget. It records a
 per-project activation cutoff without launching on that arming pass, then considers only
@@ -82,8 +82,8 @@ cases. Later passes rotate through projects and beads and attempt at most one re
 submission per pass. Disabling automatic recovery stops the search for new cases. The
 job still handles existing incidents, including pending recovery submissions.
 
-`reboot_recovery` starts waiting and queued agents again after a reboot, each in its own
-place. See [reboot recovery](reboot-recovery.md).
+[`reboot_recovery`](reboot-recovery.md) reports which agents returned and which need
+review.
 
 ### Reboot re-arm {#epic-rearm}
 
@@ -216,19 +216,17 @@ and a bead sync both touch the pulse. The first pass only notes which beads are 
 so older cancels stop nobody. Later passes ask only about newly closed beads and new
 turns. If nothing changes, retries slow down from 10 seconds to 5 minutes.
 
-`agent_auto_restart` sweeps update-skew recoveries (see
-[Agent auto-restart](../agent-auto-restart.md) for the full feature guide): it
-enumerates recovery doorbells, recent failed rows, and stale, deferred, and launched
-ledger records, then submits `sase agent auto-restart run -p -j` as a durable proc
-(concurrency key `agent-auto-restart`, one at a time) when work exists. It settles
-`launched` records from their replacement's outcome, re-surfaces stale `pending` rows,
-and — when the feature is off or paused — re-surfaces pending failures loudly instead of
-healing them. Its `fs` trigger watches `agent_auto_restart/doorbell` and the code-swap
-lock file with `max_quiet: "60s"`; idle ticks cost a handful of `stat()` calls and the
-failed-row sweep runs at most once a minute. The sweep reads the agent artifact index's
-completed rows, newest finish first, until it passes rows that finished more than seven
-days ago, and keeps failed rows whose artifact started inside those seven days. When the
-index file is missing or the query fails, it falls back to the artifact scan.
+[`agent_auto_restart`](../agent-auto-restart.md) checks for failures during live
+updates. It checks recent failures and stale, deferred, or launched recovery records.
+When work exists, it submits `sase agent auto-restart run -p -j` as a durable proc
+(concurrency key `agent-auto-restart`, one at a time). It tracks the outcome of each
+replacement or resumed handoff and reports stale `pending` rows. When disabled or
+paused, it reports pending failures without attempting recovery. Its `fs` trigger
+watches `agent_auto_restart/doorbell` and the code-swap lock file with
+`max_quiet: "60s"`. Idle ticks make a few `stat()` calls. At most once a minute, the job
+scans the last seven days of completed runs in the agent artifact index, newest first.
+It keeps failures that also started within those seven days. If the index is missing or
+the query fails, it scans the artifacts directly.
 
 `wait_checks` unblocks a named dependency when the newest matching agent, or the newest
 matching workflow root and all of its children, has a successful terminal `done.json`
