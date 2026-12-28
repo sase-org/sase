@@ -170,17 +170,19 @@ the same rows, so the toast count matches the header. The toast reads
 within 10 seconds restores the still-loaded terminal agents
 (`Restored N completed agents unread`), unless a new unread completion cancels the
 undo. With nothing unread and no valid undo, `,u` reports `No unread completed agents`.
-Undo lasts for the current TUI session. Marking rows read leaves pending plans and
-questions open. In their dialogs, [`y`](notifications-modal.md#copy-keys-on-other-gates)
-copies the plan path or opens the question copy panel.
+Closing the TUI clears the undo. Marking rows read leaves pending plans and questions
+open. In a plan review, [`y`](notifications-modal.md#copy-keys-on-other-gates) copies
+the plan path. In a question dialog, it opens the copy panel.
 
 ### Agent Revival
 
-On the Agents tab, `!R` lists saved groups and recent dismissals. The preview shows
-agents, projects, PRs, statuses, providers, models, and revival count. `Enter` restores
-the selected group. **Load more saved groups...** lists older groups. **Browse the
-Archive** opens dismissed runs read-only. Press `Enter` on a run to restore it to the
-Inbox.
+Revival restores a row to the Inbox without running its prompt again. On the Agents
+tab, `!R` lists saved groups and recent dismissals. The preview shows the agents and
+statuses, plus projects, PRs, providers, models, and previous revivals when available.
+
+- `Enter` on a group restores it. **Load more saved groups...** lists older groups.
+- **Browse the Archive** opens dismissed runs for inspection. `Enter` on a run
+  restores it to the Inbox.
 
 Use `m` to mark related Agents-tab rows and then `s` to save and dismiss them as a
 group. The save modal accepts an optional human name. Leaving it blank keeps the

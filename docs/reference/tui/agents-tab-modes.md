@@ -173,15 +173,17 @@ a `CLOSED-BEAD LAUNCH:` audit note, rather than failing; see
 
 For failures during a live update, [Agent auto-restart](../agent-auto-restart.md)
 allows at most one automatic attempt across a run and its retries. An in-flight
-recovery appears as amber `↻ RESTARTING` with a dim reason. A replacement keeps the
-same name and shows a `↻` chip with the update and saved error report (`v`).
+recovery appears as amber `↻ RESTARTING` with a dim reason. A replacement for a
+named agent keeps the name and shows a `↻` chip. Its details identify the update.
+The `v` file list includes the saved error report when available.
 `sase agent auto-restart list -a` lists attempts and `sase agent auto-restart show NAME`
 shows the evidence for one.
 
 If the turn finished and only its [handoff](../agent-auto-restart.md#a-handoff-that-broke)
 failed, recovery can start that handoff again. The original row stays failed. For a
 handoff that remains held, `sase agent readopt NAME` retries the saved handoff after
-the cause is fixed. Using `,x` would run the finished turn again.
+the cause is fixed. Submitting the original prompt after `,x` repeats the finished
+turn.
 
 On a focused session, `,x` asks you to confirm any running descendants, including
 monitors hidden under a collapsed `DONE` row. If a new target appears while the dialog
@@ -309,13 +311,14 @@ under [Hijack recovery](../agents/agent-sessions.md#hijack-recovery).
 The Stopped bucket shows `⏏ HIJACKED` for a personal hijack and
 [`⏻ PAUSED · reboot`](../automation/reboot-recovery.md#paused-workspaces) for a pending
 reboot hold. `Enter` opens the recovery panel on either local row. Its header shows the
-workspace, model, run duration, time since the stop, captured diff totals, and last
-tool. Model choices initially show `computing…`. Unavailable choices show the reason.
+workspace and model, plus the run duration, time since the stop, diff totals, and last
+tool when recorded. Model choices initially show `computing…`. Unavailable choices show
+the reason.
 
 Operations show `HIJACKING…` while stopping and `RECOVERING…` during recovery. Once
-the workspace expires, the row reads `⏏ HIJACKED · workspace released`. After Continue,
-Instruct, or Escalate, the previous turn reads `CONTINUED` or `ESCALATED` in grey.
-The successor determines when the session finishes.
+the hold expires, the row reads `⏏ HIJACKED · workspace released`. After a successful
+continuation, the previous turn reads `CONTINUED` in grey if the model stayed the
+same or `ESCALATED` if it changed. The successor determines when the session finishes.
 
 | Choice | Effect |
 | --- | --- |

@@ -48,9 +48,10 @@ The following events generate notifications:
 
 ### Weekly reserve notifications
 
-With usage pacing enabled, a refresh can post one notice per provider and weekly reset
-time. The refresh must include a weekly reading at or below the reserve. A refresh of
-only the short window cannot trigger a notice from an older weekly reading.
+With usage pacing enabled, a provider in the `@large` or `@xlarge` pool can trigger one
+notice per weekly reset time. A refresh must report the reset time and a **remaining**
+weekly percentage at or below the reserve. A refresh of only the short window cannot
+trigger a notice from an older weekly reading.
 
 The notice gives the reset time and the current destination for `@large`, or says that
 ordinary routing applies. Reaching the reserve leaves the provider enabled. The action
@@ -370,9 +371,10 @@ entry, preventing premature firing on `Draft → Ready` transitions.
 
 ### Auto-Restart Episode Notifications
 
-[Agent auto-restart](../agent-auto-restart.md) groups recoveries caused by the same live
-update in one amber `↻` row (`sender: agent.auto-restart`, `action: ViewReport`). The
-title counts relaunched agents and resumed handoffs separately. For a
+[Agent auto-restart](../agent-auto-restart.md) groups recoveries linked to the same
+update in one amber `↻` row (`sender: agent.auto-restart`, `action: ViewReport`).
+Recoveries without an identifiable update get separate rows. The title counts relaunched
+agents and resumed handoffs separately. For a
 [resumed handoff](../agent-auto-restart.md#a-handoff-that-broke), the original turn had
 already finished. Its row stays failed while the report tracks the work it handed off.
 
@@ -380,8 +382,8 @@ The first recovery creates the row and one information toast. Each additional re
 adds a `+1` note and refreshes the title and report without another toast or push.
 `notes[0]` holds the title. Exception text appears only in later notes. The live report
 at `~/.sase/agent_auto_restart/episodes/<slug>.report.json` updates its **Now** column
-as each recovery settles. After dismissal, the next recovery for the same update opens
-`<episode>#2`.
+as each recovery settles. Dismissing a row leaves it dismissed. The next recovery for
+the same update opens a new row, numbered `#2`, then `#3`, and so on.
 
 When a decline, a failure after the model started, or a failed replacement needs
 attention, the agent's own failure notification carries the escalation message

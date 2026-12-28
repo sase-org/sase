@@ -82,8 +82,8 @@ cases. Later passes rotate through projects and beads and attempt at most one re
 submission per pass. Disabling automatic recovery stops the search for new cases. The
 job still handles existing incidents, including pending recovery submissions.
 
-[`reboot_recovery`](reboot-recovery.md) reports which agents returned and which need
-review.
+[`reboot_recovery`](reboot-recovery.md) also retries deferred resume requests and
+reports which agents returned or need review.
 
 ### Reboot re-arm {#epic-rearm}
 
@@ -216,17 +216,18 @@ and a bead sync both touch the pulse. The first pass only notes which beads are 
 so older cancels stop nobody. Later passes ask only about newly closed beads and new
 turns. If nothing changes, retries slow down from 10 seconds to 5 minutes.
 
-[`agent_auto_restart`](../agent-auto-restart.md) checks for failures during live
-updates. It checks recent failures and stale, deferred, or launched recovery records.
-When work exists, it submits `sase agent auto-restart run -p -j` as a durable proc
-(concurrency key `agent-auto-restart`, one at a time). It tracks the outcome of each
-replacement or resumed handoff and reports stale `pending` rows. When disabled or
-paused, it reports pending failures without attempting recovery. Its `fs` trigger
-watches `agent_auto_restart/doorbell` and the code-swap lock file with
-`max_quiet: "60s"`. Idle ticks make a few `stat()` calls. At most once a minute, the job
-scans the last seven days of completed runs in the agent artifact index, newest first.
-It keeps failures that also started within those seven days. If the index is missing or
-the query fails, it scans the artifacts directly.
+[`agent_auto_restart`](../agent-auto-restart.md) records outcomes for replacements and
+resumed handoffs, then checks for live-update failures, stale claims, and deferred
+attempts. It reports overdue `pending` rows. When paused or disabled, it reports pending
+failures without launching recoveries. Otherwise it submits
+`sase agent auto-restart run -p -j` as needed, one proc at a time (concurrency key
+`agent-auto-restart`).
+
+Its `fs` trigger watches `agent_auto_restart/doorbell` and the code-swap lock with
+`max_quiet: "60s"`. Idle scans run once a minute. A runner signal or active recovery can
+prompt an earlier scan. The job checks indexed runs that started and finished in the
+last seven days, newest finish first. A missing index or failed query triggers a direct
+artifact scan.
 
 `wait_checks` unblocks a named dependency when the newest matching agent, or the newest
 matching workflow root and all of its children, has a successful terminal `done.json`

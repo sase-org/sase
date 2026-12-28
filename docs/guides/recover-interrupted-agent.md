@@ -5,47 +5,47 @@ description: Check whether an interrupted agent restarts itself, retry it, or re
 
 # Recover an interrupted agent
 
-This guide recovers an agent that died or vanished: one interrupted by a live update,
-one the restart service declined, or one dismissed from the active list. It assumes you
-have the agent's name; if the run never started, see
-[Unstick a queued agent](unstick-queued-agent.md) instead.
+Choose the section that matches how your agent stopped or disappeared.
 
 ## Before you start
 
-Find the agent's name on the Agents tab or in `sase agent list -a`. For a machine
-restart, check [Reboot recovery](../reference/automation/reboot-recovery.md).
+After a machine restart, see
+[Reboot recovery](../reference/automation/reboot-recovery.md). For a run still in the
+queue, see [Unstick a queued agent](unstick-queued-agent.md).
 
-## 1. Check whether it restarts itself
+## Check recovery after a live update {#1-check-whether-it-restarts-itself}
 
-After a live update, check the recovery records.
+Find the agent's name on the Agents tab or in `sase agent list -a`. Check its recovery
+record.
 
 ```bash
 sase agent auto-restart list -a
 ```
 
-For `launching` or `launched`, follow the recovery on the Agents tab. For `declined`,
-check `sase agent auto-restart show NAME` and inspect any saved changes.
+For `claimed`, `deferred`, `launching`, or `launched`, follow recovery on the Agents
+tab. For `declined` or `settled_failed`, run `sase agent auto-restart show NAME` and
+inspect any saved changes.
 
-## 2. Retry a declined agent by hand
+## Retry by hand {#2-retry-a-declined-agent-by-hand}
 
-- If the turn finished with a
-  [held handoff](../reference/agents/agent-sessions.md#handoff-recovery), fix the cause
-  and run `sase agent readopt NAME` with the starter's name.
-- If the turn itself needs repeating, select it on the Agents tab and press `,x`.
+- For a [held handoff](../reference/agents/agent-sessions.md#handoff-recovery), fix the
+  cause and run `sase agent readopt NAME` with the name of the turn that handed off.
+- To repeat the turn, clear any marks on the Agents tab, select the run, press `,x`,
+  then review and submit the prompt.
 
-## 3. Re-arm after a storm pause
+## Resume automatic recovery {#3-re-arm-after-a-storm-pause}
 
-When many agents break in one update, the storm breaker pauses automatic recovery with
-an "Auto-restart paused" message. Re-arm it once the update proves safe:
+If you see “Auto-restart paused”, verify the update is safe before running this command.
 
 ```bash
 sase agent auto-restart resume
 ```
 
-## 4. Revive a dismissed agent
+## Revive a dismissed agent {#4-revive-a-dismissed-agent}
 
 On the Agents tab, press `!R`, choose **Browse the Archive**, and press `Enter` on the
-dismissed run. Check the [revival log](../reference/agent-revive-log.md).
+run to restore it to the Inbox. Check the
+[revival log](../reference/agent-revive-log.md).
 
 ```bash
 sase revive-log --limit 20
@@ -53,7 +53,7 @@ sase revive-log --limit 20
 
 ## If it goes wrong
 
-Replay the classifier over recent failures without touching anything:
+Check recent failures without restarting anything.
 
 ```bash
 sase agent auto-restart scan -s 7d -l 50

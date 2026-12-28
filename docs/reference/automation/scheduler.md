@@ -283,13 +283,15 @@ next step.
 When a process dies without a SASE stop request, `stale_running_cleanup` checks whether
 the machine restarted before releasing its workspace.
 
-- **Same boot.** After a 30-second grace period for an unexpected stop signal, cleanup
-  records the agent as killed with `kill_source: external` and releases its workspace.
+- **Same boot.** A recorded unexpected stop signal starts a 30-second grace period. If
+  the process is gone and left no result, cleanup records the agent as killed with
+  `kill_source: external` and releases its workspace unless a hold protects it.
 - **New boot.** [Reboot recovery](reboot-recovery.md) protects claims while it checks
-  the interrupted turns. Eligible waiting and queued agents return in place. An agent
-  interrupted while working needs review. A
-  [paused workspace](reboot-recovery.md#paused-workspaces) stays reserved until
-  recovery, dismissal, or verified expiry.
+  the interrupted turns. Eligible waiting and queued agents return in place. By default,
+  an agent interrupted while working needs review after an unexpected reboot.
+  [`sase reboot status`](../cli/reboot.md#sase-reboot-status) lists the affected agents
+  and their next actions. A [paused workspace](reboot-recovery.md#paused-workspaces)
+  stays reserved until recovery, dismissal, or verified expiry.
 
 A deliberate stop recorded by SASE prevents automatic recovery.
 

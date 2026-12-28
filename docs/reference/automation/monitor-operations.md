@@ -226,7 +226,7 @@ the saved evidence.
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | SASE saved the command outcome before the reboot                       | The recorded outcome stands. Follow-up delivery depends on [how far settlement got](#interrupted-settlement).                    |
 | The command was exactly `sleep <duration>` and its deadline has passed | SASE can recover the wait as `completed` with reason `reboot` and run the requested follow-up once.                              |
-| Someone stopped the command before the machine went down               | The monitor becomes `stopped`, and nothing starts.                                                                               |
+| SASE recorded a stop request before shutdown                           | The monitor becomes `stopped`. No follow-up starts.                                                                              |
 | The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`. A `monitor` notification reports whether a [follow-up](#a-command-with-an-unknown-result) can start. |
 
 A recoverable sleep uses a single number of seconds or one duration with an `s`, `m`,
@@ -238,25 +238,28 @@ remains.
 
 #### A command with an unknown result
 
-[Reboot recovery](reboot-recovery.md) waits for the network, Git login, provider, and
-bead records before launching an eligible follow-up. The monitor keeps its workspace
-while it waits. The new agent receives the saved output and requested next step. Its
-prompt explains that the command may have run in part and asks the agent to check its
-effects before repeating it.
+[Reboot recovery](reboot-recovery.md) checks the
+[prerequisites](reboot-recovery.md#what-an-agent-needs-first) for each eligible
+follow-up. The monitor keeps its workspace while it waits. The new agent receives the
+requested next step and any saved output, which may be incomplete. Its prompt explains
+that the command may have run in part and asks the agent to check its effects before
+repeating it.
 
-For an eligible monitor, `sase monitor resume <id>` requests the follow-up immediately.
-Manual and automatic recovery share the same delivery record, so only one can launch
-that follow-up. If SASE cannot confirm a launch and blocks the original delivery, the
+Once the monitor records `lost`, `sase monitor resume <id>` can request an eligible
+follow-up immediately. It never repeats the command. Manual and automatic recovery share
+the same delivery record, so only one can launch that follow-up. If SASE cannot confirm
+a launch and blocks the original delivery, the
 [restart summary](reboot-recovery.md#the-summary) gives
-`sase monitor resume <id> -m MODEL` to start another agent.
+`sase monitor resume <id> -m MODEL`. This creates a separate recovery branch. The first
+agent may already have done work.
 
 | The lost command                                                   | What SASE does                                                       |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| Has a follow-up from `--next`, a profile, or a policy              | Starts it once                                                       |
+| Has an eligible follow-up from `--next`, a profile, or a policy    | Attempts to start the follow-up once the machine is ready            |
 | Would have [committed](monitors.md#prepared-host-completion)       | Commits nothing, holds the work, and waits for `sase monitor resume` |
 | Has a policy with its own `lost` branch                            | Follows that branch                                                  |
 | Has no follow-up                                                   | Reports it. `sase monitor show <id>` displays the record             |
-| Belongs to a canceled bead, or was hijacked                        | Starts nobody                                                        |
+| Belongs to a canceled bead, or was hijacked                        | Skips the follow-up                                                  |
 | Was cut off while recovery is off, or by a second restart in a row | Waits for `sase monitor resume`                                      |
 
 ### Interrupted settlement

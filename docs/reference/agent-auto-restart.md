@@ -8,19 +8,19 @@ description: Recovery service for agents interrupted by a live update, and its l
 The scheduler's `agent_auto_restart` job recovers eligible agents and handoffs
 interrupted by a live SASE update.
 
-The job runs by default. It records evidence of the failure and checks how far the turn
-got before choosing a recovery action.
+The job runs by default. Its recovery process (the **healer**) checks for evidence that
+the update caused the failure. The recovery action depends on how far the turn got.
 
-| Where the update interrupted work                                              | What SASE can start again                                                                                                                                         |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Before the agent received a name                                               | Resubmit the [saved prompt](#rows-without-a-name).                                                                                                                |
-| After naming but before the model started                                      | Relaunch under the same name as [`sase agent restart NAME`](cli/agent.md#sase-agent-restart) would, preserving failure evidence and the current autonomy profile. |
-| While the host was starting a finished turn's [handoff](#a-handoff-that-broke) | Start the saved monitor, gate, or successor. The finished turn keeps its original result.                                                                         |
+| Where the update interrupted work                                              | What SASE can start again                                                                                                                   |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before the agent received a name                                               | Resubmit the [saved prompt](#rows-without-a-name).                                                                                          |
+| After naming but before the model started                                      | Save the failure evidence and [relaunch the prompt](cli/agent.md#sase-agent-restart) under the same name with the current autonomy profile. |
+| While the host was starting a finished turn's [handoff](#a-handoff-that-broke) | Start only the saved monitor, gate, or successor. The original turn stays `failed`.                                                         |
 
 Each lineage (the original run and its retries) gets at most one automatic attempt
-across all three cases. Once the job claims a lineage, even a subsequent decline ends
-automatic retries. The [troubleshooting messages](#troubleshooting) identify the manual
-recovery action.
+across all three cases. A `deferred` record can be checked again. A `declined` record
+ends automatic recovery for that lineage. The
+[troubleshooting messages](#troubleshooting) identify the manual recovery action.
 
 ## When a restart happens
 
@@ -50,9 +50,9 @@ have elapsed since the first claim, the healer declines the lineage and does not
 forever. A silenced row escalates with "Couldn't restart \<name> automatically"; a row
 that was not silenced declines quietly.
 
-For a `defer` verdict with reason `probe_pending`, the healer runs the import probe and
-classifies the failure again. Only `relaunch` repeats the prompt. A `readopt` verdict
-retries just the saved handoff.
+For a `defer` verdict with reason `probe_pending`, the healer waits for the code to
+settle, runs the import probe, and classifies the failure again. Only `relaunch` repeats
+the prompt. A `readopt` verdict retries just the saved handoff.
 
 ## Who the healer considers
 
@@ -78,20 +78,23 @@ does not notify.
 
 ## Phases and modes
 
-Current runners write lifecycle markers. A known death **before the model turn**
-(`booting`, `waiting`, `preparing`) is eligible; a known later phase is not:
+The runner records its phase as it works. Only failures before the model starts
+(`booting`, `waiting`, or `preparing`) qualify for an automatic prompt retry. A pending
+question or handoff takes precedence over the recorded phase.
 
-| Death phase                                         | Mode                   | What happens                                                  |
-| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------- |
-| Before the model turn                               | `relaunch`             | Relaunched once under the same name                           |
-| After the model turn (`provider_running` and later) | `notify_post_provider` | Not relaunched; you are notified with held-workspace guidance |
-| While its staged handoff was being adopted          | `readopt`              | The [held handoff](#a-handoff-that-broke) starts again once   |
-| Any other plan, question, monitor, gate, or pipe    | `ask`                  | Not relaunched; you are asked to decide                       |
+| Where the run stopped                                                          | Mode                   | What happens                                                      |
+| ------------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------------------------- |
+| Before the model started                                                       | `relaunch`             | SASE retries the saved prompt once, keeping the name if assigned. |
+| During or after model work (`provider_running`, `provider_done`, `finalizing`) | `notify_post_provider` | SASE leaves the run for review. Check the workspace for changes.  |
+| While starting an eligible [held handoff](#a-handoff-that-broke)               | `readopt`              | SASE retries only the handoff.                                    |
+| With a pending question or another handoff that requires a decision            | `ask`                  | Recovery needs your decision.                                     |
 
-Older records without lifecycle markers use traceback and log heuristics. An `unknown`
-phase never relaunches: frames without `run_execution_loop`, `invoke_agent`, or
-finalizer frames, or a refresh log line with no provider start, count as `pre_provider`;
-otherwise the classifier asks with reason `phase_unknown`.
+For older records without lifecycle markers, SASE checks the traceback first. Frames
+from `run_execution_loop`, `invoke_agent`, or a finalizer indicate that model work may
+have started. A traceback without those frames counts as `pre_provider`. Without frames,
+SASE looks for evidence of a provider call or a runner refresh after a dependency wait.
+If it cannot tell whether the model started, the mode is `ask` with reason
+`phase_unknown`.
 
 ### A handoff that broke
 
@@ -112,8 +115,8 @@ This needs more proof than a relaunch, for every failure family in the table abo
 
 A canceled bead still starts nothing, and an adoption that you made first is reused
 without an announcement. If the one attempt fails, the handoff stays held and the notice
-names `sase agent readopt NAME`. Never press `,x` on such a row: it would run the
-finished turn again.
+names `sase agent readopt NAME`. Use the name of the turn that handed off. Submitting
+the original prompt after `,x` would repeat the finished work.
 
 ### Rows without a name
 
@@ -202,11 +205,12 @@ sase agent auto-restart scan -s 7d -l 50
 ```
 
 `show` accepts a ledger key, lineage root, agent name, or episode ID. It returns the
-most recently updated matching record. The **Verdict** line includes the recovery mode.
+most recently updated matching record. The **Verdict** line shows the recovery mode when
+one has been recorded.
+
 `scan` defaults to the last seven days and 50 displayed rows. `-l` must be positive and
 limits only the human table. The summary and `-j` output cover the entire matching set.
-A scan collects evidence and classifies history without running W4, so `defer` can mean
-that the import probe is still needed.
+A scan skips the import probe (W4), so `defer` can mean the probe is still needed.
 
 For a non-empty resolved target set, `run -j` returns one JSON envelope and currently
 exits `0` even when an individual outcome is `error`. Inspect every `outcomes[].action`
@@ -266,11 +270,10 @@ retry, and a tripped storm breaker pauses the feature until
 severity so it routes to the Errors tab. The pass that trips sends one storm escalation
 for the episode; later targets while paused decline quietly as `paused`.
 
-In the Agents tab, in-flight recoveries render as amber `↻ RESTARTING` with a dim reason
-instead of red `FAILED`. The replacement keeps the same name with a `↻` chip and a
-provenance block naming the update, the signature, and the preserved evidence files
-(`error_report.md` plus the bundle's individual files, opened with the existing `v` key;
-no directory is registered).
+The Agents tab shows an in-flight recovery as amber `↻ RESTARTING` with a dim reason. A
+replacement for a named agent keeps its name and shows a `↻` chip. Its details identify
+the update and failure signature. The `v` file list includes the saved `error_report.md`
+and other evidence files when available.
 
 Dependency waits remain parked while recovery is `pending`, `deferred`, or `launching`.
 Name-based waits find the replacement by name; waits pinned to the old artifacts
@@ -283,7 +286,8 @@ the replacement's actual outcome.
   past `pending_resurface_seconds` with no ledger record. Start the scheduler; nothing
   was claimed or spent.
 - **"Couldn't restart \<name> automatically — \<reason\>."** The classifier, probe, or
-  quiescence gate declined. Press `,x` on the row to retry by hand.
+  quiescence gate declined. To retry just this run, clear any marks, select the row,
+  press `,x`, then review and submit the prompt.
 - **"Couldn't start \<name>'s handoff again automatically — \<reason\>."** The turn is
   finished and its handoff is on hold. Repair the cause and run
   `sase agent readopt <name>`; do not relaunch the row.

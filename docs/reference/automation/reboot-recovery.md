@@ -10,8 +10,13 @@ description:
 After a reboot or power loss, SASE checks each interrupted agent and reports which ones
 came back and which need your attention.
 
-Restarting the [service host](../agents/service-host.md) alone leaves agents running.
-For failures during a live software update, see
+[`sase reboot status`](../cli/reboot.md#sase-reboot-status) shows the latest restart on
+this machine and outstanding pauses from earlier restarts. It indicates when to wait,
+inspect a run, or resume it. More agents may appear if the scan is incomplete. Reading
+the status starts no work.
+
+Restarting the [service host](../agents/service-host.md) alone leaves detached agents
+running. For failures during a live software update, see
 [Agent auto-restart](../agent-auto-restart.md).
 
 ## What becomes of each agent
@@ -32,18 +37,19 @@ Pending questions and approvals keep waiting for an answer. For a monitor, a pol
 its own `lost` branch, a plain `sleep` command, or the absence of a follow-up can change
 the outcome. See [monitor recovery](monitor-operations.md#after-a-reboot).
 
-A **waiting or queued** turn gets a new process. It keeps its name, artifacts, session,
-clan, bead, workspace, model, and submission time.
+Once the [machine is ready](#what-an-agent-needs-first), a **waiting or queued** turn
+can resume waiting in a new process, even if its dependencies have yet to finish. It
+keeps its name, artifacts, session, clan, bead, workspace, model, and submission time.
 
-- Time offline counts toward timers. A timer that expired during the reboot clears
-  immediately. Other dependencies still apply.
+- Time offline counts toward timers. On return, the agent skips any elapsed timer and
+  continues waiting for other dependencies.
 - A queued agent keeps its place in the [runner queue](../runner-slots.md).
 - New output continues in the same log.
 
 While recovery checks a turn, cleanup protects its workspace and bead claims. The
 [workspace retention period](../config/repositories.md#workspace-held_claim_ttl_days)
-for a workspace reserved by the restart runs from boot, even if the agent had already
-waited for weeks.
+for a waiting agent's reserved workspace runs from boot. A reboot pause has its own
+deadline measured from the pause.
 
 ## Paused workspaces
 
@@ -61,26 +67,39 @@ restarts preserve a pause that already awaits your decision.
 
 | Where to look                              | What it shows                                                                                                                                  |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sase agent show NAME`                     | The **Hijack** section lists the hold state, its expiry when enabled, and any warning delivery or snapshot failure.                            |
+| `sase agent show NAME`                     | The **Hijack** section lists the hold state, its expiry when enabled, and any failure to send a warning or save a snapshot.                    |
 | `sase agent recover NAME`                  | A read-only menu of available recovery actions.                                                                                                |
 | `Enter` on the local row in the Agents tab | The [recovery panel](../tui/agents-tab-modes.md#hijack-recovery-panel), including **View diff** and **Continue** when available.               |
 | `sase agent list -j`                       | A pending reboot hold has `status: "HIJACKED"`, `status_bucket: "Stopped"`, `paused_for_reboot: true`, and the display text in `status_label`. |
 | Mobile agent list                          | The status is `paused`. The kill action is unavailable.                                                                                        |
 
+A **needs you** entry in `sase reboot status` points to `sase agent show NAME` for
+inspection. Only a verified local pause offers
+[`sase reboot resume`](../cli/reboot.md#sase-reboot-resume). Check for warnings about
+unsaved work or an unfinished commit before resuming.
+
+| Request                    | Effect                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `sase reboot resume NAME`  | Requests a new turn in the same workspace. Takes the exact name from `sase reboot status`, including any turn suffix. |
+| `sase reboot resume --all` | Requests each eligible pause on this machine once and reports skipped pauses.                                         |
+
+The scheduler retries a **deferred** request as prerequisites become available.
+`sase reboot status` shows the reason and whether to keep waiting.
+
 When available, **Continue** (`sase agent recover NAME -a continue`) starts a new turn
-in the same workspace using the recorded model and effort. The original process stays
+in the same workspace with the recorded model and effort. The original process stays
 stopped. The scheduler, CLI, and recovery panel share one launch decision. If the
 workspace changed hands, a
 [cancellation](../work-units/bead-lifecycles.md#canceling-a-bead) stopped the work, or
 SASE cannot tell whether a successor already started, it will not launch another copy.
 
-The [hold deadline](../agents/workspaces.md#held-workspaces) runs from the pause. With
-the default 14-day period, cleanup starts trying to send an expiry warning 24 hours
-before the deadline. If the machine was offline through the deadline, the first cleanup
-warns you and keeps the workspace. Only a later cleanup can release it, after confirming
-ownership and verifying current snapshots. A failed warning or snapshot keeps the hold
-in place. Setting `workspace.held_claim_ttl_days` to `0` disables both the warning and
-expiry.
+The [hold deadline](../agents/workspaces.md#held-workspaces) defaults to 14 days after
+the pause. Cleanup starts trying to send a warning 24 hours before expiry (12 hours for
+a one-day hold). If the deadline passes without a warning, the first successful warning
+leaves the workspace reserved. Only a later pass can release it, after the deadline and
+after checking ownership and verifying current snapshots. A failed warning or snapshot
+keeps the hold in place. Setting `workspace.held_claim_ttl_days` to `0` disables both
+warning and expiry.
 
 ## When it happens
 
@@ -89,11 +108,11 @@ expiry.
    check. The scheduler can finish an incomplete scan.
 2. **Recovery.** The `reboot_recovery` job in the
    [`waits` routine](scheduler-default-routines.md#waits-10-second-interval) checks
-   interrupted launches, finishes the scan, and starts eligible agents and monitor
-   follow-ups. By default it checks at the next tick after the restart record changes
-   and at least once a minute.
-3. **[Summary](#the-summary).** SASE reports the outcome once no launches remain
-   pending.
+   interrupted launches, continues the scan, and starts eligible agents and monitor
+   follow-ups. It also retries deferred requests to resume a pause. By default it checks
+   at the next tick after the restart record changes and at least once a minute.
+3. **[Summary](#the-summary).** SASE reports the outcome once the scan is complete and
+   no launches remain pending or awaiting confirmation.
 
 The first service startup records the current boot. Recovery applies to subsequent boots
 and requires a machine that supplies a boot identifier.
@@ -136,12 +155,13 @@ attention. A restart with nothing to report produces no summary.
 | An epic needs work                          | `sase bead work EPIC`             | Replans the [epic launch](../work-units/bead-work.md#sase-bead-work-target). This can replace waiting agents, including ones that just returned. |
 | A monitor needs a follow-up                 | `sase monitor resume ID`          | Starts the follow-up from the saved result without rerunning the command.                                                                        |
 | An earlier follow-up may have started       | `sase monitor resume ID -m MODEL` | Starts a new recovery branch when SASE has blocked the original delivery. Check for work already done first.                                     |
-| A monitor has no follow-up                  | `sase monitor show ID`            | Shows the monitor record and retained output.                                                                                                    |
+| A monitor has no follow-up                  | `sase monitor show ID`            | Shows the monitor record and the tail of its retained output.                                                                                    |
 
 ## Epics
 
 Waiting agents of an epic return individually. If a phase needs your attention,
-dependent agents continue to wait for it.
+dependent agents continue to wait for it. An epic relaunch preserves a phase whose
+workspace is still protected by reboot recovery.
 
 [`epic_rearm`](scheduler-default-routines.md#epic-rearm) can relaunch an eligible epic
 whose waiters all lack saved launch records. It waits for reboot recovery to finish. If

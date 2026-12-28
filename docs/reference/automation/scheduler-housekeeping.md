@@ -32,13 +32,13 @@ process dies and host finalization is complete. Each pass attempts at most 32 ca
 and stops starting further candidates after a 60-second budget; an in-flight attempt can
 outlast that budget. Discovery and pending candidates are saved for the next pass. The
 scan includes finished turns and historical artifacts. Recovery reuses recorded
-destinations and does not rerun the originating provider or finalizers. This job skips
-held handoffs. A new hold sends a notification with the
-[`sase agent readopt`](../agents/agent-sessions.md#handoff-recovery) command, once per
-origin, stage, and cause. The separate
-[`agent_auto_restart` job](../agent-auto-restart.md#a-handoff-that-broke) can retry a
-handoff interrupted by a live update. Live or unobservable runners, killed or discarded
-stages, and incomplete finalization prevent automatic activation.
+destinations and does not rerun the originating provider or finalizers. This job leaves
+previously held handoffs on hold. When it records a new hold, it sends a notification
+with the [`sase agent readopt`](../agents/agent-sessions.md#handoff-recovery) command.
+Repeated checks of the same turn, stage, and cause produce no further notice. The
+separate [`agent_auto_restart` job](../agent-auto-restart.md#a-handoff-that-broke) can
+retry a handoff interrupted by a live update. Live or unobservable runners, killed or
+discarded stages, and incomplete finalization prevent automatic activation.
 
 ## publication (15-second interval)
 
