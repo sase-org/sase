@@ -9,11 +9,7 @@ from types import SimpleNamespace
 from rich.console import Console
 
 from sase.ace.tui.modals.bead_preview_render import (
-    _abbreviate_home,
-    _bead_identity,
-    _build_bead_chips,
-    _build_bead_progress_meter,
-    _child_row,
+    BeadCardPalette,
     bead_card_palette,
     build_bead_loading_title,
     build_bead_meta,
@@ -58,13 +54,13 @@ def _issue(**overrides: object) -> Issue:
     return Issue(**values)  # type: ignore[arg-type]
 
 
-def _palette() -> object:
+def _palette() -> BeadCardPalette:
     return bead_card_palette(
         SimpleNamespace(background="#1a1a1a", foreground="#f0f0f0")
     )
 
 
-def test_identity_for_epic_phase_task_flag_and_closed() -> None:
+def test_identity_for_epic_tale_plan_phase_task_and_flag() -> None:
     epic = _issue(issue_type=IssueType.PLAN, tier=BeadTier.EPIC)
     tale = _issue(issue_type=IssueType.PLAN, tier=BeadTier.PLAN)
     plan = _issue(issue_type=IssueType.PLAN, tier=None)
@@ -79,12 +75,17 @@ def test_identity_for_epic_phase_task_flag_and_closed() -> None:
             "remove_by_release": "1.0.0",
         },
     )
-    assert _bead_identity(epic)[1] == "EPIC"
-    assert _bead_identity(tale)[1] == "TALE"
-    assert _bead_identity(plan)[1] == "PLAN"
-    assert _bead_identity(phase)[1] == "PHASE"
-    assert _bead_identity(task)[1] == "TASK · bug"
-    assert _bead_identity(flag)[1] == "FLAG"
+    palette = _palette()
+    for issue, label in (
+        (epic, "EPIC"),
+        (tale, "TALE"),
+        (plan, "PLAN"),
+        (phase, "PHASE"),
+        (task, "TASK · bug"),
+        (flag, "FLAG"),
+    ):
+        title = _render_text(build_bead_title(issue, project_label="", palette=palette))
+        assert title.splitlines()[0].endswith(f" {label}  {issue.id}")
 
 
 def test_title_and_chips_for_epic_phase_task_flag_and_closed() -> None:
@@ -100,8 +101,7 @@ def test_title_and_chips_for_epic_phase_task_flag_and_closed() -> None:
     assert "sase-1aa" in title
     assert "Epic title" in title
     assert "sase" in title
-    chips = _render_text(_build_bead_chips(epic, palette=palette))
-    assert "in progress" in chips.lower() or "◐" in chips
+    assert "◐ in progress" in title
 
     phase = _issue(
         issue_type=IssueType.PHASE,
@@ -113,8 +113,7 @@ def test_title_and_chips_for_epic_phase_task_flag_and_closed() -> None:
         build_bead_title(phase, project_label="sase", palette=palette)
     )
     assert "PHASE" in phase_title
-    phase_chips = _render_text(_build_bead_chips(phase, palette=palette))
-    assert "medium" in phase_chips
+    assert "medium" in phase_title
 
     flag = _issue(
         issue_type=IssueType.TASK,
@@ -129,8 +128,7 @@ def test_title_and_chips_for_epic_phase_task_flag_and_closed() -> None:
         build_bead_title(flag, project_label="sase", palette=palette)
     )
     assert "FLAG" in flag_title
-    flag_chips = _render_text(_build_bead_chips(flag, palette=palette))
-    assert "plugins_enabled" in flag_chips
+    assert "plugins_enabled" in flag_title
 
     closed = _issue(
         status=Status.CLOSED,
@@ -138,8 +136,11 @@ def test_title_and_chips_for_epic_phase_task_flag_and_closed() -> None:
         close_reason="shipped",
         closed_at="2026-11-01T00:00:00-04:00",
     )
-    closed_chips = _render_text(_build_bead_chips(closed, palette=palette))
-    assert "done" in closed_chips.lower() or "closed" in closed_chips.lower()
+    closed_title = _render_text(
+        build_bead_title(closed, project_label="sase", palette=palette)
+    )
+    assert "● closed" in closed_title
+    assert "done" in closed_title
 
 
 def test_light_theme_colors_differ_from_dark() -> None:
@@ -197,10 +198,23 @@ def test_loading_title_and_meta_plan_notes() -> None:
     assert "fourth" not in meta
 
 
-def test_abbreviate_home() -> None:
-    home = str(Path.home())
-    assert _abbreviate_home(f"{home}/plans/x.md") == "~/plans/x.md"
-    assert _abbreviate_home("/not-home/x.md") == "/not-home/x.md"
+def test_meta_abbreviates_only_paths_under_home() -> None:
+    for path, expected in (
+        (str(Path.home() / "plans/x.md"), "~/plans/x.md"),
+        ("/not-home/x.md", "/not-home/x.md"),
+    ):
+        preview = BeadPreview(
+            issue=_issue(),
+            ancestors=(),
+            children=(),
+            depends_on=(),
+            blocks=(),
+            store=_store(),
+            plan_reference=None,
+            plan_source="self",
+            plan_path=path,
+        )
+        assert expected in _render_text(build_bead_meta(preview))
 
 
 def test_progress_meter_caps_at_twelve_and_counts_all_closed() -> None:
@@ -214,10 +228,15 @@ def test_progress_meter_caps_at_twelve_and_counts_all_closed() -> None:
         )
         for index in range(1, 14)
     )
-    meter = _render_text(_build_bead_progress_meter(children, palette=_palette()))
-    assert "…" in meter
-    assert "12/13 phases closed" in meter
-    assert meter.count("●") == 12
+    title = _render_text(
+        build_bead_title(
+            _issue(issue_type=IssueType.PLAN),
+            project_label="",
+            palette=_palette(),
+            children=children,
+        )
+    )
+    assert "●" * 12 + "… 12/13 phases closed" in title
 
 
 def test_related_dims_closed_children_and_uses_relative_ids() -> None:
@@ -255,23 +274,22 @@ def test_related_dims_closed_children_and_uses_relative_ids() -> None:
         plan_source=None,
         plan_path=None,
     )
-    related = _render_text(build_bead_related(preview, palette=palette))
+    block = build_bead_related(preview, palette=palette)
+    assert block is not None
+    related = _render_text(block)
     assert "PHASES" in related
     assert ".1" in related
     assert ".2" in related
     assert "sase-1aa.1" not in related
     assert "Closed phase" in related
     assert "Open phase" in related
-    closed_row = _child_row(
-        "sase-1aa",
-        preview.children[0],
-        index=1,
-        palette=palette,
+    dim_text = "".join(
+        segment.text
+        for segment in Console(width=100).render(block)
+        if segment.style and segment.style.dim
     )
-    closed_left = closed_row.columns[0]._cells[0]
-    assert "dim" in str(getattr(closed_left, "style", "")) or any(
-        "dim" in str(span.style) for span in getattr(closed_left, "_spans", ())
-    )
+    assert "Closed phase" in dim_text
+    assert "Open phase" not in dim_text
 
 
 def test_related_lineage_dependencies_and_unresolved_ancestor() -> None:
