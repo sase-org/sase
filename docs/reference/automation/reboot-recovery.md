@@ -16,17 +16,17 @@ For failures during a live software update, see
 
 ## What becomes of each agent
 
-| State at shutdown                                             | Recovery                                                                                                   |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Waiting for agents, beads, a timer, or a runner slot          | SASE starts the same turn again when its prerequisites are available.                                      |
-| Working                                                       | SASE leaves the decision to you. Check for edits and commits before repeating the prompt.                  |
-| Finishing                                                     | Check for an unfinished commit or [held handoff](../agents/agent-sessions.md#handoff-recovery).            |
-| [Paused for reboot](#paused-workspaces)                       | The workspace stays reserved. A continuation starts a new turn there.                                      |
-| Waiting without a saved launch record                         | Manual recovery or a [whole-epic relaunch](#epics).                                                        |
-| [Monitoring a command](monitor-operations.md#after-a-reboot)  | A saved result stands. If the result is unknown, SASE can start the requested follow-up with that warning. |
-| Monitoring a check that would commit on success               | An unknown result leaves the work for review. SASE commits nothing.                                        |
-| Stopped or hijacked by a person, or canceled through its bead | Stays stopped, including when the cancellation happened on another machine while this one was offline.     |
-| Missing or inconsistent records                               | SASE reports the reason it cannot safely start the agent.                                                  |
+| State at shutdown                                             | Recovery                                                                                                                           |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for agents, beads, a timer, or a runner slot          | SASE starts the same turn again when its prerequisites are available.                                                              |
+| Working                                                       | SASE [pauses the turn](#paused-workspaces) in its numbered workspace and verifies a snapshot.                                      |
+| Finishing                                                     | Review the [paused work](#paused-workspaces) for a partial commit or [held handoff](../agents/agent-sessions.md#handoff-recovery). |
+| [Paused for reboot](#paused-workspaces)                       | The workspace stays reserved. A continuation starts a new turn there.                                                              |
+| Waiting without a saved launch record                         | Manual recovery or a [whole-epic relaunch](#epics).                                                                                |
+| [Monitoring a command](monitor-operations.md#after-a-reboot)  | A saved result stands. If the result is unknown, SASE can start the requested follow-up with that warning.                         |
+| Monitoring a check that would commit on success               | An unknown result leaves the work for review. SASE commits nothing.                                                                |
+| Stopped or hijacked by a person, or canceled through its bead | Stays stopped, including when the cancellation happened on another machine while this one was offline.                             |
+| Missing or inconsistent records                               | SASE reports the reason it cannot safely start the agent.                                                                          |
 
 Pending questions and approvals keep waiting for an answer. For a monitor, a policy with
 its own `lost` branch, a plain `sleep` command, or the absence of a follow-up can change
@@ -50,6 +50,14 @@ waited for weeks.
 **⏻ PAUSED · reboot** means the process has stopped and SASE is holding its numbered
 workspace. This row appears under **Stopped** and uses no runner slot. A personal
 [hijack](../agents/agent-sessions.md#hijack-recovery) shows **⏏ HIJACKED**.
+
+After an unexpected restart, SASE waits for you by default. Run `sase reboot status` to
+inspect the pause and `sase reboot resume NAME` to continue. An agreed pause can
+continue automatically once the saved work is verified. To opt into the same behavior
+after an unexpected restart, set
+[`reboot.continue_after_unplanned`](../config/runtime.md#reboot-continue_after_unplanned)
+to `true`. A failed snapshot or interrupted commit always needs your review. Later
+restarts preserve a pause that already awaits your decision.
 
 | Where to look                              | What it shows                                                                                                                                  |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,6 +130,7 @@ attention. A restart with nothing to report produces no summary.
 
 | Situation                                   | Command in the summary            | Effect                                                                                                                                           |
 | ------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A working agent is paused                   | `sase reboot resume NAME`         | Continues the agent in its reserved workspace after checking the hold.                                                                           |
 | An agent can start over                     | `sase agent restart NAME`         | Runs the stored prompt again under the same name. Deletes the previous run's artifacts and keeps its chat.                                       |
 | The original run cannot be restarted safely | `sase agent show NAME`            | Shows the agent for inspection.                                                                                                                  |
 | An epic needs work                          | `sase bead work EPIC`             | Replans the [epic launch](../work-units/bead-work.md#sase-bead-work-target). This can replace waiting agents, including ones that just returned. |

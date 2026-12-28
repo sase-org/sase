@@ -82,6 +82,13 @@ def _booted_at():
 
 
 process_identity.current_boot_time_utc = _booted_at
+
+# Fakey is the machine's installed provider. Let the real continuation
+# checks see it as a selectable target, including in child processes.
+from sase.llm_provider import _registry_availability
+
+_hidden = _registry_availability.model_picker_hidden_provider_names
+_registry_availability.model_picker_hidden_provider_names = lambda: set(_hidden()) - {"fakey"}
 """
 
 #: The scripted model. An agent with a ``<name>.sh`` file runs that first, and one

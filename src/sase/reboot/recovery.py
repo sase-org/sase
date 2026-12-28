@@ -156,10 +156,15 @@ def _start_due_agents(store: RebootStore, done: RecoveryPass, deadline: float) -
         turn = state.turns[key]
         try:
             if state.agent_row(key)["how"] == "continue":
+                from sase.config import get_reboot_continue_after_unplanned
                 from sase.reboot.successor import continue_turn
 
                 result = continue_turn(
-                    store, key, readiness=readiness, seconds=min(left, _RETURN_SECONDS)
+                    store,
+                    key,
+                    readiness=readiness,
+                    seconds=min(left, _RETURN_SECONDS),
+                    continue_after_unplanned=get_reboot_continue_after_unplanned(),
                 )
                 done.count(result)
                 if result.outcome == "deferred":

@@ -223,9 +223,16 @@ def test_a_noted_run_gets_no_result_before_the_search_saw_it(
     assert not (working / "done.json").exists() and cut_off_notes() == [note]
 
     machine.scan()
-    assert machine.outcomes() == {"working": ("held", "working")}
+    # This fixture has no Git repository. Even a failed save keeps the claim.
+    assert machine.outcomes() == {"working": ("held", "work_not_saved")}
+    marker = json.loads((working / "done.json").read_text())
+    assert (
+        marker["recovery"]["hijack_id"]
+        == machine.rows()["working"]["hold"]["hijack_id"]
+    )
     cleanup_stale_running_entries()
-    assert not (working / "done.json").exists() and cut_off_notes() == [note]
+    assert json.loads((working / "done.json").read_text()) == marker
+    assert _claims()[working.name].pinned and cut_off_notes() == []
 
 
 def test_the_note_about_the_old_process_does_not_end_the_returned_agent(

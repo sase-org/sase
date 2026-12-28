@@ -29,6 +29,7 @@ from tests._bead_cancel_helpers import (
 )
 from tests._reboot_helpers import Machine
 from tests._reboot_replay_helpers import DEAD_PID, Returns, dying_steps
+from tests.workspace_provider.test_rescue._helpers import init_repo
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*fork:DeprecationWarning")
 
@@ -96,6 +97,7 @@ def athena(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Recovery
 
 
 def test_the_host_looks_and_the_job_brings_back(athena: Recovery) -> None:
+    init_repo(athena.agents.workspace)
     turn = athena.waiting()
     athena.agents.working("busy", workspace=13, pid=DEAD_PID)
     athena.reboot("b")
@@ -116,11 +118,31 @@ def test_the_host_looks_and_the_job_brings_back(athena: Recovery) -> None:
     assert row.notes[0].endswith("1 agent is back, 1 needs you")
     assert row.notes[1] == "Back in their place: waiting"
     assert "busy was cut off while working" in row.notes[2]
+    assert row.notes[2].endswith("sase reboot resume busy")
 
     # Nothing is due any more, whoever asks.
     assert look_after_boot(athena.machine.store, seconds=60) is None
     assert athena.tick() == RecoveryPass()
     assert (len(athena.processes()), len(notices())) == (1, 1)
+
+
+def test_an_unfinished_pause_does_not_delay_a_waiter(
+    athena: Recovery, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    init_repo(athena.agents.workspace)
+    turn = athena.waiting()
+    busy = athena.agents.working("busy", workspace=13, pid=DEAD_PID)
+    athena.reboot("b")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "sase.reboot._pause_stop.ensure_hijacked_settlement", lambda *a, **kw: None
+        )
+        first = athena.tick()
+    assert first.warnings and not first.settled and not notices()
+    assert first.back == 1 and athena.owner(busy) == "restart"
+    assert athena.tick().settled
+    assert len(notices()) == 1
+    athena.assert_runs_once(turn)
 
 
 def test_the_first_boot_brings_nobody_back(
@@ -475,9 +497,10 @@ def test_a_launch_that_is_never_taken_up_is_left_to_the_user(athena: Recovery) -
 def test_the_summary_names_a_command_that_works(athena: Recovery) -> None:
     from sase.agent.restart import plan_agent_restart
 
-    known = athena.agents.working("known", pid=DEAD_PID)
+    # Without a dedicated workspace there is no pause to resume.
+    known = athena.agents.working("known", workspace=None, pid=DEAD_PID)
     (known / "raw_prompt.md").write_text("Do the work", encoding="utf-8")
-    athena.agents.working("forgotten", workspace=13, pid=DEAD_PID)
+    athena.agents.working("forgotten", workspace=None, pid=DEAD_PID)
     athena.reboot("b")
 
     assert athena.tick().notices == 1

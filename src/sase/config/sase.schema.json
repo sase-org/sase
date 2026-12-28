@@ -6079,7 +6079,12 @@
         "recover_agents": {
           "type": "boolean",
           "default": true,
-          "description": "Bring waiting and queued agents back by themselves after a restart. When this is false, SASE starts none of them, not even by relaunching a whole epic."
+          "description": "Recover interrupted agents after a restart. Turning this off also prevents automatic continuation and whole-epic relaunches."
+        },
+        "continue_after_unplanned": {
+          "type": "boolean",
+          "default": false,
+          "description": "Continue working agents automatically after an unexpected restart only when their work was verified. Interrupted commits always need review."
         }
       }
     },

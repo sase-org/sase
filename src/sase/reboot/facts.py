@@ -17,7 +17,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from sase.core.machine_restart_facade import judge_after_restart
+from sase.core.machine_restart_facade import (
+    advance_restart,
+    judge_after_restart,
+    judge_restart_hold,
+)
 from sase.core.process_identity import process_identity_token
 from sase.reboot.commands import command_facts
 from sase.reboot.records import (
@@ -99,7 +103,10 @@ def judge_turns(
     again right before a launch, because a person can stop, cancel or take over
     an agent at any time, or switch off that agents come back.
     """
-    from sase.config import get_reboot_recover_agents
+    from sase.config import (
+        get_reboot_continue_after_unplanned,
+        get_reboot_recover_agents,
+    )
 
     if state.record is None:
         raise ValueError("this machine has no restart record")
@@ -111,18 +118,45 @@ def judge_turns(
         if doubt := (doubts or {}).get(look.turn.turn_dir):
             look.facts[doubt] = "unknown" if doubt == "liveness" else None
     _add_canceled_beads(looks)
+    off = not get_reboot_recover_agents()
+    opt_in = get_reboot_continue_after_unplanned()
     verdicts = judge_after_restart(
         [look.facts for look in looks],
         current_boot_id=state.boot.boot_id,
         ended_boot_ids=state.ended_boot_ids,
         repeated=state.record["repeated"],
-        recovery_off=not get_reboot_recover_agents(),
-        continue_after_unplanned=False,
+        recovery_off=off,
+        continue_after_unplanned=opt_in,
     )
-    return [
-        JudgedTurn(look.turn, look.name, verdict)
-        for look, verdict in zip(looks, verdicts, strict=True)
-    ]
+    judged = []
+    for look, verdict in zip(looks, verdicts, strict=True):
+        key = look.turn.turn_dir
+        if look.hold and look.facts["finished"] is False and key not in (doubts or {}):
+            # Only the core can join a ledger revision to consent. The ordinary
+            # verdict above stays conservative if it refuses the observation.
+            from sase.reboot._pause_stop import verified_hold_observation
+
+            record = state.record
+            if key not in record["agents"] and key in state.carried:
+                event = {
+                    "event": "agent_carried",
+                    "key": key,
+                    "agent": state.carried[key].agent,
+                }
+                record = advance_restart(record, [event], at=record["updated_at"])
+            observation = verified_hold_observation(look.turn, look.facts, *look.hold)
+            observation.update(recovery_off=off, continue_after_unplanned=opt_in)
+            decision = judge_restart_hold(record, observation)
+            verdict = decision["verdict"] or verdict
+        judged.append(JudgedTurn(look.turn, look.name, verdict))
+    return judged
+
+
+def pause_hijack_id(restart_id: str, key: str) -> str:
+    """The reservation ID survives a crash before the hold reaches the restart."""
+    from sase.agent.hijack.ledger import target_key_for
+
+    return "reboot-" + target_key_for(restart_id, key)
 
 
 def pause_facts(state: RebootState, turn: Turn, hijack_id: str | None) -> _Json:
@@ -157,6 +191,7 @@ class _Look:
     name: str | None
     facts: _Json
     bead: Mapping[str, str | None]
+    hold: tuple[_Json, str] | None = None
 
 
 class _Reader:
@@ -177,11 +212,22 @@ class _Reader:
         if turn.artifacts_dir != turn.turn_dir:
             launched = read_turn_records(turn.artifacts_dir)
         row = {} if self._own_pause else self._state.agent_row(turn.turn_dir)
-        stop, hijacked = self._stops(turn, running, launched)
+        pause = self._reboot_pause(turn, row)
+        own = pause["hijack_id"] if pause else self._own_pause
+        stop, hijacked = self._stops(turn, running, launched, own)
         if running.is_command:
             return self._look_at_command(turn, running, row, stop, hijacked)
         started = _started(running, launched)
         start_saved, launch_undone = _saved_start(launched)
+        hold = None
+        if pause and pause["state"] == "held" and hijacked is False:
+            from sase.reboot._pause_stop import check_paused_member
+
+            try:
+                hold = pause, check_paused_member(turn, pause, allow_promotion=True)
+            except (OSError, ValueError, UnreadableRecord):
+                _log.warning("Cannot verify the pause of %s", turn.turn_dir)
+        carried = self._state.carried.get(turn.turn_dir)
         facts = {
             "key": turn.turn_dir,
             "work": "unknown" if running.has_other_owner else "agent",
@@ -197,11 +243,14 @@ class _Reader:
                 )
             ),
             # A hijack also leaves a result, which only says that it happened.
-            "finished": is_gone or (False if hijacked else running.ended),
+            "finished": is_gone or _finished(running, hijacked, pause),
             "boot_id": running.boot_id,
             "stop_requested": True if launch_undone else stop,
             "pause": _pause(row, hijacked),
-            "left_to_user": row.get("state") in {"held", "needs_you"},
+            "left_to_user": row.get("state") in {"held", "needs_you"}
+            or (
+                carried is not None and carried.agent["state"] in {"held", "needs_you"}
+            ),
             "started": started,
             "start_saved": start_saved,
             "own_workspace": self._own_workspace(turn),
@@ -213,7 +262,27 @@ class _Reader:
             name=running.text("name") or launched.text("name"),
             facts=facts,
             bead=_launch_bead(running, launched),
+            hold=hold,
         )
+
+    def _reboot_pause(self, turn: Turn, row: Mapping[str, Any]) -> _Json | None:
+        """Match only the saved member, including a transfer still in progress."""
+        from sase.agent.hijack.core import agent_hijack_provenance
+
+        hold = row.get("hold") or {}
+        origin = hold.get("restart_id") or row.get("pause_restart_id")
+        if not origin or self._state.turns.get(turn.turn_dir) != turn:
+            return None
+        expected = hold.get("hijack_id") or pause_hijack_id(origin, turn.turn_dir)
+        for record in self._hijacks or ():
+            if (
+                record.get("hijack_id") == expected
+                and record.get("artifacts_dir") == turn.turn_dir
+                and record.get("project_file") == turn.project_file
+                and agent_hijack_provenance(record)["restart_id"] == origin
+            ):
+                return record
+        return None
 
     def _look_at_command(
         self,
@@ -328,18 +397,20 @@ class _Reader:
     # --- Whoever stopped it -------------------------------------------------
 
     def _stops(
-        self, turn: Turn, running: TurnRecords, launched: TurnRecords
+        self, turn: Turn, running: TurnRecords, launched: TurnRecords, own: str | None
     ) -> tuple[bool | None, bool | None]:
         """Return whether somebody stopped the turn, and whether by a hijack."""
         stops: list[bool | None] = [False]
-        hijacks = [self._is_in_custody(turn, running)]
+        hijacks = [self._is_in_custody(turn, running, own)]
         for records in dict.fromkeys((running.directory, launched.directory)):
-            stopped, hijacked = _recorded_stops(Path(records), self._own_pause)
+            stopped, hijacked = _recorded_stops(Path(records), own)
             stops.append(stopped)
             hijacks.append(hijacked)
         return _any(stops), _any(hijacks)
 
-    def _is_in_custody(self, turn: Turn, running: TurnRecords) -> bool | None:
+    def _is_in_custody(
+        self, turn: Turn, running: TurnRecords, own: str | None
+    ) -> bool | None:
         """Return whether a hijack holds the turn or its session."""
         if self._hijacks is None:
             return None
@@ -349,11 +420,12 @@ class _Reader:
             str(Path(str(record.get("artifacts_dir") or "/")).resolve()) in directories
             or (
                 session is not None
+                and record.get("origin") != "reboot"
                 and record.get("session") == session
                 and record.get("project_file") == turn.project_file
             )
             for record in self._hijacks
-            if record.get("hijack_id") != self._own_pause
+            if record.get("hijack_id") != own
         )
 
 
@@ -417,10 +489,22 @@ def _is_withdrawn(wait: Mapping[str, Any]) -> bool:
     return wait_is_withdrawn(wait)
 
 
+def _finished(
+    running: TurnRecords, hijacked: bool | None, pause: _Json | None
+) -> bool | None:
+    if pause and running.ended:
+        try:
+            outcome = read_record(Path(running.directory, "done.json")).get("outcome")
+        except UnreadableRecord:
+            return None
+        return bool(outcome and outcome != "hijacked")
+    return False if hijacked else running.ended
+
+
 def _pause(row: Mapping[str, Any], hijacked: bool | None) -> str:
     if hijacked:
         return "person"
-    if hijacked is None or row.get("state") in {"pausing", "paused"}:
+    if hijacked is None or row.get("hold"):
         # Whoever pauses agents for a restart has to say what became of it.
         return "unknown"
     return "not_paused"
@@ -609,4 +693,11 @@ def _any(answers: Iterable[bool | None]) -> bool | None:
     return None if None in seen else False
 
 
-__all__ = ["JudgedTurn", "judge_turns", "pause_facts", "read_claims", "turn_of_process"]
+__all__ = [
+    "JudgedTurn",
+    "judge_turns",
+    "pause_facts",
+    "pause_hijack_id",
+    "read_claims",
+    "turn_of_process",
+]

@@ -140,7 +140,8 @@ class RebootState:
         """
         row = None if self.record is None else self.record["agents"].get(key)
         carried = self.carried.get(key)
-        if carried is not None and (row is None or row.get("after") is None):
+        # A new transfer owns the pre-pin claim even before its first verdict.
+        if carried is not None and (row is None or row["state"] == "listed"):
             return carried.agent
         return row or {}
 

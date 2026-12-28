@@ -24,7 +24,7 @@ from sase.reboot._pause_stop import (
     stop_for_pause,
     verified_hold_observation,
 )
-from sase.reboot.facts import pause_facts
+from sase.reboot.facts import pause_facts, pause_hijack_id
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
 from sase.workspace_provider.snapshot_readback import verify_workspace_snapshots
@@ -59,7 +59,7 @@ def pause_turn(store: RebootStore, restart_id: str, turn: Turn) -> _PauseResult:
         # Deterministic even if the process died between the target slot
         # reservation and exclusive record creation. Only calls for this
         # pause serialize across the stop and the slower offline readback.
-        hijack_id = "reboot-" + ledger.target_key_for(origin, turn.turn_dir)
+        hijack_id = pause_hijack_id(origin, turn.turn_dir)
         lock = ledger.hijack_record_path(hijack_id).with_suffix(".pause.lock")
         with file_lock(lock, timeout=10.0):
             state = store.read()

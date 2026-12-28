@@ -142,10 +142,11 @@ dash means the schema has no finite allowed-value list.
 
 ## `reboot`
 
-| Config key                                                | Type    | Default                           | Allowed values | Description                                                                                                                                             |
-| --------------------------------------------------------- | ------- | --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <a id="reboot"></a>`reboot`                               | object  | {`recover_agents`} (values below) | —              | What becomes of agents that a restart of this machine cut off.                                                                                          |
-| <a id="reboot-recover_agents"></a>`reboot.recover_agents` | boolean | `true`                            | —              | Bring waiting and queued agents back by themselves after a restart. When this is false, SASE starts none of them, not even by relaunching a whole epic. |
+| Config key                                                                    | Type    | Default                                                       | Allowed values | Description                                                                                                                                  |
+| ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="reboot"></a>`reboot`                                                   | object  | {`recover_agents`, `continue_after_unplanned`} (values below) | —              | What becomes of agents that a restart of this machine cut off.                                                                               |
+| <a id="reboot-recover_agents"></a>`reboot.recover_agents`                     | boolean | `true`                                                        | —              | Recover interrupted agents after a restart. Turning this off also prevents automatic continuation and whole-epic relaunches.                 |
+| <a id="reboot-continue_after_unplanned"></a>`reboot.continue_after_unplanned` | boolean | `false`                                                       | —              | Continue working agents automatically after an unexpected restart only when their work was verified. Interrupted commits always need review. |
 
 ## `service`
 

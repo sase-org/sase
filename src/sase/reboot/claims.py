@@ -5,9 +5,8 @@ that frees or replaces those asks here first. That is safe before the search for
 cut-off agents is done, because until then an agent of an ended boot is unknown
 and its claims stay. The answers come from the saved restart state and the core.
 
-Asking is all the protection there is. No claim is pinned or marked for it, so a
-hold that a person put on a workspace is never mixed up with it, and nothing has
-to be taken back once the agent is back or stays down.
+Waiters keep their original claims. For an interrupted working turn, restart
+protection lasts until the hijack ledger takes custody of the pinned workspace.
 """
 
 from __future__ import annotations

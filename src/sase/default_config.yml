@@ -273,9 +273,12 @@ service:
 
 # What becomes of agents that a restart of this machine cut off.
 reboot:
-  # Bring waiting and queued agents back by themselves. When this is false, SASE
-  # starts none of them, not even by relaunching a whole epic.
+  # Recover interrupted agents after a restart. Turning this off also prevents
+  # automatic continuation and whole-epic relaunches.
   recover_agents: true
+  # Continue working agents automatically after an unexpected restart only when
+  # their work was verified. Interrupted commits always need review.
+  continue_after_unplanned: false
 
 disk:
   pressure:
@@ -1587,14 +1590,15 @@ axe:
               - path: reboot
                 glob: "*.json"
           description: |-
-            Start waiting agents again in their place after this machine restarted
+            Recover waiting and paused agents after a machine restart
 
             Goes on from the look that the service host takes when it starts, and settles interrupted launches first.
             Each waiting or queued agent starts once, under its own name, when the network, its Git login, its
             provider and its beads are ready. Until then it stays down with the reason and is tried again. A monitored
-            command that was cut off is handed to its follow-up agent the same way, with an unknown result. Agents that
-            were working are left to you, and so are checks that would have committed. Posts one summary per restart,
-            with the command for each agent that needs you. Starts nobody while reboot.recover_agents is false;
+            command that was cut off is handed to its follow-up agent the same way, with an unknown result. Pauses
+            working agents in their workspaces and continues verified work when agreed or when
+            reboot.continue_after_unplanned is enabled. Interrupted commits and failed saves need your review.
+            Posts one summary per restart. Turning off reboot.recover_agents prevents automatic launches.
             `sase axe job run reboot_recovery -n` only reports.
         - name: escalation_chop
           script: sase_job_escalation_chop

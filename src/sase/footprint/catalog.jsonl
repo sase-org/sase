@@ -1,4 +1,4 @@
-{"count": 3872, "rev": "477bf38a6cbe", "schema": "sase.footprint.catalog/1"}
+{"count": 3873, "rev": "0d31773e018c", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -52,7 +52,7 @@
 {"area": "automation", "id": "auto:axe.waits.epic_liveness", "kind": "auto", "label": "Recover eligible stranded epic plans through durable land-only submissions", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.epic_rearm", "kind": "auto", "label": "Relaunch epics whose waiters a reboot cannot bring back one by one", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.waits.escalation_chop", "kind": "auto", "label": "Reconcile escalation incidents and recover eligible stranded leaves", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
-{"area": "automation", "id": "auto:axe.waits.reboot_recovery", "kind": "auto", "label": "Start waiting agents again in their place after this machine restarted", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
+{"area": "automation", "id": "auto:axe.waits.reboot_recovery", "kind": "auto", "label": "Recover waiting and paused agents after a machine restart", "ns": "auto", "parent": "auto:axe.waits", "src": "sase/default_config.yml"}
 {"area": "cli", "id": "cli:_root", "kind": "command", "label": "sase", "ns": "cli", "parent": null, "src": null}
 {"area": "cli", "id": "cli:_root#disable_feature", "kind": "option", "label": "Option --disable_feature of cli:_root", "ns": "cli", "parent": "cli:_root", "src": null}
 {"area": "cli", "id": "cli:_root#enable_feature", "kind": "option", "label": "Option --enable_feature of cli:_root", "ns": "cli", "parent": "cli:_root", "src": null}
@@ -3043,6 +3043,7 @@
 {"area": "config.procs", "id": "config:procs.log_lock_orphan_max_removals", "kind": "config", "label": "Log lock orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_horizon_seconds", "kind": "config", "label": "Runtime orphan horizon seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_max_removals", "kind": "config", "label": "Runtime orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.reboot", "id": "config:reboot.continue_after_unplanned", "kind": "config", "label": "Continue after unplanned", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.reboot", "id": "config:reboot.recover_agents", "kind": "config", "label": "Recover agents", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.repos", "id": "config:repos.linked", "kind": "config", "label": "Linked", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_max_seconds", "kind": "config", "label": "Deference max seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

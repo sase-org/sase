@@ -30,6 +30,7 @@ from tests._reboot_helpers import (
     project_file_of,
     write_json,
 )
+from tests.workspace_provider.test_rescue._helpers import init_repo
 
 STARTS = ("pending", "not_started")
 WAS_WORKING = ("held", "working")
@@ -48,7 +49,9 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Machine:
 
 @pytest.fixture
 def agents(machine: Machine, tmp_path: Path) -> Agents:
-    return Agents(machine, tmp_path)
+    agents = Agents(machine, tmp_path)
+    init_repo(agents.workspace)
+    return agents
 
 
 def _start_launch(machine: Machine, key: Path, launch_id: str) -> None:
@@ -469,6 +472,7 @@ def test_agents_that_a_planned_restart_listed_are_decided(
     if went_on:
         agents.working(
             "root--code",
+            workspace=13,
             process_identity=turns[1].process_identity,
             parent_timestamp=listed.name,
             launched=False,

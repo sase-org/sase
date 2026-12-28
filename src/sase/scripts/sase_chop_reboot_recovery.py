@@ -4,8 +4,9 @@
 The service host already looked for them when it started. This job goes on from
 there: it starts each waiting or queued agent again in its own place, as soon as
 the network, the Git login, the provider and the beads allow it. A watched command
-that was cut off is handed over to its follow-up agent in the same way. Agents that
-were working stay down. When everything is dealt with, the user gets one summary.
+that was cut off is handed over to its follow-up agent in the same way. The job
+finishes interrupted pauses and continues authorized work in the same workspace.
+When everything is dealt with, the user gets one summary.
 
 ``sase axe job run reboot_recovery -n`` only reports what is saved. It looks for
 nobody, asks no network and writes nothing.

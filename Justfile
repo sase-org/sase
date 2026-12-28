@@ -636,7 +636,6 @@ _lint-symvision *args: _setup
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
         --epic-symbol 'sase-252.1.8(begin_planned_restart)' \
-        --epic-symbol 'sase-252.1.7.1.9(pause_turn)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

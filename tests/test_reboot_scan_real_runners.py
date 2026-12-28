@@ -61,7 +61,11 @@ def test_a_runner_that_went_down_with_the_machine(
     [(name, outcome)] = machine.outcomes().items()
     assert name == f"{EPIC}.1"
     if mode == "work":
-        assert outcome == ("held", "working")
+        # This old runner has a numbered claim but no Git checkout to verify.
+        assert outcome == ("held", "work_not_saved")
+        assert machine.rows()[name]["hold"]["work_saved"] is False
+        assert runner.claims()[0].pinned
+        assert (runner.done() or {})["outcome"] == "hijacked"
     else:
         # This fixture launches without a start file, like an older SASE.
         assert outcome == ("needs_you", "no_saved_start")

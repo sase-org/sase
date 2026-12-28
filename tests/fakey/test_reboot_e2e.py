@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from sase.agent._user_kill_intent import write_user_kill_intent
+from sase.agent._agent_session_promotion import agent_session_root_role_suffix
 from sase.agent.cut_off import cut_off_notes
 from tests.fakey._reboot_harness import RebootHarness
 
@@ -87,8 +87,8 @@ def test_everybody_comes_back_in_their_place(
     (summary,) = world.summaries()
     assert summary.notes[0].endswith("8 agents are back, 1 needs you")
     assert f"{working} was cut off while working" in summary.notes[2]
-    command = f"sase bead work {epic}"
-    assert summary.notes[3].endswith(f"run: {command}")
+    assert summary.notes[2].endswith(f"sase reboot resume {working}")
+    assert not any("sase bead work" in note for note in summary.notes)
     if power_cut:
         # The rest does not depend on how the machine went down.
         return
@@ -100,26 +100,24 @@ def test_everybody_comes_back_in_their_place(
     assert sorted(turns[3:]) == ["plain", "swarm.a", "swarm.b", "timer"]
     assert "Sum it all up." in world.prompt_of("swarm.b")
 
-    # A phase waiting for custody keeps its workspace. Even an explicit
-    # relaunch of the whole epic must not start a second copy of the phase.
+    # The old runner stays stopped. Its phase continues in the same workspace
+    # and its siblings wait for the bead to close.
     original = world.turn_dir(working)
-    world.person(*command.split()[1:], "--yes-to-all")
-    assert world.turn_dir(working) == original
-    assert original.name in world.claims()
+    root = working + agent_session_root_role_suffix(world.meta(working))
+    claim = world.claims()[original.name]
+    assert claim.pinned
     assert len(world.runners(working)) == 1
-
-    # The user can still abandon this turn before asking for a replacement.
-    # Record the stop without signaling a PID from the previous boot.
-    assert write_user_kill_intent(
-        original, pid=world.meta(working)["pid"], source="user"
-    )
     world.let_finish(working)
-    world.person(*command.split()[1:], "--yes-to-all")
-    world.wait_until_done(working)
+    resumed = world.person("reboot", "resume", working)
+    assert "continued" in resumed.stdout or "queued" in resumed.stdout, resumed
+    successor = f"{working}--1"
+    world.wait_until_done(successor)
+    assert world.meta(successor)["workspace_num"] == claim.workspace_num
+    assert world.turn_dir(root) == original
     assert not any(map(world.is_done, siblings))
     world.person("bead", "close", working, "-n", "It is done.")
     world.wait_until_done(*siblings)
-    assert sorted(world.model_turns()[len(turns) :]) == [working, *siblings]
+    assert sorted(world.model_turns()[len(turns) :]) == [successor, *siblings]
     assert len(world.alive_runners(land)) == 1 and not world.is_done(land)
     assert "nothing_to_recover" in world.tick() and len(world.summaries()) == 1
 

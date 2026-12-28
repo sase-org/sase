@@ -420,6 +420,12 @@ def get_agent_scope_teardown_spare_process_patterns() -> list[str]:
     return list(DEFAULT_AGENT_SCOPE_TEARDOWN_SPARE_PROCESS_PATTERNS)
 
 
+def get_reboot_continue_after_unplanned() -> bool:
+    """Only an explicit boolean opts working agents into automatic continuation."""
+    reboot = _merged_config().get("reboot")
+    return isinstance(reboot, dict) and reboot.get("continue_after_unplanned") is True
+
+
 def get_reboot_recover_agents() -> bool:
     """Return whether agents that a restart cut off come back by themselves."""
     reboot = _merged_config().get("reboot", {})
@@ -506,5 +512,6 @@ __all__ = [
     "get_managed_tmp_pressure_recovery_available_bytes",
     "get_managed_tmp_pressure_target_bytes",
     "get_managed_tmp_run_artifact_horizon_seconds",
+    "get_reboot_continue_after_unplanned",
     "get_reboot_recover_agents",
 ]

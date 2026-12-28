@@ -20,6 +20,7 @@ from typing import Any
 from sase.reboot.change import RebootChange
 from sase.reboot.errors import RebootStateMoved
 from sase.reboot.facts import JudgedTurn, judge_turns, turn_of_process
+from sase.reboot.pause import pause_turn
 from sase.reboot.search import SearchPosition, group_by_process, search_for_turns
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
@@ -76,12 +77,13 @@ class _Scan:
     def run(self) -> ScanResult:
         from sase.config import get_reboot_recover_agents
 
-        if not get_reboot_recover_agents():
-            # The restart still owes an answer about the agents that it knows.
-            if not self._decide(self._owed_turns(), ()):
-                return self._stopped("some agents still have to be decided about")
-            return self._finish(SearchPosition())
-        position = self._search()
+        # Even with discovery disabled, finish transfers already in progress.
+        self._carry_pauses()
+        position = (
+            self._search()
+            if get_reboot_recover_agents()
+            else SearchPosition(stage="done")
+        )
         if not position.is_done:
             return self._stopped("the search for cut-off agents is not done")
         processes = group_by_process(position.found)
@@ -89,7 +91,25 @@ class _Scan:
         turns = [*self._owed_turns(), *map(turn_of_process, processes)]
         if not self._decide(turns, carried_on):
             return self._stopped("some agents still have to be decided about")
+        if unfinished := self._finish_pauses():
+            return ScanResult(False, self._decided, tuple(unfinished))
         return self._finish(position)
+
+    def _carry_pauses(self) -> None:
+        """Adopt the original transfer or consent, never a newly discovered pin."""
+        if not self._state.carried:
+            return
+        with self._change() as change:
+            agents = self._record(change.state)["agents"]
+            events = [
+                {"event": "agent_carried", "key": key, "agent": entry.agent}
+                for key, entry in change.state.carried.items()
+                if key not in agents
+                and (entry.agent.get("hold") or entry.agent.get("pause_restart_id"))
+            ]
+            if events:
+                change.advance(events)
+        self._state = change.state
 
     def _search(self) -> SearchPosition:
         before = SearchPosition.decode(self._state.scan_position)
@@ -131,11 +151,65 @@ class _Scan:
                 row for row in judged if _is_undecided(change.state, row.turn.turn_dir)
             ]
             if due:
+                # A preliminary 'continue' is never a launch decision. Save the
+                # exact pre-pin claim alongside the other agents' decisions.
                 change.advance(
-                    [row.decision for row in due], turns=[row.turn for row in due]
+                    [
+                        {"event": "agent_pausing", "key": row.turn.turn_dir}
+                        if row.verdict.get("needs_pause")
+                        else row.decision
+                        for row in due
+                    ],
+                    turns=[row.turn for row in due],
                 )
         self._state = change.state
-        self._decided += len(due)
+        self._decided += sum(not row.verdict.get("needs_pause") for row in due)
+
+    def _finish_pauses(self) -> list[str]:
+        """Spend the remaining budget on custody after checkpointing waiters."""
+        record = self._record(self._state)
+        problems: list[str] = []
+        pauses = [
+            key
+            for key, row in record["agents"].items()
+            if row["state"] in {"pausing", "paused"}
+        ]
+        # Resume after the last failed transfer so a slow checkout cannot
+        # consume every pass before another gets a chance.
+        after = self._state.scan_position.get("pause_after")
+        if isinstance(after, str) and after in pauses:
+            split = pauses.index(after) + 1
+            pauses = pauses[split:] + pauses[:split]
+        for key in pauses:
+            if self._out_of_time():
+                problems.append("some workspaces still need to be paused")
+                break
+            row = record["agents"][key]
+            turn = self._state.turns[key]
+            problem = "cannot verify the pause"
+            transferred = row["state"] == "paused"
+            if row["state"] == "pausing":
+                result = pause_turn(self._store, record["restart_id"], turn)
+                transferred = result.custody
+                if not transferred:
+                    problem = result.reason
+            (judged,) = judge_turns(self._state, [turn])
+            # Keep a partial transfer repairable, even if its marker is already
+            # on disk. A real result, stop or cancellation still takes priority.
+            stopped = judged.verdict["verdict"] in {"stay_stopped", "unchanged"}
+            with self._change() as change:
+                current = self._record(change.state)["agents"][key]
+                if current == row and change.state.turns[key] == turn:
+                    if stopped or (transferred and judged.verdict.get("hold")):
+                        change.advance([judged.decision])
+                        self._decided += 1
+                    else:
+                        problems.append(f"cannot pause {judged.name or key}: {problem}")
+                        change.save_scan_position(
+                            {**change.state.scan_position, "pause_after": key}
+                        )
+            self._state = change.state
+        return problems
 
     def _finish(self, position: SearchPosition) -> ScanResult:
         """Retire the boots if nothing is left, and otherwise say what is."""
@@ -179,7 +253,7 @@ def _is_undecided(state: RebootState, key: str) -> bool:
     A decision is only made once. After it, the agent may already be on its way.
     """
     agents = (state.record or {"agents": {}})["agents"]
-    return key not in agents or agents[key].get("after") is None
+    return key not in agents or agents[key]["state"] == "listed"
 
 
 def _is_launch_unsettled(state: RebootState, turn: Turn) -> bool:
