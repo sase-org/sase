@@ -53,6 +53,11 @@ llm_provider:
 
 Confirm the new default with `sase doctor -C llm.default`.
 
+If you use several subscriptions, run
+[`sase usage pace`](../reference/cli/usage.md#sase-usage-pace) to see which model each
+size would use. To let SASE choose from your weekly allowances, turn on
+[usage pacing in Launch Control](../reference/tui/launch-control.md#usage-pacing).
+
 ## If it goes wrong
 
 Re-run the check from step 2 and follow its next step; provider sections in

@@ -1,12 +1,92 @@
 ---
 title: Provider usage
 description:
-  Subscription usage reporting and automatic provider disabling at usage limits.
+  Subscription allowances, weekly usage pacing for size aliases, and automatic provider
+  disabling at usage limits.
 ---
 
 # Provider usage
 
-This page describes provider usage reporting and usage-limit behavior.
+This page explains how SASE reports subscription allowances, chooses models with weekly
+usage pacing, and handles provider limits.
+
+## Usage pacing
+
+With [pacing enabled](../config/llm-provider-behavior.md#llmproviderpacing), SASE
+chooses a model for each [size alias](models.md#implicit-role-aliases) when the agent
+starts. It favors the first provider in your preference order with enough weekly
+allowance to spare. Smaller tasks need more to spare. Two launches of `@medium` an hour
+apart can use different models.
+
+Pacing cannot create capacity. The reserve is a target, and running agents can keep
+spending it. Pacing uses the latest [cached readings](#subscription-usage) without
+predicting what a task will cost or when a provider will run out.
+
+### Reading the preview
+
+Preview model choices with [`sase usage pace`](../cli/usage.md#sase-usage-pace). This
+works even while pacing is off. The first table shows each provider's rank and weekly
+allowance. The `|` mark shows how much would be left if you spent the usable allowance
+evenly until reset. **Room** is the difference in percentage points.
+
+```text
+even pace = reserve + (100 − reserve) × time until reset ÷ window length
+room      = percent left − even pace
+```
+
+Halfway through a week with a 5% reserve, even pace is 52.5%. A provider with 62.5% left
+has **10 points to spare** and can lend its `@large` model to `@small`. At 47.5% left it
+is **5 points over pace**. It can still take `@large` work, but cannot lend that model
+to `@medium` or `@small`. Only displayed values are rounded.
+
+The second table shows the pick and reason for each size. It sets aside alias overrides
+and temporary provider priority for the preview, marks sizes you control with
+`Pacing waits`, and respects provider disables. See
+[routing precedence](routing.md#usage-pacing-precedence) for what actually launches.
+
+### How SASE picks a model
+
+| Size      | First choice                                                                             |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `@xlarge` | First eligible entry in written order, skipping entries known to be at or below reserve. |
+| `@large`  | An `@large` entry with room of at least −10 points.                                      |
+| `@medium` | An `@large` entry with room of at least 0 points.                                        |
+| `@small`  | An `@large` entry with room of at least +10 points.                                      |
+| `@xsmall` | Always uses its own entries.                                                             |
+
+For the three middle sizes, SASE looks first at `@large` entries **above** the reserve
+that meet the threshold. Provider preference wins, then more room, then written order.
+
+If none qualify, or for `@xsmall`, SASE ranks the size's own entries in this order.
+
+1. Providers on pace or with room to spare, in preference order.
+2. Providers over pace, starting with the one closest to even pace.
+3. Providers with unknown room.
+4. Providers at or below the reserve as a last resort.
+
+When preferences tie, SASE chooses the entry with more room. If entries are equally over
+pace, preference breaks the tie. Exact ties keep written order.
+
+### Missing readings and limits
+
+- SASE uses the **least** room across weekly windows that apply to the model. A
+  Fable-only limit affects only Fable. An exhausted or rejected weekly window, or a
+  five-hour window with 5% or less left, rules out that entry for pacing.
+- Readings older than an hour or past their reset are ignored. Without a usable weekly
+  window, room is unknown and the model cannot be borrowed. A full window with no reset
+  time counts as exactly on pace.
+- With no usable readings, no eligible pick for a size, invalid settings, or a pacing
+  error, SASE uses ordinary routing. This includes `@xlarge` when every entry is at
+  reserve. Reaching the reserve does not disable a provider.
+
+While pacing is on, a refresh that records an `@large` or `@xlarge` provider at or below
+reserve sends at most one notice per provider and weekly reset time. It gives the reset
+time and the current route for `@large`. Open the notice to review
+[Launch Control](../tui/launch-control.md#usage-pacing).
+
+Run [`sase doctor -C llm.pacing -v`](../cli/doctor.md) to check settings. With pacing on
+it also reports pins, overrides, provider priority, disabled usage collection and
+preferred providers missing usable readings.
 
 ## Subscription Usage
 

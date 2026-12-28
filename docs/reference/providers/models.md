@@ -88,36 +88,39 @@ directive surface syntax: alias keys and macro values stay bare. A bare
 configured/implicit alias raises with a migration hint, and `@` in front of a non-alias
 raises.
 
-An alias value can instead use one of two selector operators, or a parenthesized
-last-resort form that combines them. `A | B` is an availability-filtered round-robin
-pool: each real LLM invocation advances the machine-global cursor in
-`~/.sase/llm_lb.json` exactly once, under a machine-wide lock, immediately before the
-provider is called — never during metadata preparation, a display/marker preview, or a
-doctor/dry-run check, which only peek. The cursor is the next position in that pool's
-weighted cycle (identical to a member index when every weight is 1). Any alias that
-merely delegates to a pool-owning alias (directly or through further aliasing) shares
-that pool-owning alias's cursor rather than keeping one of their own. `A || B` is an
-ordered fallback chain: the first registered provider whose CLI is installed and not
-**hard**-disabled always wins — a **soft**-disabled first candidate still wins, so a
-soft disable never diverts the chain — and resolution never reads or changes the
-round-robin cursor, including during a real launch. `(A | B) || C` is a last-resort
-expression: the parenthesized `|` pool is primary, and the `||` tail is used only when
-every pool member is **unavailable** (CLI missing, unregistered, or **hard**-disabled).
-An all-**soft** pool still rotates among itself and does not divert. Selecting a
-last-resort candidate does not consume the pool cursor. A real soft disable is not the
-same thing as a priority backup: usable primary members without an actual soft disable
-outrank actually soft-disabled members even when the priority provider is only in the
-tail, absent, or unavailable. A queued pool reservation can be invalidated before
-invocation — redemption re-checks the reserved primary member, spends it when an actual
-soft disable now has a usable non-soft primary alternative, and then performs one fresh
-consuming resolution. Priority-only backups stay redeemable, and a healthy tail alone
-does not invalidate a soft primary reservation. Unparenthesized `A | B || C` is still
-rejected. Fallback and last-resort selection are based on the cached CLI-installation
-probe (including `SASE_<PROVIDER>_PATH`) plus a captured active-disable snapshot, not a
-later model or runtime failure; SASE does not relaunch with the next candidate after
-such a failure. If every provider is unavailable, both modes preserve a candidate for
-the ordinary provider lookup to report: fallback (and a last-resort tail) preserves its
-first member, while a pool with no tail preserves its current rotation choice.
+An alias value can also use one of two selector operators or a parenthesized last-resort
+form. The following rules apply when [usage pacing](usage.md#usage-pacing) does not
+select a model.
+
+`A | B` is an availability-filtered round-robin pool. The runner
+[reserves the first pick](routing.md#launch-reservations) during launch preparation,
+advancing the machine-global cursor in `~/.sase/llm_lb.json` under a lock. The first
+prompt step checks and reuses that reservation. Display previews, doctor checks and dry
+runs only peek. The cursor is the next position in that pool's weighted cycle (identical
+to a member index when every weight is 1). Any alias that merely delegates to a
+pool-owning alias (directly or through further aliasing) shares that pool-owning alias's
+cursor rather than keeping one of their own. `A || B` is an ordered fallback chain: the
+first registered provider whose CLI is installed and not **hard**-disabled always wins —
+a **soft**-disabled first candidate still wins, so a soft disable never diverts the
+chain — and resolution never reads or changes the round-robin cursor, including during a
+real launch. `(A | B) || C` is a last-resort expression: the parenthesized `|` pool is
+primary, and the `||` tail is used only when every pool member is **unavailable** (CLI
+missing, unregistered, or **hard**-disabled). An all-**soft** pool still rotates among
+itself and does not divert. Selecting a last-resort candidate does not consume the pool
+cursor. A real soft disable is not the same thing as a priority backup: usable primary
+members without an actual soft disable outrank actually soft-disabled members even when
+the priority provider is only in the tail, absent, or unavailable. A queued pool
+reservation can be invalidated before invocation — redemption re-checks the reserved
+primary member, spends it when an actual soft disable now has a usable non-soft primary
+alternative, and then performs one fresh consuming resolution. Priority-only backups
+stay redeemable, and a healthy tail alone does not invalidate a soft primary
+reservation. Unparenthesized `A | B || C` is still rejected. Fallback and last-resort
+selection are based on the cached CLI-installation probe (including
+`SASE_<PROVIDER>_PATH`) plus a captured active-disable snapshot, not a later model or
+runtime failure; SASE does not relaunch with the next candidate after such a failure. If
+every provider is unavailable, both modes preserve a candidate for the ordinary provider
+lookup to report: fallback (and a last-resort tail) preserves its first member, while a
+pool with no tail preserves its current rotation choice.
 
 A temporary provider priority is a preference layer for `|` pools. When the priority
 provider is an available member, that member is preferred and other usable providers
@@ -152,13 +155,13 @@ selector target is shown instead, and the override resumes automatically after t
 provider disable is cleared or expires while the override itself is still active. A
 **soft** disable does not pause the override.
 
-To verify pool fairness from real launches, count recorded `llm_provider`/`model` pairs
-for agents whose metadata has a matching `model_alias` value for the alias being audited
-— a no-`%model` launch's `model_alias` records whichever alias
-`llm_provider.default_model` currently references, `@large` under the shipped default.
-Over a full weighted cycle the member counts should match the configured weight ratio
-(an unweighted two-member pool stays within one launch of each other), ignoring periods
-where provider availability caused a member to be skipped.
+To verify pool fairness, exclude paced picks and overrides. Count recorded
+`llm_provider`/`model` pairs for agents whose metadata has a matching `model_alias` — a
+no-`%model` launch's `model_alias` records whichever alias `llm_provider.default_model`
+currently references, `@large` under the shipped default. Over a full weighted cycle the
+member counts should match the configured weight ratio (an unweighted two-member pool
+stays within one launch of each other), ignoring periods where provider availability
+caused a member to be skipped.
 
 When the same name appears in both maps, `model_aliases.custom` wins.
 `sase doctor -C config.model_aliases` warns about flat keys in `model_aliases`, removed
@@ -244,17 +247,19 @@ this section covers both. The current shipped size-alias defaults are generated 
 
 <!-- END GENERATED: model-alias-defaults -->
 
-Gemini Flash is no longer a shipped pool member, while Grok 4.6 is included on `@medium`
-and `@small`. `@xlarge` is an `Opus || Astra || Carbon` ordered fallback where Opus
-serves while available, then Astra, then Carbon, with no rotation; `@large` is Opus
-High, Astra xhigh, and Neon xhigh — both `@xlarge` and `@large` stay on Claude, Codex,
-and Gemini (Neon on `@large`, Carbon as the `@xlarge` fallback; no Grok). `@medium` and
-`@small` include Grok 4.6 alongside Sonnet, Luna, Hydrogen, and Muse Contributor;
-`@xsmall` stays on Haiku, Luna, Hydrogen Medium, and Muse Contributor. Override a paid
-Neon member with an explicit Hydrogen target such as `agy/gemini-4-hydrogen-xhigh` when
-the signed-in Antigravity account lacks Pro, Ultra, or Enterprise access. An access
-error at invocation does not rotate to the next member or the Astra tail: routing only
-checks CLI presence, and `agy models` is a separate entitlement check. A temporary
+With [usage pacing](usage.md#usage-pacing), `@medium` and `@small` can borrow a
+configured `@large` entry even when it is absent from their own pools. A borrowed entry
+keeps its `@large` effort unless you supply an explicit effort. For example,
+`%model:@medium` can run `claude/opus@high` and still record `← @medium`. The shipped
+`@xlarge` entry uses Opus at `xhigh`. Grok and Muse provide overflow only on sizes that
+list them because neither has a shipped `@large` entry. `@xsmall` always stays with its
+own fast models. See
+[why smaller tasks can borrow a large model](../design-decisions.md#usage-pacing).
+
+Override a paid Neon member with an explicit Hydrogen target such as
+`agy/gemini-4-hydrogen-xhigh` when the signed-in Antigravity account lacks Pro, Ultra,
+or Enterprise access. An access error at invocation does not rotate to the next member
+or retry another provider. Check entitlements separately with `agy models`. A temporary
 override suspends the whole selector for a single concrete target (see the generated
 [shipped size-alias defaults](#implicit-role-aliases) above).
 
@@ -322,12 +327,11 @@ and inherited by SASE-created plan/coder follow-ups. An explicit
 supplies no alias keywords. Ordinary nested launches do not inherit it. This is a
 propagation rule, not a change to `sase.yml` or `~/.sase/llm_override.json`.
 
-Launch-scoped values have the highest alias-resolution precedence. They beat
-machine-wide per-alias temporary overrides and configured/implicit aliases at every hop;
-a launch-scoped keyword matching the alias `default_model` references also beats the
-machine-wide temporary override on the `default model` setting. An explicit concrete
-model for the current agent remains concrete, while an explicit alias is resolved
-through this launch map. See
+Launch-scoped values win over per-alias temporary overrides and configured or implicit
+targets at each alias hop. A temporary override on the
+[default model setting](routing.md#resolution-order-default-providermodel) supplies a
+concrete target before alias resolution. An explicit alias still resolves through the
+launch map. See
 [Launch-Scoped Model Alias Overrides](../macros/directive-syntax.md#launch-scoped-model-alias-overrides)
 for syntax and validation rules.
 

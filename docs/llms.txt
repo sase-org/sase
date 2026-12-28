@@ -173,7 +173,7 @@
 - [Configuration reference](https://sase.sh/reference/config/) — Generated configuration keys, types, defaults, and allowed values.
 - [Integration configuration behavior](https://sase.sh/reference/config/integrations-behavior/) — Configuration behavior for chat and mobile integrations.
 - [Integrations and telemetry configuration](https://sase.sh/reference/config/integrations/) — Chat, mobile access, and local telemetry settings.
-- [LLM provider behavior configuration](https://sase.sh/reference/config/llm-provider-behavior/) — Provider selection, usage limits, retries, and execution budgets.
+- [LLM provider behavior configuration](https://sase.sh/reference/config/llm-provider-behavior/) — Provider selection, weekly usage pacing, usage limits, retries, and execution budgets.
 - [LLM provider configuration](https://sase.sh/reference/config/llm-provider/) — Provider selection, model defaults, and model execution policy.
 - [Memory and instructions configuration](https://sase.sh/reference/config/memory/) — Project memory, generated instruction templates, and their compatibility aliases.
 - [Monitor configuration](https://sase.sh/reference/config/monitor-behavior/) — Settings for monitor execution, wrappers, and continuation.
@@ -238,8 +238,8 @@
 - [External provider plugins](https://sase.sh/reference/providers/plugins/) — How external plugins extend SASE's LLM provider registry.
 - [Qwen Code provider](https://sase.sh/reference/providers/qwen/) — Qwen Code command construction, authentication, and provider-specific behavior.
 - [Provider retry and fallback](https://sase.sh/reference/providers/retry-and-fallback/) — Retry defaults, fallback behavior, and how provider failures affect invocations.
-- [Provider routing](https://sase.sh/reference/providers/routing/) — Per-prompt selection and temporary provider or model routing controls.
-- [Provider usage](https://sase.sh/reference/providers/usage/) — Subscription usage reporting and automatic provider disabling at usage limits.
+- [Provider routing](https://sase.sh/reference/providers/routing/) — Model selection, usage pacing precedence, launch reservations, and temporary provider controls.
+- [Provider usage](https://sase.sh/reference/providers/usage/) — Subscription allowances, weekly usage pacing for size aliases, and automatic provider disabling at usage limits.
 - [Query Language Reference](https://sase.sh/reference/query-language/) — Boolean expressions that filter Patches in sase tui and other Patch queries.
 - [Runner slots](https://sase.sh/reference/runner-slots/) — How runner capacity admits queued agents, and what waiting.json records.
 - [SASE Admin Center](https://sase.sh/reference/tui/admin-center/) — Navigation, sections, and editor behavior in the SASE Admin Center.
@@ -260,7 +260,7 @@
 - [TUI](https://sase.sh/reference/tui/) — Reference pages for the sase TUI tabs, prompt, Launch Control, pager, and global controls.
 - [TUI keymaps](https://sase.sh/reference/tui/keymaps/) — Default configurable key bindings for SASE's terminal interface.
 - [Launch Control overrides](https://sase.sh/reference/tui/launch-control-overrides/) — Temporary overrides, persistent alias edits, and examples in sase TUI Launch Control.
-- [Launch Control](https://sase.sh/reference/tui/launch-control/) — Launch Control keys for usage, effort, capacity, routing, drain, tmux Agent, and alias history.
+- [Launch Control](https://sase.sh/reference/tui/launch-control/) — Launch Control keys for usage pacing, effort, capacity, routing, drain, tmux Agent, and alias history.
 - [Launching the TUI](https://sase.sh/reference/tui/launching/) — How to start sase tui, including CLI options, screenshots, and clipboard transports.
 - [Machines, statistics, and tools](https://sase.sh/reference/tui/machines-and-tools/) — Machines, Statistics, and Tools tabs plus the Config Flags pane in the sase TUI.
 - [Notifications modal](https://sase.sh/reference/tui/notifications-modal/) — The notifications modal, snooze scheduling, notification actions, and toasts.

@@ -159,7 +159,10 @@ what it costs, and the condition that would reopen it.
 37. **Triage Annotates; It Never Changes an Exit Code**
     (`triage-annotates-does-not-change-exit-codes`) - KNOWN needs an independent
     witness; triage classifies failure evidence without changing command outcomes.
-38. **Verification Is Two-Speed** (`two-speed-verification`)
+38. **Usage Pacing Lets Smaller Tasks Borrow a Large Model** (`usage-pacing`)
+    - With pacing enabled, spare weekly allowance lets @medium and @small borrow an
+      @large entry at its configured effort when the agent starts.
+39. **Verification Is Two-Speed** (`two-speed-verification`)
     - _[superseded by `check-full-is-explicit`]_ just check is the agent default and
       just check-full gates landing, because host capacity is the constraint, not test
       speed.

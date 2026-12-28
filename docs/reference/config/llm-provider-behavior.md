@@ -1,11 +1,13 @@
 ---
 title: "LLM provider behavior configuration"
-description: "Provider selection, usage limits, retries, and execution budgets."
+description:
+  "Provider selection, weekly usage pacing, usage limits, retries, and execution
+  budgets."
 ---
 
 # LLM provider behavior configuration
 
-Provider selection, usage limits, retries, and execution budgets.
+Provider selection, weekly usage pacing, usage limits, retries, and execution budgets.
 
 <a id="llmprovider"></a>
 
@@ -51,23 +53,23 @@ overrides the referenced alias's effort (chains are followed with cycle/depth
 protection). Unknown non-alias model values keep the existing fallback behavior and run
 on the default provider. Use `model_aliases.builtin` to override one of the five
 built-in size aliases and `model_aliases.custom` for user-defined aliases with
-descriptions. `A | B` round-robins across real launches, skips providers whose CLI is
-unavailable, and stores its machine-global cursor in `~/.sase/llm_lb.json`; display and
-preview surfaces only peek. `A || B` always selects the first installed provider CLI
-that is not **hard**-disabled (a **soft**-disabled first candidate still wins) and never
-reads or advances that cursor. `(A | B) || C` load-balances the parenthesized pool and
-uses the `||` tail only when every pool member is unavailable (CLI missing or
-**hard**-disabled); an all-**soft** pool still rotates and does not divert, and tail
-selection does not consume the pool cursor. Unparenthesized mixing is still rejected.
-Ordered fallback is based on CLI installation plus temporary provider-disable state, not
-later model/runtime success, and preserves its first candidate for normal diagnostics
-when none are available. Members may carry a trailing effort. Selectors cannot be
-nested, and selectors are not accepted in `%model` directives or launch-scoped/temporary
-overrides. In sase's TUI Launch Control, the pool row reports the available/total count,
-selector member lists mark the current selection with `→`, and active temporary
-overrides label selection suspended unless their provider is **hard**-disabled; then the
-override is paused and the underlying alias resolves. A **soft** disable does not pause
-the override.
+descriptions.
+
+Unless [usage pacing](#llmproviderpacing) picks the model, SASE applies these
+[selector rules](../providers/models.md#configured-model-aliases).
+
+- `A | B` rotates over available members. The runner
+  [reserves a member](../providers/routing.md#launch-reservations) using a machine-wide
+  cursor in `~/.sase/llm_lb.json`. Previews leave the cursor alone.
+- `A || B` selects the first installed provider without a hard disable. A soft disable
+  preserves that order. Ordered fallback leaves the cursor alone.
+- `(A | B) || C` rotates over the pool and uses the tail only when every primary member
+  is unavailable. If all available members are soft-disabled, the pool still rotates.
+  Selecting the tail leaves the pool cursor alone.
+
+Members may carry a trailing effort. Nested selectors and unparenthesized mixtures of
+operators are invalid. Selectors belong in configuration. Prompt directives and
+temporary overrides accept single targets only.
 
 On top of any configured aliases, SASE ships a fixed set of **built-in size aliases**
 that resolve even when unset: `@xsmall`, `@small`, `@medium`, `@large`, and `@xlarge`.
@@ -131,6 +133,34 @@ silently switching providers. A **soft** disable is spared in `|` pools while an
 member can cover, never diverts a `||` fallback, and does not pause overrides or fail
 explicit requests. See
 [Temporary Provider Disables](../providers/routing.md#temporary-provider-disables).
+
+<a id="llmproviderpacing"></a>
+
+### `llm_provider.pacing`
+
+[Usage pacing](../providers/usage.md#usage-pacing) lets weekly allowances guide size
+alias selection. It is off by default. Preview the effect with
+[`sase usage pace`](../cli/usage.md#sase-usage-pace) before enabling it in `sase.yml` or
+[Launch Control](../tui/launch-control.md#usage-pacing).
+
+```yaml
+llm_provider:
+  pacing:
+    enabled: true
+    prefer: [claude, codex, agy, [grok, muse]]
+    reserve_percent: 5
+```
+
+- Omit `prefer` or set it to `[]` to follow the provider order in `@xlarge`. A nested
+  list gives its members equal rank. Here Grok and Muse tie after Antigravity. Unlisted
+  providers tie for last. Ranking a provider does not add its models to any alias.
+- `reserve_percent` sets the weekly target for each provider. It defaults to 5 and
+  accepts numbers from 0 through 50. The five-hour cutoff stays at 5%.
+- An unknown or repeated provider or an invalid reserve leaves ordinary routing in
+  effect. Check the field with `sase doctor -C llm.pacing -v`.
+
+See the [generated settings](llm-provider.md#llm_provider-pacing) and
+[precedence rules for pins, overrides and provider priority](../providers/routing.md#usage-pacing-precedence).
 
 <a id="llmproviderusagelimit"></a>
 

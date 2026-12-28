@@ -171,7 +171,7 @@
 - [Configuration reference](reference/config/index.md) — Generated configuration keys, types, defaults, and allowed values.
 - [Integration configuration behavior](reference/config/integrations-behavior.md) — Configuration behavior for chat and mobile integrations.
 - [Integrations and telemetry configuration](reference/config/integrations.md) — Chat, mobile access, and local telemetry settings.
-- [LLM provider behavior configuration](reference/config/llm-provider-behavior.md) — Provider selection, usage limits, retries, and execution budgets.
+- [LLM provider behavior configuration](reference/config/llm-provider-behavior.md) — Provider selection, weekly usage pacing, usage limits, retries, and execution budgets.
 - [LLM provider configuration](reference/config/llm-provider.md) — Provider selection, model defaults, and model execution policy.
 - [Memory and instructions configuration](reference/config/memory.md) — Project memory, generated instruction templates, and their compatibility aliases.
 - [Monitor configuration](reference/config/monitor-behavior.md) — Settings for monitor execution, wrappers, and continuation.
@@ -236,8 +236,8 @@
 - [External provider plugins](reference/providers/plugins.md) — How external plugins extend SASE's LLM provider registry.
 - [Qwen Code provider](reference/providers/qwen.md) — Qwen Code command construction, authentication, and provider-specific behavior.
 - [Provider retry and fallback](reference/providers/retry-and-fallback.md) — Retry defaults, fallback behavior, and how provider failures affect invocations.
-- [Provider routing](reference/providers/routing.md) — Per-prompt selection and temporary provider or model routing controls.
-- [Provider usage](reference/providers/usage.md) — Subscription usage reporting and automatic provider disabling at usage limits.
+- [Provider routing](reference/providers/routing.md) — Model selection, usage pacing precedence, launch reservations, and temporary provider controls.
+- [Provider usage](reference/providers/usage.md) — Subscription allowances, weekly usage pacing for size aliases, and automatic provider disabling at usage limits.
 - [Query Language Reference](reference/query-language.md) — Boolean expressions that filter Patches in sase tui and other Patch queries.
 - [Runner slots](reference/runner-slots.md) — How runner capacity admits queued agents, and what waiting.json records.
 - [SASE Admin Center](reference/tui/admin-center.md) — Navigation, sections, and editor behavior in the SASE Admin Center.
@@ -258,7 +258,7 @@
 - [TUI](reference/tui/index.md) — Reference pages for the sase TUI tabs, prompt, Launch Control, pager, and global controls.
 - [TUI keymaps](reference/tui/keymaps.md) — Default configurable key bindings for SASE's terminal interface.
 - [Launch Control overrides](reference/tui/launch-control-overrides.md) — Temporary overrides, persistent alias edits, and examples in sase TUI Launch Control.
-- [Launch Control](reference/tui/launch-control.md) — Launch Control keys for usage, effort, capacity, routing, drain, tmux Agent, and alias history.
+- [Launch Control](reference/tui/launch-control.md) — Launch Control keys for usage pacing, effort, capacity, routing, drain, tmux Agent, and alias history.
 - [Launching the TUI](reference/tui/launching.md) — How to start sase tui, including CLI options, screenshots, and clipboard transports.
 - [Machines, statistics, and tools](reference/tui/machines-and-tools.md) — Machines, Statistics, and Tools tabs plus the Config Flags pane in the sase TUI.
 - [Notifications modal](reference/tui/notifications-modal.md) — The notifications modal, snooze scheduling, notification actions, and toasts.

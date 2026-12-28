@@ -1,22 +1,20 @@
 ---
 title: Launch Control
-description: Launch Control keys for usage, effort, capacity, routing, drain, tmux Agent, and alias history.
+description: Launch Control keys for usage pacing, effort, capacity, routing, drain, tmux Agent, and alias history.
 ---
 
 # Launch Control
 
-This page lists Launch Control keys for usage, effort, capacity, routing, drain, tmux
-Agent, and alias history. Default configurable actions are listed in the generated
+This page lists Launch Control keys for usage pacing, effort, capacity, routing,
+drain, tmux Agent, and alias history. Default configurable actions are listed in the generated
 [TUI keymaps reference](keymaps.md).
 
 ## Launch Control {#launch-control-1}
 
 Press `,m` from any tab to open **Launch Control** — one keyboard-driven surface for
 launch configuration, model aliases, temporary provider routing, and launching an
-interactive agent CLI in a new tmux window. The top level has three visible sections:
-**Launch settings**, **Built-in size aliases**, and **Your aliases**. Consecutive
-visible sections are separated by exactly one non-selectable blank row; there is no
-leading, trailing, or doubled spacer.
+interactive agent CLI in a new tmux window. **Usage pacing** appears between
+**Launch settings** and **Built-in size aliases**, followed by **Your aliases**.
 
 Data rows use the grid `ownership gutter | name | value/model | state`. Labels such as
 `launch`, `setting`, `role`, `user`, and `bucket` do not appear as their own column.
@@ -69,9 +67,9 @@ fixed descriptions. User aliases use
 `llm_provider.model_aliases.custom.<name>.description`; a malformed user alias without
 one shows that config path as the fix. A non-pool alias with an explicit effort uses the
 second line to say whether it matches or overrides the configured default. For a
-selector-valued alias, the strip lists every parsed member with an available/unavailable
-marker. A round-robin pool's row state includes an availability count such as `pool 2/2`
-that counts only pool members (a last-resort tail does not inflate the denominator), and
+selector-valued alias without a [paced pick](#usage-pacing), the strip lists every
+parsed member with an availability marker. A pool's row state includes an availability
+count such as `pool 2/2`. Only pool members count toward the total.
 `→` marks the exact next peeked selection without advancing its cursor — including when
 the tail is selected. After the last pool member, a `fallback:` separator introduces
 last-resort rows. An ordered fallback labels candidates in priority order, marks the
@@ -113,12 +111,46 @@ Navigation, and jump hints, skip headers, spacer rows, and the empty-custom hint
 | `e`                   | **Edit** — change the persistent configured value                                                                   |
 | `r`                   | **Reset** — unset an alias/model setting or the big-epic threshold                                                  |
 | `p`                   | **Providers** — disable, prioritize, or re-enable registered providers for future routing                           |
+| `P`                   | **Pacing** — inspect weekly preferences and reserve, or turn pacing on or off                                       |
+| `O`                   | **Hand over** — review temporary choices that block pacing                                                          |
 | `u`                   | **Usage** — inspect cached provider subscription usage and request a bounded update                                 |
 | `t`                   | **tmux Agent** — launch an interactive agent CLI in a new tmux window                                               |
 | `H`                   | **History** — view recorded prior runs for the highlighted alias, alias-backed launch setting, or bucket            |
 | `Ctrl+E`              | **Effort** — persistently edit, temporarily override, or clear the global default effort                            |
 | `Ctrl+R`              | **Limit** — persistently edit, temporarily override, or clear the global runner limit                               |
 | `Esc` / `q`           | Close the panel                                                                                                     |
+
+### Usage pacing
+
+Press `P` to see the provider order and weekly reserve. Press `t` on the card to preview
+turning [pacing](../config/llm-provider-behavior.md#llmproviderpacing) on or off.
+Confirm the edit to save it in your user configuration or chezmoi source.
+
+When pacing is off, the panel shows one line. When it is on, each provider row shows
+rank, allowance left, points over pace or to spare, and which sizes the provider can
+take. The `┃` mark shows [even pace](../providers/usage.md#reading-the-preview).
+Highlight a paced size for the reason and the next model in line.
+
+| Size row                  | Meaning                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------- |
+| `paced · first choice`    | The first qualifying provider for `@large` or the first eligible `@xlarge` entry. |
+| `paced · stepped up`      | The size borrows an `@large` entry.                                               |
+| `paced · own model`       | The size uses one of its own entries.                                             |
+| `override · pacing waits` | A temporary override controls the choice.                                         |
+
+When temporary choices block pacing, press `O` for **Hand over** from the panel or the
+pacing card. Review the list and press `y` to clear the listed size and launch-model
+overrides, manual soft disables and provider priority. `Esc` cancels. Hand over leaves
+saved settings, pins, custom aliases, hard disables and automatic usage-limit disables
+intact.
+
+The status row labels a paced default `paced:` and gives the reason in its tooltip.
+`%model` and `=alias` completions show the current model and short reason. While a
+launch waits, the agent's Context card says `← @medium · likely, decided at start` for
+an `@medium` request. After
+[the runner chooses](../providers/routing.md#launch-reservations), the card shows
+`← @medium · paced` and the saved `Why` line. Later readings do not change that
+explanation.
 
 ### Providers · Usage
 

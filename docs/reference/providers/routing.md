@@ -1,12 +1,52 @@
 ---
 title: Provider routing
-description: Per-prompt selection and temporary provider or model routing controls.
+description:
+  Model selection, usage pacing precedence, launch reservations, and temporary provider
+  controls.
 ---
 
 # Provider routing
 
-This page describes how prompts select providers and how temporary routing controls
-apply.
+This page describes how prompts select providers, when SASE reserves a model, and which
+routing controls take precedence.
+
+## Usage pacing precedence
+
+[Usage pacing](usage.md#usage-pacing) is off by default. When enabled, it runs before
+ordinary pool rotation or ordered fallback for the five built-in size aliases, including
+pools you edit. It leaves alias definitions and overrides intact.
+
+| Request or control                                               | Effect on pacing                                                                                                                   |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Concrete request such as `%model:claude/opus`                    | Uses that model directly. A request for a size such as `%model:@medium` allows pacing.                                             |
+| Launch-scoped `%model(...)` keyword or active temporary override | The override wins wherever it applies. An override on `@large` leaves smaller sizes free to borrow its configured entries.         |
+| Size pinned to a single model                                    | Uses the pin for that size.                                                                                                        |
+| [Temporary provider priority](#temporary-provider-priority)      | Suspends pacing for **all** sizes until cleared or expired.                                                                        |
+| Missing CLI, hard disable or exhausted allowance                 | Pacing skips the affected entries.                                                                                                 |
+| Manual soft disable                                              | Pacing never borrows from that provider and spares it when another provider can cover the pool. `@xlarge` keeps its written order. |
+| Custom alias such as `@xxlarge`                                  | Uses ordinary routing unless it points to a size alias.                                                                            |
+
+Use [Launch Control](../tui/launch-control.md#usage-pacing) to review temporary choices
+that block pacing. If pacing has no pick, the ordinary selector runs with its usual
+availability and rotation rules.
+
+## Launch reservations
+
+| Selection                       | While queued                                                                                                                             | When the agent starts                                                                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ordinary round-robin pool       | The runner advances the pool cursor and saves the selected member in `agent_meta.json` before waiting for dependencies or a runner slot. | The first prompt step reuses a valid reservation without advancing the cursor again.                                                                         |
+| Paced size, including `@xlarge` | The runner saves a provisional model. A paced pick advances neither the requested pool nor the pool supplying a borrowed model.          | After claiming a runner slot, the runner checks current usage, availability and overrides again. It records the final model and the reason for a paced pick. |
+
+The first prompt step checks that the reservation still matches the requested alias,
+alias chain and source (directive or default), and that the target is usable. A borrowed
+model can be outside the requested pool. Its start decision stands while the size
+remains paced and the provider stays available, even if a newer reading would favor
+another model. The step resolves again if the reservation is invalid or still
+provisional.
+
+Launches using the default `@large` and those naming `%model:@large` share the same
+ordinary pool cursor. Previews leave it alone. A runner re-exec preserves the
+reservation and any saved pacing decision.
 
 ## Temporary Model Overrides
 
@@ -19,39 +59,19 @@ sase's TUI `,m` chord opens the
 and clearing these overrides — for the `default model`, `epic lander`, and
 `big epic lander` settings, or any size/custom alias.
 
-The panel also shows a two-line description for the highlighted alias, launch-model
-setting, or bucket. Builtin aliases have fixed descriptions, custom aliases read
-`llm_provider.model_aliases.custom.<name>.description`, selector aliases list each
-member, its current availability, and the current selection, and each of the three
-scalar launch-model-setting rows shows its configured/shipped target, resolved
-provider/model, and provenance. The title shows the launch-effective default effort and
-current effective `max_running_agents` capacity budget — occupied capacity units against
-the host ceiling, where a serial session still carries one live claim while any of its
-turns is live, including a monitor and its `--next` agent. Active temporary values
-include their remaining time and configured provenance. Non-pool aliases that explicitly
-carry an effort explain its provenance on the second description line.
+Highlight a row to see the current selection and its source. A paced row explains why
+SASE chose the model. Other selectors show members and availability. See
+[Launch Control](../tui/launch-control.md#launch-control-1) for row labels and actions.
 
-Overrides are independent **per-alias** for the five size aliases and any custom alias,
-and independent **per-setting** for the three scalar launch-model settings (namespaced
-`setting:default_model`, `setting:epic_lander_model`, and
-`setting:big_epic_lander_model` keys in the override store). An override takes effect
-wherever that alias or setting is resolved. For example, an override on `@medium`
-affects only that size alias, and an override on the `epic lander` setting affects only
-below-threshold epic land agents. An active override on any size alias suspends the
-whole selector for a single concrete target for the override's duration: `@xlarge` falls
-back from Opus through Astra to Carbon with no rotation (see the generated
-[shipped size-alias defaults](models.md#implicit-role-aliases)). The three launch-model
-settings do not reference a shared alias, so an override on the `default model` setting
-(`llm_provider.default_model`) does not move phase/task/tale routing — which resolves
-through the size aliases directly — or epic-land routing — which resolves through
-`epic_lander_model`/`big_epic_lander_model`; override the size alias, or the specific
-launch-model setting, to move one of those lanes. Machine-wide temporary overrides do
-not change:
+Each alias and each launch setting has its own temporary override. The setting keys are
+`setting:default_model`, `setting:epic_lander_model` and
+`setting:big_epic_lander_model`. Overriding the **default model** changes launches that
+use that setting. It leaves phase, task and tale requests for a size alias and the two
+epic lander settings alone. Overriding an **alias** suspends its selector wherever that
+alias resolves, including in settings that reference it.
 
-- Already-running agents — they keep whatever provider/model they were launched with.
-- Explicit concrete `%model` prompt targets — they still take precedence. A
-  `%model(...)` alias keyword is a separate, higher-precedence launch-scoped override.
-- An explicit `provider_name=` argument to `invoke_agent()` — it still wins.
+Running agents keep their model. Explicit concrete `%model` targets and an explicit
+`provider_name=` argument to `invoke_agent()` take precedence over temporary overrides.
 
 Temporary **hard** provider disables can pause, but do not delete, these overrides. If
 an active alias override resolves to a hard-disabled provider, SASE ignores that
@@ -71,37 +91,16 @@ directly, so it is used only when no explicit model/provider was requested.
 
 ### Resolution Order (default provider/model)
 
-When no positional `%model` target and no explicit `provider_name` are present, the
-default is resolved as:
+Without a positional `%model` target or an explicit `provider_name`, SASE checks the
+machine-wide `setting:default_model` override first. If it is absent, expired or paused
+by a hard disable, SASE resolves `llm_provider.default_model` (shipped as `@large`).
 
-1. A launch-scoped keyword override from `%model(...)` matching the alias that
-   `llm_provider.default_model` currently references (for example `large=...` under the
-   shipped default), when present.
-2. **Active machine-wide `setting:default_model` temporary override** at
-   `~/.sase/llm_override.json` (if not expired and not paused by a provider disable).
-3. `llm_provider.default_model`, configured or the shipped `@large` fallback, resolved
-   through the normal alias/selector chain, otherwise the configured/autodetected
-   provider's requested-tier model if the field is missing or malformed.
-
-For every alias, `resolve_model_alias()` consults the launch-scoped map first, then that
-alias's active machine-wide override, then its configured/implicit value. This order
-applies at every nested alias hop, including whichever alias
-`llm_provider.default_model` references — a namespaced `setting:default_model` temporary
-override wins outright before any of that alias resolution runs (see
-[`resolve_effective_default_provider_model()`](#public-api)). If the referenced alias
-reaches a round-robin pool, the pool advances exactly once per real LLM invocation — the
-runner's top-level metadata preparation only previews the selection (`consume=False`);
-the anonymous workflow's prompt step performs the one authoritative, consuming
-resolution immediately before invoking the provider, and reuses it for the step marker,
-root `agent_meta.json`, and the saved chat's metadata. A no-`%model` launch and an
-explicit `%model:@large` (or any other reference that resolves through the same
-pool-owning alias) advance that same shared cursor. A runner re-exec reuses the stored
-provider/model metadata and does not advance the cursor again.
-
-A concrete temporary override sets both the default provider and a concrete
-`model_override` for the next launch — so the agent metadata (running marker, plan
-review badge, agent rows) reflects the actual model that will run, not just the
-configured default.
+At each alias in the chain, a launch-scoped `%model(...)` keyword wins over a temporary
+override on that alias, which wins over the configured or shipped target. For example,
+`%model(large=claude/opus)` takes effect when the default resolves through `@large`. A
+temporary override on the **default model setting** supplies a concrete target before
+SASE reaches that alias. An explicit `%model:@large` skips the default setting and
+resolves the alias directly.
 
 ## Temporary Provider Disables
 

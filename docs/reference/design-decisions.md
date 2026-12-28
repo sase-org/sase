@@ -755,6 +755,23 @@ runs may continue past stages containing only KNOWN or FLAKY items, but
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/triage-annotates-does-not-change-exit-codes.md)
 
+## Usage Pacing Lets Smaller Tasks Borrow a Large Model {#usage-pacing}
+
+_Status: accepted · Decided: 2026-12-27._
+
+_Also known as: usage pacing._
+
+With pacing enabled, spare weekly allowance lets @medium and @small borrow an @large
+entry at its configured effort when the agent starts.
+
+**Claim.** With usage pacing enabled, `@medium` can borrow an `@large` entry when its
+provider is on pace or ahead of its weekly target. `@small` needs at least ten points to
+spare. Both keep the entry's `@large` effort unless the caller specifies one. `@xsmall`
+keeps its fast models. The runner chooses at start. The shipped aliases still follow
+[Size Aliases Descend The Effort Ladder](#size-alias-effort-ladder).
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/usage-pacing.md)
+
 ## Verification Is Two-Speed {#two-speed-verification}
 
 _Status: superseded · Decided: 2026-08-05 · Superseded by:

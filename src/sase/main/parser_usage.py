@@ -50,10 +50,12 @@ def register_usage_parser(subparsers: argparse._SubParsersAction) -> None:
         "pace",
         help="Preview size alias picks from cached weekly allowances",
         description=(
-            "Show weekly allowances, even-pace marks and the model pacing would "
-            "choose for each size. The preview ignores alias overrides and provider "
-            "priority and marks the sizes you control. It works while pacing is "
-            "off and never refreshes usage or changes routing."
+            "Show cached weekly allowances, even-pace marks and why pacing would "
+            "choose each size's model. The preview respects provider disables, "
+            "ignores alias overrides and temporary provider priority, and marks "
+            "sizes you control. It works even with `llm_provider.pacing.enabled` "
+            "off. It never refreshes usage or changes routing. The actual choice "
+            "is made when the agent starts."
         ),
     )
     _add_common_usage_options(pace_parser, preview=True)
