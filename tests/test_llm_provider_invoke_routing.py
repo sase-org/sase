@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sase.llm_provider._invoke import invoke_agent
+from sase.llm_provider.model_alias_resolution_types import ResolvedModelAlias
 from sase.llm_provider.preprocessing import _PreprocessResult
 from sase.llm_provider.types import InvokeResult, LLMInvocationOptions
 from sase.macro.directives import PromptDirectives
@@ -133,8 +134,8 @@ def test_invoke_agent_warns_when_model_override_falls_back_to_default_provider(
 
     with (
         patch(
-            "sase.llm_provider.registry.resolve_model_provider_with_cursor",
-            return_value=(None, "unregistered-model", None, (), None),
+            "sase.llm_provider.config.resolve_model_alias_with_effort",
+            return_value=ResolvedModelAlias("unregistered-model"),
         ) as mock_resolve,
         patch(
             "sase.llm_provider.registry.get_default_provider_name",

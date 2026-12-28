@@ -10,7 +10,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sase.macro.directives import PromptDirectives
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,7 @@ class LaunchModelSelection:
     model_alias_trail: list[str]
     model_alias_origin: str | None
     model_alias_reservation: dict[str, Any] | None
+    model_pacing: dict[str, Any] | None
 
 
 def resolve_wait_state(
@@ -348,46 +352,8 @@ def resolve_launch_model_selection(
                     ),
                 )
     else:
-        # Reserve the launch selection now, before dependency and runner-slot
-        # waits. The first prompt step redeems this metadata instead of
-        # advancing the same load-balanced pool a second time.
-        from sase.llm_provider.config import (
-            DEFAULT_MODEL_FIELD,
-            launch_model_setting_alias,
-        )
-        from sase.llm_provider.launch_selection import (
-            reservation_from_launch_selection,
-            resolve_launch_selection,
-        )
-        from sase.llm_provider.provider_priority import resolve_provider_routing_context
-
-        routing_context = resolve_provider_routing_context()
-        selection = resolve_launch_selection(
-            directives,
-            model_alias_overrides,
-            consume=True,
-            routing_context=routing_context,
-        )
-        assert selection is not None
-        agent_model = selection.model
-        agent_llm_provider = selection.provider
-        agent_reasoning_effort = selection.reasoning_effort
-        agent_model_alias_trail = list(selection.alias_trail)
-        agent_model_alias_origin = selection.alias_origin
-        agent_model_alias = directives.model_alias
-        if not directives.model:
-            agent_model_alias = launch_model_setting_alias(
-                DEFAULT_MODEL_FIELD,
-                model_alias_overrides,
-                routing_context=routing_context,
-            )
-        agent_model_alias_reservation = (
-            reservation_from_launch_selection(
-                selection,
-                alias=selection.cursor_alias,
-            )
-            if selection.cursor_alias
-            else None
+        return select_runner_model(
+            directives, model_alias_overrides=model_alias_overrides, provisional=True
         )
     return LaunchModelSelection(
         model=agent_model,
@@ -397,6 +363,54 @@ def resolve_launch_model_selection(
         model_alias_trail=agent_model_alias_trail,
         model_alias_origin=agent_model_alias_origin,
         model_alias_reservation=agent_model_alias_reservation,
+        model_pacing=preserved_metadata.get("model_pacing"),
+    )
+
+
+def select_runner_model(
+    directives: PromptDirectives,
+    *,
+    model_alias_overrides: Mapping[str, str],
+    provisional: bool,
+) -> LaunchModelSelection:
+    """Reserve ordinary pools immediately and paced sizes only at admission."""
+    from sase.llm_provider.launch_selection import (
+        reservation_from_launch_selection,
+        resolve_launch_selection,
+    )
+
+    # Only the ordinary fallback selector consumes a cursor. Paced selectors
+    # return before either the requested or the supplying pool is touched.
+    selection = resolve_launch_selection(
+        directives, model_alias_overrides, consume=True
+    )
+    assert selection is not None
+    reservation = None
+    if alias := selection.reservation_alias:
+        reservation = reservation_from_launch_selection(selection, alias=alias)
+        if provisional and selection.pacing is not None:
+            # Replay the authored choices, not the preview's concrete model
+            # or its alias-derived effort. Never re-expand a deferred prompt.
+            reservation.update(
+                provisional=True,
+                directives={
+                    "model": directives.model,
+                    "model_alias": directives.model_alias,
+                    "reasoning_effort": directives.reasoning_effort,
+                    "model_alias_overrides": dict(model_alias_overrides),
+                },
+            )
+    return LaunchModelSelection(
+        model=selection.model,
+        llm_provider=selection.provider,
+        reasoning_effort=selection.reasoning_effort,
+        model_alias=directives.model_alias
+        if directives.model
+        else selection.default_model_alias,
+        model_alias_trail=list(selection.alias_trail),
+        model_alias_origin=selection.alias_origin,
+        model_alias_reservation=reservation,
+        model_pacing=None if provisional else selection.pacing,
     )
 
 
@@ -405,4 +419,5 @@ __all__ = [
     "WaitResolution",
     "resolve_launch_model_selection",
     "resolve_wait_state",
+    "select_runner_model",
 ]

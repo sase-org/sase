@@ -2,6 +2,8 @@
 
 For pooled model aliases (for example ``@large``), the runner bootstrap
 reserves a cursor slot and publishes that selection in ``agent_meta.json``.
+Paced sizes instead reserve a provisional target without advancing a cursor,
+then finalize it at runner admission, even for ordered or borrowed entries.
 The first prompt step redeems the reservation before invoking the provider;
 later prompt steps resolve fresh and consume their own cursor slots.
 
@@ -67,6 +69,15 @@ class LaunchSelection:
     alias_origin: str = ALIAS_ORIGIN_NONE
     cursor_alias: str | None = None
     explicit_concrete_model_directive: bool = False
+    default_model_alias: str | None = None
+    pacing: dict[str, Any] | None = None
+
+    @property
+    def reservation_alias(self) -> str | None:
+        """A paced reservation belongs to the requested size, even when borrowed."""
+        if self.pacing is not None:
+            return str(self.pacing["size"])
+        return self.cursor_alias
 
 
 def reservation_from_launch_selection(
@@ -75,7 +86,7 @@ def reservation_from_launch_selection(
     alias: str | None,
 ) -> dict[str, Any]:
     """Return the persisted reservation shape for *selection*."""
-    return {
+    reservation = {
         "alias": alias,
         "target": f"{selection.provider}/{selection.model}",
         "effort": selection.reasoning_effort,
@@ -83,19 +94,23 @@ def reservation_from_launch_selection(
         "alias_origin": selection.alias_origin,
         "redeemed": False,
     }
+    if selection.pacing is not None:
+        reservation.update(paced=True, provisional=False)
+    return reservation
 
 
 def launch_selection_from_reservation(
     reservation: object,
     *,
     directives: PromptDirectives,
+    model_pacing: dict[str, Any] | None = None,
     provider_disables: ProviderDisableSnapshot | None = None,
     routing_context: ProviderRoutingContext | None = None,
 ) -> LaunchSelection | None:
     """Return the reserved selection when it still applies and is routable."""
     if not isinstance(reservation, Mapping):
         return None
-    if reservation.get("redeemed") is not False:
+    if reservation.get("redeemed") is not False or reservation.get("provisional"):
         return None
     alias = reservation.get("alias")
     if not isinstance(alias, str) or not alias:
@@ -133,31 +148,23 @@ def launch_selection_from_reservation(
         return None
     trail = tuple(alias_trail)
     if (
-        current.cursor_alias != alias
+        current.reservation_alias != alias
         or current.alias_trail != trail
         or current.alias_origin != alias_origin
     ):
         return None
 
-    pool = _primary_pool_routing(
-        alias,
-        model_alias_overrides=directives.model_alias_overrides,
-        routing_context=context,
-    )
-    if pool is None:
+    paced = reservation.get("paced") is True
+    if paced != (current.pacing is not None):
         return None
-    member_targets, records = pool
-    reserved_index = next(
-        (
-            index
-            for index, member_target in enumerate(member_targets)
-            if _normalized_pool_target(member_target) == target
-        ),
-        None,
-    )
-    if reserved_index is None:
-        return None
-    if not pool_reservation_eligible(records, reserved_index):
+    if paced:
+        # A fresh reading may prefer another model. Keep the start decision
+        # while the size is still paced and its chosen provider still works.
+        if not resolved_target_is_available(target, routing_context=context):
+            return None
+    elif not _pool_target_eligible(
+        alias, target, directives.model_alias_overrides, context
+    ):
         return None
 
     if not current.effort_explicit and effort is not None:
@@ -172,8 +179,28 @@ def launch_selection_from_reservation(
         effort_explicit=current.effort_explicit,
         alias_trail=trail,
         alias_origin=alias_origin,
-        cursor_alias=alias,
+        cursor_alias=current.cursor_alias,
+        default_model_alias=current.default_model_alias,
+        pacing=model_pacing if paced else None,
     )
+
+
+def _pool_target_eligible(
+    alias: str,
+    target: str,
+    overrides: Mapping[str, str],
+    context: ProviderRoutingContext,
+) -> bool:
+    pool = _primary_pool_routing(
+        alias, model_alias_overrides=overrides, routing_context=context
+    )
+    if pool is None:
+        return False
+    member_targets, records = pool
+    for index, member_target in enumerate(member_targets):
+        if _normalized_pool_target(member_target) == target:
+            return pool_reservation_eligible(records, index)
+    return False
 
 
 def _normalized_pool_target(target: str) -> str | None:
@@ -291,7 +318,7 @@ def resolve_launch_selection(
     *consume* controls whether a resolved load-balanced alias pool advances
     its cursor; pass ``True`` at most once per real provider invocation.
     """
-    from .config import resolve_effective_effort
+    from .config import resolve_effective_effort, resolve_model_alias_with_effort
     from .registry import get_default_provider_name
 
     overrides = model_alias_overrides or None
@@ -300,27 +327,28 @@ def resolve_launch_selection(
         routing_context=routing_context,
     )
     model_override = directives.model
+    default_model_alias = None
+    pacing = None
     alias_effort: str | None = None
     alias_trail: tuple[str, ...] = ()
     cursor_alias: str | None = None
     alias_origin = ALIAS_ORIGIN_NONE
 
     if model_override and not provider_name:
-        from .registry import resolve_model_provider_with_cursor
+        from .registry import split_resolved_model_provider
 
-        (
-            resolved_provider,
-            model_override,
-            alias_effort,
-            alias_trail,
-            cursor_alias,
-        ) = resolve_model_provider_with_cursor(
+        resolved = resolve_model_alias_with_effort(
             model_override,
             overrides,
             consume=consume,
             model_tier=model_tier,
             routing_context=context,
         )
+        resolved_provider, model_override = split_resolved_model_provider(resolved)
+        alias_effort = resolved.effort
+        alias_trail = resolved.alias_trail
+        cursor_alias = resolved.cursor_alias
+        pacing = resolved.pacing
         if alias_trail:
             alias_origin = ALIAS_ORIGIN_DIRECTIVE
         if resolved_provider:
@@ -334,9 +362,7 @@ def resolve_launch_selection(
                 provider_name,
             )
 
-    def _resolve_default_alias() -> tuple[
-        str, str, str | None, tuple[str, ...], str | None
-    ]:
+    if not model_override and not provider_name:
         from .model_launch_settings import (
             DEFAULT_MODEL_FIELD,
             build_launch_model_setting_snapshot,
@@ -349,18 +375,14 @@ def resolve_launch_selection(
             consume=consume,
             routing_context=context,
         )
-        return (
-            snapshot.provider,
-            snapshot.model,
-            snapshot.effort,
-            snapshot.alias_trail,
-            snapshot.cursor_alias,
-        )
-
-    if not model_override and not provider_name:
-        provider_name, model_override, alias_effort, alias_trail, cursor_alias = (
-            _resolve_default_alias()
-        )
+        provider_name = snapshot.provider
+        model_override = snapshot.model
+        default_model_alias = snapshot.referenced_alias
+        alias_effort = snapshot.effort
+        alias_trail = snapshot.alias_trail
+        cursor_alias = snapshot.cursor_alias
+        # A raw default-model pool owns its own reservation.
+        pacing = snapshot.pacing if cursor_alias is None else None
         if alias_trail:
             alias_origin = ALIAS_ORIGIN_DEFAULT_MODEL
 
@@ -388,6 +410,8 @@ def resolve_launch_selection(
         alias_trail=alias_trail,
         alias_origin=alias_origin,
         cursor_alias=cursor_alias,
+        default_model_alias=default_model_alias,
+        pacing=pacing,
         explicit_concrete_model_directive=bool(
             directives.model and directives.model_alias is None and not alias_trail
         ),

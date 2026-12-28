@@ -128,6 +128,13 @@ def test_staged_pipe_two_hops_reserve_unique_artifacts(
                 "name": "test_agent",
                 "model": "fakey-large",
                 "llm_provider": "fakey",
+                "model_alias_reservation": {
+                    "target": "fakey/fakey-large",
+                    "alias": "medium",
+                    "paced": True,
+                    "redeemed": True,
+                },
+                "model_pacing": {"size": "medium", "reason": "stepped_up"},
                 "workspace_dir": str(tmp_path),
                 "workspace_num": 1,
             }
@@ -176,6 +183,11 @@ def test_staged_pipe_two_hops_reserve_unique_artifacts(
     assert first_dir != second_dir
     assert first_dir.name == "20260820161407"
     assert second_dir.name == "20260820161408"
+
+    for meta in (first_meta, second_meta):
+        assert (meta["llm_provider"], meta["model"]) == ("fakey", "fakey-large")
+        assert "model_alias_reservation" not in meta
+        assert "model_pacing" not in meta
 
     assert first_meta["name"] == "test_agent--1"
     assert first_meta["piped_from"] == "test_agent"

@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import Mock
 
 import pytest
 
 from sase.agent.hijack.config import build_alias_candidates
 from sase.doctor.checks_config_model_aliases import check_config_model_aliases
-from sase.llm_provider import config, load_balancing, registry
+from sase.llm_provider import config, load_balancing
 from sase.llm_provider.alias_view import build_alias_views
 from sase.llm_provider.config import (
     model_alias_selector_details,
@@ -29,7 +28,7 @@ from sase.llm_provider.temporary_override import set_alias_override
 from sase.llm_provider.usage import pacing
 from sase.macro.directives import PromptDirectives
 from tests.llm_provider._provider_config_helpers import mock_provider_config
-from tests.llm_provider._usage_pacing_helpers import NOW, READINGS, usage_read
+from tests.llm_provider._usage_pacing_helpers import NOW, mock_pacing_inputs, usage_read
 
 
 def _context(*, now=NOW, priority=None, **modes):
@@ -58,24 +57,7 @@ def _unexpected(*args, **kwargs):
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch, tmp_path, real_model_alias_defaults):
     _configure(monkeypatch)
-    monkeypatch.delenv("SASE_MODEL_ALIAS_OVERRIDES", raising=False)
-    monkeypatch.setattr(registry, "registered_provider_names", lambda: list(READINGS))
-    monkeypatch.setattr(config, "_resolved_target_is_available", lambda *a, **kw: True)
-    monkeypatch.setattr(
-        pacing,
-        "provider_routing_facts",
-        lambda name: {
-            "provider": name,
-            "registered": True,
-            "user_facing": True,
-            "cli_available": True,
-        },
-    )
-    monkeypatch.setattr(pacing, "provider_usage_state_path", lambda: tmp_path / "usage")
-    monkeypatch.setattr(
-        pacing, "load_provider_usage", Mock(return_value=usage_read(READINGS))
-    )
-    monkeypatch.setattr(pacing, "_snapshot_cache", None)
+    mock_pacing_inputs(monkeypatch, tmp_path)
     yield
     config._get_model_aliases_for_token.cache_clear()
 

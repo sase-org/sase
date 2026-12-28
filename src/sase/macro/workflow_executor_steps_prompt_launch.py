@@ -20,14 +20,6 @@ def _read_agent_meta(artifacts_dir: str) -> dict[str, Any] | None:
     return meta if isinstance(meta, dict) else None
 
 
-def _read_model_alias_reservation(artifacts_dir: str) -> dict[str, Any] | None:
-    meta = _read_agent_meta(artifacts_dir)
-    if meta is None:
-        return None
-    reservation = meta.get("model_alias_reservation")
-    return dict(reservation) if isinstance(reservation, dict) else None
-
-
 def _launch_selection_from_agent_meta(
     artifacts_dir: str,
     *,
@@ -45,6 +37,9 @@ def _launch_selection_from_agent_meta(
         return None
     meta = _read_agent_meta(artifacts_dir)
     if meta is None:
+        return None
+    reservation = meta.get("model_alias_reservation")
+    if isinstance(reservation, dict) and reservation.get("provisional"):
         return None
     provider = meta.get("llm_provider")
     model = meta.get("model")
@@ -71,7 +66,8 @@ def _launch_selection_from_agent_meta(
         reasoning_effort=effort,
         effort_explicit=False,
         alias_trail=alias_trail,
-        cursor_alias=None,
+        default_model_alias=meta.get("model_alias"),
+        pacing=meta.get("model_pacing"),
     )
 
 
@@ -95,20 +91,26 @@ def resolve_prompt_step_launch_selection(
                 provider_disables if isinstance(provider_disables, Mapping) else None
             )
         )
-    reservation = _read_model_alias_reservation(artifacts_dir)
-    launch_selection = launch_selection_from_reservation(
-        reservation,
-        directives=directives,
-        routing_context=routing_context,
-    )
-    if launch_selection is not None:
+    meta = _read_agent_meta(artifacts_dir) or {}
+    reservation = meta.get("model_alias_reservation")
+    provisional = isinstance(reservation, dict) and reservation.get("provisional")
+    if (
+        isinstance(reservation, dict)
+        and reservation.get("redeemed") is False
+        and not provisional
+    ):
+        launch_selection = launch_selection_from_reservation(
+            reservation,
+            directives=directives,
+            model_pacing=meta.get("model_pacing"),
+            routing_context=routing_context,
+        )
+        # Spend invalidated reservations too. Their stale targets must not
+        # be inherited when a person has changed the effective routing.
         _mark_model_alias_reservation_redeemed(artifacts_dir, reservation)
-        return launch_selection
-    if isinstance(reservation, dict) and reservation.get("redeemed") is False:
-        # A live bootstrap reservation that no longer matches must be spent
-        # and re-resolved. Do not inherit the stale agent_meta target.
-        _mark_model_alias_reservation_redeemed(artifacts_dir, reservation)
-    else:
+        if launch_selection is not None:
+            return launch_selection
+    elif not provisional:
         inherited = _launch_selection_from_agent_meta(
             artifacts_dir, directives=directives
         )
@@ -121,15 +123,22 @@ def resolve_prompt_step_launch_selection(
         routing_context=routing_context,
     )
     assert selection is not None
+    if provisional:
+        # Replace the preview and its model together. A failed write leaves
+        # the preview unredeemable on a retry.
+        update_root_agent_meta_from_launch(
+            artifacts_dir,
+            directives=directives,
+            launch_selection=selection,
+            discard_provisional=True,
+        )
     return selection
 
 
 def _mark_model_alias_reservation_redeemed(
     artifacts_dir: str,
-    reservation: dict[str, Any] | None,
+    reservation: dict[str, Any],
 ) -> None:
-    if not reservation:
-        return
     from sase.axe.run_agent_helpers import update_meta_fields
 
     redeemed = dict(reservation)
@@ -142,21 +151,15 @@ def update_root_agent_meta_from_launch(
     *,
     directives: PromptDirectives,
     launch_selection: LaunchSelection,
+    discard_provisional: bool = False,
 ) -> None:
     """Reconcile agent_meta.json with the authoritative launch selection."""
     from sase.axe.run_agent_helpers import update_meta_fields
-    from sase.llm_provider.config import (
-        DEFAULT_MODEL_FIELD,
-        launch_model_setting_alias,
-    )
 
     root_model_alias = (
         directives.model_alias
         if directives.model
-        else launch_model_setting_alias(
-            DEFAULT_MODEL_FIELD,
-            directives.model_alias_overrides,
-        )
+        else launch_selection.default_model_alias
     )
     step_model_alias_trail = list(launch_selection.alias_trail)
     root_meta_fields: dict[str, Any] = {
@@ -167,9 +170,17 @@ def update_root_agent_meta_from_launch(
             getattr(launch_selection, "explicit_concrete_model_directive", False)
         ),
     }
+    remove_keys: list[str] = []
+    if discard_provisional:
+        remove_keys.append("model_alias_reservation")
     if root_model_alias:
         root_meta_fields["model_alias"] = root_model_alias
-    remove_keys: list[str] = []
+    else:
+        remove_keys.append("model_alias")
+    if launch_selection.pacing is not None:
+        root_meta_fields["model_pacing"] = launch_selection.pacing
+    else:
+        remove_keys.append("model_pacing")
     if step_model_alias_trail:
         root_meta_fields["model_alias_trail"] = step_model_alias_trail
     else:

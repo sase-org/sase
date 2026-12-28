@@ -54,3 +54,30 @@ def usage_read(readings: dict[str, tuple[int, int]]) -> ProviderUsageStoreRead:
         usage_observations(readings), NOW
     )
     return ProviderUsageStoreRead(version=1, snapshot=snapshot, diagnostics=())
+
+
+def mock_pacing_inputs(monkeypatch, tmp_path):
+    """Keep the actual policy, with all five providers installed and offline."""
+    from unittest.mock import Mock
+
+    from sase.llm_provider import config, registry
+    from sase.llm_provider.usage import pacing
+
+    monkeypatch.delenv("SASE_MODEL_ALIAS_OVERRIDES", raising=False)
+    monkeypatch.setattr(registry, "registered_provider_names", lambda: list(READINGS))
+    monkeypatch.setattr(config, "_resolved_target_is_available", lambda *a, **kw: True)
+    monkeypatch.setattr(
+        pacing,
+        "provider_routing_facts",
+        lambda name: {
+            "provider": name,
+            "registered": True,
+            "user_facing": True,
+            "cli_available": True,
+        },
+    )
+    monkeypatch.setattr(pacing, "provider_usage_state_path", lambda: tmp_path / "usage")
+    monkeypatch.setattr(
+        pacing, "load_provider_usage", Mock(return_value=usage_read(READINGS))
+    )
+    monkeypatch.setattr(pacing, "_snapshot_cache", None)

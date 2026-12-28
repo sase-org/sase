@@ -6,9 +6,13 @@ its repeat slot or hands it to the launch phase.
 
 from __future__ import annotations
 
+import logging
 import signal
 import time
+from dataclasses import asdict
 
+from sase.axe.agent_meta import overlay_live_auto_keys
+from sase.axe.run_agent_directives_flow import select_runner_model
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
 from sase.axe.run_agent_phases import (
     record_run_started_at,
@@ -25,6 +29,7 @@ from sase.axe.run_agent_runner_repeat import finalize_repeat_stop
 from sase.axe.run_agent_runner_setup import (
     bump_spawn_telemetry,
     expand_deferred_launch_macros,
+    write_agent_meta,
 )
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.run_agent_wait_progress import has_unfinished_wait
@@ -167,6 +172,45 @@ def _bump_spawn_telemetry(state: RunnerRunState) -> None:
     )
 
 
+def _finalize_paced_model(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
+    """Publish one admitted model before telemetry, retry setup and launch."""
+    meta = bootstrap.agent_meta
+    reservation = meta.get("model_alias_reservation")
+    if not isinstance(reservation, dict) or reservation.get("provisional") is not True:
+        return
+
+    try:
+        from sase.macro.directives import PromptDirectives
+
+        directives = PromptDirectives(**reservation["directives"])
+        selection = select_runner_model(
+            directives,
+            model_alias_overrides=directives.model_alias_overrides,
+            provisional=False,
+        )
+        # Stage removals too: an override can replace the alias, and the new
+        # provider may have no effort setting. Keep the preview on failure.
+        updated = dict(meta)
+        for key, value in asdict(selection).items():
+            if value is None or value == []:
+                updated.pop(key, None)
+            else:
+                updated[key] = value
+        overlay_live_auto_keys(state.artifacts_dir, updated)
+        write_agent_meta(state.artifacts_dir, updated)
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Could not finalize paced model at admission, keeping preview",
+            exc_info=True,
+        )
+        return
+
+    meta.clear()
+    meta.update(updated)
+    state.agent_model = selection.model
+    state.agent_llm_provider = selection.llm_provider
+
+
 def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
     """Claim a runner slot for this run and hand off to the launch phase."""
     if end_canceled_start(state, bootstrap):
@@ -210,6 +254,7 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
     # The queue can hold a run for hours, so ask again now that it is over.
     if end_canceled_start(state, bootstrap):
         return
+    _finalize_paced_model(state, bootstrap)
     state.active_agent_started = True
     _bump_spawn_telemetry(state)
     launch_agent_run(state, bootstrap)

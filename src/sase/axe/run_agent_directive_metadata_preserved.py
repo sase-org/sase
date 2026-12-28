@@ -75,9 +75,10 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
         isinstance(item, str) and item for item in model_alias_trail
     ):
         preserved["model_alias_trail"] = model_alias_trail
-    model_alias_reservation = existing_meta.get("model_alias_reservation")
-    if isinstance(model_alias_reservation, dict):
-        preserved["model_alias_reservation"] = dict(model_alias_reservation)
+    for key in ("model_alias_reservation", "model_pacing"):
+        record = existing_meta.get(key)
+        if isinstance(record, dict):
+            preserved[key] = dict(record)
     # Boot keys survive a refresh re-exec: the refreshed pass re-extracts
     # directives into a rebuilt record, and these keys must ride along. A
     # refreshed bootstrap already overwrote them with the new image's own
