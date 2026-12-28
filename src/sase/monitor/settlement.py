@@ -17,6 +17,7 @@ from ._settlement_followup import (
     settle_claim_and_followup,
     settle_claim_and_followup_under_lane_lock,
     settle_interrupted_launch,
+    settle_restart_loss,
 )
 
 
@@ -70,5 +71,6 @@ __all__ = [
     "settle_claim_and_followup_under_lane_lock",
     "settle_interrupted_launch",
     "settle_monitor_commit_expectation",
+    "settle_restart_loss",
     "touch_monitor_refresh_pulse",
 ]

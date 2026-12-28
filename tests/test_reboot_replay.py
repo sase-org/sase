@@ -12,6 +12,7 @@ import pytest
 from sase.agent._user_kill_intent import has_user_kill_intent, write_user_kill_intent
 from sase.agent.runner_start import RUNNER_START_FILENAME, undo_runner_start
 from sase.reboot import replay
+from sase.reboot import returns as returns_module
 from sase.reboot.errors import RebootStoreError
 from sase.reboot.launch import Launch
 from sase.running_field import WorkspaceClaim
@@ -524,7 +525,7 @@ def test_a_return_that_cannot_be_saved_is_not_repeated(returns: Returns) -> None
     turn = returns.waiting()
     returns.reboot_and_scan("b")
     with returns.monkeypatch.context() as patch:
-        patch.setattr(replay, "_answer", _no_store)
+        patch.setattr(returns_module, "_answer", _no_store)
         with pytest.raises(RebootStoreError):
             returns.bring(turn)
     assert returns.row(turn)["state"] == "starting"

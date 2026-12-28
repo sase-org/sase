@@ -63,7 +63,7 @@ Options:
 usage: sase monitor resume [-h] ID [-j] [-k FILE] [-m MODEL]
 ```
 
-Resume the ordinary follow-up requested by a terminal monitor. This reconciles existing continuation delivery state first, then launches only from the frozen monitor result; it never reruns the monitored command.
+Resume the ordinary follow-up requested by a terminal monitor. This reconciles existing continuation delivery state first, then launches only from the frozen monitor result; it never reruns the monitored command. A command that a restart of the machine cut off can be resumed too: its follow-up is told that the result is unknown.
 
 Options:
 

@@ -478,15 +478,15 @@ repositories. A snapshot failure leaves the claim held.
 For a saved handoff, repair the reported cause before
 [re-adopting it](agent-sessions.md#handoff-recovery). Held-work details name
 `sase agent readopt` when that command is eligible. For a terminal monitor that is
-eligible to continue — not still running, not stopped or lost, and not fire-and-forget
-or host-completion —
+eligible to continue — not still running, not stopped, not lost while the machine stayed
+up, and not fire-and-forget or host-completion —
 [`sase monitor resume`](../automation/monitor-operations.md#inspecting-and-stopping-monitors)
 retries its follow-up without rerunning the command. A pending monitor hijack makes
 resume ineligible (`hijack_pending`); recover it with `sase agent recover` instead.
-Stopped and lost monitors stay inspection-only; their details name dismissal rather than
-resume. Dismissing the terminal agent releases a retained claim only if its recorded
-ownership still matches. Recover work before dismissing: release makes the workspace
-available for reuse.
+Stopped monitors, and those lost while the machine stayed up, stay inspection-only;
+their details name dismissal rather than resume. Dismissing the terminal agent releases
+a retained claim only if its recorded ownership still matches. Recover work before
+dismissing: release makes the workspace available for reuse.
 
 A successful same-workspace resume, staged re-adoption, clean release, explicit
 dismissal, or TTL expiry writes `settled_at` on the retention record. Later refresh and

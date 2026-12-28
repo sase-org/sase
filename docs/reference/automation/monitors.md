@@ -15,8 +15,9 @@ instead of an LLM turn.
 Starting a monitor promotes the calling sase-agent to an agent session, exactly as
 `%id(suffix, session=parent)` would, and adds the monitor as a named proc member. No
 successor is launched yet. After the command settles, the frozen outcome branch may
-launch one ordinary follow-up, complete through the host, or do nothing. `stopped` and
-`lost` always do nothing:
+launch one ordinary follow-up, complete through the host, or do nothing. `stopped` does
+nothing, and `lost` only launches a follow-up
+[after a restart](monitor-operations.md#after-a-reboot):
 
 ```
 sase-agent "acme"    before                     after monitor activation
@@ -298,11 +299,12 @@ coverage:
 ```
 
 An explicit outcome policy chooses `continue`, `none`, or `complete` independently for
-`completed`, `failed`, and `timeout`. It may also spell out `stopped` and `lost`, but
-those two outcomes never dispatch. A `continue` branch can set `next_action`, `model`,
-and evidence policy; an explicit branch overrides the shared `--next`, `--model`, and
-`--next-output` values. A `complete` branch is rejected unless `--completion` binds a
-prepared intent.
+`completed`, `failed`, and `timeout`. It may also name `stopped`, which never
+dispatches, and `lost`, for a command that a restart of the machine cuts off. Without
+`lost`, the `failed` branch applies then. A `continue` branch can set `next_action`,
+`model`, and evidence policy; an explicit branch overrides the shared `--next`,
+`--model`, and `--next-output` values. A `complete` branch is rejected unless
+`--completion` binds a prepared intent.
 
 ```yaml
 completed:
@@ -385,8 +387,8 @@ That successor receives the reason and must repair or finish normally; without `
 it is told to diagnose the failure or stale verification and then finish the requested
 change. The recovery prompt carries a `Host completion` section that names every
 recovery reason code with a one-line gloss, so a green check that cannot complete
-(`missing_required_stage:*`) tells the follow-up not to re-run the same check. Lost
-monitors never complete or continue automatically, and stopped ones continue only when
+(`missing_required_stage:*`) tells the follow-up not to re-run the same check. A lost
+monitor never commits, and stopped ones continue only when
 [interrupted with a bead note](../work-units/bead-changes.md#interrupting-a-monitor).
 
 `unread_bead_changes` means that the agent has not read a
@@ -577,12 +579,11 @@ follow-up agent still launches so it can fix what broke. A timed-out command is 
 (its whole process group, not just the shell), and the follow-up is told plainly which
 budget fired: total runtime or no-output idle time. A `lost` monitor means the command
 outcome is unknown: the supervisor died or belongs to a previous boot without a frozen
-command result. Lost monitors are not automatically re-run, and their recorded follow-up
-action is not launched. A known command result that survived a later bookkeeping crash
-is not lost: settlement resumes the frozen status, exit code, reason, and command-end
-time, finishes remaining artifacts and follow-up work, and does not rerun the command.
-`sase monitor resume` still rejects `lost`; this repair does not scan or rewrite
-historical monitors that were already terminalized as lost.
+command result. SASE never re-runs the command. Its follow-up agent only starts
+[after a restart](monitor-operations.md#after-a-reboot), and is told that the result is
+unknown. A known command result that survived a later bookkeeping crash is not lost:
+settlement resumes the frozen status, exit code, reason, and command-end time, and
+finishes the remaining artifacts and follow-up work.
 
 ## The follow-up agent
 

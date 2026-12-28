@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from sase.reboot.records import read_turn_records
 from sase.reboot.state import Turn
 
 _log = logging.getLogger(__name__)
@@ -34,6 +35,22 @@ class _Agent:
 
     turn: Turn
     row: Mapping[str, Any]
+    monitor_id: str | None = None
+    """Set if this is a watched command and not an agent's own turn."""
+    follow_up: str | None = None
+    """The agent that took over from the command, if one did."""
+
+    @classmethod
+    def of(cls, turn: Turn, row: Mapping[str, Any]) -> _Agent:
+        records = read_turn_records(turn.turn_dir)
+        if not records.is_command:
+            return cls(turn, row)
+        return cls(
+            turn,
+            row,
+            monitor_id=records.text("monitor_id"),
+            follow_up=records.text("monitor_followup_agent"),
+        )
 
     @property
     def name(self) -> str:
@@ -87,7 +104,7 @@ def post_restart_notice(record: Mapping[str, Any], turns: Mapping[str, Turn]) ->
         for row in load_notifications(include_dismissed=True)
     ):
         return False
-    agents = [_Agent(turns[turn], row) for turn, row in record["agents"].items()]
+    agents = [_Agent.of(turns[turn], row) for turn, row in record["agents"].items()]
     needs_user = any(agent.needs_user for agent in agents)
     notes = _lines(record, sorted(agents, key=lambda agent: agent.name))
     timestamp = datetime.now(get_timezone()).isoformat()
@@ -112,9 +129,15 @@ def post_restart_notice(record: Mapping[str, Any], turns: Mapping[str, Turn]) ->
 
 
 def _lines(record: Mapping[str, Any], agents: list[_Agent]) -> list[str]:
-    back = [agent.name for agent in agents if agent.is_back]
+    returned = [agent for agent in agents if agent.is_back]
+    back = [agent.name for agent in returned if agent.monitor_id is None]
+    taken_over = [
+        f"{agent.name} to {agent.follow_up or 'its follow-up agent'}"
+        for agent in returned
+        if agent.monitor_id is not None
+    ]
     needy = [agent for agent in agents if agent.needs_user]
-    lines = [_headline(record, len(back), len(needy))]
+    lines = [_headline(record, len(returned), len(needy))]
     if record["repeated"]:
         lines.append(
             "It restarted again right after a recovery, so SASE started nothing "
@@ -122,6 +145,13 @@ def _lines(record: Mapping[str, Any], agents: list[_Agent]) -> list[str]:
         )
     if back:
         lines.append(f"Back in their place: {', '.join(back)}")
+    if taken_over:
+        lines.append(
+            "Commands that were cut off and handed over, with an unknown result: "
+            f"{', '.join(taken_over)}"
+        )
+    commands = [agent for agent in needy if agent.monitor_id is not None]
+    needy = [agent for agent in needy if agent.monitor_id is None]
     epics = {agent.turn.epic_id for agent in needy if agent.turn.epic_id}
     for epic in sorted(epics):
         lines += _epic_lines(
@@ -130,6 +160,7 @@ def _lines(record: Mapping[str, Any], agents: list[_Agent]) -> list[str]:
             repeated=record["repeated"],
         )
     lines += [_agent_line(agent) for agent in needy if not agent.turn.epic_id]
+    lines += [_command_line(agent, str(agent.monitor_id)) for agent in commands]
     lines += [
         f"{agent.name} {agent.row['text']}" for agent in agents if agent.stays_stopped
     ]
@@ -156,7 +187,11 @@ def _count(number: int) -> str:
 
 def _epic_lines(epic: str, members: list[_Agent], *, repeated: bool) -> list[str]:
     """Say what is missing from *epic*, and the one command for all of it."""
-    lines = [_problem(agent) for agent in members if agent.needs_user]
+    lines = [
+        _problem(agent)
+        for agent in members
+        if agent.needs_user and agent.monitor_id is None
+    ]
     command = f"sase bead work {shlex.quote(epic)}"
     touched = [agent for agent in members if agent.row["after"] != "unchanged"]
     if not repeated and all(agent.is_legacy for agent in touched):
@@ -174,6 +209,24 @@ def _agent_line(agent: _Agent) -> str:
         return f"{_problem(agent)}. To start it over, run: {command}"
     show = f"sase agent show {shlex.quote(agent.name)}"
     return f"{_problem(agent)}. It cannot be started over as it was. See: {show}"
+
+
+def _command_line(agent: _Agent, monitor_id: str) -> str:
+    from sase.monitor.naming import short_monitor_id
+
+    text, monitor = _problem(agent), short_monitor_id(monitor_id)
+    if agent.reason == "commits_on_success":
+        text += ". Nothing was committed"
+    elif agent.row["how"] != "hand_over":
+        return f"{text}. See: sase monitor show {monitor}"
+    if agent.row["launches"]:
+        # Its first agent is locked out. Only one with a model of its own can
+        # start after that, and no other command works.
+        return (
+            f"{text}. To start another agent, run: sase monitor resume {monitor} "
+            "-m MODEL"
+        )
+    return f"{text}. To continue, run: sase monitor resume {monitor}"
 
 
 def _problem(agent: _Agent) -> str:

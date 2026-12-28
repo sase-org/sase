@@ -31,6 +31,7 @@ from ._proc_adapter_helpers import (
     require_member,
 )
 from .logs import monitor_log_path
+from .restart_loss import RESTART_LOSS_REASON
 from .settlement import project_name_from_artifacts_dir
 
 _SAVE_CHAT_HISTORY_FAIL_ENV = "SASE_PROC_SETTLEMENT_FAIL_SAVE_CHAT_HISTORY"
@@ -96,6 +97,16 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
     ):
         # Recovery has just stopped what the dead supervisor left behind.
         monitor_state = "stopped"
+    if monitor_state == "lost" and termination_reason == RESTART_LOSS_REASON:
+        if (
+            proc is not None
+            and proc.stop_requested_at
+            and not load_interrupt(artifacts_dir, meta.get("monitor_id"))
+        ):
+            # Somebody stopped it, and the restart only came first.
+            monitor_state = "stopped"
+        else:
+            meta["monitor_termination_reason"] = RESTART_LOSS_REASON
     exit_code = state.get("exit_code")
     if not isinstance(exit_code, int):
         exit_code = proc.exit_code if proc is not None else None
@@ -136,7 +147,6 @@ def settle_monitor_artifacts(state: dict[str, Any]) -> None:
                     monitor_state = "completed"
                     exit_code = 0
                     elapsed = _duration
-                    meta["monitor_termination_reason"] = "reboot"
                     meta["monitor_rearmed_after_reboot"] = True
         except Exception:  # noqa: BLE001 - never fail settlement for a re-arm
             pass

@@ -150,6 +150,7 @@ def compose_followup_prompt(
     host_completion_receipt_path: str | None = None,
     bead_change_notice: str | None = None,
     interrupt_note: str | None = None,
+    restart_note: str | None = None,
 ) -> str:
     """Compose the follow-up agent's full prompt.
 
@@ -170,7 +171,8 @@ def compose_followup_prompt(
     ``bead_change_notice`` names the bead changes the session has not read. It
     leads the body, because it may change what the next action should be.
     ``interrupt_note`` follows it when a person stopped the command to deliver
-    that change.
+    that change. ``restart_note`` stands there when a restart of the machine cut
+    the command off, and then nothing below claims that it finished.
     """
     frozen_result = dict(monitor_result or {})
     if frozen_result:
@@ -246,7 +248,9 @@ def compose_followup_prompt(
     rows = [
         (
             "Outcome",
-            _outcome_line(
+            "UNKNOWN — the machine restarted"
+            if restart_note
+            else _outcome_line(
                 monitor_state,
                 exit_code,
                 elapsed_seconds,
@@ -256,8 +260,14 @@ def compose_followup_prompt(
             ),
         ),
         ("Started", started_at or "unknown"),
-        ("Finished", stopped_at or "unknown"),
-        ("Elapsed", _elapsed_with_budget(elapsed_seconds, timeout_seconds)),
+        # A settlement after the restart cannot know when the command ended.
+        ("Finished", "unknown" if restart_note else stopped_at or "unknown"),
+        (
+            "Elapsed",
+            "unknown"
+            if restart_note
+            else _elapsed_with_budget(elapsed_seconds, timeout_seconds),
+        ),
         (
             "Output",
             output_cell_for_selection(
@@ -279,10 +289,12 @@ def compose_followup_prompt(
             if bead_change_notice
             else []
         ),
-        "# Monitored command stopped early"
-        if interrupt_note and monitor_state == "stopped"
-        else "# Monitored command finished",
+        _heading(
+            restarted=restart_note is not None,
+            interrupted=interrupt_note is not None and monitor_state == "stopped",
+        ),
         "",
+        *([restart_note, ""] if restart_note else []),
         *([interrupt_note, ""] if interrupt_note else []),
         *_fenced_block("Command", command),
         *_fenced_block("Directory", cwd),
@@ -364,6 +376,14 @@ def compose_followup_prompt(
         agent_session_name=agent_session_name,
     )
     return f"{prefix}\n{body}" if prefix else body
+
+
+def _heading(*, restarted: bool, interrupted: bool) -> str:
+    if restarted:
+        return "# Monitored command was cut off by a restart"
+    if interrupted:
+        return "# Monitored command stopped early"
+    return "# Monitored command finished"
 
 
 def _host_completion_reason_gloss(reason: str) -> str | None:

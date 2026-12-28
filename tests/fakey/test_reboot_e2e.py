@@ -133,3 +133,53 @@ def test_nobody_starts_before_everything_is_ready(world: RebootHarness) -> None:
 
     world.assert_is_back(before)
     assert len(world.summaries()) == 1
+
+
+@pytest.mark.parametrize("power_cut", [False, True], ids=["shutdown", "power-cut"])
+def test_a_cut_off_command_is_handed_over_once(
+    world: RebootHarness, power_cut: bool
+) -> None:
+    world.start_host()
+    world.script(
+        "builder",
+        world.watches("echo half way; sleep 600", next_step="Report the build."),
+    )
+    world.script("quiet", world.watches("echo collecting; sleep 600"))
+    world.launch_prompts("%id:builder\nBuild it.", "%id:quiet\nLook around.")
+    world.wait_until_watching("builder", "quiet")
+    held = world.claims()[world.turn_dir("builder--mon").name].workspace_num
+
+    world.go_down(power_cut=power_cut)
+    world.boot()
+
+    # The host knows what was cut off, and starts nobody.
+    assert world.outcomes() == {
+        "builder--mon": ("pending", "command_cut_off"),
+        "quiet--mon": ("needs_you", "no_follow_up"),
+    }
+    turns = world.model_turns()
+    # Whoever looks first settles the monitors. That starts nobody either, and
+    # keeps the workspace.
+    world.person("monitor", "list", "--all")
+    for name in ("builder--mon", "quiet--mon"):
+        assert world.meta(name)["monitor_state"] == "lost"
+    with world.without_provider():
+        assert "waiting=1" in world.busy_tick()["reboot_recovery"]
+    assert world.model_turns() == turns and "builder--1" not in world.agents()
+    assert world.claims()[world.turn_dir("builder--mon").name].workspace_num == held
+
+    for _ in range(2):
+        world.busy_tick()
+
+    world.wait_until_done("builder--1")
+    assert world.model_turns() == [*turns, "builder--1"]
+    assert world.meta("builder--1")["workspace_num"] == held
+    prompt = world.prompt_of("builder--1")
+    assert "The machine restarted while this command was running" in prompt
+    assert "half way" in prompt and "Report the build." in prompt
+    assert world.outcomes()["builder--mon"] == ("back", "command_cut_off")
+    assert world.meta("builder--mon")["monitor_followup_outcome"] == "launched"
+    (summary,) = world.summaries()
+    assert summary.notes[0].endswith("1 agent is back, 1 needs you")
+    assert summary.notes[1].endswith("builder--mon to builder--1")
+    assert "sase monitor show" in summary.notes[2]

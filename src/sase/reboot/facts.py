@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sase.core.machine_restart_facade import judge_after_restart
 from sase.core.process_identity import process_identity_token
+from sase.reboot.commands import command_facts
 from sase.reboot.records import (
     TurnRecords,
     UnreadableRecord,
@@ -164,6 +165,8 @@ class _Reader:
             launched = read_turn_records(turn.artifacts_dir)
         row = self._state.agent_row(turn.turn_dir)
         stop, hijacked = self._stops(turn, running, launched)
+        if running.is_command:
+            return self._look_at_command(turn, running, row, stop, hijacked)
         started = _started(running, launched)
         start_saved, launch_undone = _saved_start(launched)
         facts = {
@@ -198,6 +201,44 @@ class _Reader:
             facts=facts,
             bead=_launch_bead(running, launched),
         )
+
+    def _look_at_command(
+        self,
+        turn: Turn,
+        running: TurnRecords,
+        row: Mapping[str, Any],
+        stop: bool | None,
+        hijacked: bool | None,
+    ) -> _Look:
+        from sase.agent.cut_off import turn_is_gone
+
+        facts = command_facts(running, Path(turn.project_file).parent.name)
+        is_gone = turn_is_gone(turn.turn_dir)
+        facts |= {
+            "key": turn.turn_dir,
+            "remote": _is_remote(running),
+            "liveness": self._supervisor_liveness(running),
+            "finished": is_gone or _any([running.ended, facts["finished"]]),
+            "boot_id": running.boot_id,
+            "stop_requested": _any([stop, facts["stop_requested"]]),
+            "pause": _pause(row, hijacked),
+            "left_to_user": row.get("state") in {"held", "needs_you"},
+        }
+        return _Look(
+            turn=self._with_newest_process(turn, running),
+            name=running.text("name"),
+            facts=facts,
+            bead=_launch_bead(running, running),
+        )
+
+    def _supervisor_liveness(self, running: TurnRecords) -> str:
+        if running.boot_id is None:
+            return "unknown"
+        if running.boot_id != self._state.boot.boot_id:
+            return "dead"
+        if running.pid is None:
+            return "unknown"
+        return _liveness_in_this_boot(running.pid, running.process_identity)
 
     def _with_newest_process(self, turn: Turn, running: TurnRecords) -> Turn:
         """Return *turn* with the process that an ended boot cut off last.

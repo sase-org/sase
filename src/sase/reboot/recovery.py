@@ -18,14 +18,15 @@ from pathlib import Path
 from typing import Any
 
 from sase.reboot.errors import RebootStoreError
+from sase.reboot.handover import (
+    hand_over_command,
+    leave_command,
+    settle_hand_overs,
+)
 from sase.reboot.notice import is_worth_a_notice, post_restart_notice
 from sase.reboot.readiness import Readiness
-from sase.reboot.replay import (
-    ReturnResult,
-    bring_back,
-    leave_if_over,
-    settle_launches,
-)
+from sase.reboot.replay import bring_back, leave_if_over, settle_launches
+from sase.reboot.returns import ReturnResult, is_due
 from sase.reboot.scan import ScanResult, scan_for_cut_off_agents
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
@@ -39,6 +40,8 @@ _SCAN_SHARE = 0.5
 #: its launch.
 _RETURN_SECONDS = 15.0
 _STARTUP_LOCK_SECONDS = 2.0
+#: What the restart record says about agents that do not come back by themselves.
+_LEFT_STATES = frozenset({"held", "needs_you", "left_alone"})
 
 
 # --- When the service host starts -------------------------------------------
@@ -70,6 +73,7 @@ def _look(store: RebootStore, seconds: float) -> list[str]:
     store.observe_boot(timeout=_STARTUP_LOCK_SECONDS)
     # The search cannot end while a launch from before the restart is open.
     settle_launches(store)
+    settle_hand_overs(store)
     scan = scan_for_cut_off_agents(
         store,
         # Leave time to save what was found.
@@ -118,11 +122,12 @@ def recover(store: RebootStore, *, seconds: float) -> RecoveryPass:
     deadline = time.monotonic() + seconds
     done = RecoveryPass()
     store.observe_boot()
-    for result in settle_launches(store):
+    for result in (*settle_launches(store), *settle_hand_overs(store)):
         done.count(result)
     scan = scan_for_cut_off_agents(store, seconds=seconds * _SCAN_SHARE)
     _note_scan(done, scan)
     _start_due_agents(store, done, deadline)
+    _free_left_commands(store, done)
     if scan.complete:
         done.settled = _settle(store)
     _deliver_notices(store, done)
@@ -157,7 +162,10 @@ def _start_due_agents(store: RebootStore, done: RecoveryPass, deadline: float) -
             if (blocker := _blocker(turn, readiness)) is not None:
                 done.waiting[key] = blocker
                 continue
-            done.count(bring_back(store, key, seconds=min(left, _RETURN_SECONDS)))
+            if state.agent_row(key)["how"] == "hand_over":
+                done.count(hand_over_command(store, key))
+            else:
+                done.count(bring_back(store, key, seconds=min(left, _RETURN_SECONDS)))
         except RebootStoreError:
             raise
         except Exception as error:  # noqa: BLE001 - the others can still start.
@@ -166,14 +174,29 @@ def _start_due_agents(store: RebootStore, done: RecoveryPass, deadline: float) -
     _save_blockers(store, done.waiting)
 
 
+def _free_left_commands(store: RebootStore, done: RecoveryPass) -> None:
+    """Free the workspaces that are kept for agents which will not start.
+
+    Somebody may settle a cut-off command before it is decided about. Its
+    workspace then stays reserved for the follow-up agent.
+    """
+    state = store.read()
+    if state is None or state.record is None or not state.has_active_restart:
+        return
+    for key, row in state.record["agents"].items():
+        if row["state"] not in _LEFT_STATES:
+            continue
+        try:
+            leave_command(state.turns[key])
+        except Exception as error:  # noqa: BLE001 - the next pass tries again.
+            _log.warning("Cannot free what %s holds", key, exc_info=True)
+            done.warnings.append(f"cannot free what {key} holds: {error}")
+
+
 def due_agents(state: RebootState) -> list[str]:
     """Return the agents that can be started now, the longest untouched first."""
     agents: Mapping[str, Any] = {} if state.record is None else state.record["agents"]
-    due = [
-        (row["updated_at"], key)
-        for key, row in agents.items()
-        if row["state"] == "pending" and row["how"] == "start"
-    ]
+    due = [(row["updated_at"], key) for key, row in agents.items() if is_due(row)]
     return [key for _, key in sorted(due)]
 
 
@@ -187,16 +210,22 @@ def _blocker(turn: Turn, readiness: Readiness) -> str | None:
     from sase.bead.workspace import resolve_primary_workspace_for_project
     from sase.reboot.records import read_turn_records
 
-    start = read_runner_start(turn.artifacts_dir).start
-    if start is None:
-        # Whoever brings it back finds that out and says so.
-        return None
     project = Path(turn.project_file).parent.name
-    if not start.is_home_mode:
+    records = read_turn_records(turn.turn_dir)
+    if records.is_command:
+        # Its follow-up agent works where the command ran.
+        checkout, needs_git = records.text("workspace_dir"), project != "home"
+    else:
+        start = read_runner_start(turn.artifacts_dir).start
+        if start is None:
+            # Whoever brings it back finds that out and says so.
+            return None
+        checkout, needs_git = start.workspace_dir, not start.is_home_mode
+    if needs_git:
         primary = resolve_primary_workspace_for_project(project)
-        if (blocker := readiness.of_git(start.workspace_dir, primary)) is not None:
+        if (blocker := readiness.of_git(checkout, primary)) is not None:
             return blocker
-    provider = read_turn_records(turn.turn_dir).text("llm_provider")
+    provider = records.text("llm_provider")
     if provider and (blocker := readiness.of_provider(provider)) is not None:
         return blocker
     return readiness.of_beads(project) if turn.bead_id else None

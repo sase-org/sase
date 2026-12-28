@@ -445,7 +445,9 @@ def register_monitor_parser(subparsers: argparse._SubParsersAction) -> None:
             "Resume the ordinary follow-up requested by a terminal monitor. "
             "This reconciles existing continuation delivery state first, "
             "then launches only from the frozen monitor result; it never "
-            "reruns the monitored command."
+            "reruns the monitored command. A command that a restart of the "
+            "machine cut off can be resumed too: its follow-up is told that "
+            "the result is unknown."
         ),
         epilog=(
             "examples:\n"

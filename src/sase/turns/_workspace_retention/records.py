@@ -185,6 +185,9 @@ def _guidance_fields(owner: WorkspaceRetentionOwner) -> dict[str, object]:
         state = owner.terminal_reason
     if isinstance(state, str) and state.strip():
         extra["monitor_state"] = state.strip()
+    reason = meta.get("monitor_termination_reason")
+    if isinstance(reason, str) and reason.strip():
+        extra["monitor_termination_reason"] = reason.strip()
     next_action = meta.get("monitor_next_action")
     if isinstance(next_action, str):
         extra["monitor_next_action"] = next_action.strip()

@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -35,6 +36,7 @@ import yaml  # type: ignore[import-untyped]
 from sase.bead.model import BeadTier, IssueType
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.process_identity import current_boot_id
+from sase.monitor.logs import MONITOR_LOG_FILENAME
 from sase.notifications.models import Notification
 from sase.notifications.store import load_notifications
 from sase.running_field import WorkspaceClaim, get_claimed_workspaces
@@ -82,8 +84,8 @@ def _booted_at():
 process_identity.current_boot_time_utc = _booted_at
 """
 
-#: The scripted model. An agent with a ``<name>.hold`` file works until the test
-#: lets it go on.
+#: The scripted model. An agent with a ``<name>.sh`` file runs that first, and one
+#: with a ``<name>.hold`` file works until the test lets it go on.
 _MODEL = """\
 #!{python} -S
 import os, pathlib, subprocess, sys, time
@@ -94,6 +96,9 @@ prompt = sys.stdin.read()
 with open(root / "model", "a", encoding="utf-8") as ledger:
     ledger.write(name + "\\n")
 (root / (name + ".prompt")).write_text(prompt, encoding="utf-8")
+if (root / (name + ".sh")).exists():
+    with open(root / (name + ".ran"), "w", encoding="utf-8") as log:
+        subprocess.run(["sh", "-ex", root / (name + ".sh")], stdout=log, stderr=log)
 deadline = time.monotonic() + {timeout!r}
 while (root / (name + ".hold")).exists():
     if time.monotonic() > deadline:
@@ -448,6 +453,37 @@ class RebootHarness(BeadChangeHarness):
         """Let the model of an agent work until :meth:`let_finish`."""
         (self.machine / f"{name}.hold").touch()
 
+    def script(self, name: str, *commands: str) -> None:
+        """Let the model of an agent run *commands* before it answers."""
+        (self.machine / f"{name}.sh").write_text("\n".join(commands), encoding="utf-8")
+
+    def watches(self, command: str, *, next_step: str | None = None) -> str:
+        """Return what an agent runs to leave *command* to a monitor."""
+        follow_up = "" if next_step is None else f"--next {shlex.quote(next_step)} "
+        return (
+            f"sase monitor start -r 'see how it goes' {follow_up}"
+            f"-s WATCHING -S WATCHED -- {shlex.quote(command)}"
+        )
+
+    def wait_until_watching(self, *names: str) -> None:
+        """Wait until only a monitor is left of each agent, and has heard something.
+
+        The workspace moves to the monitor shortly after its command starts.
+        """
+
+        def is_watching(name: str) -> bool:
+            turn = self.agents().get(f"{name}--mon")
+            log = None if turn is None else turn / MONITOR_LOG_FILENAME
+            return (
+                log is not None
+                and log.exists()
+                and log.stat().st_size > 0
+                and self.is_done(f"{name}--0")
+                and not self.alive_runners(f"{name}--0")
+            )
+
+        self.wait_until(lambda: all(map(is_watching, names)), f"{names} to watch")
+
     def let_finish(self, name: str) -> None:
         """Let the model of an agent answer."""
         (self.machine / f"{name}.hold").unlink()
@@ -612,7 +648,10 @@ class RebootHarness(BeadChangeHarness):
         ]
         logs = [
             f"-- {path.name} --\n{path.read_text(encoding='utf-8')[-2500:]}"
-            for path in sorted((self.home / "workflows").rglob("*.txt"))
+            for path in (
+                *sorted((self.home / "workflows").rglob("*.txt")),
+                *sorted(self.machine.glob("*.ran")),
+            )
         ]
         return "\n".join([*facts, f"claims: {self.claims()}", *logs])
 

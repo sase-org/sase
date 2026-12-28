@@ -1,8 +1,8 @@
 ---
 title: Reboot recovery
 description:
-  What becomes of agents that a reboot or a loss of power cut off, and how to bring back
-  the rest.
+  What becomes of agents and watched commands that a reboot or a loss of power cut off,
+  and how to bring back the rest.
 ---
 
 # Reboot recovery
@@ -20,11 +20,14 @@ no agent off.
 | Was working                                         | Leaves it to you. It would begin again from its prompt              |
 | Was finishing                                       | Leaves it to you. Look for an unfinished commit first               |
 | Waited, but was launched by an older SASE           | Leaves it to you, or [relaunches its whole epic](#epics)            |
+| Had a [monitor](monitors.md) watch a command        | Starts its follow-up agent, which is told the result is unknown     |
+| Had a monitor watch a check that commits            | Leaves it to you. Nothing is ever committed on an unknown result    |
 | Was stopped or hijacked, or its bead was canceled   | Leaves it stopped, also if that happened while the machine was down |
 | Has records that are damaged or do not fit together | Leaves it to you, with the reason                                   |
 
-Questions, approvals, and [monitors](monitor-operations.md#after-a-reboot) have their
-own rules and are not part of this.
+[Commands](monitor-operations.md#a-command-with-an-unknown-result) without a follow-up,
+policies that decide for themselves, and plain `sleep` waits are covered with the
+monitors. Questions and approvals run no process, so a restart does not touch them.
 
 An agent that comes back is the same agent. It keeps its name, artifacts, session, clan,
 bead, workspace, model, and submission time. Only its process is new.
@@ -88,12 +91,13 @@ changed nothing for you.
 | -------------------------------- | --------------------------- |
 | An agent that belongs to no epic | `sase agent restart <name>` |
 | Agents of an epic                | `sase bead work <epic>`     |
+| A command that was cut off       | `sase monitor resume <id>`  |
 
-Both start agents over from their prompt. An agent that was working may have left
-changes or commits, so look at those first. `sase agent restart` deletes the artifacts
-of the earlier run and keeps the chat. `sase bead work` also replaces agents of the epic
-that are still waiting, including those that just came back. They had not started, so no
-work is lost.
+The first two start agents over from their prompt. An agent that was working may have
+left changes or commits, so look at those first. `sase agent restart` deletes the
+artifacts of the earlier run and keeps the chat. `sase bead work` also replaces agents
+of the epic that are still waiting, including those that just came back. They had not
+started, so no work is lost.
 
 An agent whose prompt was not kept cannot be started over. The summary then names
 `sase agent show <name>`.
@@ -129,7 +133,7 @@ turning it on later brings nobody back from them.
 | Counter        | Meaning                                              |
 | -------------- | ---------------------------------------------------- |
 | `boots_left`   | Ended boots whose agents are not all accounted for   |
-| `pending`      | Agents that still have to start                      |
+| `pending`      | Agents and follow-ups that still have to start       |
 | `starting`     | Agents that were launched and have not reported back |
 | `notices_left` | Summaries that could not be posted yet               |
 
@@ -142,4 +146,5 @@ Without `-n` the command does the work of one tick. The state is in
   one.
 - [Notification types](notification-types.md) — all senders.
 - [Service host](../agents/service-host.md) — logins that survive a reboot.
-- [Monitor operations](monitor-operations.md#after-a-reboot) — monitors after a reboot.
+- [Monitor operations](monitor-operations.md#after-a-reboot) — commands and waits after
+  a reboot.

@@ -34,6 +34,7 @@ from .launch_evidence import FollowupLaunchEvidence, await_followup_launch_evide
 from .models import TERMINAL_MONITOR_STATES, MonitorState
 from .output import OutputCapture
 from .request import DEFAULT_STOP_STATUS
+from .restart_loss import post_restart_loss_notice, was_lost_to_restart
 from .settlement import (
     finalize_monitor_workflow_state,
     project_name_from_artifacts_dir,
@@ -378,78 +379,14 @@ def _publish_followup(
             "settled_at": utc_now_iso(),
         },
     )
-    if (
-        monitor_state == "lost"
-        and str(state.get("termination_reason") or "") == "reboot"
-    ):
-        _post_proc_reboot_lost_notice(
-            artifacts_dir,
+    if was_lost_to_restart(meta):
+        post_restart_loss_notice(
             meta,
             project_name=project_name,
             followup_error=state.get("followup_error")
             if isinstance(state.get("followup_error"), str)
             else None,
         )
-
-
-def _post_proc_reboot_lost_notice(
-    artifacts_dir: str,
-    meta: dict[str, Any],
-    *,
-    project_name: str | None,
-    followup_error: str | None,
-) -> None:
-    """Post one notice for a proc-backed monitor lost to a reboot."""
-    try:
-        from datetime import datetime
-        from uuid import uuid4
-
-        from sase.core.time import get_timezone
-        from sase.notifications.models import Notification, normalize_notification_tags
-        from sase.notifications.store import load_notifications, upsert_notification
-
-        from .naming import short_monitor_id
-
-        monitor_id = str(meta.get("monitor_id") or "")
-        if not monitor_id or not project_name:
-            return
-        dedup_key = f"reboot-lost:{project_name}:{monitor_id}"
-        for row in load_notifications(include_dismissed=True):
-            if row.sender == "monitor" and row.dedup_key == dedup_key:
-                return
-        short_id = short_monitor_id(monitor_id)
-        command = str(meta.get("monitor_command") or "unknown")
-        notes = [
-            f"Monitor {short_id} lost to a reboot",
-            f"Command `{command}` never reported an outcome",
-            f"See what it did with `sase monitor show {short_id}`",
-        ]
-        if followup_error:
-            notes.append(f"Follow-up: {followup_error}")
-        action_data: dict[str, str] = {}
-        lane = str(meta.get("agent_session") or "").strip()
-        member = str(meta.get("name") or "").strip()
-        if lane and member:
-            action_data = {"cl_name": lane, "agent_name": member}
-        now = datetime.now(get_timezone()).isoformat()
-        upsert_notification(
-            Notification(
-                id=str(uuid4()),
-                timestamp=now,
-                sender="monitor",
-                icon="⚙",
-                color=None,
-                notes=notes,
-                tags=normalize_notification_tags(["monitor", "reboot", "lost"]),
-                action="JumpToAgent" if action_data else None,
-                action_data=action_data,
-                dedup_key=dedup_key,
-            ),
-            plus_one_note=notes[0],
-            plus_one_timestamp=now,
-        )
-    except Exception:  # noqa: BLE001 - a notice must never fail settlement
-        return
 
 
 def _cleanup_starter_cargo_target(meta: dict[str, Any]) -> None:

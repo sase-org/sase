@@ -309,7 +309,6 @@ def test_pre_reboot_monitor_reconciles_to_lost_with_one_notice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import sase.monitor.reconcile as reconcile_module
-    from sase.monitor.settlement import LOST_FOLLOWUP_ERROR
 
     workspace = tmp_path / "plain"
     workspace.mkdir()
@@ -360,7 +359,7 @@ def test_pre_reboot_monitor_reconciles_to_lost_with_one_notice(
     assert signaled == []
     done = json.loads((Path(monitor_dir) / "done.json").read_text())
     assert done["monitor_state"] == "lost"
-    assert done["monitor_followup_error"] == LOST_FOLLOWUP_ERROR
+    assert "sase monitor resume aaa" in done["monitor_followup_error"]
     assert get_claimed_workspaces(project_file) == []
     # A reboot-lost monitor posts one notice naming its recovery; a re-read
     # never posts twice.
@@ -368,7 +367,7 @@ def test_pre_reboot_monitor_reconciles_to_lost_with_one_notice(
     assert len(notifications) == 1
     assert notifications[0].sender == "monitor"
     assert notifications[0].dedup_key == "reboot-lost:proj:aaa"
-    assert "sase monitor show" in notifications[0].notes[2]
+    assert "sase monitor resume aaa" in notifications[0].notes[2]
     record_again = MonitorRecord.from_record(record_from_disk(monitor_dir))
     stop_monitor(record_again)
     assert len(load_notifications()) == 1

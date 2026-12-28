@@ -43,6 +43,11 @@ from .logs import append_monitor_log_bytes, monitor_log_path
 from .marker_files import read_monitor_marker_files
 from .models import TERMINAL_MONITOR_STATES, MonitorRecord, MonitorState
 from .output import OutputCapture
+from .restart_loss import (
+    RESTART_LOSS_REASON,
+    post_restart_loss_notice,
+    was_lost_to_restart,
+)
 from .transaction import MONITOR_START_ACK_TIMEOUT_SECONDS, monitor_lane_lock_path
 
 _DEAD_SUPERVISOR_ERROR = "monitor supervisor died without reporting"
@@ -60,11 +65,6 @@ _STARTUP_GRACE_SECONDS = 3 * MONITOR_START_ACK_TIMEOUT_SECONDS
 _RECONCILE_KILL_GRACE_SECONDS = 5.0
 _RECONCILE_KILL_POLL_SECONDS = 0.05
 _PROC_BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
-
-#: Notice sender for monitors lost to a reboot. Deduped on the monitor id so
-#: a re-read never posts twice.
-_REBOOT_LOST_SENDER = "monitor"
-_REBOOT_LOST_ICON = "⚙"
 
 #: Pure ``sleep <duration>`` waits keep their promise across a reboot: once
 #: the original deadline has passed the monitor settles as completed and its
@@ -133,64 +133,6 @@ def sleep_deadline_utc(
 def _pure_sleep_duration_for_record(record: MonitorRecord) -> float | None:
     """Return the pure-sleep duration for *record*, or ``None``."""
     return _parse_pure_sleep_duration_from_command(record.command or "")
-
-
-def _reboot_lost_dedup_key(project_name: str, monitor_id: str) -> str:
-    return f"reboot-lost:{project_name}:{monitor_id}"
-
-
-def _post_reboot_lost_notice(
-    record: MonitorRecord,
-    *,
-    followup_error: str | None,
-) -> None:
-    """Post one notice for a monitor lost to a reboot; never fail settlement."""
-    try:
-        from uuid import uuid4
-
-        from sase.core.time import get_timezone
-        from sase.notifications.models import Notification, normalize_notification_tags
-        from sase.notifications.store import load_notifications, upsert_notification
-
-        from .naming import short_monitor_id
-
-        dedup_key = _reboot_lost_dedup_key(record.project_name, record.monitor_id)
-        for row in load_notifications(include_dismissed=True):
-            if row.sender == _REBOOT_LOST_SENDER and row.dedup_key == dedup_key:
-                return
-        short_id = short_monitor_id(record.monitor_id)
-        notes = [
-            f"Monitor {short_id} lost to a reboot",
-            f"Command `{record.command or 'unknown'}` never reported an outcome",
-            f"See what it did with `sase monitor show {short_id}`",
-        ]
-        if followup_error:
-            notes.append(f"Follow-up: {followup_error}")
-        action_data: dict[str, str] = {}
-        cl_name = (record.lane or "").strip()
-        if cl_name and record.member_agent_name.strip():
-            action_data = {
-                "cl_name": cl_name,
-                "agent_name": record.member_agent_name.strip(),
-            }
-        upsert_notification(
-            Notification(
-                id=str(uuid4()),
-                timestamp=datetime.now(get_timezone()).isoformat(),
-                sender=_REBOOT_LOST_SENDER,
-                icon=_REBOOT_LOST_ICON,
-                color=None,
-                notes=notes,
-                tags=normalize_notification_tags(["monitor", "reboot", "lost"]),
-                action="JumpToAgent" if action_data else None,
-                action_data=action_data,
-                dedup_key=dedup_key,
-            ),
-            plus_one_note=notes[0],
-            plus_one_timestamp=datetime.now(get_timezone()).isoformat(),
-        )
-    except Exception:  # noqa: BLE001 - a notice must never fail settlement
-        return
 
 
 def should_reconcile_dead_supervisor(
@@ -391,23 +333,35 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         if load_interrupt(record.artifacts_dir, record.monitor_id):
             monitor_state = "stopped"
 
-    # Pure ``sleep <duration>`` waits keep their promise across a reboot.
-    # Past the original deadline the wait settles as completed and its
-    # follow-up launches through the normal settlement path.
     if monitor_state == "lost" and _is_from_earlier_boot(record):
+        from sase.agent.cut_off import stop_was_requested
+
         duration = _pure_sleep_rearm_duration(record, meta)
-        if duration is not None:
-            deadline = sleep_deadline_utc(_pure_sleep_start_utc(record, meta), duration)
-            if deadline is not None and _utc_now() >= deadline:
-                monitor_state = "completed"
-                error = (
-                    "monitor supervisor belonged to a previous boot; "
-                    "pure sleep wait re-armed to completed"
-                )
-                exit_code = 0
-                elapsed_override = duration
-                meta["monitor_termination_reason"] = "reboot"
-                meta["monitor_rearmed_after_reboot"] = True
+        deadline = (
+            None
+            if duration is None
+            else sleep_deadline_utc(_pure_sleep_start_utc(record, meta), duration)
+        )
+        if stop_was_requested(record.artifacts_dir) and not load_interrupt(
+            record.artifacts_dir, record.monitor_id
+        ):
+            # Somebody stopped it, and the restart only came first.
+            monitor_state = "stopped"
+        elif deadline is not None and _utc_now() >= deadline:
+            # Pure ``sleep <duration>`` waits keep their promise across a reboot.
+            # Past the original deadline the wait settles as completed and its
+            # follow-up launches through the normal settlement path.
+            monitor_state = "completed"
+            error = (
+                "monitor supervisor belonged to a previous boot; "
+                "pure sleep wait re-armed to completed"
+            )
+            exit_code = 0
+            elapsed_override = duration
+            meta["monitor_termination_reason"] = RESTART_LOSS_REASON
+            meta["monitor_rearmed_after_reboot"] = True
+        else:
+            meta["monitor_termination_reason"] = RESTART_LOSS_REASON
 
     from ._proc_adapter_helpers import require_member
 
@@ -512,8 +466,12 @@ def _settle_running_monitor_locked(record: MonitorRecord, meta: dict[str, Any]) 
         monitor_state=monitor_state,
         settled_at=stopped_at,
     )
-    if monitor_state == "lost" and _is_from_earlier_boot(record):
-        _post_reboot_lost_notice(record, followup_error=followup_settlement.error)
+    if was_lost_to_restart(meta):
+        post_restart_loss_notice(
+            meta,
+            project_name=record.project_name,
+            followup_error=followup_settlement.error,
+        )
     return True
 
 

@@ -1591,9 +1591,11 @@ axe:
 
             Goes on from the look that the service host takes when it starts, and settles interrupted launches first.
             Each waiting or queued agent starts once, under its own name, when the network, its Git login, its
-            provider and its beads are ready. Until then it stays down with the reason and is tried again. Agents that
-            were working are left to you. Posts one summary per restart, with the command for each agent that needs
-            you. Starts nobody while reboot.recover_agents is false; `sase axe job run reboot_recovery -n` only reports.
+            provider and its beads are ready. Until then it stays down with the reason and is tried again. A monitored
+            command that was cut off is handed to its follow-up agent the same way, with an unknown result. Agents that
+            were working are left to you, and so are checks that would have committed. Posts one summary per restart,
+            with the command for each agent that needs you. Starts nobody while reboot.recover_agents is false;
+            `sase axe job run reboot_recovery -n` only reports.
         - name: escalation_chop
           script: sase_job_escalation_chop
           run_every: "60s"

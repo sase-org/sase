@@ -26,6 +26,7 @@ from .followup import load_frozen_monitor_result
 from .models import MonitorRecord
 from .naming import short_monitor_id
 from .resume_support import MonitorResumeResult, elapsed_seconds, read_meta
+from .restart_loss import forget_followup_starter
 from .result_projection import build_monitor_result_wire
 
 DELIVERED_STATES = frozenset({"acknowledged", "settled"})
@@ -127,6 +128,7 @@ def record_successful_resume(
     meta["monitor_followup_outcome"] = "launched"
     for key in ("monitor_followup_error", "monitor_followup_prompt_path"):
         meta.pop(key, None)
+    forget_followup_starter(meta)
     write_agent_meta_atomic(
         record.artifacts_dir,
         meta,

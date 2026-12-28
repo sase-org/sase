@@ -77,14 +77,15 @@ has a recorded launch but the receiver is gone, reconciliation marks the branch
 terminal-delivery reconciliation. A receiver whose delivery was fenced exits before
 invoking its provider, and its error names the fence reason. When settlement recorded a
 follow-up as `not-launchable` only because the starter had not settled in time, resume
-first repairs that missing parent link. Ineligible monitors — still running, stopped or
-lost, fire-and-forget, owned by host completion, already delivered, or with a pending
-hijack (`hijack_pending`), among others — make `resume` exit `2` and print the precise
-eligible resume command to stderr when one exists; with `-j`, the JSON result carries
-`code` and `suggested_command` fields. A pending hijack has no resume command: recover
-it with `sase agent recover` instead of reviving the suppressed automatic follow-up. If
-the starter settled but its continuation capture failed, the `not-launchable` error
-names that capture failure and gives the `-k FILE` / `-m MODEL` resume command.
+first repairs that missing parent link. Ineligible monitors — still running, stopped,
+lost while the machine stayed up, fire-and-forget, owned by host completion, already
+delivered, or with a pending hijack (`hijack_pending`), among others — make `resume`
+exit `2` and print the precise eligible resume command to stderr when one exists; with
+`-j`, the JSON result carries `code` and `suggested_command` fields. A pending hijack
+has no resume command: recover it with `sase agent recover` instead of reviving the
+suppressed automatic follow-up. If the starter settled but its continuation capture
+failed, the `not-launchable` error names that capture failure and gives the `-k FILE` /
+`-m MODEL` resume command.
 
 If the starter capture error says `authored_local_request is too large`, changing the
 model does not repair the missing parent. Inspect the retained starter request and
@@ -116,10 +117,11 @@ command itself succeeded. **Degraded** means workspace ownership could not be
 transferred normally: the follow-up may take a fresh claim on the same workspace or use
 another checkout. Its prompt states which happened. A follow-up in another checkout does
 not take ownership of the original edits. The hold's detail callout lists its cause and
-any captured recovery diffs. When resume is eligible it names `sase monitor resume`;
-stopped and lost monitors stay inspection-only and the callout names dismissal instead.
-A later successful same-workspace resume settles the retention record; a failed resume
-leaves it unresolved. Inspect that work before dismissing the monitor row.
+any captured recovery diffs. When resume is eligible it names `sase monitor resume`.
+Stopped monitors, and those lost while the machine stayed up, stay inspection-only and
+the callout names dismissal instead. A later successful same-workspace resume settles
+the retention record; a failed resume leaves it unresolved. Inspect that work before
+dismissing the monitor row.
 
 ## Hijack a monitor
 
@@ -188,8 +190,8 @@ If a proc-backed monitor loses its supervisor, its failure message in
 `sase monitor show` and `done.json` includes `last supervisor error: <line>` when the
 supervisor log has a readable diagnostic. SASE reads only the last 4 KiB and caps the
 final non-empty line at 500 characters. Disk-exhaustion errors include a `disk full`
-hint. A missing, empty, or unreadable log leaves the generic loss message. Lost monitors
-do not automatically launch a follow-up.
+hint. A missing, empty, or unreadable log leaves the generic loss message. A monitor
+that is lost this way does not launch its follow-up.
 
 Log write failures keep draining command output, recording an incomplete log without
 changing a known command exit. If settlement runs out of disk space or quota, the
@@ -224,7 +226,8 @@ the saved evidence.
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | SASE saved the command outcome before the reboot                       | The recorded outcome stands. Follow-up delivery depends on [how far settlement got](#interrupted-settlement). |
 | The command was exactly `sleep <duration>` and its deadline has passed | SASE can recover the wait as `completed` with reason `reboot` and run the requested follow-up once.           |
-| The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`. SASE sends one `monitor` notification and skips the follow-up.                    |
+| Someone stopped the command before the machine went down               | The monitor becomes `stopped`, and nothing starts.                                                            |
+| The command has an unknown outcome and the wait cannot be recovered    | The monitor becomes `lost`, and SASE sends one `monitor` notification. Its follow-up agent starts once.       |
 
 A recoverable sleep uses a single number of seconds or one duration with an `s`, `m`,
 `h`, or `d` suffix. For example, `sleep 90` and `sleep 1.5m` qualify. `sleep 1m 30s` and
@@ -233,9 +236,27 @@ Before that deadline, recovery from the monitor's own records waits. If the proc
 ran the command settles first after a reboot, it can mark the monitor `lost` while time
 remains.
 
-`sase monitor show <id>` displays the record of a `lost` monitor. The command may have
-changed files before the reboot. SASE cannot establish its outcome, so
-`sase monitor resume` refuses the lost result.
+#### A command with an unknown result
+
+[Reboot recovery](reboot-recovery.md) starts the follow-up agent of a lost command, once
+the network, the Git login, the provider, and the beads are ready. Until then the
+monitor keeps its workspace. The agent gets the saved output and the requested next
+step. Its prompt says that the machine restarted, that the result is unknown and the
+command may have run in part, and that it has to check before it runs the command again.
+
+`sase monitor resume <id>` starts the same agent right away. Whoever comes second finds
+the agent that is already there. If SASE tried to start the agent and cannot show that
+it began, it locks that one out. The summary then names
+`sase monitor resume <id> -m MODEL`, which starts another.
+
+| The lost command                                                   | What SASE does                                                       |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Has a follow-up from `--next`, a profile, or a policy              | Starts it once                                                       |
+| Would have [committed](monitors.md#prepared-host-completion)       | Commits nothing, holds the work, and waits for `sase monitor resume` |
+| Has a policy with its own `lost` branch                            | Follows that branch                                                  |
+| Has no follow-up                                                   | Reports it. `sase monitor show <id>` displays the record             |
+| Belongs to a canceled bead, or was hijacked                        | Starts nobody                                                        |
+| Was cut off while recovery is off, or by a second restart in a row | Waits for `sase monitor resume`                                      |
 
 ### Interrupted settlement
 

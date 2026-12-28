@@ -17,7 +17,7 @@ from sase.turns.settlement import (
     settle_turn_claim_and_followup,
 )
 
-from ._settlement_retention import release_monitor_claim
+from ._settlement_retention import keep_monitor_claim, release_monitor_claim
 from .followup import FollowupLaunchResult, launch_followup_agent
 from .host_completion import HOST_COMPLETED_OUTCOME, settle_host_completion
 from .interrupt_settlement import (
@@ -29,6 +29,13 @@ from .launch_evidence import FollowupLaunchEvidence, fence_open_deliveries
 from .models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME, MonitorState
 from .naming import short_monitor_id
 from .output import OutputCapture
+from .restart_loss import (
+    choose_followup_starter,
+    followup_refusal,
+    forget_followup_starter,
+    restart_plan,
+    was_lost_to_restart,
+)
 from .worktree_recovery import snapshot_worktree_recovery_diff
 
 LOST_FOLLOWUP_ERROR = (
@@ -219,6 +226,12 @@ def settle_claim_and_followup(
         # Not the ``stopped`` state, which suppresses the follow-up.
         return settle_turn("interrupted")
 
+    if was_lost_to_restart(meta):
+        restart_settlement = settle_restart_loss(
+            artifacts_dir, meta, project_name=project_name
+        )
+        return restart_settlement or settle_ordinary_turn()
+
     if not monitor_continuation_records_enabled_for_meta(meta):
         return settle_ordinary_turn()
 
@@ -320,14 +333,67 @@ def settle_claim_and_followup(
     return settle_ordinary_turn()
 
 
+def settle_restart_loss(
+    artifacts_dir: str,
+    meta: dict[str, Any],
+    *,
+    project_name: str | None,
+    recovery_declined: bool = False,
+) -> _MonitorFollowupSettlementResult | None:
+    """Settle a command that a restart cut off, without starting anybody.
+
+    The workspace stays reserved while the recovery after the restart may still
+    start the follow-up agent. Once it has decided not to, *recovery_declined*
+    leaves that agent to a person. ``None`` means that no agent follows, so that
+    the ordinary settlement applies.
+    """
+    plan = restart_plan(artifacts_dir, meta)
+    starter = choose_followup_starter(
+        artifacts_dir, meta, plan, recovery_declined=recovery_declined
+    )
+    if starter is None:
+        if not plan.is_wait:
+            meta.pop(_MONITOR_SETTLEMENT_CONFIG.next_action_field, None)
+        return None
+    from sase.agent.bead_cancel import canceled_start
+
+    canceled = canceled_start(artifacts_dir)
+    if canceled is not None:
+        forget_followup_starter(meta)
+        record_canceled_followup(
+            artifacts_dir,
+            meta,
+            reason=canceled.reason,
+            config=_MONITOR_SETTLEMENT_CONFIG,
+            update_meta_field=update_meta_field,
+        )
+        return _MonitorFollowupSettlementResult(
+            error=release_monitor_claim(
+                meta, project_name=project_name, artifacts_dir=artifacts_dir
+            )
+        )
+    return refuse_followup(
+        artifacts_dir,
+        meta,
+        followup_refusal(meta),
+        project_name=project_name,
+        keep_claim=starter == "recovery",
+    )
+
+
 def refuse_followup(
     artifacts_dir: str,
     meta: dict[str, Any],
     error: str,
     *,
     project_name: str | None,
+    keep_claim: bool = False,
 ) -> _MonitorFollowupSettlementResult:
-    """Record that no follow-up runs, say why, and dispose of the claim."""
+    """Record that no follow-up runs, say why, and dispose of the claim.
+
+    With *keep_claim* the workspace stays reserved for a follow-up that starts
+    later.
+    """
     snapshot_worktree_recovery_diff(artifacts_dir, meta)
     # The reason lands first: settlement never revisits a recorded outcome, so
     # one without its reason would stay unexplained.
@@ -337,7 +403,8 @@ def refuse_followup(
     ):
         meta[field] = value
         update_meta_field(artifacts_dir, field, value)
-    release_error = release_monitor_claim(
+    dispose_of_claim = keep_monitor_claim if keep_claim else release_monitor_claim
+    release_error = dispose_of_claim(
         meta, project_name=project_name, artifacts_dir=artifacts_dir
     )
     return _MonitorFollowupSettlementResult(

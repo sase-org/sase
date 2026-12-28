@@ -99,6 +99,32 @@ def settle_missing_member_claim(
     return None
 
 
+def keep_monitor_claim(
+    meta: dict[str, Any],
+    *,
+    project_name: str | None,
+    artifacts_dir: str,
+) -> str | None:
+    """Reserve the workspace for a follow-up agent that starts later.
+
+    The claim is pinned, so no cleanup frees it before the held-claim TTL. Call
+    :func:`release_monitor_claim` if that agent never starts.
+    """
+    workspace_num, pid = meta.get("workspace_num"), meta.get("pid")
+    if (
+        project_name
+        and isinstance(workspace_num, int)
+        and workspace_num > 0
+        and isinstance(pid, int)
+    ):
+        from sase.workflows.utils import get_project_file_path
+
+        _pin_exact_claim_on_failure(
+            get_project_file_path(project_name), workspace_num, meta, pid, artifacts_dir
+        )
+    return None
+
+
 def release_monitor_claim(
     meta: dict[str, Any],
     *,

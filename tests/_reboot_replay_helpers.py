@@ -226,7 +226,7 @@ def dying_steps() -> dict[str, tuple[object, str]]:
     import sase.running_field as running_field
 
     return {
-        "reserved": (replay, "_save_start"),
+        "reserved": (replay, "save_start"),
         "starting": (replay, "_create_process"),
         "created": (Launch, "note_process"),
         "noted": (running_field, "transfer_workspace_claim"),

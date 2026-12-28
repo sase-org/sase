@@ -120,8 +120,7 @@ def test_non_sleep_stays_lost_with_one_notice(
     assert result.followup_outcome == "not-launchable"
     notifications = load_notifications()
     assert len(notifications) == 1
-    assert "sase monitor show" in notifications[0].notes[2]
-    assert not any("monitor resume" in note for note in notifications[0].notes)
+    assert "sase monitor resume" in notifications[0].notes[2]
     record_again = MonitorRecord.from_record(record_from_disk(monitor_dir))
     stop_monitor(record_again)
     assert len(load_notifications()) == 1

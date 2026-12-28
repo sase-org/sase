@@ -83,11 +83,24 @@ def member_facts(record: AgentArtifactRecordWire) -> dict[str, Any]:
 def _restart_brings_back(record: AgentArtifactRecordWire) -> bool:
     """Return whether a dead member only waits for a restart to start it again.
 
-    Its bead still has an owner, so nothing else may be launched for it.
+    So does a monitor whose command the restart cut off, until its follow-up
+    agent starts. The bead still has an owner, so nothing else may be launched
+    for it.
     """
-    from sase.reboot.claims import may_come_back
+    from sase.reboot.claims import RestartClaims, may_come_back
 
-    if record.has_done_marker or record.agent_meta is None:
+    if record.agent_meta is None:
+        return False
+    turn = _session_turn(record)
+    if turn is not None and turn.kind == "monitor":
+        followed_up = turn.followup_outcome in SUCCESSFUL_TURN_FOLLOWUP_OUTCOMES
+        identity = None if turn.monitor is None else turn.monitor.supervisor_identity
+        return (
+            turn.state == "lost"
+            and not followed_up
+            and RestartClaims().keeps(record.artifact_dir, identity or "")
+        )
+    if record.has_done_marker:
         return False
     return may_come_back(record.artifact_dir, record.agent_meta.process_identity or "")
 

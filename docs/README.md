@@ -75,7 +75,7 @@
 - [Notification tags](reference/automation/notification-tags.md) — Notification tags and the colors and icons used in notification tabs.
 - [Notification types](reference/automation/notification-types.md) — Notification payloads, fields, and silent notification behavior.
 - [Notifications](reference/automation/notifications.md) — View, sort, mute, snooze, and receive notification updates in SASE.
-- [Reboot recovery](reference/automation/reboot-recovery.md) — What becomes of agents that a reboot or a loss of power cut off, and how to bring back the rest.
+- [Reboot recovery](reference/automation/reboot-recovery.md) — What becomes of agents and watched commands that a reboot or a loss of power cut off, and how to bring back the rest.
 - [Scheduler configuration](reference/automation/scheduler-configuration.md) — Global scheduler settings and the fields that configure routines.
 - [Default scheduler routines](reference/automation/scheduler-default-routines.md) — The built-in routines that run background SASE maintenance and automation.
 - [Scheduler description grammar](reference/automation/scheduler-description-grammar.md) — The grammar and style rules for scheduler routine descriptions.

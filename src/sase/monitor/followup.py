@@ -88,6 +88,7 @@ from .diagnostics import (
 from .interrupt_settlement import interrupt_prompt_note
 from .logs import monitor_log_path
 from .output import OutputCapture
+from .restart_loss import restart_prompt_note
 from .result_projection import (
     LEGACY_NEXT_OUTPUT,
     build_monitor_result_wire,
@@ -125,6 +126,7 @@ def launch_followup_agent(
     settle_timeout_seconds: float = DEFAULT_STARTER_SETTLE_TIMEOUT_SECONDS,
     transfer_from_pid: int | None = None,
     branch_override: str | None = None,
+    next_action_override: str | None = None,
     next_model_override: str | None = None,
     checkpoint_ref_override: str | None = None,
     retryable_pre_dispatch_failure: bool = False,
@@ -164,8 +166,10 @@ def launch_followup_agent(
             _recovery_prompt(error),
         )
 
-    next_action = _next_action_from_intent(intent) or str(
-        meta.get("monitor_next_action") or ""
+    next_action = (
+        next_action_override
+        or _next_action_from_intent(intent)
+        or str(meta.get("monitor_next_action") or "")
     )
     lane = str(agent_session_value(meta) or "")
     if not next_action or not lane:
@@ -389,6 +393,7 @@ def launch_followup_agent(
         ),
         "bead_change_notice": bead_change_notice,
         "interrupt_note": interrupt_prompt_note(meta, monitor_state),
+        "restart_note": restart_prompt_note(meta),
     }
 
     def _compose(degraded_reason: str | None) -> str:

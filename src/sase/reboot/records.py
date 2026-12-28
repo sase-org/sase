@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from sase.core.process_identity import identity_boot_id
 
-#: Gates and monitors carry on after a restart through their own machinery.
-_OTHER_OWNERS = frozenset({"gate", "monitor"})
+#: What a monitor says while its command runs, and once a restart cut it off.
+_OPEN_COMMAND_STATES = frozenset({"running", "lost"})
+#: A lost command that got no further than this can still be handed over.
+_OPEN_FOLLOWUP_OUTCOMES = frozenset({None, "not-launchable"})
 
 
 class UnreadableRecord(Exception):
@@ -41,12 +43,28 @@ class TurnRecords:
         return identity_boot_id(self.process_identity)
 
     @property
+    def is_command(self) -> bool:
+        """Whether this is a monitor whose command ran."""
+        return self._is_a("monitor") and self.text("monitor_state") in (
+            _OPEN_COMMAND_STATES
+        )
+
+    @property
     def has_other_owner(self) -> bool:
-        """Whether this is a gate or a monitor and not an agent's turn."""
+        """Whether this is neither an agent's turn nor a watched command.
+
+        Gates carry on after a restart through their own machinery, and so do
+        monitors whose command never started.
+        """
+        return self._is_a("gate") or (self._is_a("monitor") and not self.is_command)
+
+    def _is_a(self, kind: str) -> bool:
         from sase.plan_chain import agent_session_role_value, turn_kind_value
 
-        role, kind = agent_session_role_value(self.meta), turn_kind_value(self.meta)
-        return str(role) in _OTHER_OWNERS or str(kind) in _OTHER_OWNERS
+        return kind in (
+            str(agent_session_role_value(self.meta)),
+            str(turn_kind_value(self.meta)),
+        )
 
     def text(self, *fields: str) -> str | None:
         """Return the first of *fields* that its metadata fills in."""
@@ -74,12 +92,21 @@ def read_turn_records(directory: str | Path) -> TurnRecords:
         except UnreadableRecord:
             pass
     pid = owner.get("pid")
-    return TurnRecords(
+    records = TurnRecords(
         str(path),
         meta,
         pid=pid if isinstance(pid, int) and not isinstance(pid, bool) else None,
         process_identity=first_text(owner, "process_identity") or "",
         ended=True if meta.get("stopped_at") else _has_result(path),
+    )
+    if not records.is_command:
+        return records
+    # The process that watches a command is not the one that started it. A
+    # monitor that is settled as lost still owes its follow-up agent.
+    return replace(
+        records,
+        process_identity=first_text(meta, "monitor_supervisor_identity") or "",
+        ended=records.ended and not _can_be_handed_over(meta),
     )
 
 
@@ -103,6 +130,15 @@ def first_text(source: Mapping[str, Any], *fields: str) -> str | None:
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def _can_be_handed_over(meta: Mapping[str, Any]) -> bool:
+    from sase.monitor.restart_loss import was_lost_to_restart
+
+    return (
+        was_lost_to_restart(meta)
+        and first_text(meta, "monitor_followup_outcome") in _OPEN_FOLLOWUP_OUTCOMES
+    )
 
 
 def _has_result(directory: Path) -> bool | None:

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(
 
 #: Where a job can die while it starts an agent, each right before the next step.
 _STEPS = (
-    "sase.reboot.replay:_save_start",
+    "sase.reboot.replay:save_start",
     "sase.reboot.replay:_create_process",
     "sase.reboot.launch:Launch.note_process",
     "sase.running_field:transfer_workspace_claim",

@@ -11,10 +11,17 @@ from sase.continuation_capture import (
     starter_capture_error_summary,
 )
 
+from ._host_completion_shared import DEFAULT_RECOVERY_ACTION
 from .delivery import load_delivery_record
-from .followup import FollowupLaunchResult, launch_followup_agent
+from .followup import (
+    DEFAULT_STARTER_SETTLE_TIMEOUT_SECONDS,
+    FollowupLaunchResult,
+    launch_followup_agent,
+)
 from .models import MonitorRecord
 from .naming import short_monitor_id
+from .outcome_policy import apply_frozen_branch
+from .restart_loss import restart_plan, was_lost_to_restart
 from .resume_adoption import (
     apply_resume_adoption as _apply_resume_adoption,
     collect_receiver_proofs as _collect_receiver_proofs,
@@ -52,9 +59,15 @@ def resume_monitor(
     checkpoint_path: str | None = None,
     model: str | None = None,
 ) -> MonitorResumeResult:
-    """Resume one terminal monitor's requested ordinary continuation."""
+    """Resume one terminal monitor's requested ordinary continuation.
+
+    The recovery after a restart hands over the commands that were cut off this
+    way too, so whoever comes second finds the agent that the first one started.
+    """
 
     meta = _read_meta(record.artifacts_dir)
+    if record.monitor_state == "lost" and was_lost_to_restart(meta):
+        _apply_restart_branch(record.artifacts_dir, meta)
     # A starter that outlived settlement's bounded wait has usually settled by
     # the time anyone resumes, so its parent node can clear the block now.
     repair_missing_starter_parent_disposition(record.artifacts_dir, meta)
@@ -238,6 +251,16 @@ def reconcile_terminal_delivery(record: MonitorRecord) -> MonitorResumeResult | 
         return None
 
 
+def _apply_restart_branch(artifacts_dir: str, meta: dict[str, Any]) -> None:
+    """Write down what follows a command that a restart cut off."""
+    plan = restart_plan(artifacts_dir, meta)
+    if plan.decision is not None and plan.has_follow_up:
+        apply_frozen_branch(artifacts_dir, meta, plan.decision)
+    elif plan.commits_on_success is not False and not meta.get("monitor_next_action"):
+        # Without a commit by the host, somebody has to finish the work.
+        meta["monitor_next_action"] = DEFAULT_RECOVERY_ACTION
+
+
 def _validate_resume_request(
     record: MonitorRecord,
     meta: Mapping[str, Any],
@@ -260,7 +283,9 @@ def _validate_resume_request(
             suggested_command=None,
             code="still_running",
         )
-    if record.monitor_state in {"stopped", "lost"}:
+    if record.monitor_state == "stopped" or (
+        record.monitor_state == "lost" and not was_lost_to_restart(meta)
+    ):
         raise MonitorResumeError(
             f"monitor is {record.monitor_state}; that state is inspection-only",
             suggested_command=None,
@@ -308,6 +333,7 @@ def _launch_resume(
     retryable_pre_dispatch_failure: bool,
 ) -> FollowupLaunchResult:
     capture = _capture_from_log(record)
+    after_restart = was_lost_to_restart(meta)
     return launch_followup_agent(
         record.artifacts_dir,
         meta,
@@ -320,8 +346,18 @@ def _launch_resume(
         else None,
         project_name=record.project_name,
         transfer_from_pid=record.pid,
+        # Whoever started the command went down with the machine, if not before.
+        settle_timeout_seconds=0.0
+        if after_restart
+        else DEFAULT_STARTER_SETTLE_TIMEOUT_SECONDS,
         branch_override=branch,
-        next_model_override=selected_model,
+        # The start's own next step is for a command that ran to its end. A
+        # policy can name another one for a restart.
+        next_action_override=str(meta.get("monitor_next_action") or "") or None
+        if after_restart
+        else None,
+        next_model_override=selected_model
+        or (_selected_model(meta, None) if after_restart else None),
         checkpoint_ref_override=checkpoint_ref,
         retryable_pre_dispatch_failure=retryable_pre_dispatch_failure,
     )

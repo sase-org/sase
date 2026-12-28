@@ -134,6 +134,39 @@ def settlement_policy_decision(
     return _legacy_decision(meta, outcome)
 
 
+def restart_policy_decision(
+    artifacts_dir: str, meta: Mapping[str, Any]
+) -> JsonObject | None:
+    """Return what follows the command of *meta* if a restart cuts it off.
+
+    A monitor from before policies had a branch for that falls back to the next
+    action that it recorded. ``None`` means that its policy cannot be read.
+    """
+    branches = _frozen_branches(artifacts_dir, meta)
+    if branches is None:
+        return None
+    if "restarted" not in branches:
+        return _legacy_decision(meta, "unknown")
+    branch = branches["restarted"]
+    return dict(branch) if isinstance(branch, Mapping) else None
+
+
+def completes_by_host(artifacts_dir: str, meta: Mapping[str, Any]) -> bool | None:
+    """Return whether SASE may finish the work by itself after some outcome.
+
+    ``None`` means that its policy cannot be read.
+    """
+    if _optional_text(meta.get("monitor_completion_ref")) is not None:
+        return True
+    branches = _frozen_branches(artifacts_dir, meta)
+    if branches is None:
+        return None
+    return any(
+        isinstance(branch, Mapping) and frozen_action(branch) == "complete"
+        for branch in branches.values()
+    )
+
+
 def apply_frozen_branch(
     artifacts_dir: str,
     meta: dict[str, Any],
@@ -167,10 +200,14 @@ def should_launch_frozen_followup(
 ) -> bool:
     """Return whether ordinary follow-up launch should run for *decision*."""
 
-    if monitor_state in _CANCELLED_OUTCOMES:
-        return False
-    action = decision.get("action")
-    return action == "continue" and bool(_optional_text(decision.get("next_action")))
+    return monitor_state not in _CANCELLED_OUTCOMES and decision_continues(decision)
+
+
+def decision_continues(decision: Mapping[str, Any]) -> bool:
+    """Return whether *decision* names a follow-up agent."""
+    return decision.get("action") == "continue" and bool(
+        _optional_text(decision.get("next_action"))
+    )
 
 
 def frozen_action(decision: Mapping[str, Any]) -> ContinuationAction:
@@ -202,6 +239,21 @@ def _load_frozen_policy(
     from sase.continuation_capture.policy import load_frozen_outcome_policy
 
     return load_frozen_outcome_policy(artifacts_dir)
+
+
+def _frozen_branches(
+    artifacts_dir: str, meta: Mapping[str, Any]
+) -> Mapping[str, Any] | None:
+    """Return the branches of the frozen policy, which are empty without one.
+
+    A loss of power can damage the policy that the metadata names. That is
+    ``None``, and not the same as a monitor that never had one.
+    """
+    frozen = _load_frozen_policy(artifacts_dir, meta)
+    if frozen is None:
+        return None if meta.get("continuation_outcome_policy_ref") else {}
+    branches = frozen.get("branches")
+    return branches if isinstance(branches, Mapping) else None
 
 
 def _legacy_decision(meta: Mapping[str, Any], outcome: MonitorOutcome) -> JsonObject:
@@ -314,10 +366,13 @@ def _optional_text(value: object) -> str | None:
 
 __all__ = [
     "apply_frozen_branch",
+    "completes_by_host",
+    "decision_continues",
     "freeze_start_outcome_policy",
     "frozen_action",
     "inherited_route_from_meta",
     "load_outcome_policy_file",
+    "restart_policy_decision",
     "settlement_policy_decision",
     "should_launch_frozen_followup",
 ]

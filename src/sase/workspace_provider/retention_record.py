@@ -11,7 +11,7 @@ from typing import Any
 from sase.core.atomic_json import write_json_marker_atomic
 
 RETENTION_RECORD_LOCATOR = "diagnostics/workspace_retention.json"
-_RESUME_INELIGIBLE_MONITOR_STATES = frozenset({"running", "stopped", "lost"})
+_RESUME_INELIGIBLE_MONITOR_STATES = frozenset({"running", "stopped"})
 _KNOWN_MONITOR_STATES = frozenset(
     {"running", "stopped", "lost", "failed", "completed", "timeout"}
 )
@@ -140,6 +140,11 @@ class WorkspaceRetentionRecord:
             return False
         state = self.monitor_state
         if state is None or state in _RESUME_INELIGIBLE_MONITOR_STATES:
+            return False
+        if state == "lost" and (
+            _optional_string(self.payload.get("monitor_termination_reason")) != "reboot"
+        ):
+            # Only a restart leaves a lost command that can go on.
             return False
         if _optional_string(self.payload.get("monitor_host_completion_status")):
             return False

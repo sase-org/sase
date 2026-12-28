@@ -165,3 +165,30 @@ def test_policy_resolution_and_budget_decisions_are_typed() -> None:
     refusal = plan_continuation_budget(refusal_request)
     assert refusal["kind"] == "refuse"
     assert "essential_content_exceeds_budget" in refusal["reasons"]
+
+
+def test_a_frozen_policy_says_what_follows_a_restart() -> None:
+    none = {"action": "none"}
+    repair = {"action": "continue", "next_action": "repair the failure"}
+    policy = {"completed": none, "failed": repair, "timeout": none}
+
+    def restarted(**policy_facts: object) -> tuple[object, object]:
+        frozen = freeze_continuation_policy(
+            {"schema_version": CONTINUATION_WIRE_SCHEMA_VERSION, **policy_facts}
+        )
+        # A supervisor that dies while the machine stays up starts nobody.
+        assert frozen["branches"]["lost"]["action"] == "none"
+        branch = frozen["branches"]["restarted"]
+        return branch["action"], branch["next_action"]
+
+    assert restarted() == ("none", None)
+    assert restarted(shared_next="go on") == ("continue", "go on")
+    assert restarted(explicit_policy=policy) == ("continue", "repair the failure")
+    # Only a policy that names the outcome decides about it.
+    assert "lost" not in validate_continuation_policy(policy)
+    named = {**policy, "lost": none}
+    assert restarted(explicit_policy=named, shared_next="go on") == ("none", None)
+    action, _ = restarted(
+        profile="verify", prepared_completion_ref="file:explicit:completion"
+    )
+    assert action == "continue"

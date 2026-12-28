@@ -10,6 +10,7 @@ import pytest
 
 from sase.notifications.store import load_notifications
 from sase.reboot.notice import is_worth_a_notice, post_restart_notice
+from sase.reboot.records import TurnRecords
 from sase.reboot.state import Turn
 
 BOOTED_AT = 1_800_000_000.0
@@ -96,6 +97,50 @@ def test_every_agent_has_its_reason_and_its_command(restart: Restart) -> None:
         "taken has the reason no_saved_start. It cannot be started over as it was. "
         "See: sase agent show taken",
         "canceled has the reason bead_canceled",
+    ]
+
+
+def test_commands_get_their_own_lines(
+    restart: Restart, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A monitor cannot be started over, not even as a part of its epic."""
+
+    def read(turn: str) -> TurnRecords:
+        name = Path(turn).name
+        if "--mon" not in name:
+            return TurnRecords(turn, {})
+        meta = {
+            "turn_kind": "monitor",
+            "monitor_state": "lost",
+            "monitor_id": f"{name[:2]}c123def456",
+            "monitor_followup_agent": "ab--1" if name == "ab--mon" else None,
+        }
+        return TurnRecords(turn, meta)
+
+    monkeypatch.setattr("sase.reboot.notice.read_turn_records", read)
+    restart.add("ab--mon", "back", "command_cut_off", how="hand_over")
+    restart.add("cd--mon", "needs_you", "commits_on_success", how=None)
+    restart.add("ef--mon", "needs_you", "no_follow_up", how=None, epic="sase-9")
+    restart.add("gh--mon", "held", "repeated_restart", how="hand_over")
+    restart.add("sase-9.2", "needs_you", "no_saved_start", epic="sase-9")
+
+    headline, back, *rest = restart.notes()
+
+    assert headline.endswith("1 agent is back, 4 need you")
+    assert back.endswith("with an unknown result: ab--mon to ab--1")
+    assert [note.split()[0] for note in rest] == [
+        "sase-9.2",
+        "To",
+        "cd--mon",
+        "ef--mon",
+        "gh--mon",
+    ]
+    assert rest[2:] == [
+        "cd--mon has the reason commits_on_success. Nothing was committed. To "
+        "continue, run: sase monitor resume cdc123",
+        "ef--mon has the reason no_follow_up. See: sase monitor show efc123",
+        "gh--mon has the reason repeated_restart. To continue, run: sase monitor "
+        "resume ghc123",
     ]
 
 

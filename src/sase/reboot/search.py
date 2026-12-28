@@ -4,7 +4,8 @@ A shutdown leaves notes, and a loss of power leaves nothing. So the search goes
 from the surest hint to the slowest look, and each step can be the last one of a
 process that runs out of time:
 
-1. ``exact``: the notes of runners that got the signal, and the workspace claims.
+1. ``exact``: the notes of runners that got the signal, the workspace claims, and
+   the watched commands.
 2. ``index``: the turns that the artifact index does not know to be over.
 3. ``disk``: the turns that the index has never heard of.
 4. ``relatives``: the other turns that the same processes ran.
@@ -123,6 +124,7 @@ class _Search:
         if stage == "exact":
             self._add(self._noted_dirs())
             self._add(self._claimed_dirs())
+            self._add(self._command_dirs())
             self._next_stage()
         elif stage == "relatives":
             for directory in self.position.found:
@@ -162,6 +164,33 @@ class _Search:
                 )
                 if self._was_cut_off(directory) or self._launch_was_cut_off(directory):
                     yield str(directory)
+
+    def _command_dirs(self) -> Iterable[str]:
+        """Return the monitors whose commands were cut off.
+
+        Somebody may have settled one as lost already. Then the index takes it
+        for over.
+        """
+        from sase.core.process_identity import identity_boot_id
+        from sase.monitor_state import MONITOR_PROC_ORIGIN
+        from sase.procs.runtime import proc_request_sidecar_path, read_json_object
+        from sase.procs.store import read_proc_snapshot
+
+        try:
+            procs = read_proc_snapshot().procs
+        except (OSError, RuntimeError, ValueError) as error:
+            self._add_gap(f"the watched commands: {error}")
+            return
+        for proc in procs:
+            if (
+                proc.origin != MONITOR_PROC_ORIGIN
+                or identity_boot_id(proc.supervisor_id) not in self._boot_ids
+            ):
+                continue
+            request = read_json_object(proc_request_sidecar_path(proc.proc_id))
+            directory = request.get("artifacts_dir")
+            if isinstance(directory, str) and self._was_cut_off(directory):
+                yield directory
 
     # --- Turn directories ---------------------------------------------------
 

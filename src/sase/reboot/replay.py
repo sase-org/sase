@@ -28,8 +28,7 @@ from sase.agent.runner_relaunch import (
 )
 from sase.agent.runner_start_read import RunnerStart, read_runner_start
 from sase.env_contracts import SASE_AGENT_RETURN_ID_ENV
-from sase.reboot.errors import RebootStateMoved
-from sase.reboot.facts import JudgedTurn, judge_turns, read_claims
+from sase.reboot.facts import judge_turns, read_claims
 from sase.reboot.launch import (
     Launch,
     LaunchBusy,
@@ -38,34 +37,29 @@ from sase.reboot.launch import (
     forget_old_launches,
 )
 from sase.reboot.records import read_turn_records
+from sase.reboot.returns import (
+    Fate,
+    ReturnResult,
+    decide_again,
+    defer,
+    is_due,
+    is_starting,
+    leave,
+    row_of,
+    save_fate,
+    save_start,
+    standing_of,
+)
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
 from sase.running_field import WorkspaceClaim, transfer_workspace_claim
 
 _log = logging.getLogger(__name__)
 
-#: How often an agent is launched before that is left to the user.
-_MAX_LAUNCHES = 3
 #: How long a living runner may take until it takes its launch up. It may first
 #: have to wait until an update of SASE is done.
 _TAKE_UP_SECONDS = 900.0
 _POLL_SECONDS = 0.1
-
-#: ``back``: it runs again, or did and has finished. ``starting``: its launch is
-#: under way, so settle it later. ``not_started``: the launch failed and may be
-#: repeated. ``deferred``: it could not be launched right now. ``left``: it does
-#: not start by itself, or not any more.
-type ReturnOutcome = Literal["back", "starting", "not_started", "deferred", "left"]
-
-
-@dataclass(frozen=True, slots=True)
-class ReturnResult:
-    """What became of one agent."""
-
-    turn_dir: str
-    outcome: ReturnOutcome
-    note: str = ""
-    """What went wrong or is in the way, in words."""
 
 
 def bring_back(
@@ -79,28 +73,28 @@ def bring_back(
     use. Whatever was launched by then can still be settled.
     """
     state = store.read()
-    row = _row(state, turn_dir)
-    if state is None or not _may_start(row):
-        return ReturnResult(turn_dir, _standing(row), "no start is due")
+    row = row_of(state, turn_dir)
+    if state is None or not is_due(row):
+        return ReturnResult(turn_dir, standing_of(row), "no start is due")
 
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
     if judged.verdict["verdict"] != "start":
-        return _leave(store, state, judged)
+        return leave(store, state, judged)
     turn = judged.turn
     try:
         start, relaunch, claim = _prepare(turn)
     except RunnerRelaunchError as error:
         (judged,) = judge_turns(state, [turn], doubts={turn_dir: "start_saved"})
-        return _leave(store, state, judged, note=str(error))
+        return leave(store, state, judged, note=str(error))
     except Exception as error:  # noqa: BLE001 - nothing was launched yet.
         _log.warning("Cannot prepare the return of %s", turn_dir, exc_info=True)
-        return _defer(store, state, turn_dir, str(error) or type(error).__name__)
+        return defer(store, state, turn_dir, str(error) or type(error).__name__)
 
     launch = Launch.new()
     try:
         with launch.held():
             launch.reserve(turn_dir)
-            if not _save_start(store, state, turn_dir, launch):
+            if not save_start(store, state, turn_dir, launch.launch_id):
                 launch.close("another process launched the agent first")
                 return ReturnResult(turn_dir, "starting", "another process does it")
             try:
@@ -109,7 +103,7 @@ def bring_back(
                 _log.warning("Cannot launch %s again", turn_dir, exc_info=True)
                 _close(launch, f"its launch failed: {error}")
     except (LaunchError, OSError) as error:
-        return _defer(store, state, turn_dir, str(error))
+        return defer(store, state, turn_dir, str(error))
     return _await_return(store, state, turn, launch, seconds)
 
 
@@ -120,12 +114,12 @@ def leave_if_over(store: RebootStore, turn_dir: str) -> ReturnResult | None:
     agents back is switched off. Returns ``None`` if it can still start.
     """
     state = store.read()
-    if state is None or not _may_start(_row(state, turn_dir)):
+    if state is None or not is_due(row_of(state, turn_dir)):
         return None
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
-    if judged.verdict["verdict"] == "start":
+    if judged.verdict["verdict"] == judged.verdict["how"]:
         return None
-    return _leave(store, state, judged)
+    return leave(store, state, judged)
 
 
 def settle_launches(store: RebootStore) -> list[ReturnResult]:
@@ -141,14 +135,14 @@ def settle_launches(store: RebootStore) -> list[ReturnResult]:
         return []
     results = []
     agents = {} if state.record is None else state.record["agents"]
-    under_way = {key: row for key, row in agents.items() if _is_starting(row)}
+    under_way = {key: row for key, row in agents.items() if is_starting(row, "start")}
     for key, row in under_way.items():
         fate = _fate_of(row["launch_id"], state.turns[key])
-        results.append(_save_fate(store, state, key, row["launch_id"], fate))
+        results.append(save_fate(store, state, key, row["launch_id"], fate))
     cut_off = {
         key: carried.agent
         for key, carried in state.carried.items()
-        if _is_starting(carried.agent) and key not in under_way
+        if is_starting(carried.agent, "start") and key not in under_way
     }
     for key, row in cut_off.items():
         results.append(_settle_cut_off(store, state, key, row["launch_id"]))
@@ -260,40 +254,25 @@ def _await_return(
     while True:
         fate = _fate_of(launch.launch_id, turn)
         if fate.kind != "open" or time.monotonic() >= deadline:
-            return _save_fate(store, state, turn.turn_dir, launch.launch_id, fate)
+            return save_fate(store, state, turn.turn_dir, launch.launch_id, fate)
         time.sleep(_POLL_SECONDS)
 
 
 # --- What became of a launch ------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class _Fate:
-    """What can be proved about one launch.
-
-    ``open``: it is under way. ``back``: its runner owns the turn, or did until
-    it ended. ``never``: it started nothing and never will. ``unclear``: it was
-    taken up, or may have been, and nothing says how that went.
-    """
-
-    kind: Literal["open", "back", "never", "unclear"]
-    note: str = ""
-    in_turn: bool = False
-    """The turn names the launched process, so its files say how far it got."""
-
-
-def _fate_of(launch_id: str, turn: Turn) -> _Fate:
+def _fate_of(launch_id: str, turn: Turn) -> Fate:
     try:
         launch = Launch(launch_id)
         record = launch.read()
         if record.taken_up_at is None:
             if _may_be_taken_up(record):
-                return _Fate("open")
+                return Fate("open")
             return _rule_out(launch, turn)
     except LaunchBusy:
-        return _Fate("open")
+        return Fate("open")
     except (LaunchError, OSError) as error:
-        return _Fate("unclear", str(error))
+        return Fate("unclear", str(error))
     return _fate_of_runner(record, turn)
 
 
@@ -306,13 +285,13 @@ def _may_be_taken_up(record: LaunchRecord) -> bool:
     )
 
 
-def _rule_out(launch: Launch, turn: Turn) -> _Fate:
+def _rule_out(launch: Launch, turn: Turn) -> Fate:
     """Make sure that nothing starts from *launch*, and undo what it changed."""
     with launch.held():
         # The lock was free, so the launcher is done or dead.
         record = launch.read()
         if record.taken_up_at is not None:
-            return _Fate("open")
+            return Fate("open")
         if record.granted_at is None:
             reason = "its launcher died before it was done"
         elif record.is_running:
@@ -321,8 +300,8 @@ def _rule_out(launch: Launch, turn: Turn) -> _Fate:
             reason = "its runner ended before it began"
         record = launch.close(reason)
         if not _give_claim_back(turn, record):
-            return _Fate("open", "its claim cannot be given back yet")
-    return _Fate("never", record.closed or "")
+            return Fate("open", "its claim cannot be given back yet")
+    return Fate("never", record.closed or "")
 
 
 def _give_claim_back(turn: Turn, record: LaunchRecord) -> bool:
@@ -354,7 +333,7 @@ def _give_claim_back(turn: Turn, record: LaunchRecord) -> bool:
     ).success
 
 
-def _fate_of_runner(record: LaunchRecord, turn: Turn) -> _Fate:
+def _fate_of_runner(record: LaunchRecord, turn: Turn) -> Fate:
     """Say how a runner fares that took its launch up."""
     from sase.agent.cut_off import stop_was_requested
 
@@ -364,87 +343,15 @@ def _fate_of_runner(record: LaunchRecord, turn: Turn) -> _Fate:
     in_turn = (running.pid, running.process_identity) == record.process
     if is_running:
         # Until the turn names the runner, others still take it for dead.
-        return _Fate("back" if in_turn else "open", in_turn=in_turn)
+        return Fate("back" if in_turn else "open", in_turn=in_turn)
     if in_turn and (running.ended or stop_was_requested(turn.turn_dir)):
-        return _Fate("back", in_turn=True)
-    return _Fate("unclear", "it started again and ended without a result", in_turn)
+        return Fate("back", in_turn=True)
+    return Fate("unclear", "it started again and ended without a result", in_turn)
 
 
 def _claim_of(turn: Turn) -> WorkspaceClaim | None:
     """Return the claim that the restart found, which nobody else may have."""
     return WorkspaceClaim.from_line(turn.claim or "")
-
-
-# --- The restart record -----------------------------------------------------
-
-
-def _row(state: RebootState | None, key: str) -> Mapping[str, Any]:
-    if state is None or state.record is None:
-        return {}
-    row: Mapping[str, Any] = state.record["agents"].get(key) or {}
-    return row
-
-
-def _may_start(row: Mapping[str, Any]) -> bool:
-    return row.get("state") == "pending" and row.get("how") == "start"
-
-
-def _is_starting(row: Mapping[str, Any]) -> bool:
-    return row.get("state") == "starting"
-
-
-def _standing(row: Mapping[str, Any]) -> ReturnOutcome:
-    """Return what the restart record says about an agent already."""
-    if _may_start(row):
-        return "not_started"
-    if row.get("state") == "back":
-        return "back"
-    return "starting" if _is_starting(row) else "left"
-
-
-def _restart_id(state: RebootState) -> str | None:
-    return None if state.record is None else state.record["restart_id"]
-
-
-def _save_start(
-    store: RebootStore, state: RebootState, key: str, launch: Launch
-) -> bool:
-    """Make *launch* the one that counts, unless another process was faster."""
-    with store.change(_restart_id(state)) as change:
-        if not _may_start(_row(change.state, key)):
-            return False
-        change.advance([_event("agent_starting", key, launch_id=launch.launch_id)])
-    return True
-
-
-def _save_fate(
-    store: RebootStore, state: RebootState, key: str, launch_id: str, fate: _Fate
-) -> ReturnResult:
-    if fate.kind == "open":
-        return ReturnResult(key, "starting", fate.note)
-    try:
-        with store.change(_restart_id(state), launches={key: launch_id}) as change:
-            row = _row(change.state, key)
-            if not _is_starting(row):
-                raise RebootStateMoved("another process settled the launch")
-            event, outcome, note = _answer(fate, row["launches"])
-            facts = {"note": note} if note else {}
-            change.advance([_event(event, key, launch_id=launch_id, **facts)])
-    except RebootStateMoved as error:
-        return ReturnResult(key, _standing(_row(store.read(), key)), str(error))
-    return ReturnResult(key, outcome, note)
-
-
-def _answer(fate: _Fate, launches: int) -> tuple[str, ReturnOutcome, str]:
-    """Return what the restart record and the caller hear about a launch."""
-    if fate.kind == "back":
-        return "agent_back", "back", ""
-    if fate.kind == "never" and launches < _MAX_LAUNCHES:
-        return "agent_not_started", "not_started", fate.note
-    note = fate.note
-    if fate.kind == "never":
-        note = f"it could not be started {launches} times: {note}"
-    return "agent_unclear", "left", note
 
 
 def _settle_cut_off(
@@ -463,49 +370,7 @@ def _settle_cut_off(
     if fate.kind != "never":
         doubts[key] = "liveness"
     (judged,) = judge_turns(state, [state.turns[key]], doubts=doubts)
-    try:
-        with store.change(_restart_id(state)) as change:
-            carried = change.state.carried.get(key)
-            if carried is None or carried.agent.get("launch_id") != launch_id:
-                raise RebootStateMoved("another process settled the launch")
-            change.advance([judged.decision], turns=[judged.turn])
-    except RebootStateMoved as error:
-        return ReturnResult(key, _standing(_row(store.read(), key)), str(error))
-    outcome: ReturnOutcome = (
-        "not_started" if judged.verdict["verdict"] == "start" else "left"
-    )
-    return ReturnResult(key, outcome, fate.note)
+    return decide_again(store, state, launch_id, judged, note=fate.note)
 
 
-def _leave(
-    store: RebootStore, state: RebootState, judged: JudgedTurn, *, note: str = ""
-) -> ReturnResult:
-    """Save that the agent does not start after all."""
-    key = judged.turn.turn_dir
-    events = [judged.decision]
-    if note:
-        events.insert(0, _event("agent_deferred", key, note=note))
-    with store.change(_restart_id(state)) as change:
-        if _may_start(_row(change.state, key)):
-            change.advance(events)
-    return ReturnResult(key, "left", note or judged.verdict["text"])
-
-
-def _defer(store: RebootStore, state: RebootState, key: str, note: str) -> ReturnResult:
-    with store.change(_restart_id(state)) as change:
-        if _may_start(_row(change.state, key)):
-            change.advance([_event("agent_deferred", key, note=note)])
-    return ReturnResult(key, "deferred", note)
-
-
-def _event(name: str, key: str, **facts: str) -> dict[str, str]:
-    return {"event": name, "key": key, **facts}
-
-
-__all__ = [
-    "ReturnOutcome",
-    "ReturnResult",
-    "bring_back",
-    "leave_if_over",
-    "settle_launches",
-]
+__all__ = ["bring_back", "leave_if_over", "settle_launches"]
