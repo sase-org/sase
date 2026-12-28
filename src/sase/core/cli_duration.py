@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 _DURATION_RE = re.compile(r"^(\d+(?:\.\d+)?)([smh]?)$")
@@ -22,6 +23,8 @@ def parse_cli_duration(raw: str, *, flag: str) -> tuple[float, str]:
     value = float(match.group(1))
     unit = match.group(2) or "s"
     seconds = value * _DURATION_UNIT_SECONDS[unit]
+    if not math.isfinite(seconds):
+        raise ValueError(f"invalid {flag} value {raw!r}; duration must be finite")
     if seconds <= 0:
         raise ValueError(f"{flag} must be greater than zero")
     return seconds, f"{text} ({_format_cli_duration_seconds(seconds)})"

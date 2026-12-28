@@ -98,15 +98,125 @@ def test_mutex_groups_found() -> None:
 
 
 def test_reboot_resume_target_and_write_policy() -> None:
-    root = build_spec().root
+    import json
+    import shlex
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from sase.completion.command_line_grammar import CommandLineGrammar
+    from sase.completion.emit_bash import emit_bash
+
+    spec = build_spec()
+    root = spec.root
     reboot = _by_path(root, ("reboot",))
-    dry_run = next(option for option in reboot.options if option.dest == "dry_run")
-    assert set(dry_run.strings) == {"-n", "--dry-run"}
-    assert not reboot.writes
+    options = {option.dest: option for option in reboot.options}
+    assert set(options["dry_run"].strings) == {"-n", "--dry-run"}
+    assert set(options["wait"].strings) == {"-w", "--wait"}
+    assert options["wait"].takes_value is True
+    assert options["wait"].value_hint == "duration"
+    assert set(options["yes"].strings) == {"-y", "--yes"}
+    assert reboot.writes is True
+    assert len(reboot.run_policy) == 1
+    assert reboot.run_policy[0].policy == "foreground"
+    assert reboot.run_policy[0].when == {"absent": ["dry_run"]}
+
     resume = _by_path(root, ("reboot", "resume"))
     assert resume.mutex_groups == (("name", "all"),)
     assert resume.positionals[0].kind is ValueKind.AGENT
     assert resume.writes and not _by_path(root, ("reboot", "status")).writes
+
+    grammar = CommandLineGrammar.from_spec_json(json.dumps(spec.to_json()))
+    assert grammar.resolve("reboot", len("reboot"))["run_policy"]["policy"] == (
+        "foreground"
+    )
+    assert (
+        grammar.resolve("reboot -w 30m", len("reboot -w 30m"))["run_policy"]["policy"]
+        == "foreground"
+    )
+    assert grammar.resolve("reboot -n", len("reboot -n"))["run_policy"]["policy"] == (
+        "proc"
+    )
+    assert (
+        grammar.resolve("reboot --dry-run", len("reboot --dry-run"))["run_policy"][
+            "policy"
+        ]
+        == "proc"
+    )
+    status_ctx = grammar.resolve("reboot status", len("reboot status"))
+    assert status_ctx["run_policy"]["policy"] == "proc"
+    assert status_ctx["writes"] is False
+    resume_ctx = grammar.resolve("reboot resume foo", len("reboot resume foo"))
+    assert resume_ctx["run_policy"]["policy"] == "proc"
+    assert resume_ctx["writes"] is True
+
+    # Actual completion candidates for subcommands and action/subcommand flags.
+    sub_items = {
+        item["display"] for item in grammar.complete("reboot ", len("reboot "))["items"]
+    }
+    assert {"resume", "status"} <= sub_items
+    flag_items = {
+        item["display"]
+        for item in grammar.complete("reboot --", len("reboot --"))["items"]
+    }
+    assert {"--dry-run", "--wait", "--yes"} <= flag_items
+    after_wait = {
+        item["display"]
+        for item in grammar.complete("reboot -w 30m --", len("reboot -w 30m --"))[
+            "items"
+        ]
+    }
+    assert {"--dry-run", "--yes"} <= after_wait and "--wait" not in after_wait
+    status_flags = {
+        item["display"]
+        for item in grammar.complete("reboot status --", len("reboot status --"))[
+            "items"
+        ]
+    }
+    assert "--json" in status_flags
+    resume_flags = {
+        item["display"]
+        for item in grammar.complete("reboot resume --", len("reboot resume --"))[
+            "items"
+        ]
+    }
+    assert "--all" in resume_flags
+
+    bash = shutil.which("bash")
+    if bash is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "sase.bash"
+            script.write_text(emit_bash(spec), encoding="utf-8")
+
+            def _bash_complete(words: list[str]) -> set[str]:
+                quoted = " ".join(shlex.quote(word) for word in words)
+                line = " ".join(words)
+                snippet = (
+                    f"set +e\n"
+                    f"source {shlex.quote(str(script))}\n"
+                    f"COMP_WORDS=({quoted})\n"
+                    f"COMP_CWORD={len(words) - 1}\n"
+                    f"COMP_LINE={shlex.quote(line)}\n"
+                    f"COMP_POINT=${{#COMP_LINE}}\n"
+                    f"_sase\n"
+                    f"printf '%s\\n' \"${{COMPREPLY[@]}}\"\n"
+                )
+                completed = subprocess.run(
+                    [bash, "--norc", "--noprofile", "-c", snippet],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                assert completed.returncode == 0, completed.stderr
+                return {ln for ln in completed.stdout.splitlines() if ln}
+
+            assert {"resume", "status"} <= _bash_complete(["sase", "reboot", ""])
+            assert {"-n", "--dry-run", "-w", "--wait", "-y", "--yes"} <= (
+                _bash_complete(["sase", "reboot", "-"])
+            )
+            assert {"-j", "--json"} <= _bash_complete(["sase", "reboot", "status", "-"])
+            assert {"-a", "--all"} <= _bash_complete(["sase", "reboot", "resume", "-"])
 
 
 def test_kind_resolution_precedence_on_real_tree() -> None:

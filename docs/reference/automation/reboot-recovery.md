@@ -19,6 +19,79 @@ Restarting the [service host](../agents/service-host.md) alone leaves detached a
 running. For failures during a live software update, see
 [Agent auto-restart](../agent-auto-restart.md).
 
+## Planned restarts
+
+[`sase reboot`](../cli/reboot.md) previews live local work, authenticates once with
+`sudo`, pauses working agents in place, and orders a Linux restart only after their
+snapshots are verified.
+
+### Prerequisites
+
+SASE refuses a planned restart before prompting for confirmation or authentication when
+any prerequisite fails:
+
+- Run on a Linux host with a readable boot identifier and restart record.
+- No other planned restart is active, and no earlier boot is still waiting for recovery.
+- A systemd user unit for this SASE home is installed and persistently enabled
+  (`sase service init`, `systemctl --user enable ...`), and user lingering is enabled
+  (`loginctl enable-linger`) so recovery starts before login.
+- Never invoked from inside an agent or monitor (request one through `/sase_gate`; there
+  is no bypass). `sase reboot status` and `sase reboot resume` stay independent.
+
+### Preview, confirmation, and flags
+
+`sase reboot` shows the grouped preview, then prompts on the controlling terminal with
+the machine name and defaults to no. Only affirmative `y` confirms; piped `stdin` is
+never consumed as confirmation.
+
+- `-n`, `--dry-run` — print the read-only preview and stop without touching locks,
+  records, agents, or `sudo` (including when combined with `-w` or `-y`).
+- `-w`, `--wait DURATION` — give working agents time (for example `30m`) to finish
+  naturally before pausing them, without shortening a finishing agent's grace period.
+- `-y`, `--yes` — skip only the initial preview confirmation. Without a controlling
+  terminal, only `-y` can reach noninteractive `sudo -n` authentication, and any later
+  exception question cancels instead of proceeding unattended.
+
+Action flags cannot be mixed with `status` or `resume`, and long options cannot be
+abbreviated.
+
+### Exceptions, cancellation, and partial recovery
+
+Nothing changes before `sudo` succeeds; an aborted or failed password leaves the machine
+and agents untouched. Once recorded, SASE arms a host launch hold, waits up to 3 minutes
+for finishing turns (such as host commits or handoffs), pauses working agents in
+parallel, rescans live work, and flushes the reboot order to disk before telling the
+privileged helper to reboot.
+
+Interactive prompts require an explicit answer (defaulting to cancel):
+
+- **Slow finishers** — wait another interval, proceed and leave the named turn for
+  post-reboot review, or cancel.
+- **New risks** — accept newly arrived work that will not return automatically, or
+  cancel.
+- **Failed saves** — retry saving a stopped agent's workspace, proceed while keeping its
+  workspace on hold for manual review, or cancel. Uncertain custody is never waived.
+- **Repeated churn** — retry pausing after repeated rounds of newly active work, or
+  cancel.
+
+Until the final reboot order is sent, pressing `Esc` or `Ctrl-C`, losing the terminal,
+or losing the helper cancels the restart, disarms the helper, releases the launch hold,
+and rolls back by continuing eligible paused agents in place. After the order is sent,
+`Esc`, `Ctrl-C`, and terminal loss do not cancel; if the machine is still up after 60
+seconds, SASE treats the reboot as failed and rolls back.
+
+If rollback cannot finish immediately (for example, a provider is offline or the command
+exited early), `reboot_recovery` finishes continuing paused agents on the same boot, and
+`sase reboot status` shows what remains.
+
+| Exit code | Meaning                                                            |
+| --------- | ------------------------------------------------------------------ |
+| `0`       | Machine restarted, or `--dry-run` preview found no blockers        |
+| `1`       | Refused, failed cleanly, or `--dry-run` preview found blockers     |
+| `2`       | Invalid arguments                                                  |
+| `3`       | Canceled or failed after starting, with recovery still in progress |
+| `130`     | Declined or canceled cleanly                                       |
+
 ## What becomes of each agent
 
 | State at shutdown                                             | Recovery                                                                                                                           |

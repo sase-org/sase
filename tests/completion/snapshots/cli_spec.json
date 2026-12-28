@@ -37540,7 +37540,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "7db6b27c1e10590e",
+        "description_digest": "6cc1063f1be32821",
         "hidden": false,
         "mutex_groups": [],
         "name": "reboot",
@@ -37576,13 +37576,55 @@
             ],
             "takes_value": false,
             "value_hint": null
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "wait",
+            "hidden": false,
+            "kind": null,
+            "metavar": "DURATION",
+            "repeatable": false,
+            "required": false,
+            "strings": [
+              "-w",
+              "--wait"
+            ],
+            "takes_value": true,
+            "value_hint": "duration"
+          },
+          {
+            "choices": null,
+            "default": "False",
+            "dest": "yes",
+            "hidden": false,
+            "kind": null,
+            "metavar": null,
+            "repeatable": false,
+            "required": false,
+            "strings": [
+              "-y",
+              "--yes"
+            ],
+            "takes_value": false,
+            "value_hint": null
           }
         ],
         "path": [
           "reboot"
         ],
         "positionals": [],
-        "run_policy": [],
+        "run_policy": [
+          {
+            "note": null,
+            "policy": "foreground",
+            "when": {
+              "absent": [
+                "dry_run"
+              ]
+            }
+          }
+        ],
         "stdin": false,
         "subcommands": [
           {
@@ -37704,7 +37746,7 @@
             "writes": false
           }
         ],
-        "writes": false
+        "writes": true
       },
       {
         "aliases": [],

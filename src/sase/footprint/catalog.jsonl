@@ -1,4 +1,4 @@
-{"count": 3890, "rev": "a042cf6379e9", "schema": "sase.footprint.catalog/1"}
+{"count": 3892, "rev": "899bb63e47a5", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1722,8 +1722,10 @@
 {"area": "cli.prompt", "id": "cli:prompt.stats#json", "kind": "option", "label": "Option --json of cli:prompt.stats", "ns": "cli", "parent": "cli:prompt.stats", "src": "sase/main/parser_prompt.py:register_prompt_parser"}
 {"area": "cli.questions", "id": "cli:questions", "kind": "command", "label": "Ask the user questions (used by /sase_questions skill)", "ns": "cli", "parent": null, "src": "sase/main/parser_commands.py:register_questions_parser"}
 {"area": "cli.questions", "id": "cli:questions#forward_category", "kind": "option", "label": "Option --forward_category of cli:questions", "ns": "cli", "parent": "cli:questions", "src": "sase/main/parser_commands.py:register_questions_parser"}
-{"area": "cli.reboot", "id": "cli:reboot", "kind": "command", "label": "Preview a restart, inspect recovery or resume paused agents", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot", "kind": "command", "label": "Restart this machine safely, check status or resume pauses", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
 {"area": "cli.reboot", "id": "cli:reboot#dry_run", "kind": "option", "label": "Option --dry_run of cli:reboot", "ns": "cli", "parent": "cli:reboot", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot#wait", "kind": "option", "label": "Option --wait of cli:reboot", "ns": "cli", "parent": "cli:reboot", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
+{"area": "cli.reboot", "id": "cli:reboot#yes", "kind": "option", "label": "Option --yes of cli:reboot", "ns": "cli", "parent": "cli:reboot", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
 {"area": "cli.reboot", "id": "cli:reboot.resume", "kind": "command", "label": "Continue one paused agent or all eligible agents in place", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}
 {"area": "cli.reboot", "id": "cli:reboot.resume#all", "kind": "option", "label": "Option --all of cli:reboot.resume", "ns": "cli", "parent": "cli:reboot.resume", "src": "sase/main/parser_reboot.py:register_reboot_parser"}
 {"area": "cli.reboot", "id": "cli:reboot.status", "kind": "command", "label": "Show the latest restart and outstanding pauses", "ns": "cli", "parent": null, "src": "sase/main/parser_reboot.py:register_reboot_parser"}

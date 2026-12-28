@@ -47,23 +47,138 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
     return paused
 
 
-def test_bare_reboot_only_prints_help(
+def test_reboot_help_and_subcommand_help(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(RebootStore, "read", lambda self: pytest.fail("read"))
+    for full in (False, True):
+        parser = create_parser(only=None if full else "reboot")
+        with pytest.raises(SystemExit) as done:
+            parser.parse_args(["reboot", "--help"])
+        assert done.value.code == 0
+        help_text = capsys.readouterr().out
+        for expected in (
+            "-n",
+            "--dry-run",
+            "-w",
+            "--wait",
+            "-y",
+            "--yes",
+            "resume",
+            "status",
+            "130",
+        ):
+            assert expected in help_text
+    with pytest.raises(SystemExit) as resume_help:
+        _run("resume", "-h")
+    assert resume_help.value.code == 0
+    resume_text = capsys.readouterr().out
+    assert "NAME" in resume_text and "--all" in resume_text
+    with pytest.raises(SystemExit) as status_help:
+        _run("status", "-h")
+    assert status_help.value.code == 0
+    assert "--json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_reboot_full_and_lazy_parsing(full: bool) -> None:
+    parser = create_parser(only=None if full else "reboot")
+
+    bare = parser.parse_args(["reboot"])
+    assert bare.command == "reboot" and bare.reboot_subcommand is None
+    assert bare.dry_run is False and bare.wait is None and bare.yes is False
+
+    flagged = parser.parse_args(["reboot", "-n", "-w", "30m", "-y"])
+    assert flagged.reboot_subcommand is None
+    assert flagged.dry_run is True and flagged.wait == "30m" and flagged.yes is True
+
+    long_flagged = parser.parse_args(["reboot", "--dry-run", "--wait", "90s", "--yes"])
+    assert long_flagged.dry_run is True
+    assert long_flagged.wait == "90s"
+    assert long_flagged.yes is True
+
+    status_args = parser.parse_args(["reboot", "status", "-j"])
+    assert status_args.reboot_subcommand == "status" and status_args.json is True
+
+    resume_args = parser.parse_args(["reboot", "resume", "acme--1"])
+    assert resume_args.reboot_subcommand == "resume" and resume_args.name == "acme--1"
+
+    resume_all = parser.parse_args(["reboot", "resume", "-a"])
+    assert resume_all.reboot_subcommand == "resume" and resume_all.all is True
+
+    # Long-option abbreviation is disabled on the reboot action.
+    for abbrev in (["--dry"], ["--dry-r"], ["--wa", "5m"], ["--ye"]):
+        with pytest.raises(SystemExit) as bad:
+            parser.parse_args(["reboot", *abbrev])
+        assert bad.value.code == 2
+
+
+@pytest.mark.parametrize("full", [False, True])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-n", "status"],
+        ["-y", "status"],
+        ["-w", "5m", "status"],
+        ["-n", "-y", "status"],
+        ["-n", "resume", "-a"],
+        ["-y", "resume", "-a"],
+        ["-w", "5m", "resume", "acme--1"],
+        ["status", "-n"],
+        ["status", "-y"],
+        ["status", "-w", "5m"],
+        ["resume", "-a", "-y"],
+        ["resume", "-a", "-w", "5m"],
+    ],
+)
+def test_action_flags_cannot_mix_with_subcommands(full: bool, args: list[str]) -> None:
+    parser = create_parser(only=None if full else "reboot")
+    with pytest.raises(SystemExit) as bad:
+        handle_reboot_command(parser.parse_args(["reboot", *args]))
+    assert bad.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "0",
+        "0s",
+        "-5s",
+        "abc",
+        "30d",
+        "nan",
+        "inf",
+        "1e400",
+        "9" * 400,
+        "9" * 308 + "h",
+    ],
+)
+@pytest.mark.parametrize("extra", [[], ["-n"], ["-n", "-y"]])
+def test_invalid_or_nonfinite_wait_is_rejected(raw: str, extra: list[str]) -> None:
+    parser = create_parser(only="reboot")
+    with pytest.raises(SystemExit) as bad:
+        handle_reboot_command(parser.parse_args(["reboot", *extra, "--wait", raw]))
+    assert bad.value.code == 2
+
+
+def test_bare_reboot_dispatches_through_remaining_dispatcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.main import reboot_handler
+
+    called: list[tuple[bool, bool, str | None]] = []
+
+    def fake_handle(args: Any) -> int:
+        called.append((args.dry_run, args.yes, args.wait))
+        return 130
+
+    monkeypatch.setattr(reboot_handler, "handle_reboot_command", fake_handle)
     parser = create_parser()
     with pytest.raises(SystemExit) as done:
-        dispatch_remaining_commands(parser.parse_args(["reboot"]))
-    assert done.value.code == 0
-    bare = capsys.readouterr().out
-    assert "resume" in bare and "status" in bare
-    with pytest.raises(SystemExit):
-        _run("--help")
-    assert bare == capsys.readouterr().out
-    with pytest.raises(SystemExit):
-        _run("resume", "-h")
-    help_text = capsys.readouterr().out
-    assert "NAME" in help_text and "--all" in help_text
+        dispatch_remaining_commands(parser.parse_args(["reboot", "-w", "5m", "-y"]))
+    assert done.value.code == 130
+    assert called == [(False, True, "5m")]
 
 
 @pytest.mark.parametrize(
@@ -345,3 +460,104 @@ def test_bulk_uses_one_snapshot_and_reports_each_result(
     assert "unfinished commit" in text and "Work not saved (corrupt pack)" in text
     assert "late · queued" in text and "ready · continued" in text
     assert calls == [turns[i].turn_dir for i in (0, 3, 4)]
+
+
+def test_exit_codes_distinguish_success_failure_cancel_and_partial_recovery() -> None:
+    from sase.main._reboot_terminal import exit_code_for_result
+    from sase.reboot.operation_models import Outcome, RebootResult
+    from sase.reboot.rollback import Rollback
+
+    assert exit_code_for_result(RebootResult(Outcome.RESTARTED, started=True)) == 0
+    assert exit_code_for_result(RebootResult(Outcome.REFUSED)) == 1
+    assert exit_code_for_result(RebootResult(Outcome.FAILED)) == 1
+    assert (
+        exit_code_for_result(
+            RebootResult(Outcome.FAILED, started=True, rollback=Rollback(finished=True))
+        )
+        == 1
+    )
+    assert exit_code_for_result(RebootResult(Outcome.DECLINED)) == 130
+    assert exit_code_for_result(RebootResult(Outcome.CANCELED)) == 130
+    assert (
+        exit_code_for_result(
+            RebootResult(
+                Outcome.CANCELED, started=True, rollback=Rollback(finished=True)
+            )
+        )
+        == 130
+    )
+    assert (
+        exit_code_for_result(
+            RebootResult(
+                Outcome.CANCELED, started=True, rollback=Rollback(finished=False)
+            )
+        )
+        == 3
+    )
+    assert (
+        exit_code_for_result(RebootResult(Outcome.FAILED, started=True, rollback=None))
+        == 3
+    )
+
+
+def test_waiting_progress_deduplicates_and_shows_committing_and_working_counts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from sase.main._reboot_terminal import TerminalRebootUI
+    from sase.reboot.operation_models import Stage, Step
+    from sase.reboot.preview_models import PreviewRow
+
+    now = [0.0]
+    with TerminalRebootUI(tty_path="/nonexistent/tty", monotonic=lambda: now[0]) as ui:
+        step = Step(
+            Stage.WAITING,
+            rows=(
+                PreviewRow("fin", "finish_first", "finishing"),
+                PreviewRow("wrk", "pause", "working"),
+            ),
+            seconds=180.0,
+        )
+        ui.progress(step)
+        now[0] = 2.0
+        ui.progress(step)  # Suppressed within 30s for identical rows.
+        now[0] = 35.0
+        ui.progress(replace(step, seconds=145.0))  # Emitted after 30s.
+        ui.progress(
+            Step(
+                Stage.CHANGED,
+                rows=(PreviewRow("late", "needs_user", "no workspace"),),
+            )
+        )
+        ui.progress(
+            Step(
+                Stage.NOT_SAVED,
+                rows=(PreviewRow("wrk", "unsaved", "snapshot failed"),),
+                done=0,
+                total=1,
+            )
+        )
+    out = capsys.readouterr().out
+    assert out.count("Waiting for") == 2
+    assert "1 finishing agent (committing: fin)" in out
+    assert "1 working agent (wrk)" in out
+    assert "Local work changed since preview:" in out
+    assert "late (needs you afterwards) — no workspace" in out
+    assert "Not saved (0/1 saved): wrk — snapshot failed" in out
+
+
+def test_real_preview_refusal_prints_once_without_duplicate_problems(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tests.test_reboot_preview import Service
+
+    service = Service(tmp_path, monkeypatch)
+    service.linger = service.linger.__class__(0, "no")
+    machine = Machine(monkeypatch)
+    machine.boot("test")
+    parsed = create_parser(only="reboot").parse_args(["reboot", "-y"])
+    assert handle_reboot_command(parsed, tty_path="/nonexistent/tty") == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("Cannot confirm user lingering") == 1
+    assert "Cannot confirm user lingering" not in captured.err

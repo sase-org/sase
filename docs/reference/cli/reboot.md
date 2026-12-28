@@ -1,28 +1,30 @@
 ---
 title: "sase reboot"
-description: "Preview a planned Linux restart or inspect recovery."
+description: "Preview live work on this Linux machine, pause working agents in place after sudo authentication, and restart once they are saved."
 ---
 
 <!-- generated, do not edit; source: argparse tree (tools/render_cli; run just fix to regenerate) -->
 
 # sase reboot
 
-Preview a restart, inspect recovery or resume paused agents
+Restart this machine safely, check status or resume pauses
 
 Reference for `sase reboot`. Run `sase reboot --help` for the exact output on this checkout.
 
 ```text
-usage: sase reboot [-h] [-n] {resume,status} ...
+usage: sase reboot [-h] [-n] [-w DURATION] [-y] {resume,status} ...
 ```
 
-Preview a planned Linux restart or inspect recovery. Running sase reboot by itself only prints this help.
+Preview live work on this Linux machine, pause working agents in place after sudo authentication, and restart once they are saved. Press Esc or Ctrl-C before the final order to call off the restart and continue paused agents.
 
 Options:
 
-| Option            | Description                                                                                                                      | Default |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-n`, `--dry-run` | Check startup at boot and show which local agents would return or need attention, without pausing work or restarting the machine | `false` |
-| `-h`, `--help`    | show this help message and exit                                                                                                  | —       |
+| Option                           | Description                                                                                                                      | Default |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-n`, `--dry-run`                | Check startup at boot and show which local agents would return or need attention, without pausing work or restarting the machine | `false` |
+| `-h`, `--help`                   | show this help message and exit                                                                                                  | —       |
+| `-w DURATION`, `--wait DURATION` | Give working agents DURATION to finish first, e.g. 30m                                                                           | —       |
+| `-y`, `--yes`                    | Skip only the initial preview confirmation                                                                                       | `false` |
 
 Subcommands:
 

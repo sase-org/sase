@@ -32,6 +32,13 @@ _RUN_POLICY_TABLE: Final[dict[tuple[str, ...], tuple[dict[str, Any], ...]]] = {
         {"policy": "foreground", "when": None, "note": None},
     ),
     ("pager",): ({"policy": "foreground", "when": None, "note": None},),
+    ("reboot",): (
+        {
+            "policy": "foreground",
+            "when": {"absent": ["dry_run"]},
+            "note": None,
+        },
+    ),
     ("tmux-agent",): ({"policy": "foreground", "when": None, "note": None},),
     # `sudo answer` prompts interactively when no decision flag is given.
     # `--run` implies approval, but the plan's sweep names --approve/--deny,
@@ -103,6 +110,7 @@ _WRITES_TRUE_OVERRIDES: Final[frozenset[tuple[str, ...]]] = frozenset(
         ("tool", "stop"),
         ("plan", "approve"),
         ("plan", "reject"),
+        ("reboot",),
         ("reboot", "resume"),
         ("bead", "note"),
         ("bead", "return"),

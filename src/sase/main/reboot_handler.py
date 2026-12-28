@@ -1,40 +1,100 @@
-"""CLI for inspecting this machine's last restart and resuming paused work."""
+"""CLI for planned Linux restarts, recovery status, and resuming paused work."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import asdict
+from typing import Any
 
 from rich.console import Console
 
 from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
 from sase.core.agent_identity_facade import present_agent_name
+from sase.core.cli_duration import parse_cli_duration
 from sase.core.time import format_local
+from sase.main._reboot_terminal import (
+    TerminalRebootUI,
+    exit_code_for_result,
+    render_preview,
+)
 from sase.reboot.errors import RebootStoreError
+from sase.reboot.operation import run_reboot
 from sase.reboot.state import RebootState
 from sase.reboot.status import AgentStatus, agent_statuses, diagnostic, next_step
 from sase.reboot.store import RebootStore
 
 
-def handle_reboot_command(args: argparse.Namespace) -> int:
+def handle_reboot_command(
+    args: argparse.Namespace,
+    *,
+    store: RebootStore | None = None,
+    deps: Any = None,
+    tty_path: str = "/dev/tty",
+) -> int:
+    action_flags = _present_action_flags(args)
+    if args.reboot_subcommand is not None:
+        if action_flags:
+            args._reboot_parser.error(
+                f"{', '.join(action_flags)} cannot be used with status or resume"
+            )
+        return _handle_subcommand(args, store=store)
+
+    wait_seconds = _parse_wait_seconds(args)
     if args.dry_run:
         from sase.footprint._cli import disable_active
-        from sase.reboot.preview import preview_lines, preview_reboot
+        from sase.reboot.preview import preview_reboot
 
-        if args.reboot_subcommand is not None:
-            args._reboot_parser.error("--dry-run cannot be used with status or resume")
         # The CLI normally appends a usage record on exit, even on refusal.
         disable_active()
-        preview = preview_reboot()
-        print("\n".join(preview_lines(preview)))
+        preview = preview_reboot(store)
+        render_preview(preview)
         return int(bool(preview.problems))
-    if args.reboot_subcommand is None:
-        args._reboot_parser.print_help()
-        return 0
 
-    store = RebootStore()
+    with TerminalRebootUI(tty_path=tty_path) as ui:
+        result = run_reboot(
+            ui,
+            yes=bool(args.yes),
+            wait_seconds=wait_seconds,
+            store=store,
+            deps=deps,
+        )
+        ui.render_result(result)
+    return exit_code_for_result(result)
+
+
+def _present_action_flags(args: argparse.Namespace) -> list[str]:
+    flags: list[str] = []
+    if getattr(args, "dry_run", False):
+        flags.append("--dry-run")
+    if getattr(args, "wait", None) is not None:
+        flags.append("--wait")
+    if getattr(args, "yes", False):
+        flags.append("--yes")
+    return flags
+
+
+def _parse_wait_seconds(args: argparse.Namespace) -> float:
+    raw = getattr(args, "wait", None)
+    if raw is None:
+        return 0.0
+    try:
+        seconds, _ = parse_cli_duration(raw, flag="-w/--wait")
+    except ValueError as exc:
+        args._reboot_parser.error(str(exc))
+    if not math.isfinite(seconds) or seconds <= 0:
+        args._reboot_parser.error(
+            "-w/--wait must be a finite duration greater than zero"
+        )
+    return seconds
+
+
+def _handle_subcommand(
+    args: argparse.Namespace, *, store: RebootStore | None = None
+) -> int:
+    store = store or RebootStore()
     try:
         state = store.read()
         agents = agent_statuses(state) if state else {}

@@ -1,4 +1,4 @@
-"""Arguments for inspecting a restart and continuing paused agents."""
+"""Arguments for planned Linux restarts and post-reboot recovery."""
 
 from __future__ import annotations
 
@@ -8,15 +8,27 @@ import argparse
 def register_reboot_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "reboot",
-        help="Preview a restart, inspect recovery or resume paused agents",
+        help="Restart this machine safely, check status or resume pauses",
         description=(
-            "Preview a planned Linux restart or inspect recovery. Running sase reboot "
-            "by itself only prints this help."
+            "Preview live work on this Linux machine, pause working agents in "
+            "place after sudo authentication, and restart once they are saved. "
+            "Press Esc or Ctrl-C before the final order to call off the restart "
+            "and continue paused agents."
         ),
         allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
+            "exit codes:\n"
+            "  0    restarted, or --dry-run preview has no blockers\n"
+            "  1    refused, failed cleanly, or --dry-run found blockers\n"
+            "  2    invalid arguments\n"
+            "  3    canceled or failed with recovery still in progress\n"
+            "  130  declined or canceled cleanly\n\n"
+            "examples:\n"
+            "  sase reboot\n"
             "  sase reboot --dry-run\n"
+            "  sase reboot --wait 30m\n"
+            "  sase reboot --yes\n"
             "  sase reboot status [-j]\n"
             "  sase reboot resume NAME\n"
             "  sase reboot resume --all"
@@ -31,6 +43,19 @@ def register_reboot_parser(subparsers: argparse._SubParsersAction) -> None:
             "Check startup at boot and show which local agents would return or "
             "need attention, without pausing work or restarting the machine"
         ),
+    )
+    parser.add_argument(
+        "-w",
+        "--wait",
+        default=None,
+        metavar="DURATION",
+        help="Give working agents DURATION to finish first, e.g. 30m",
+    )
+    parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Skip only the initial preview confirmation",
     )
     commands = parser.add_subparsers(dest="reboot_subcommand")
     resume = commands.add_parser(

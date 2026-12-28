@@ -633,7 +633,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol 'sase-252.1.8.1.6(run_reboot)' \
         --epic-symbol 'sase-260.1.4(setup_configured_project)' \
         {{ args }}
 
