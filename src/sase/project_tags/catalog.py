@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +58,7 @@ class ProjectTagCatalog:
     targets: tuple[ProjectTagTarget, ...] = ()
     accent_palette: tuple[str, ...] = ()
     signature: object = None
+    errors: dict[str, str] = field(default_factory=dict, hash=False)
 
     def wire_targets(self) -> list[dict[str, object]]:
         """Return core ``ProjectTagTargetWire`` dicts in catalog order."""
@@ -85,6 +86,7 @@ def _catalog_signature(projects_dir: Path) -> object | None:
     """Return a cheap cache signature covering tag targets, or ``None``."""
 
     from sase.ace.patch import iter_patch_project_files
+    from sase.config._cache import user_config_identity
 
     try:
         project_files = iter_patch_project_files(
@@ -102,7 +104,7 @@ def _catalog_signature(projects_dir: Path) -> object | None:
         except OSError:
             continue
         file_signatures.append((str(project_file), stat.st_mtime_ns, stat.st_size))
-    return (str(projects_dir), tuple(sorted(file_signatures)))
+    return (str(projects_dir), tuple(sorted(file_signatures)), user_config_identity())
 
 
 def build_targets(
@@ -231,17 +233,56 @@ def _build_catalog(projects_dir: Path) -> ProjectTagCatalog:
 
     from sase.core.project_lifecycle_facade import list_project_records
     from sase.project_accents import PROJECT_ACCENTS
+    from sase.project_onboarding.configured import load_configured_projects
+    from sase.workspace_provider import get_display_name
 
     records = list_project_records(
         projects_dir,
         ("enabled", "disabled"),
         include_home=True,
     )
-    targets = list(build_targets(records))
+
+    try:
+        projects = load_configured_projects(records)
+    except (OSError, ValueError):
+        # A malformed user file must not take down ordinary registered tags.
+        projects = []
+    targets = build_targets(records)
+    errors = {}
+    for project in projects:
+        if project.error:
+            errors[project.name.casefold()] = project.error
+            continue
+        parsed = project.parsed
+        if parsed is None:
+            continue
+        workflow = parsed.workflow_type
+        if project.status == "not_set_up":
+            targets.append(
+                ProjectTagTarget(
+                    key=project.project_key,
+                    name=project.name,
+                    aliases=project.aliases,
+                    tag=f"+{project.name}",
+                    workflow_type=workflow,
+                    vcs_ref=f"#{workflow}:{parsed.ref}",
+                    provider_display=get_display_name(workflow) or workflow,
+                    state="not_set_up",
+                    launchable=False,
+                )
+            )
+        else:
+            for i, target in enumerate(targets):
+                if target.key == project.project_key:
+                    targets[i] = replace(
+                        target, aliases=(*target.aliases, *project.extra_spellings)
+                    )
+                    break
     if not any(target.key.casefold() == "home" for target in targets):
         targets.append(_synthetic_home_target())
-        targets.sort(key=lambda target: target.name.casefold())
+    targets.sort(key=lambda target: target.name.casefold())
     return ProjectTagCatalog(
+        errors=errors,
         targets=tuple(targets),
         accent_palette=tuple(PROJECT_ACCENTS),
     )
@@ -274,12 +315,7 @@ def load_project_tag_catalog(
         if cached_signature == signature:
             return cached_catalog
 
-    catalog = _build_catalog(resolved)
-    catalog = ProjectTagCatalog(
-        targets=catalog.targets,
-        accent_palette=catalog.accent_palette,
-        signature=signature,
-    )
+    catalog = replace(_build_catalog(resolved), signature=signature)
     if use_cache:
         _CATALOG_CACHE = (signature, catalog)
     return catalog

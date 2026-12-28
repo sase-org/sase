@@ -6,6 +6,10 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from sase import workspace_provider
+from sase.project_onboarding.configured import (
+    AddRepoResolver,
+    configured_by_target,
+)
 from sase.ace.tui.util.pump_tasks import spawn_pump_free_task
 
 from .new_project_configure import NewProjectConfigure
@@ -56,6 +60,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
         _inputs: dict[str, Any]
         _preview_generation: int
         _resume_generation: int
+        _add_resolver: AddRepoResolver
         _active_target: dict[str, object]
         _active_records: list[dict[str, object]]
         _observed_facts: dict[str, object]
@@ -79,9 +84,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
         parsed = row.data.get("parsed")
         if parsed is None:
             try:
-                parsed = workspace_provider.parse_repo_ref(
-                    self._state.workflow_type, row.ref
-                )
+                parsed = self._add_resolver.parse(self._state.workflow_type, row.ref)
             except Exception:
                 parsed = None
         parsed_value = parsed if parsed is not None else None
@@ -131,10 +134,18 @@ class NewProjectConfigureFlowMixin(_MixinBase):
             ),
             "project_name_base": project_name,
         }
+        project = configured_by_target(self._add_resolver.projects, target)
+        if project and project.parsed:
+            target["configured"] = True
+            target["checkout_dir"] = project.parsed.checkout_dir
         if preserve and self._state.draft is not None:
             draft = self._state.draft
         else:
-            draft = ConfigureDraft(name=project_name)
+            draft = (
+                ConfigureDraft(name=project.name, aliases=project.aliases)
+                if project
+                else ConfigureDraft(name=project_name)
+            )
             self._state.set_draft(draft)
         inputs = self._inputs.get(self._state.workflow_type)
         self._active_target = target
@@ -192,7 +203,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
     ) -> None:
         try:
             probe = await asyncio.to_thread(
-                workspace_provider.probe_repo, workflow_type, ref
+                self._add_resolver.probe, workflow_type, ref
             )
         except Exception:
             probe = None

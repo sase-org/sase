@@ -34,6 +34,7 @@ _VALUE_FLAGS = {
     "--name",
     "--option",
     "--request-path",
+    "--reviewed-identity",
     "--result-path",
     "--visibility",
     "-O",

@@ -80,6 +80,9 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "Register an existing repository as an enabled SASE project. "
+            "Use a configured name (fleet or +fleet) or a repository reference. "
+            "Configured names and aliases are defaults for matching repositories. "
+            "Override each with --name or --alias. Use git:fleet for bare Git. "
             "New projects are enabled by default. Use --check to preview "
             "without writes. Setup can write the "
             "repository's sase/sase.yml, commit it, and push the default "
@@ -95,7 +98,11 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase project add git:my-repo --name tools --alias local-tools"
         ),
     )
-    add_parser.add_argument("ref", metavar="REF", help="Existing repository reference")
+    add_parser.add_argument(
+        "ref",
+        metavar="REF",
+        help="Configured project name or existing repository reference",
+    )
     add_parser.add_argument(
         "-a",
         "--alias",
@@ -138,6 +145,8 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Register without the remote management commit and push",
     )
     add_operation_io_flags(add_parser)
+    # Internal check/apply transport. Even empty reviewed options are final.
+    add_parser.add_argument("--reviewed-identity", help=argparse.SUPPRESS)
     add_parser.add_argument(
         "-s",
         "--setup",
@@ -353,8 +362,8 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
         "-s",
         "--state",
         default="enabled",
-        metavar="{enabled,disabled,sibling,all}",
-        help="Lifecycle state to include (default: enabled)",
+        metavar="{all,disabled,enabled,not-set-up,sibling}",
+        help="List enabled projects by default, all for every registered project, or not-set-up for configured projects missing here",
     )
     list_parser.add_argument(
         "-j",

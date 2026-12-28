@@ -39,6 +39,29 @@ def evaluate_repo_creation_form(
     )
 
 
+def match_configured_projects(
+    entries: list[dict[str, Any]], records: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Resolve the entire configuration against one registration snapshot."""
+    result = _call(
+        "match_configured_projects",
+        {"entries": entries, "records": records},
+        "configured projects",
+    )
+    return list(result["rows"])
+
+
+def match_project_onboarding_record(
+    target: Mapping[str, Any], records: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Select the planner's registration using the catalog's matching rules."""
+    return _call(
+        "match_project_onboarding_record",
+        {"target": dict(target), "records": records},
+        "onboarding record match",
+    )
+
+
 def plan_project_onboarding(
     request: Mapping[str, Any],
     facts: Mapping[str, Any],
@@ -86,5 +109,7 @@ __all__ = [
     "PROJECT_ONBOARDING_WIRE_SCHEMA_VERSION",
     "classify_project_candidates",
     "evaluate_repo_creation_form",
+    "match_configured_projects",
+    "match_project_onboarding_record",
     "plan_project_onboarding",
 ]

@@ -271,11 +271,23 @@ def _effect_identity(ctx: RunContext) -> None:
     current_aliases = list(record_map.get("aliases") or [])
     wanted_name = str(ctx.requested.get("name") or "")
     wanted_aliases = [str(item) for item in list(ctx.requested.get("aliases") or [])]
+    configured = bool(ctx.request.get("target", {}).get("configured"))
     try:
-        if wanted_name and wanted_name != current_name:
-            project_aliases.ensure_project_name_locked(ctx.actual_key, wanted_name)
-        if wanted_aliases and wanted_aliases != current_aliases:
-            project_aliases.set_project_aliases_locked(ctx.actual_key, wanted_aliases)
+        if configured:
+            if record_map.get("key") != ctx.actual_key:
+                raise StepFailed(
+                    "configured repository no longer matches the registered project"
+                )
+            project_aliases.merge_configured_identity_locked(
+                ctx.actual_key, wanted_name, wanted_aliases
+            )
+        else:
+            if wanted_name and wanted_name != current_name:
+                project_aliases.ensure_project_name_locked(ctx.actual_key, wanted_name)
+            if wanted_aliases and wanted_aliases != current_aliases:
+                project_aliases.set_project_aliases_locked(
+                    ctx.actual_key, wanted_aliases
+                )
     except Exception as exc:
         raise StepFailed(
             _short_error(exc),
@@ -286,7 +298,13 @@ def _effect_identity(ctx: RunContext) -> None:
     post_map = post_record if isinstance(post_record, Mapping) else {}
     if wanted_name and str(post_map.get("name") or "") != wanted_name:
         raise StepFailed(f"project name is not {wanted_name!r} after update")
-    if wanted_aliases and list(post_map.get("aliases") or []) != wanted_aliases:
+    actual_aliases = list(post_map.get("aliases") or [])
+    if configured:
+        actual = {a.casefold() for a in actual_aliases}
+        aliases_match = all(a.casefold() in actual for a in wanted_aliases)
+    else:
+        aliases_match = actual_aliases == wanted_aliases
+    if wanted_aliases and not aliases_match:
         raise StepFailed("project aliases do not match the request after update")
     if isinstance(post_record, Mapping):
         _adopt_record(ctx, post_record)

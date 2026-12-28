@@ -49,7 +49,7 @@ usage: sase project add [-h] REF [-a ALIAS] [-c] [-j] [-m] [-n NAME] [-S]
                         [-Q PATH] [-R PATH] [-s] [-y]
 ```
 
-Register an existing repository as an enabled SASE project. New projects are enabled by default. Use --check to preview without writes. Setup can write the repository's sase/sase.yml, commit it, and push the default branch; agents may preview freely, while explicit setup is human-only. Interrupted operations can be resumed by repeating the same command. Successful setup may hand off to `sase init`.
+Register an existing repository as an enabled SASE project. Use a configured name (fleet or +fleet) or a repository reference. Configured names and aliases are defaults for matching repositories. Override each with --name or --alias. Use git:fleet for bare Git. New projects are enabled by default. Use --check to preview without writes. Setup can write the repository's sase/sase.yml, commit it, and push the default branch; agents may preview freely, while explicit setup is human-only. Interrupted operations can be resumed by repeating the same command. Successful setup may hand off to `sase init`.
 
 Options:
 
@@ -69,9 +69,9 @@ Options:
 
 Arguments:
 
-| Argument | Description                   |
-| -------- | ----------------------------- |
-| `ref`    | Existing repository reference |
+| Argument | Description                                              |
+| -------- | -------------------------------------------------------- |
+| `ref`    | Configured project name or existing repository reference |
 
 ## `sase project alias`
 
@@ -262,16 +262,17 @@ Arguments:
 ## `sase project list`
 
 ```text
-usage: sase project list [-h] [-s {enabled,disabled,sibling,all}] [-j]
+usage: sase project list [-h] [-s {all,disabled,enabled,not-set-up,sibling}]
+                         [-j]
 ```
 
 Options:
 
-| Option                                                                        | Description                                   | Default   |
-| ----------------------------------------------------------------------------- | --------------------------------------------- | --------- |
-| `-h`, `--help`                                                                | show this help message and exit               | —         |
-| `-j`, `--json`                                                                | Emit machine-readable JSON                    | `false`   |
-| `-s {enabled,disabled,sibling,all}`, `--state {enabled,disabled,sibling,all}` | Lifecycle state to include (default: enabled) | `enabled` |
+| Option                                                                                              | Description                                                                                                            | Default   |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------- |
+| `-h`, `--help`                                                                                      | show this help message and exit                                                                                        | —         |
+| `-j`, `--json`                                                                                      | Emit machine-readable JSON                                                                                             | `false`   |
+| `-s {all,disabled,enabled,not-set-up,sibling}`, `--state {all,disabled,enabled,not-set-up,sibling}` | List enabled projects by default, all for every registered project, or not-set-up for configured projects missing here | `enabled` |
 
 ## `sase project set-current`
 

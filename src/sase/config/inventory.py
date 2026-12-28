@@ -36,6 +36,7 @@ from sase.config.core import (
     load_config_layers,
     load_yaml_file_with_metadata,
 )
+from sase.config.layers import normalize_projects
 from sase.core.rust import require_rust_binding
 
 if TYPE_CHECKING:
@@ -167,7 +168,7 @@ def _normalize_layer_value(value: dict[str, Any], *, source: str) -> dict[str, A
     from sase.legacy_xprompt_syntax import normalize_config_layer
 
     canonical, _ = normalize_config_layer(value, source=source)
-    return canonical
+    return normalize_projects(canonical, source)
 
 
 def _serialize_layer(layer: ConfigLayer) -> dict[str, Any]:

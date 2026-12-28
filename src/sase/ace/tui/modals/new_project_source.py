@@ -15,11 +15,11 @@ from textual.message import Message
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from sase import workspace_provider
 from sase.ace.tui.util.debounce import DetailPanelDebouncer
 from sase.ace.tui.util.pump_tasks import cancel_pump_free_tasks, spawn_pump_free_task
 from sase.project_accents import accent_among_keys, project_accent
 from sase.project_onboarding import CandidateInputs
+from sase.project_onboarding.configured import AddRepoResolver
 
 from .base import FilterInput
 from .new_project_rendering import (
@@ -100,6 +100,7 @@ class NewProjectSource(Vertical):
     def __init__(self, workflow_type: str = "", **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.workflow_type = workflow_type
+        self.add_resolver = AddRepoResolver()
         self._inputs: CandidateInputs | None = None
         self._pending_owners: frozenset[str] = frozenset()
         self._filter_text = ""
@@ -314,6 +315,7 @@ class NewProjectSource(Vertical):
         else:
             self._view = build_source_view(
                 self._inputs,
+                add_resolver=self.add_resolver,
                 filter_text=self._filter_text,
                 reveal_forks=self._reveal_forks,
                 reveal_all=self._reveal_all,
@@ -398,9 +400,7 @@ class NewProjectSource(Vertical):
                 parsed = row.data.get("parsed")
             else:
                 try:
-                    parsed = workspace_provider.parse_repo_ref(
-                        self.workflow_type, row.ref
-                    )
+                    parsed = self.add_resolver.parse(self.workflow_type, row.ref)
                 except Exception:
                     parsed = None
             if parsed is not None and inputs is not None:
@@ -460,7 +460,7 @@ class NewProjectSource(Vertical):
 
     async def _load_probe(self, ref: str, probe_key: tuple[str, str]) -> None:
         try:
-            probe = await asyncio.to_thread(workspace_provider.probe_repo, *probe_key)
+            probe = await asyncio.to_thread(self.add_resolver.probe, *probe_key)
             self._probe_cache[probe_key] = probe
         except Exception as error:  # Provider hooks degrade to an informative card.
             self._probe_errors[probe_key] = str(error) or type(error).__name__

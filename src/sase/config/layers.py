@@ -53,6 +53,28 @@ def _is_project_config_layer(name: str) -> bool:
     return name == "local" or name.startswith("local:")
 
 
+def _user_layer(name: str) -> bool:
+    return name == "user" or name.startswith("overlay:")
+
+
+def normalize_projects(data: dict[str, Any], source: str) -> dict[str, Any]:
+    """Filter before merging, and let alias-only overlays extend shorthand."""
+    if "projects" not in data:
+        return data
+    result = dict(data)
+    projects = result.pop("projects")
+    if _user_layer(source):
+        result["projects"] = (
+            {
+                name: {"repo": spec} if isinstance(spec, str) else spec
+                for name, spec in projects.items()
+            }
+            if isinstance(projects, dict)
+            else projects
+        )
+    return result
+
+
 def without_project_only_keys(data: dict[str, Any]) -> dict[str, Any]:
     """Return *data* without project-owned catalog keys such as ``tools``."""
     if not PROJECT_ONLY_TOP_LEVEL_KEYS.intersection(data):
@@ -102,6 +124,14 @@ class ConfigLayer:
     present: bool | None = None
     error: str | None = None
 
+    def ignored_by_owner(self) -> dict[str, list[str]]:
+        """Group ignored declarations by the layer that may supply them."""
+        groups: dict[str, list[str]] = {}
+        for key in self.ignored_keys:
+            owner = "project" if key in PROJECT_ONLY_TOP_LEVEL_KEYS else "user"
+            groups.setdefault(owner, []).append(key)
+        return groups
+
     @property
     def loaded(self) -> bool:
         """Return whether this layer contributed config data."""
@@ -121,9 +151,14 @@ def _collect_deprecated_keys(data: dict[str, Any] | None) -> list[str]:
 
 
 def _collect_ignored_keys(data: dict[str, Any] | None, *, layer_name: str) -> list[str]:
-    if not data or _is_project_config_layer(layer_name):
+    if not data:
         return []
-    return sorted(key for key in data if key in PROJECT_ONLY_TOP_LEVEL_KEYS)
+    ignored: set[str] = set()
+    if not _is_project_config_layer(layer_name):
+        ignored.update(PROJECT_ONLY_TOP_LEVEL_KEYS.intersection(data))
+    if not _user_layer(layer_name) and "projects" in data:
+        ignored.add("projects")
+    return sorted(ignored)
 
 
 def load_yaml_file_with_metadata(

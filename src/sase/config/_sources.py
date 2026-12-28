@@ -8,7 +8,9 @@ up on :mod:`sase.config.core` so the facade stays the patch surface.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +206,56 @@ def _merged_config_cheap_key(
     return (token, True, str(local_path), local_stat, trust_stat)
 
 
+_provider_config: ContextVar[dict[str, Any] | None] = ContextVar(
+    "project_provider_config", default=None
+)
+
+
+@contextmanager
+def provider_config(config: dict[str, Any]) -> Iterator[None]:
+    """Isolate provider config reads without changing other threads or caches."""
+    token = _provider_config.set(config)
+    try:
+        yield
+    finally:
+        _provider_config.reset(token)
+
+
+def load_project_config() -> tuple[dict[str, Any], dict[str, Path]]:
+    """Read only user-owned layers, tracking the file supplying each repo."""
+    from sase.config.layers import load_yaml_file_with_metadata
+
+    snapshot = _build_agent_owner_config_snapshot()
+    sources: dict[str, Path] = {}
+
+    def read(path: Path) -> dict[str, Any] | None:
+        _, data, error = load_yaml_file_with_metadata(path)
+        if error:
+            raise ValueError(f"{path}: {error}")
+        if data is not None and "projects" in data:
+            projects = data["projects"]
+            if not isinstance(projects, dict):
+                raise ValueError(f"{path}: projects must be a mapping")
+            for name, spec in projects.items():
+                if not isinstance(spec, dict) or "repo" in spec:
+                    sources[str(name)] = path
+                else:
+                    sources.setdefault(str(name), path)
+        return data
+
+    core = _facade()
+    config = core.merge_config_sources(
+        default_config={},
+        plugin_configs=(),
+        user_base_path=core.CONFIG_DIR / "sase.yml",
+        overlay_paths=selected_overlay_paths(snapshot),
+        selected_identity_snapshot=snapshot,
+        local_path=None,
+        yaml_loader=read,
+    )
+    return config, sources
+
+
 def load_merged_config() -> dict[str, Any]:
     """Load and cache the effective config from all source layers.
 
@@ -214,6 +266,9 @@ def load_merged_config() -> dict[str, Any]:
     canonical macro spellings before merging; the constant retired
     legacy-syntax policy bit joins the cache key for shape compatibility.
     """
+    override = _provider_config.get()
+    if override is not None:
+        return override
     core = _facade()
     token = core.current_config_token()
     # Retired spellings are always accepted; the constant policy bit stays
@@ -284,8 +339,6 @@ def load_merged_config_for_local_path(
     if cache.plugin_configs_cache is None:
         cache.plugin_configs_cache = _load_plugin_configs()
 
-    from sase.config._cache import overlay_paths
-
     yaml_loader = _trusted_yaml_loader(
         _load_yaml_file, local_path, local_config_override, local_snapshot
     )
@@ -294,7 +347,7 @@ def load_merged_config_for_local_path(
         default_config=cache.default_config_cache,
         plugin_configs=cache.plugin_configs_cache,
         user_base_path=core.CONFIG_DIR / "sase.yml",
-        overlay_paths=overlay_paths(),
+        overlay_paths=selected_overlay_paths(),
         selected_identity_snapshot=core.get_agent_owner_config_snapshot(),
         local_path=local_path,
         yaml_loader=yaml_loader,

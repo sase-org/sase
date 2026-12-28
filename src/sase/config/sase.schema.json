@@ -5178,6 +5178,34 @@
       "description": "Inject the default plans and beads sidecar repositories plus the intrinsically hidden agents sidecar repository for SASE-managed projects.",
       "default": true
     },
+    "projects": {
+      "type": "object",
+      "description": "Projects available across machines, keyed by the name after `+`. Only your user `sase.yml` and selected overlays can declare projects. Run `sase project list -s not-set-up` to find missing projects and `sase project add NAME` to set one up.",
+      "propertyNames": { "pattern": "^[A-Za-z](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?$" },
+      "additionalProperties": {
+        "description": "Use a repository reference (`gh:owner/repo`, `owner/repo` or `git:name`) or an object with `repo` and `aliases`. An overlay can add aliases alone if another layer supplies the repository.",
+        "oneOf": [
+          { "type": "string", "minLength": 1 },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Existing repository reference accepted by `sase project add`. Required after merging layers."
+              },
+              "aliases": {
+                "type": "array",
+                "description": "Extra names for this project. Setup keeps local aliases and skips names claimed elsewhere.",
+                "items": { "type": "string", "description": "A project tag name without the leading `+`.", "pattern": "^[A-Za-z](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?$" }
+              }
+            }
+          }
+        ]
+      }
+    },
     "repos": {
       "type": "object",
       "description": "Repositories related to the current project.",

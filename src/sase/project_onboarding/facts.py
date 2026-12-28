@@ -11,13 +11,13 @@ from typing import Any
 from sase import workspace_provider
 from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_facade import list_project_records
-from sase.core.project_lifecycle_wire import effective_project_name
+from sase.core.project_onboarding_facade import match_project_onboarding_record
+from sase.project_onboarding.configured import normalized_path, registration_facts
 from sase.noninteractive_subprocess import run_noninteractive
 from sase.project_management import project_management_status
 from sase.project_onboarding.discovery import (
     identity_for_origin,
     read_git_origin_url,
-    record_identity_keys,
     resolve_git_dir,
 )
 from sase.workspace_provider.utils import non_interactive_git_env
@@ -51,8 +51,11 @@ def gather_facts(
         checkout_dir,
         default_branch=str(remote.get("default_branch") or ""),
     )
-    records = _project_records()
-    matching = _matching_record(target, checkout, records)
+    records = registration_facts(list_project_records(sase_projects_dir(), "all"))
+    match = match_project_onboarding_record(
+        {**target, "checkout_dir": normalized_path(str(checkout_dir or ""))}, records
+    )
+    index = match["record_index"]
     facts: dict[str, Any] = {
         "remote": remote,
         "checkout": {
@@ -76,7 +79,10 @@ def gather_facts(
     local_managed = checkout.get("local_managed")
     if local_managed is not None:
         facts["local_managed"] = local_managed
-    if matching is not None:
+    if match["blocker"]:
+        facts["record_blocker"] = match["blocker"]
+    if index is not None:
+        matching = records[index]
         facts["record"] = {
             "key": matching["key"],
             "name": matching["name"],
@@ -261,54 +267,6 @@ def _run_git(checkout: Path, *args: str) -> subprocess.CompletedProcess[str] | N
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-
-
-def _project_records() -> list[dict[str, Any]]:
-    try:
-        records = list_project_records(sase_projects_dir(), "all")
-    except Exception:
-        return []
-    rows: list[dict[str, Any]] = []
-    for record in records:
-        if record.system_managed:
-            continue
-        rows.append(
-            {
-                "key": record.project_name,
-                "name": effective_project_name(record),
-                "aliases": list(record.aliases),
-                "state": record.state,
-                "workspace_dir": record.workspace_dir or "",
-                "identity_keys": [
-                    key.casefold() for key in record_identity_keys(record) if key
-                ],
-                "system_managed": record.system_managed,
-                "is_project": record.is_project,
-            }
-        )
-    return rows
-
-
-def _matching_record(
-    target: Mapping[str, Any],
-    checkout: Mapping[str, Any],
-    records: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    identity = str(target.get("identity_key") or "").casefold()
-    checkout_dir = str(Path(str(target.get("checkout_dir") or "")).expanduser())
-    for row in records:
-        identities = row.get("identity_keys") or []
-        if identity and identity in identities:
-            return row
-        workspace = str(row.get("workspace_dir") or "")
-        if (
-            checkout_dir
-            and workspace
-            and Path(workspace).expanduser() == Path(checkout_dir)
-            and checkout.get("state") == "matching"
-        ):
-            return row
-    return None
 
 
 def _attach_creation_facts(

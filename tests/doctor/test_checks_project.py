@@ -140,6 +140,7 @@ def test_project_check_specs_registers_junk_directory_check(tmp_path: Path) -> N
     ids = [spec.id for spec in project_check_specs(_context(tmp_path))]
 
     assert ids == [
+        "project.configured",
         "project.current",
         "project.junk_directories",
         "project.name_collisions",

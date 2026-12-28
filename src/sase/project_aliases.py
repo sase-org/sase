@@ -15,6 +15,7 @@ from sase.core.project_lifecycle_facade import (
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
 from sase.project_alias_mutations import (
     ProjectAliasError,
+    merge_configured_identity_locked as _merge_configured_identity_locked,
     add_project_alias_locked as _add_project_alias_locked,
     remove_project_alias_locked as _remove_project_alias_locked,
     set_project_aliases_locked as _set_project_aliases_locked,
@@ -128,6 +129,27 @@ def registered_project_records(
 ) -> list[ProjectRecordWire]:
     """Return registered non-system project records in any lifecycle state."""
     return _filtered_project_records(projects_root)
+
+
+def merge_configured_identity_locked(
+    project: str, name: str, aliases: list[str]
+) -> None:
+    """Add aliases and set the configured name without losing local additions."""
+    from sase.project_display_names import invalidate_project_display_snapshot
+
+    root = _projects_root(None)
+    _merge_configured_identity_locked(
+        project,
+        name,
+        aliases,
+        projects_root=root,
+        resolve_project_ref=resolve_project_alias_ref,
+        list_project_records=list_project_records,
+        apply_project_name_update=apply_project_name_update,
+        apply_project_aliases_update=apply_project_aliases_update,
+    )
+    invalidate_project_display_snapshot(root)
+    _invalidate_macro_project_identity()
 
 
 def set_project_aliases_locked(

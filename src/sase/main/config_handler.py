@@ -72,10 +72,9 @@ def handle_config_command(args: argparse.Namespace) -> None:
                 print(
                     f"  retired keys (ignored; remove): {', '.join(layer.retired_keys)}"
                 )
-            if layer.ignored_keys:
+            for owner, ignored in layer.ignored_by_owner().items():
                 print(
-                    "  project-owned keys (ignored; not merged): "
-                    + ", ".join(layer.ignored_keys)
+                    f"  {owner}-owned keys (ignored; not merged): " + ", ".join(ignored)
                 )
             print()
         sys.exit(0)

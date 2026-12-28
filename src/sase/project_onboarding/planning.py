@@ -10,6 +10,7 @@ from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_facade import list_project_records
 from sase.core.project_onboarding_facade import plan_project_onboarding
 from sase.project_accents import accent_among_keys, project_accent
+from sase.project_onboarding.configured import onboarding_provider_context
 from sase.project_onboarding.creation import (
     create_apply_ref,
     creation_form_has_field,
@@ -45,6 +46,13 @@ def build_plan_document(
     intent fingerprint; this function only assembles the document envelope.
     """
 
+    with onboarding_provider_context(request.get("target") or {}):
+        return _build_plan(request, facts)
+
+
+def _build_plan(
+    request: Mapping[str, Any], facts: Mapping[str, Any] | None
+) -> dict[str, Any]:
     prepared = _prepare_request(request)
     observed = (
         dict(facts)
@@ -72,6 +80,9 @@ def build_plan_document(
         plan = plan_project_onboarding(prepared, planner_facts)
     else:
         plan = first
+    if blocker := observed.get("record_blocker"):
+        plan["status"] = "blocked"
+        plan["blockers"] = [blocker, *plan.get("blockers", [])]
     return _document(prepared, observed, plan)
 
 
@@ -136,7 +147,7 @@ def _canonical_target(target: Mapping[str, Any]) -> dict[str, Any]:
             }
             if not workflow_type:
                 workflow_type = parsed.workflow_type
-    canonical = {
+    canonical: dict[str, Any] = {
         "workflow_type": workflow_type or str(parsed_fields.get("workflow_type") or ""),
         "provider_display": str(target.get("provider_display") or ""),
         "identity_key": str(
@@ -169,6 +180,8 @@ def _canonical_target(target: Mapping[str, Any]) -> dict[str, Any]:
     }
     if not canonical["provider_display"]:
         canonical["provider_display"] = _provider_display(canonical["workflow_type"])
+    if target.get("configured"):
+        canonical["configured"] = True
     return canonical
 
 
@@ -292,7 +305,11 @@ def _apply_argv(request: Mapping[str, Any]) -> list[str]:
     ref = str(target.get("ref") or "")
     if mode == "create":
         ref = create_apply_ref(str(target.get("workflow_type") or ""), ref)
+    elif target.get("workflow_type") == "git":
+        ref = f"git:{ref}"
     argv = ["sase", "project", mode, ref]
+    if target.get("configured"):
+        argv.extend(["--reviewed-identity", str(target["identity_key"])])
     requested = request.get("requested") or {}
     for alias in list(requested.get("aliases") or []):
         argv.extend(["--alias", str(alias)])

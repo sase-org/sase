@@ -30,6 +30,7 @@ from sase.project_onboarding import (
     Preferences,
 )
 from sase.workspace_provider import WorkflowMetadata
+from sase.project_onboarding.configured import AddRepoResolver
 
 from ..widgets.panel_tab_strip import PanelTabStrip
 from .new_project_apply import NewProjectApplyMixin, NewProjectInitHost
@@ -90,6 +91,7 @@ class NewProjectModal(
         current_project_owner: str = "",
         provider_metadata: Sequence[WorkflowMetadata] | None = None,
         candidate_inputs: Mapping[str, CandidateInputs] | None = None,
+        add_resolver: AddRepoResolver | None = None,
         preferences: Preferences | None = None,
     ) -> None:
         super().__init__()
@@ -99,6 +101,7 @@ class NewProjectModal(
             tuple(provider_metadata) if provider_metadata is not None else None
         )
         self._provided_inputs = dict(candidate_inputs or {})
+        self._add_resolver = add_resolver or AddRepoResolver()
         self._provided_preferences = preferences
         self._providers: tuple[WorkflowMetadata, ...] = ()
         self._provider_by_id: dict[str, WorkflowMetadata] = {}

@@ -84,13 +84,15 @@ def discover_machine_names() -> tuple[str, ...]:
     )
 
 
-def selected_overlay_paths() -> list[Path]:
+def selected_overlay_paths(
+    snapshot: AgentOwnerConfigSnapshot | None = None,
+) -> list[Path]:
     """Return ordinary overlays plus the overlay selected for this machine.
 
     Freshness tokens still stat all overlays, so edits to foreign overlays
     invalidate the cached view without parsing them on render-path reads.
     """
-    snapshot = _snapshot()
+    snapshot = snapshot or _snapshot()
     selected: list[Path] = []
     for overlay in snapshot.overlays:
         if not overlay.declares_machine_overlay:

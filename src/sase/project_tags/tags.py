@@ -96,8 +96,9 @@ def expand_project_tags(
 
     if "+" not in text:
         return text
-    _, wire_targets = _catalog_wire_targets(projects_dir)
+    catalog, wire_targets = _catalog_wire_targets(projects_dir)
     expansion = _expand_binding()(text, wire_targets)
+    _check_configured_tags(catalog, expansion["tags"])
     return str(expansion["text"])
 
 
@@ -194,6 +195,21 @@ def check_submitted_project_tags(text: str) -> None:
         return
 
 
+def _check_configured_tags(catalog: Any, tags: list[Any]) -> None:
+    """Interim manual setup guard until launch preflight can onboard a tag."""
+    for tag in tags:
+        name = str(tag["name"])
+        if message := getattr(catalog, "errors", {}).get(name.casefold()):
+            raise ProjectTagError(message)
+        resolution = tag["resolution"]
+        if resolution["kind"] == "resolved":
+            target = catalog.target(int(resolution["target_index"]))
+            if target.state == "not_set_up":
+                raise ProjectTagError(
+                    f"`+{name}` is configured but not set up here. Run `sase project add {target.name}`."
+                )
+
+
 def validate_project_tags_with_catalog(
     text: str,
     catalog: Any,
@@ -211,6 +227,7 @@ def validate_project_tags_with_catalog(
     wire_targets = catalog.wire_targets()
     expansion = _expand_binding()(text, wire_targets)
     tags = list(expansion["tags"])
+    _check_configured_tags(catalog, tags)
     known = catalog.known_tags()
 
     for tag in tags:

@@ -34590,7 +34590,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "17d65e85739d1469",
+            "description_digest": "d0eca02a1462bc50",
             "hidden": false,
             "mutex_groups": [],
             "name": "add",
@@ -34738,6 +34738,21 @@
                 ],
                 "takes_value": true,
                 "value_hint": "path"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "reviewed_identity",
+                "hidden": true,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "--reviewed-identity"
+                ],
+                "takes_value": true,
+                "value_hint": null
               },
               {
                 "choices": null,
@@ -35485,7 +35500,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "425efdf398be1be9",
+            "description_digest": "e930379c05b7e684",
             "hidden": false,
             "mutex_groups": [],
             "name": "list",
@@ -35512,7 +35527,7 @@
                 "dest": "state",
                 "hidden": false,
                 "kind": null,
-                "metavar": "{enabled,disabled,sibling,all}",
+                "metavar": "{all,disabled,enabled,not-set-up,sibling}",
                 "repeatable": false,
                 "required": false,
                 "strings": [

@@ -17,6 +17,7 @@ from sase.core.rust import require_rust_binding
 from sase.config.identity import AgentOwnerConfigSnapshot
 from sase.config.layers import (
     PROJECT_ONLY_TOP_LEVEL_KEYS,
+    normalize_projects,
     without_project_only_keys,
     without_retired_sdd_selectors,
 )
@@ -266,7 +267,7 @@ def _normalize_layer(
     from sase.legacy_xprompt_syntax import normalize_config_layer
 
     canonical, _ = normalize_config_layer(data, source=source)
-    return canonical
+    return normalize_projects(canonical, source)
 
 
 def merge_config_sources(

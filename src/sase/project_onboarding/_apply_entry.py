@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from sase.project_onboarding.configured import onboarding_provider_context
 from sase.project_onboarding.events import emit_event
 from sase.project_onboarding.journal import set_journal_status
 from sase.project_onboarding._apply_run import run_request
@@ -30,13 +31,14 @@ def apply_plan(
 
     send = emit_event if emit is None else emit
     try:
-        return run_request(
-            request,
-            send=send,
-            proc_id=proc_id,
-            preview=plan,
-            lock_timeout=lock_timeout,
-        )
+        with onboarding_provider_context(request.get("target") or {}):
+            return run_request(
+                request,
+                send=send,
+                proc_id=proc_id,
+                preview=plan,
+                lock_timeout=lock_timeout,
+            )
     except Exception as exc:  # noqa: BLE001 - executor ends with one result
         identity = ""
         try:

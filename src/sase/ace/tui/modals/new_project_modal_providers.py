@@ -20,6 +20,7 @@ from sase.project_onboarding import (
     load_preferences,
 )
 from sase.workspace_provider import WorkflowMetadata
+from sase.project_onboarding.configured import AddRepoResolver
 
 from ..widgets.panel_tab_strip import PanelTab, PanelTabStrip
 from ._new_project_modal_shared import MODAL_TASKS
@@ -60,6 +61,7 @@ class NewProjectModalProvidersMixin(_MixinBase):
         _pending_by_provider: dict[str, set[str]]
         _preferences: Preferences
         _provided_inputs: dict[str, CandidateInputs]
+        _add_resolver: AddRepoResolver
         _provider_by_id: dict[str, WorkflowMetadata]
         _providers: tuple[WorkflowMetadata, ...]
         _refresh_queued: set[str]
@@ -160,6 +162,10 @@ class NewProjectModalProvidersMixin(_MixinBase):
             self._revalidated_live.add(workflow_type)
 
     async def _bootstrap(self) -> None:
+        try:
+            self._add_resolver = await asyncio.to_thread(AddRepoResolver.load)
+        except (OSError, ValueError) as exc:
+            self.notify(str(exc), severity="warning")
         metadata, preferences = await asyncio.gather(
             asyncio.to_thread(workspace_provider.get_all_workflow_metadata),
             asyncio.to_thread(load_preferences),
@@ -201,6 +207,7 @@ class NewProjectModalProvidersMixin(_MixinBase):
         strip.set_tabs(tabs, active_tab=selected)
         self._state.workflow_type = selected or ""
         source = self.query_one(NewProjectSource)
+        source.add_resolver = self._add_resolver
         source.set_workflow_type(selected or "")
         source.set_inputs(self._inputs.get(selected or ""))
         if selected is not None:

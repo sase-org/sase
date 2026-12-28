@@ -11,6 +11,11 @@ from sase.core.project_lifecycle_wire import (
     is_disabled_project_lifecycle_state,
 )
 from sase.project_aliases import set_project_aliases_locked
+from sase.project_onboarding.configured import (
+    ConfiguredProject,
+    configured_by_name,
+    load_configured_projects,
+)
 
 from .project_handler_alias import handle_alias
 from .project_handler_current import handle_current, handle_set_current
@@ -60,9 +65,57 @@ def _all_projects_among() -> tuple[str, ...] | None:
     return _canonical_among(records)
 
 
+def _missing_projects() -> list[ConfiguredProject]:
+    return sorted(
+        (p for p in load_configured_projects() if p.status == "not_set_up"),
+        key=lambda p: p.name.casefold(),
+    )
+
+
+def _show_missing(project: ConfiguredProject, *, as_json: bool) -> None:
+    argv = ["sase", "project", "add", project.name]
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "tag": f"+{project.name}",
+                    "name": project.name,
+                    "repo": project.repo,
+                    "state": project.status,
+                    "aliases": list(project.aliases),
+                    "config_file": str(project.source),
+                    "next_argv": argv,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return
+    print(f"+{project.name} (not set up here)")
+    print(f"Repository: {project.repo}")
+    print(f"Aliases: {', '.join(project.aliases) or '-'}")
+    print(f"Config: {project.source}")
+    print(f"Run `{' '.join(argv)}` to set it up.")
+
+
 def _handle_list(args: argparse.Namespace) -> int:
     state_filter = str(args.state)
     try:
+        if state_filter == "not-set-up":
+            projects = _missing_projects()
+            if args.json:
+                print(
+                    json.dumps(
+                        [{"tag": f"+{p.name}", "repo": p.repo} for p in projects],
+                        indent=2,
+                    )
+                )
+            elif projects:
+                for project in projects:
+                    print(f"+{project.name}  {project.repo}")
+            else:
+                print("No configured projects need setup.")
+            return 0
         records = list_projects_for_state_filter(state_filter)
     except (ValueError, ProjectLifecycleError, ImportError, AttributeError) as exc:
         print(str(exc), file=sys.stderr)
@@ -78,12 +131,35 @@ def _handle_list(args: argparse.Namespace) -> int:
         )
     else:
         print_records_table(records, state_filter, among=among)
+        try:
+            missing = _missing_projects()
+        except (OSError, ValueError) as exc:
+            print(f"Could not load configured projects: {exc}", file=sys.stderr)
+        else:
+            if missing:
+                print(
+                    "\nNot set up here yet: " + " ".join(f"+{p.name}" for p in missing)
+                )
+                print("Run `sase project add NAME` to set one up.")
     return 0
 
 
 def _handle_show(args: argparse.Namespace) -> int:
+    name = str(args.project)
     try:
-        record = get_project_record(str(args.project))
+        configured = configured_by_name(load_configured_projects(), name)
+    except (OSError, ValueError):
+        configured = None
+    if configured:
+        if configured.error:
+            print(configured.error, file=sys.stderr)
+            return 1
+        if configured.status == "not_set_up":
+            _show_missing(configured, as_json=args.json)
+            return 0
+        name = configured.project_key
+    try:
+        record = get_project_record(name)
     except (ProjectLifecycleError, ImportError, AttributeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

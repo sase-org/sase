@@ -10,7 +10,7 @@ from collections.abc import Mapping
 
 from sase.project_onboarding import CandidateInputs
 from sase.project_onboarding.render import GROUP_SECTIONS
-from sase import workspace_provider
+from sase.project_onboarding.configured import AddRepoResolver
 
 from .project_management_rendering import fit_hint_segments
 
@@ -124,6 +124,7 @@ def create_source_row(provider_display: str, workflow_type: str) -> SourceRow:
 def build_source_view(
     inputs: CandidateInputs,
     *,
+    add_resolver: AddRepoResolver | None = None,
     filter_text: str = "",
     reveal_forks: bool = False,
     reveal_all: bool = False,
@@ -222,7 +223,7 @@ def build_source_view(
 
     if query:
         try:
-            parsed_ref = workspace_provider.parse_repo_ref(
+            parsed_ref = (add_resolver or AddRepoResolver()).parse(
                 inputs.workflow_type, filter_text
             )
         except (

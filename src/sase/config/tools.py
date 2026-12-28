@@ -317,11 +317,10 @@ def _non_project_tools_diagnostics() -> list[str]:
         return []
     messages: list[str] = []
     for layer in layers:
-        if not layer.ignored_keys:
+        if "tools" not in layer.ignored_keys:
             continue
         location = layer.path or layer.name
-        keys = ", ".join(layer.ignored_keys)
-        messages.append(f"{location}: ignoring {keys} (project-owned; not merged)")
+        messages.append(f"{location}: ignoring tools (project-owned; not merged)")
     return messages
 
 

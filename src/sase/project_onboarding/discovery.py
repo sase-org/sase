@@ -261,7 +261,7 @@ def _fallback_identity_for_key(project_key: str) -> str:
     return f"github.com/{match.group('owner')}/{repo}".casefold()
 
 
-def record_identity_keys(record: ProjectRecordWire) -> list[str]:
+def _record_identity_keys(record: ProjectRecordWire) -> list[str]:
     """Return provider identities for one project record's checkout."""
 
     seen: list[str] = []
@@ -496,7 +496,7 @@ def _project_entries() -> list[dict[str, Any]]:
                 "name": effective_project_name(record),
                 "aliases": list(record.aliases),
                 "state": record.state,
-                "identity_keys": record_identity_keys(record),
+                "identity_keys": _record_identity_keys(record),
             }
         )
     return entries
@@ -660,7 +660,6 @@ __all__ = [
     "journals_dir",
     "load_candidate_inputs",
     "read_git_origin_url",
-    "record_identity_keys",
     "resolve_git_dir",
     "suggest",
 ]

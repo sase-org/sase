@@ -25,12 +25,16 @@ from sase.ace.tui.modals.new_project_review import (
 )
 from sase.ace.tui.modals.new_project_review_model import apply_submission
 from sase.ace.tui.modals.new_project_source import NewProjectSource
+from tests.project_onboarding._apply_test_support import KEY, FakeGh, fake_gh
 from tests.ace.tui.modals._new_project_source_helpers import (
     ModalApp,
     inputs,
     parsed,
     provider,
 )
+
+
+__all__ = ["fake_gh"]
 
 
 class _WizardApp(ModalApp):
@@ -141,6 +145,9 @@ def _patch_fast_preview(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _make_add_flow(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, NewProjectModal]:
+    # Keep the simulated Add flow offline, including background discovery.
+    monkeypatch.setattr(workspace_provider, "probe_repo", lambda *_: None)
+    monkeypatch.setattr(workspace_provider, "describe_repo_creation", lambda *_: None)
     monkeypatch.setattr(
         workspace_provider,
         "parse_repo_ref",
@@ -374,3 +381,77 @@ def test_review_check_argv_and_return_code_one_plan(
     assert env["GH_PROMPT_DISABLED"] == "1"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert captured["kwargs"]["timeout"] == 10
+
+
+async def test_configured_draft_through_review_and_durable_apply(
+    fake_gh: FakeGh,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase.config import core
+    from sase.project_onboarding.configured import AddRepoResolver
+    from sase.main import project_handler_add as add
+    from sase.main.parser import create_parser
+    from sase.ops.models import DurableOperationRequest
+    from sase.main.project_handler import get_project_record
+
+    monkeypatch.setattr(core, "CONFIG_DIR", tmp_path)
+    fake_gh.sase_managed = True
+    config = tmp_path / "sase.yml"
+    config.write_text("projects: {fleet: {repo: 'sase-org/bob', aliases: [network]}}\n")
+    candidates = inputs()
+    candidates.remote[0].update(
+        identity_key="github.com/sase-org/bob",
+        ref="sase-org/bob",
+        display="sase-org/bob",
+        name="bob",
+    )
+    monkeypatch.setattr(workspace_provider, "describe_repo_creation", lambda *_: None)
+    modal = NewProjectModal(
+        provider_metadata=(provider("gh", "GitHub"),),
+        candidate_inputs={"gh": candidates},
+        add_resolver=AddRepoResolver.load(),
+    )
+    app = _WizardApp()
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.push_screen(modal)
+        await pilot.pause()
+        _select_suggested(modal)
+        await pilot.pause()
+        await wait_for(pilot, lambda: bool(modal._local_plan))
+        assert modal._state.draft == ConfigureDraft(name="fleet", aliases=("network",))
+        document = modal._local_plan
+        check_argv = _check_argv(document)
+        parser = create_parser(only="project")
+        check = parser.parse_args(check_argv[check_argv.index("project") :])
+        request = add._request_from_args(check)
+        reviewed = add.build_plan_document(request)
+        submission = apply_submission(reviewed)
+        assert request["requested"] == submission.request["requested"]
+        assert (
+            request["target"]["identity_key"]
+            == submission.request["target"]["identity_key"]
+        )
+        config.write_text(
+            "projects: {later: {repo: 'sase-org/bob', aliases: [unreviewed]}}\n"
+        )
+        monkeypatch.setattr(
+            add, "resolve_request_path", lambda *a, **kw: tmp_path / "request"
+        )
+        monkeypatch.setattr(
+            add,
+            "load_request",
+            lambda *a, **kw: DurableOperationRequest(
+                operation="project.add",
+                payload=submission.request,
+            ),
+        )
+        durable = add._request_from_args(parser.parse_args(submission.argv[1:]))
+        assert durable["requested"] == request["requested"]
+        assert durable["requested"]["name"] == "fleet"
+        assert durable["requested"]["aliases"] == ["network"]
+    result = add.apply_plan(durable, plan=reviewed, emit=lambda _: None)
+    assert result["status"] == "ok", result
+    registered = get_project_record(KEY)
+    assert registered.display_name == "fleet"
+    assert registered.aliases == ["network"]

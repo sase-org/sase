@@ -1,4 +1,4 @@
-{"count": 3873, "rev": "0d31773e018c", "schema": "sase.footprint.catalog/1"}
+{"count": 3874, "rev": "c853dbb1ca74", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1602,6 +1602,7 @@
 {"area": "cli.project", "id": "cli:project.add#no_setup", "kind": "option", "label": "Option --no_setup of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
 {"area": "cli.project", "id": "cli:project.add#operation_request_path", "kind": "option", "label": "Option --operation_request_path of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
 {"area": "cli.project", "id": "cli:project.add#operation_result_path", "kind": "option", "label": "Option --operation_result_path of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
+{"area": "cli.project", "id": "cli:project.add#reviewed_identity", "kind": "option", "label": "Option --reviewed_identity of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
 {"area": "cli.project", "id": "cli:project.add#setup", "kind": "option", "label": "Option --setup of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
 {"area": "cli.project", "id": "cli:project.add#yes", "kind": "option", "label": "Option --yes of cli:project.add", "ns": "cli", "parent": "cli:project.add", "src": "sase/main/parser_project.py:register_project_parser"}
 {"area": "cli.project", "id": "cli:project.alias", "kind": "command", "label": "Inspect and mutate project aliases", "ns": "cli", "parent": null, "src": "sase/main/parser_project.py:register_project_parser"}

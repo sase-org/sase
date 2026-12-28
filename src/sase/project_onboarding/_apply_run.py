@@ -120,7 +120,7 @@ def _apply_locked(
     raw_target = request.get("target")
     target_map = raw_target if isinstance(raw_target, Mapping) else {}
     parsed = _parse_target_ref(ref, workflow_type) or {}
-    target = {
+    target: dict[str, Any] = {
         "workflow_type": workflow_type,
         "ref": ref,
         "identity_key": identity_key,
@@ -139,6 +139,8 @@ def _apply_locked(
         "provider_display": str(target_map.get("provider_display") or ""),
         "storage_policy": str(target_map.get("storage_policy") or ""),
     }
+    if target_map.get("configured"):
+        target["configured"] = True
     options = _creation_options(request)
     observed = gather_facts(target, mode, actor=actor, options=options)
     document = build_plan_document(request, facts=observed)

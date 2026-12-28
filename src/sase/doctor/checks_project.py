@@ -39,9 +39,42 @@ class _ProjectResolution:
     error: str | None = None
 
 
+def _check_configured_projects() -> DiagnosticCheck:
+    """Report bad bindings and skipped aliases. Missing checkouts alone are normal."""
+    from sase.project_onboarding.configured import load_configured_projects
+
+    try:
+        projects = load_configured_projects()
+    except (OSError, ValueError) as exc:
+        projects = []
+        problems = [str(exc)]
+        fixes = ["Fix the user config or selected overlays, then rerun `sase doctor`."]
+    else:
+        issues = [p for p in projects if p.error or p.skipped_aliases]
+        problems = [f"{p.source}: {p.message}" for p in issues]
+        fixes = list(dict.fromkeys(p.hint for p in issues))
+    missing = sum(p.status == "not_set_up" for p in projects)
+    return DiagnosticCheck(
+        id="project.configured",
+        group="project",
+        title="Configured projects",
+        status="WARN" if problems else "OK",
+        summary=f"{len(projects)} configured, {missing} not set up here, {len(problems)} problem(s)",
+        details=tuple(problems),
+        next_steps=tuple(fixes),
+        data={"configured": len(projects), "not_set_up": missing, "problems": problems},
+    )
+
+
 def project_check_specs(context: DoctorContext) -> tuple[CheckSpec, ...]:
     """Return default project check specs."""
     return (
+        CheckSpec(
+            id="project.configured",
+            group="project",
+            title="Configured projects",
+            runner=_check_configured_projects,
+        ),
         CheckSpec(
             id="project.current",
             group="project",

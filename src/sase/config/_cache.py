@@ -158,6 +158,17 @@ def _file_identity(path: Path) -> tuple[str, int, int, int] | None:
     return (str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
+def user_config_identity() -> tuple[Any, ...]:
+    """Synchronous worker-side signature, independent of checkout discovery."""
+    config_dir = _facade().CONFIG_DIR
+    return (
+        str(config_dir),
+        _file_identity(config_dir / "sase.yml"),
+        _file_identity(machine_name_path()),
+        tuple(_file_identity(path) for path in overlay_paths()),
+    )
+
+
 def config_source_identity() -> tuple[Any, ...]:
     """Return a synchronous identity for every file the config layers read.
 
@@ -172,15 +183,11 @@ def config_source_identity() -> tuple[Any, ...]:
     from sase.main.plugin_discovery import is_plugin_disabled
 
     core = _facade()
-    config_dir = core.CONFIG_DIR
     parts: list[Any] = [
         config_cache_generation,
         include_local_config,
         is_plugin_disabled("CONFIG"),
-        str(config_dir),
-        _file_identity(config_dir / "sase.yml"),
-        _file_identity(machine_name_path()),
-        tuple(_file_identity(path) for path in overlay_paths()),
+        *user_config_identity(),
     ]
     # The cwd names the (absent) local layer's fallback path even when local
     # config is off, so it stays part of the identity either way.

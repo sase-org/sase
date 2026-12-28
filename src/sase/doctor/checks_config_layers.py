@@ -74,11 +74,11 @@ def check_config_layers() -> DiagnosticCheck:
             location = layer.path or layer.name
             keys = ", ".join(layer.retired_keys)
             problems.append(f"{location}: retired keys ignored (remove): {keys}")
-        if layer.ignored_keys:
+        for owner, ignored in layer.ignored_by_owner().items():
             location = layer.path or layer.name
-            keys = ", ".join(layer.ignored_keys)
+            keys = ", ".join(ignored)
             problems.append(
-                f"{location}: project-owned keys ignored (not merged): {keys}"
+                f"{location}: {owner}-owned keys ignored (not merged): {keys}"
             )
 
     loaded_count = sum(1 for row in layer_rows if row["loaded"])

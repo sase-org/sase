@@ -99,6 +99,7 @@ FAMILIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "dispatch",
             "external_mirror",
             "linked_repos",
+            "projects",
             "repos",
             "sibling_repos",
             "vcs_provider",

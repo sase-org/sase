@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 from sase.linked_repos import resolve_linked_repos_for_project
 from tests._linked_repo_resolution_helpers import _project_file
@@ -216,11 +215,6 @@ def test_resolution_uses_target_project_local_config_and_tracks_origins(
     monkeypatch.setattr(config_sources, "_load_default_config", lambda: {})
     monkeypatch.setattr(config_sources, "_load_plugin_configs", lambda: [])
     monkeypatch.setattr(config_cache, "overlay_paths", lambda: [])
-    monkeypatch.setattr(
-        config_core,
-        "get_agent_owner_config_snapshot",
-        lambda: SimpleNamespace(selected_overlay=None),
-    )
     config_core.clear_config_cache()
     reset_linked_repo_config_caches()
     monkeypatch.chdir(primary_a)

@@ -9,6 +9,14 @@ import sys
 from typing import Any
 
 from sase import workspace_provider
+from sase.config._sources import load_project_config, provider_config
+from sase.project_onboarding.configured import (
+    configured_by_name,
+    configured_by_target,
+    load_configured_projects,
+    onboarding_provider_context,
+)
+from sase.workspace_provider._hookspec import ParsedRepoRef
 from sase.ops.cli import emit_operation_result, load_request, resolve_request_path
 from sase.ops.errors import OperationIOError
 from sase.ops.names import PROJECT_ADD, PROJECT_CREATE
@@ -212,6 +220,14 @@ def _handle_onboard(args: argparse.Namespace, *, mode: str, operation: str) -> i
     if not result_written:
         return 1
     if success:
+        if mode == "add" and not json_output:
+            target = request.get("target") or {}
+            name = _project_name(final_event)
+            if name and not target.get("configured") and target.get("ref"):
+                print(
+                    "To have it on every machine, add to projects in sase.yml:  "
+                    f"{name}: {target['workflow_type']}:{target['ref']}"
+                )
         return 0
     return 1
 
@@ -225,8 +241,18 @@ def _request_from_args(
     """Build intent from argv and verify a durable sidecar against that intent."""
 
     actor = detect_actor(stderr=sys.stderr)
-    target = _target_for_ref(str(getattr(args, "ref", "")), mode=mode)
+    raw_ref = str(getattr(args, "ref", ""))
     requested = _requested_for_args(args)
+    durable_path = resolve_request_path(args, operation=operation)
+    if mode == "add":
+        target = _add_target(
+            raw_ref,
+            requested,
+            reviewed_identity=getattr(args, "reviewed_identity", None),
+            durable=durable_path is not None,
+        )
+    else:
+        target = _target_for_ref(raw_ref, mode=mode)
     cli_request: dict[str, Any] = {
         "mode": mode,
         "actor": actor,
@@ -247,7 +273,7 @@ def _request_from_args(
             "visibility": visibility,
             "summary": [],
         }
-    if resolve_request_path(args, operation=operation) is None:
+    if durable_path is None:
         return cli_request
 
     durable = load_request(operation, args, required=True)
@@ -274,19 +300,24 @@ def _request_from_args(
     sidecar_ref = str(sidecar_target.get("ref") or "")
     sidecar_workflow = str(sidecar_target.get("workflow_type") or "") or None
     try:
-        sidecar_parsed = (
-            parse_create_ref(sidecar_ref)
-            if mode == "create"
-            else parse_user_ref(sidecar_ref, workflow_type=sidecar_workflow)
-        )
+        with onboarding_provider_context(target):
+            sidecar_parsed = (
+                parse_create_ref(sidecar_ref)
+                if mode == "create"
+                else parse_user_ref(sidecar_ref, workflow_type=sidecar_workflow)
+            )
     except (UserRefError, ValueError) as exc:
         raise OperationIOError(
             "invalid", f"invalid target in {operation} request: {exc}"
         ) from exc
     if (
         sidecar_mode != mode
-        or sidecar_parsed.identity_key.casefold()
-        != str(target["identity_key"]).casefold()
+        or sidecar_parsed.workflow_type != target["workflow_type"]
+        or sidecar_parsed.identity_key != target["identity_key"]
+        or (
+            sidecar_target.get("identity_key")
+            and sidecar_target["identity_key"] != target["identity_key"]
+        )
         or sidecar_parsed.ref != target["ref"]
     ):
         raise OperationIOError(
@@ -321,8 +352,50 @@ def _request_from_args(
     return cli_request
 
 
+def _add_target(
+    raw_ref: str,
+    requested: dict[str, Any],
+    *,
+    reviewed_identity: str | None,
+    durable: bool,
+) -> dict[str, Any]:
+    snapshot = load_project_config()
+    projects = load_configured_projects(snapshot=snapshot)
+    project = configured_by_name(projects, raw_ref.strip())
+    if project is None and raw_ref.strip().startswith("+"):
+        raise UserRefError(f"Unknown configured project {raw_ref!r}")
+    with provider_config(snapshot[0]):
+        if project is None and projects:
+            try:
+                parsed = parse_user_ref(raw_ref)
+            except UserRefError:
+                pass
+            else:
+                project = configured_by_target(projects, vars(parsed))
+        if reviewed_identity is not None and (
+            not project
+            or not project.parsed
+            or project.parsed.identity_key != reviewed_identity
+        ):
+            raise UserRefError(
+                "Configured repository changed. Review the project again."
+            )
+        if project is not None:
+            if project.error or not project.parsed:
+                raise UserRefError(project.error)
+            if reviewed_identity is None and not durable:
+                requested["name"] = requested["name"] or project.name
+                requested["aliases"] = requested["aliases"] or list(project.aliases)
+            return {**_target_for_parsed(project.parsed), "configured": True}
+    return _target_for_ref(raw_ref)
+
+
 def _target_for_ref(raw_ref: str, *, mode: str = "add") -> dict[str, Any]:
     parsed = parse_create_ref(raw_ref) if mode == "create" else parse_user_ref(raw_ref)
+    return _target_for_parsed(parsed)
+
+
+def _target_for_parsed(parsed: ParsedRepoRef) -> dict[str, Any]:
     metadata = next(
         (
             item
