@@ -42,7 +42,7 @@ def hand_over_command(store: RebootStore, turn_dir: str) -> ReturnResult:
     """
     state = store.read()
     row = row_of(state, turn_dir)
-    if state is None or not is_due(row):
+    if state is None or not is_due(row) or row.get("how") != "hand_over":
         return ReturnResult(turn_dir, standing_of(row), "no hand-over is due")
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
     if judged.verdict["verdict"] != "hand_over":

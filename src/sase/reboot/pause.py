@@ -9,7 +9,7 @@ canceling the restart can use the ordinary continuation service too.
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any
 
 from sase.ace.patch import patch_lock
@@ -19,7 +19,11 @@ from sase.agent.hijack._stop_models import StopDeps
 from sase.agent.hijack.locks import acquire_hijack_lock
 from sase.core.machine_restart_facade import judge_restart_hold
 from sase.notification_gates.durability import file_lock
-from sase.reboot._pause_stop import check_paused_member, stop_for_pause
+from sase.reboot._pause_stop import (
+    check_paused_member,
+    stop_for_pause,
+    verified_hold_observation,
+)
 from sase.reboot.facts import pause_facts
 from sase.reboot.state import RebootState, Turn
 from sase.reboot.store import RebootStore
@@ -223,13 +227,7 @@ def _publish(
         if current["state"] != "held":
             raise ValueError("the hijack no longer holds the workspace")
         save = current["save_result"]
-        # The matching pending marker is the pause itself, not a real result.
-        observation = {
-            "turn": asdict(turn),
-            "agent": {**facts, "pause": "restart", "finished": False},
-            "hijack": current,
-            "pinned_claim": pinned,
-        }
+        observation = verified_hold_observation(turn, facts, current, pinned)
         with store.change(restart_id) as change:
             if _origin(change.state, restart_id, turn) != current["restart_id"]:
                 raise ValueError("the pause changed during readback")

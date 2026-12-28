@@ -147,7 +147,7 @@ def prepare_held_recovery(
             "Recovery requires the predecessor project name for strict dispatch",
         )
     resolver_pid, resolver_token = resolver_identity()
-    launch_identity = new_launch_identity()
+    launch_identity = seams.launch_identity or new_launch_identity()
     request_id = admission_request_id_for(hijack_id, launch_identity)
     lineage = lineage_for(hijack_id=hijack_id, record=record, target=target)
     from sase.agent.launch_submission import capture_launch_submitted_at

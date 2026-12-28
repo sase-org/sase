@@ -1,8 +1,9 @@
 """What the restart record says about an agent that is on its way back.
 
-Agents come back in two ways: :mod:`sase.reboot.replay` starts one again in its
-place, and :mod:`sase.reboot.handover` hands a watched command over to its
-follow-up agent. Both go through the same states, and both can be interrupted
+Agents come back in three ways: :mod:`sase.reboot.replay` starts one again in its
+place, :mod:`sase.reboot.successor` continues paused work and
+:mod:`sase.reboot.handover` hands a watched command over to its
+follow-up agent. All go through the same states, and all can be interrupted
 anywhere. Only what is saved here decides which launch counts.
 """
 
@@ -64,7 +65,10 @@ def row_of(state: RebootState | None, key: str) -> Mapping[str, Any]:
 
 def is_due(row: Mapping[str, Any]) -> bool:
     """Return whether an agent may be started now."""
-    return row.get("state") == "pending" and row.get("how") in _WAYS_BACK
+    return row.get("state") == "pending" and (
+        row.get("how") in _WAYS_BACK
+        or (row.get("how") == "continue" and bool(row.get("hold")))
+    )
 
 
 def is_starting(row: Mapping[str, Any], how: str | None = None) -> bool:
@@ -97,7 +101,13 @@ def save_start(
 
 
 def save_fate(
-    store: RebootStore, state: RebootState, key: str, launch_id: str, fate: Fate
+    store: RebootStore,
+    state: RebootState,
+    key: str,
+    launch_id: str,
+    fate: Fate,
+    *,
+    failed_hijack: Mapping[str, Any] | None = None,
 ) -> ReturnResult:
     """Save what became of a launch, unless another process did so already."""
     if fate.kind == "open":
@@ -109,7 +119,10 @@ def save_fate(
                 raise RebootStateMoved("another process settled the launch")
             event, outcome, note = _answer(fate, row["launches"])
             facts = {"note": note} if note else {}
-            change.advance([_event(event, key, launch_id=launch_id, **facts)])
+            answer: dict[str, Any] = _event(event, key, launch_id=launch_id, **facts)
+            if event == "agent_not_started" and failed_hijack is not None:
+                answer["hijack"] = dict(failed_hijack)
+            change.advance([answer])
     except RebootStateMoved as error:
         return ReturnResult(key, standing_of(row_of(store.read(), key)), str(error))
     return ReturnResult(key, outcome, note)

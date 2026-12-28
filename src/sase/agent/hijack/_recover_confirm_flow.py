@@ -100,12 +100,12 @@ def confirm_and_settle(
         and observed_token == meta_token
     )
     admission = observe_admission(binding["admission_request_id"], seams)
-    admission_matches = _terminal_launched_request(
+    admission_matches = terminal_launched_request(
         admission,
         request_id=binding["admission_request_id"],
         admission_identity=binding["admission_identity"],
     )
-    ack_schema_matches = _ack_schema_matches(ack)
+    ack_schema_matches = valid_ack_schema(ack)
     ack_lineage = _lineage_payload(ack.get("lineage")) if ack else {}
     from sase.agent.hijack.recover_subject import lineage_for
 
@@ -114,9 +114,6 @@ def confirm_and_settle(
         record=resolving,
         target=target,
     ).as_dict()
-    expected_provider, expected_model, expected_effort = _target_parts(
-        target.concrete_target
-    )
     expected_workspace_num = record_workspace_num(resolving)
     expected_workspace_dir = clean_string(resolving.get("workspace_dir"))
     launched_workspace_num = record_workspace_num(
@@ -136,15 +133,7 @@ def confirm_and_settle(
         )
     )
     workspace_matches = launch_workspace_matches and workspace_ack_matches
-    model_matches = bool(
-        ack is None
-        or (
-            clean_string(ack.get("concrete_target")) == target.concrete_target
-            and clean_string(ack.get("provider")) == expected_provider
-            and clean_string(ack.get("model")) == expected_model
-            and clean_string(ack.get("effort")) == expected_effort
-        )
-    )
+    model_matches = ack is None or ack_target_matches(ack, target.concrete_target)
     successor_identity_matches = bool(
         successor_name == reserved_name
         and clean_string(resolving.get("reserved_successor_name")) == reserved_name
@@ -167,28 +156,8 @@ def confirm_and_settle(
         if ack
         else False
     )
-    predecessor_meta = subject.predecessor_meta
-    expected_goal = _meta_value(predecessor_meta, "goal_id", "goal")
-    expected_bead = _meta_value(predecessor_meta, "bead_id")
-    if goal is not None:
-        expected_goal = clean_string(goal)
-    if bead is not None:
-        expected_bead = clean_string(bead)
-    repo_count = ack.get("transferred_repos") if ack else None
-    inheritance_matches = bool(
-        ack
-        and ack.get("goal_verified") is True
-        and ack.get("bead_verified") is True
-        and ack.get("scope_verified") is True
-        and ack.get("baselines_verified") is True
-        and ack.get("inventory_verified") is True
-        and ack.get("baseline_inherited") is True
-        and isinstance(repo_count, int)
-        and not isinstance(repo_count, bool)
-        and repo_count >= 0
-        and isinstance(ack.get("permission"), Mapping)
-        and clean_string(ack.get("goal")) == expected_goal
-        and clean_string(ack.get("bead")) == expected_bead
+    inheritance_matches = ack_inheritance_matches(
+        ack, subject.predecessor_meta, goal=goal, bead=bead
     )
     verify = seams.verify_claim or _default_verify_claim
     try:
@@ -325,7 +294,50 @@ def confirm_and_settle(
     )
 
 
-def _terminal_launched_request(
+def ack_target_matches(ack: Mapping[str, Any], concrete_target: str) -> bool:
+    """Bind the observed provider, model and effort to the pinned target."""
+    provider, model, effort = _target_parts(concrete_target)
+    return (
+        clean_string(ack.get("concrete_target")) == concrete_target
+        and clean_string(ack.get("provider")) == provider
+        and clean_string(ack.get("model")) == model
+        and clean_string(ack.get("effort")) == effort
+    )
+
+
+def ack_inheritance_matches(
+    ack: Mapping[str, Any] | None,
+    predecessor_meta: Mapping[str, Any],
+    *,
+    goal: str | None = None,
+    bead: str | None = None,
+) -> bool:
+    """Apply the same child-side inheritance proof after a resolver crash."""
+    expected_goal = _meta_value(predecessor_meta, "goal_id", "goal")
+    expected_bead = _meta_value(predecessor_meta, "bead_id")
+    if goal is not None:
+        expected_goal = clean_string(goal)
+    if bead is not None:
+        expected_bead = clean_string(bead)
+    repo_count = ack.get("transferred_repos") if ack else None
+    return bool(
+        ack
+        and ack.get("goal_verified") is True
+        and ack.get("bead_verified") is True
+        and ack.get("scope_verified") is True
+        and ack.get("baselines_verified") is True
+        and ack.get("inventory_verified") is True
+        and ack.get("baseline_inherited") is True
+        and isinstance(repo_count, int)
+        and not isinstance(repo_count, bool)
+        and repo_count >= 0
+        and isinstance(ack.get("permission"), Mapping)
+        and clean_string(ack.get("goal")) == expected_goal
+        and clean_string(ack.get("bead")) == expected_bead
+    )
+
+
+def terminal_launched_request(
     observation: Mapping[str, Any],
     *,
     request_id: str,
@@ -451,7 +463,7 @@ def _read_successor_meta(artifacts_dir: str | None) -> dict[str, Any]:
     return dict(value) if isinstance(value, Mapping) else {}
 
 
-def _ack_schema_matches(ack: Mapping[str, Any] | None) -> bool:
+def valid_ack_schema(ack: Mapping[str, Any] | None) -> bool:
     version = ack.get("schema_version") if ack else None
     return bool(
         isinstance(version, int)

@@ -83,6 +83,7 @@ class Transaction:
         tmp_path: Path,
         *,
         provider_probe: list[dict[str, Any]] | None = None,
+        create_hold: bool = True,
     ) -> None:
         self.monkeypatch = monkeypatch
         self.root = tmp_path
@@ -122,7 +123,9 @@ class Transaction:
         )
         _install_deterministic_inputs(monkeypatch)
         _enable_providers(monkeypatch)
-        ledger_module.create_record(self._record())
+        self.hijack_id = "h-123"
+        if create_hold:
+            ledger_module.create_record(self._record())
 
     def _write_fixture_files(self) -> None:
         primary_modified = self.workspace_dir / "notes.md"
@@ -348,7 +351,7 @@ class Transaction:
         assert kwargs["extra_env"][RECOVERY_STRICT_ENV] == "1"
         assert kwargs["plan"].parent_artifacts_dir == str(self.session_root)
         assert kwargs["plan"].predecessor_artifacts_dir == str(self.parent)
-        assert kwargs["plan"].predecessor_name == "acme--3"
+        assert kwargs["plan"].predecessor_name == self.record()["agent_name"]
         assert RECOVERY_LINEAGE_ENV in kwargs["extra_env"]
         assert RECOVERY_LAUNCH_IDENTITY_ENV in kwargs["extra_env"]
         assert RECOVERY_DESCRIPTOR_ENV in kwargs["extra_env"]
@@ -380,7 +383,7 @@ class Transaction:
             from sase.history.chat_fork.common import load_json_object
 
             _ = agent_or_name
-            record = ledger_module.load_record("h-123")
+            record = ledger_module.load_record(self.hijack_id)
             assert record is not None
             meta = load_json_object(self.parent / "agent_meta.json")
             assert isinstance(meta, dict)
@@ -437,7 +440,7 @@ class Transaction:
         return recover_hijacked_agent("acme--3", **params)
 
     def record(self) -> dict[str, Any]:
-        current = ledger_module.load_record("h-123")
+        current = ledger_module.load_record(self.hijack_id)
         assert current is not None
         return dict(current)
 

@@ -6,10 +6,11 @@ process left unfinished. Both can be interrupted anywhere, and any number of
 processes can call them. The restart record says which launch counts, and
 :mod:`sase.reboot.launch` makes sure that no other one can start work.
 
-Nothing here is a new agent. The runner boots in the same directory, under the
+A waiter boots in the same directory, under the
 same name and with the same claim, and goes on with its wait. A launch never
 clears a stop that somebody asked for. If a launch fails, the reason stays in
-its record, and the turn itself is left as it was.
+its record, and the turn itself is left as it was. Paused work has its own
+successor transaction. Never consult a waiter launch file for that transaction.
 """
 
 from __future__ import annotations
@@ -74,7 +75,7 @@ def bring_back(
     """
     state = store.read()
     row = row_of(state, turn_dir)
-    if state is None or not is_due(row):
+    if state is None or not is_due(row) or row.get("how") != "start":
         return ReturnResult(turn_dir, standing_of(row), "no start is due")
 
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
@@ -114,7 +115,11 @@ def leave_if_over(store: RebootStore, turn_dir: str) -> ReturnResult | None:
     agents back is switched off. Returns ``None`` if it can still start.
     """
     state = store.read()
-    if state is None or not is_due(row_of(state, turn_dir)):
+    if (
+        state is None
+        or not is_due(row_of(state, turn_dir))
+        or row_of(state, turn_dir).get("how") == "continue"
+    ):
         return None
     (judged,) = judge_turns(state, [state.turns[turn_dir]])
     if judged.verdict["verdict"] == judged.verdict["how"]:
@@ -133,7 +138,9 @@ def settle_launches(store: RebootStore) -> list[ReturnResult]:
     state = store.read()
     if state is None:
         return []
-    results = []
+    from sase.reboot.successor import settle_continuations
+
+    results = settle_continuations(store, state)
     agents = {} if state.record is None else state.record["agents"]
     under_way = {key: row for key, row in agents.items() if is_starting(row, "start")}
     for key, row in under_way.items():

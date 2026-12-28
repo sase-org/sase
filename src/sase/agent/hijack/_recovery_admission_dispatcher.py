@@ -93,7 +93,7 @@ def make_hijack_recovery_agent_dispatcher(
         try:
             claim_owner = _current_claim_owner(descriptor)
             plan = _resolve_reserved_plan(descriptor, resolve_session_plan)
-            _accept_canceled_bead(current)
+            _check_predecessor(current)
             from dataclasses import replace
 
             plan = replace(
@@ -293,9 +293,19 @@ def _current_claim_owner(descriptor: Mapping[str, Any]) -> int | None:
     return actual_owner
 
 
-def _accept_canceled_bead(record: Mapping[str, Any]) -> None:
-    """Continuing a hijacked agent is a choice, even after its bead was canceled."""
+def _check_predecessor(record: Mapping[str, Any]) -> None:
+    """Only a personal hijack can override cancellation at dispatch."""
     from sase.agent.bead_cancel import accept_canceled_bead
+    from sase.agent.hijack.core import agent_hijack_provenance
+
+    origin = agent_hijack_provenance(record)
+    if origin["problem"]:
+        raise RecoveryInheritanceError(origin["problem"])
+    if origin["held_by"] == "reboot":
+        from sase.reboot.successor import check_reboot_dispatch
+
+        check_reboot_dispatch(record)
+        return
 
     artifacts_dir = string_or_none(record.get("artifacts_dir"))
     if artifacts_dir:

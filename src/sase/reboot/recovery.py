@@ -155,6 +155,16 @@ def _start_due_agents(store: RebootStore, done: RecoveryPass, deadline: float) -
             break
         turn = state.turns[key]
         try:
+            if state.agent_row(key)["how"] == "continue":
+                from sase.reboot.successor import continue_turn
+
+                result = continue_turn(
+                    store, key, readiness=readiness, seconds=min(left, _RETURN_SECONDS)
+                )
+                done.count(result)
+                if result.outcome == "deferred":
+                    done.waiting[key] = result.note
+                continue
             # Whoever was stopped does not have to wait for a network or a login.
             if (over := leave_if_over(store, key)) is not None:
                 done.count(over)

@@ -11,6 +11,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
+from sase.ace.patch import patch_lock
 from sase.agent._staged_handoff_store import (
     STAGED_HANDOFF_FILENAME,
     STAGING_RESERVATION_FILENAME,
@@ -151,18 +152,73 @@ def _check_marker(turn: Turn, record: _Json, *, required: bool) -> bool:
     return True
 
 
-def check_paused_member(turn: Turn, record: _Json) -> str:
+def check_paused_member(
+    turn: Turn, record: _Json, *, allow_promotion: bool = False
+) -> str:
     """Recheck the owner, marker and pin even after a lengthy readback."""
     _, running, _ = _read_member(turn)
+    same_member = running.text("name") == record["agent_name"] and running.text(
+        "agent_session"
+    ) == record.get("session")
+    if allow_promotion and not same_member and not record.get("session"):
+        # Keep-work recovery promotes a bare predecessor before reserving
+        # the child. The rename can survive a crash before the reservation.
+        from sase.agent._agent_session_promotion import (
+            is_exact_agent_session_root_promotion,
+        )
+        from sase.core.agent_identity_facade import normalize_owned_agent_name
+
+        same_member = is_exact_agent_session_root_promotion(
+            running.text("name"),
+            normalize_owned_agent_name(record["agent_name"]),
+            running.meta or {},
+        )
     if (
-        running.text("name") != record["agent_name"]
-        or running.text("agent_session") != record.get("session")
+        not same_member
         or (running.meta or {}).get("workspace_num", record["workspace_num"])
         != record["workspace_num"]
     ):
         raise ValueError("the paused session member changed")
     _check_marker(turn, record, required=True)
     return _pause_claim(turn, pinned=True).to_line().strip()
+
+
+def hold_observation(
+    state: RebootState,
+    turn: Turn,
+    hijack: _Json,
+    *,
+    continue_after_unplanned: bool = False,
+) -> _Json:
+    """Read the exact hold for the core's decision, without repairing or launching.
+
+    A matching pending marker is the result of the pause itself. Never hide
+    a real result, a changed process, or a competing stop behind that marker.
+    """
+    from sase.config import get_reboot_recover_agents
+
+    facts = pause_facts(state, turn, hijack["hijack_id"])
+    if facts["pause"] != "not_paused":
+        raise ValueError("cannot rule out another hijack of this turn")
+    with patch_lock(turn.project_file):
+        pinned = check_paused_member(turn, hijack, allow_promotion=True)
+    return {
+        **verified_hold_observation(turn, facts, hijack, pinned),
+        "recovery_off": not get_reboot_recover_agents(),
+        "continue_after_unplanned": continue_after_unplanned,
+    }
+
+
+def verified_hold_observation(
+    turn: Turn, facts: _Json, hijack: _Json, pinned: str
+) -> _Json:
+    """Only a verified pending marker is evidence of the pause itself."""
+    return {
+        "turn": asdict(turn),
+        "agent": {**facts, "pause": "restart", "finished": False},
+        "hijack": hijack,
+        "pinned_claim": pinned,
+    }
 
 
 def _finished_first(target: HijackTarget, record: _Json) -> None:

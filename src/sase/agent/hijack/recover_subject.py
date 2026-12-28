@@ -108,6 +108,13 @@ def _subject_project_name(
     record: Mapping[str, Any],
     predecessor_meta: Mapping[str, Any],
 ) -> str | None:
+    from sase.agent.hijack.core import agent_hijack_provenance
+
+    if agent_hijack_provenance(record)["held_by"] == "reboot":
+        # A restart already pinned a claim in this exact project. Its
+        # member may be missing from the name index after the interruption.
+        project_file = clean_string(record.get("project_file"))
+        return Path(project_file).parent.name if project_file else None
     _ = predecessor_meta
     try:
         from sase.agent.names import find_named_agent

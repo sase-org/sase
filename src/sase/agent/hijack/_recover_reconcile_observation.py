@@ -21,8 +21,9 @@ from sase.agent.hijack.recover_common import (
 #: Rust default ``min_age_seconds`` in ``reconcile.rs``.
 RECONCILE_MIN_AGE_SECONDS = 60.0
 
-#: After this bound a matching queued successor that never dispatched
-#: returns to held (Rust ``dispatch_timeout``). Longer than
+#: After this bound a personal recovery that never dispatched returns
+#: to held (Rust ``dispatch_timeout``). Reboot holds keep the request.
+#: Longer than
 #: :data:`RECONCILE_MIN_AGE_SECONDS` so a live admission still has time
 #: to land.
 DISPATCH_WATCHDOG_SECONDS = 300.0
@@ -180,6 +181,59 @@ def _observe_successor(
     inheritance_ack = bool(record.get("inheritance_acknowledged", False)) or bool(
         (ack or {}).get("baseline_inherited")
     )
+    from sase.agent.hijack.core import agent_hijack_provenance
+
+    if agent_hijack_provenance(record)["held_by"] == "reboot":
+        # Use independent observations for takeover, never fill missing
+        # admission facts from the reservation itself.
+        from sase.agent.hijack._recover_confirm_flow import (
+            ack_inheritance_matches,
+            ack_target_matches,
+            terminal_launched_request,
+            valid_ack_schema,
+        )
+        from sase.agent.hijack.recover_common import predecessor_concrete_target
+
+        expected_lineage.update(
+            from_rung=predecessor_concrete_target(record) or "unknown",
+            to_rung=str(record.get("concrete_target_model") or ""),
+        )
+        if (
+            admission
+            and admission.get("state") == "missing"
+            and (
+                record.get("launch_stage") not in (None, "prepared")
+                or record.get("successor_pid")
+                or record.get("successor_artifacts_dir")
+            )
+        ):
+            # A lost journal cannot disprove a dispatch already observed.
+            admission = {**admission, "state": "uncertain"}
+        lineage_matches = lineage == expected_lineage
+        predecessor = _read_meta(clean_string(record.get("artifacts_dir")))
+        inheritance_ack = bool(
+            ack
+            and valid_ack_schema(ack)
+            and ack.get("successor_name") == observed_name
+            and observed_pid
+            and observed_token
+            and record.get("successor_pid") in (None, observed_pid)
+            and record.get("successor_process_identity_token") in (None, observed_token)
+            and ack.get("process_token") == observed_token
+            and ack.get("project") == Path(str(record.get("project_file"))).parent.name
+            and ack.get("workspace_num") == expected_workspace
+            and ack_target_matches(ack, str(record.get("concrete_target_model") or ""))
+            and predecessor
+            and ack_inheritance_matches(ack, predecessor)
+            and admission
+            and recorded_request
+            and recorded_identity
+            and terminal_launched_request(
+                admission,
+                request_id=recorded_request,
+                admission_identity=recorded_identity,
+            )
+        )
     kind = _successor_kind(
         record=record,
         admission=admission,

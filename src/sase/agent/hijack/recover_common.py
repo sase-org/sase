@@ -304,6 +304,8 @@ class RecoveryDeps:
     admission_spawn_coordinator: bool = True
     settle_timeout_seconds: float = 180.0
     settle_poll_seconds: float = 0.5
+    # A restart writes this identity before entering the resolution transaction.
+    launch_identity: str | None = None
 
 
 def new_launch_identity() -> str:

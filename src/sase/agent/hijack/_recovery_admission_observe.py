@@ -44,9 +44,19 @@ def observe_recovery_admission(request_id: str) -> dict[str, Any]:
     try:
         data = read_launch_request(bundle_dir)
     except Exception as exc:
+        # A bundle with an unreadable request or a surviving admission
+        # journal may have dispatched already. Never reconstruct it as new.
+        try:
+            bundle_dir.stat()
+        except FileNotFoundError:
+            state = "missing"
+        except OSError:
+            state = "uncertain"
+        else:
+            state = "uncertain"
         return {
             "request_id": request_id,
-            "state": "missing",
+            "state": state,
             "message": str(exc),
         }
     descriptor = descriptor_from_data(data)
@@ -100,6 +110,13 @@ def resume_recovery_admission(
             "message": "prepared request does not match the resolving reservation",
         }
     status = observe_recovery_admission(request_id)
+    if status.get("state") == "missing":
+        from sase.agent.hijack.core import agent_hijack_provenance
+
+        if agent_hijack_provenance(record)["held_by"] == "reboot":
+            # Only reconciliation may retire a missing reboot request.
+            # Recreating it could duplicate a dispatch whose journal was lost.
+            return status
     if status.get("state") not in {
         "missing",
         "submitted",
