@@ -48,6 +48,7 @@ from .runtime import (
     proc_request_sidecar_path,
     write_json_atomic,
 )
+from .service_meta import SERVICE_HOST_ORIGIN
 from .settlement import (
     is_named_proc_row,
     observed_command_has_exited,
@@ -351,6 +352,9 @@ def _reconcile_named_proc(proc: Proc, *, stop_was_asked_for: bool = False) -> Pr
     if (
         not reboot
         and current.pgid is not None
+        # The group may have a new owner. The service host checks that when it
+        # starts, and stops what an earlier host left behind.
+        and current.origin != SERVICE_HOST_ORIGIN
         and not observed_command_has_exited(current)
     ):
         _signal_leftover_group(current.pgid)

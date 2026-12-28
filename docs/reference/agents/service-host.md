@@ -256,11 +256,20 @@ configured proc as JSON and exits `0` while the host is running or starting, oth
 `1`. When a native unit is installed, lifecycle commands use that platform manager;
 otherwise `start` uses the detached host path. On macOS, `stop` and `restart` wait for
 launchd to finish stopping the host, and `start` is safe on a host that is already
-running. A LaunchAgent plist installed before `ExitTimeOut` was added keeps launchd's
-short stop limit until you run `sase service init --yes` and then
-`sase service restart`. Inside a SASE agent, `start` refuses; see
+running. Both `start` and `restart` also bring an older LaunchAgent plist up to date,
+for example with the longer stop limit in `ExitTimeOut`. They keep its executable and
+any keys you added, and never touch the captured environment file. launchd reads the
+plist only when it loads the job, so the new limit applies after a `restart`, or after a
+`start` of a job that was not loaded. A plist that cannot be updated is left alone with
+a warning. Inside a SASE agent, `start` refuses; see
 [one host per account](#one-host-per-account) for the guard, the stray-host list that
 `status` prints (`other_hosts` in `status -j`), and the bypass variables.
+
+A host that is killed before it can stop its service procs leaves them running. The next
+host for the same SASE home stops them before it starts anything, so that a leftover
+gateway cannot keep the port from its replacement. It signals a process only when the
+proc row, session, start time, and environment all show that an earlier host started it.
+Otherwise it leaves the process running and names it, with its pid, in the host log.
 
 `sase service status` prints the host summary (plus the host config error when one is
 set) and a proc table with `Restarts` and `Last exit` columns; the proc `State` column

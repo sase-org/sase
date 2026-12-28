@@ -30,6 +30,16 @@ class RunningProc:
 
 
 @dataclass
+class UnreapedChild:
+    """A child whose launch was undone but which has yet to exit."""
+
+    process: subprocess.Popen[bytes]
+    proc_id: str
+    supervisor_id: str
+    error: str
+
+
+@dataclass
 class PendingRestart:
     """A child awaiting its configured restart delay."""
 

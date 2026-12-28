@@ -15,6 +15,7 @@ from sase.service.host_lifecycle import run_host
 from sase.service.host_models import GivenUp as _GivenUp
 from sase.service.host_models import PendingRestart as _PendingRestart
 from sase.service.host_models import RunningProc as _RunningProc
+from sase.service.host_models import UnreapedChild as _UnreapedChild
 from sase.service.host_reporting import (
     empty_service_config,
     write_current_host_status,
@@ -39,6 +40,7 @@ class ServiceHostStateMixin:
         self._running = True
         self._nudge = threading.Event()
         self._children: dict[str, _RunningProc] = {}
+        self._unreaped: dict[str, _UnreapedChild] = {}
         self._pending: dict[str, _PendingRestart] = {}
         self._last_exits: dict[str, ServiceProcLastExit] = {}
         self._restart_history: dict[str, ServiceRestartHistory] = {}
@@ -140,5 +142,7 @@ class ServiceHostStateMixin:
             return_code = running.process.poll()
             if return_code is None:
                 continue
-            self._settle_exit(name, running, return_code, config=config, state=state)
+            # Drop it first: a child that cannot be settled is still gone.
             del self._children[name]
+            self._settle_exit(name, running, return_code, config=config, state=state)
+        self._settle_reaped_spawns()

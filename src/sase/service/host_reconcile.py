@@ -152,8 +152,8 @@ class ServiceHostReconcileMixin:
             stopped = self._children.pop(name, None)
             if stopped is not None:
                 self._stop_child(name, stopped, None, state)
+        # A failure here leaves its own backoff in ``_pending``.
         self._launch(entry, history=ServiceRestartHistory())
-        self._pending.pop(name, None)
         child = self._children.get(name)
         if child is None:
             last_exit = self._last_exits.get(name)

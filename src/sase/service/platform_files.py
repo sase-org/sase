@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import difflib
+import plistlib
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
+from sase.core.atomic_json import write_text_atomic
 from sase.service.env import (
     ServiceEnvironmentError,
     environment_files_match,
@@ -13,6 +16,7 @@ from sase.service.env import (
     render_service_environment,
 )
 from sase.service.platform_models import NativeServiceDefinition
+from sase.service.platform_units import render_launchd_plist
 
 
 def content_current(path: Path, desired: str) -> tuple[bool, bool]:
@@ -103,6 +107,64 @@ def write_definition(definition: NativeServiceDefinition) -> None:
     definition.definition_path.write_text(definition.content, encoding="utf-8")
     if definition.platform == "linux":
         definition.definition_path.chmod(0o644)
+
+
+def refresh_launchd_plist(definition: NativeServiceDefinition) -> str | None:
+    """Bring an installed LaunchAgent up to date; return a warning on failure.
+
+    The installed executable and every key SASE does not write are kept. The
+    captured environment file stays as it is: only a login shell may capture it.
+    """
+    path = definition.definition_path
+    try:
+        installed = plistlib.loads(path.read_bytes())
+        updated = _updated_launchd_payload(definition, installed)
+        if updated != installed:
+            write_text_atomic(
+                path.resolve(),
+                plistlib.dumps(updated, sort_keys=True).decode("utf-8"),
+                mkdir_parents=False,
+            )
+    except Exception as exc:  # noqa: BLE001 - the old plist still starts the host.
+        return f"could not refresh {path}: {exc}"
+    return None
+
+
+def _updated_launchd_payload(
+    definition: NativeServiceDefinition, installed: Any
+) -> dict[str, Any]:
+    if not isinstance(installed, dict) or installed.get("Label") != definition.label:
+        raise ValueError(f"it is not the LaunchAgent {definition.label}")
+    argv = installed.get("ProgramArguments")
+    if (
+        not isinstance(argv, list)
+        or len(argv) != 3
+        or not isinstance(argv[0], str)
+        or not argv[0]
+        or argv[1:] != ["service", "run"]
+    ):
+        raise ValueError("it does not run `sase service run`")
+    environment = installed.get("EnvironmentVariables", {})
+    if not isinstance(environment, dict):
+        raise ValueError("its EnvironmentVariables are not a dictionary")
+    rendered = plistlib.loads(
+        render_launchd_plist(
+            Path(argv[0]),
+            label=definition.label,
+            env_path=definition.env_path,
+            stdout_path=definition.stdout_path,
+            stderr_path=definition.stderr_path,
+            alternate_home=(
+                definition.sase_home if definition.alternate_home else None
+            ),
+        ).encode("utf-8")
+    )
+    return {
+        **installed,
+        **rendered,
+        "EnvironmentVariables": {**environment, **rendered["EnvironmentVariables"]},
+        "ProgramArguments": argv,
+    }
 
 
 def unlink_owned_definition(definition: NativeServiceDefinition) -> None:

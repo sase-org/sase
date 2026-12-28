@@ -19,6 +19,7 @@ from sase.service.paths import (
 from sase.service.platform_files import (
     content_current,
     environment_current,
+    refresh_launchd_plist,
 )
 from sase.service.platform_managers import (
     darwin_bootout,
@@ -41,6 +42,7 @@ from sase.service.platform_runner import (
     LifecycleDeadline,
     default_runner,
     require_ok,
+    service_lifecycle_blocked_in_tests,
 )
 from sase.service.platform_units import (
     home_suffix,
@@ -179,6 +181,7 @@ def control_installed_service(
     definition = installed_native_definition()
     if definition is None:
         return None
+    warning: str | None = None
     try:
         if definition.platform == "linux":
             if runner is None:
@@ -198,11 +201,16 @@ def control_installed_service(
             )
         elif definition.platform == "darwin":
             deadline = LifecycleDeadline(SERVICE_HOST_LIFECYCLE_TIMEOUT_SECONDS)
+            may_write = runner is not None or not service_lifecycle_blocked_in_tests()
             if runner is None:
                 runner = deadline.limit(default_runner)
             if action in {"stop", "restart"}:
                 darwin_bootout(definition, runner, deadline)
             if action in {"start", "restart"}:
+                # launchd reads the plist at bootstrap, so this is the moment to
+                # update one that an older SASE installed.
+                if may_write:
+                    warning = refresh_launchd_plist(definition)
                 darwin_bootstrap(definition, runner, deadline)
         else:
             return ServicePlatformApplyResult(
@@ -211,9 +219,9 @@ def control_installed_service(
                 message="unsupported platform",
             )
     except RuntimeError as exc:
-        return ServicePlatformApplyResult(ok=False, changed=True, message=str(exc))
-    return ServicePlatformApplyResult(
-        ok=True,
-        changed=True,
-        message=f"{action}ed {definition.identity} through the native manager",
-    )
+        message = str(exc) if warning is None else f"{exc}; {warning}"
+        return ServicePlatformApplyResult(ok=False, changed=True, message=message)
+    message = f"{action}ed {definition.identity} through the native manager"
+    if warning is not None:
+        message = f"{message}, but {warning}"
+    return ServicePlatformApplyResult(ok=True, changed=True, message=message)

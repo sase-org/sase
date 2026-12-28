@@ -202,9 +202,11 @@ _SENDERS: dict[str, _Sender] = {
     "supervision/termination.py::wait_with_escalation": _other(
         1, "the scheduler's routines"
     ),
-    "service/host_spawn.py::ServiceHostSpawnMixin._stop_child": _other(
-        4, "a daemon that the service host runs"
+    # This also ends a daemon that started but could not be recorded.
+    "service/host_spawn.py::_signal_child": _other(
+        2, "a daemon that the service host runs"
     ),
+    "service/host_orphans.py::_signal_group": _other(1, _LEFTOVER),
     "service/control.py::stop_service_host": _other(1, "the service host"),
     "service/platform_managers.py::linux_disable_stop": _other(1, "the service host"),
     "integrations/mobile_gateway.py::_terminate_process": _other(

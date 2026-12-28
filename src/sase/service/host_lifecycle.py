@@ -12,6 +12,7 @@ from sase.config.core import set_include_local_config
 from sase.procs.oneshot import settle_orphaned_oneshots
 from sase.service.control import ServiceHostLock
 from sase.service.env import load_service_environment
+from sase.service.host_orphans import stop_orphaned_service_procs
 from sase.service.host_registry import (
     SERVICE_ALLOW_SECOND_HOST_ENV,
     ServiceHostRegistrationResult,
@@ -46,7 +47,11 @@ def run_host(host: Any, reconcile_seconds: float) -> int:
         _settle_orphaned_oneshots_at_startup()
         _look_after_boot_at_startup()
         host._record_heartbeat()
-        host._reconcile_once()
+        # After the heartbeat, which a detached start waits for, and before any
+        # launch, which a leftover proc could get in the way of.
+        stop_orphaned_service_procs()
+        if host._running:
+            host._reconcile_once()
         while host._running:
             host._nudge.wait(reconcile_seconds)
             host._nudge.clear()

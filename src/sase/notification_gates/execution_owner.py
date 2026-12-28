@@ -10,10 +10,10 @@ from typing import Any
 
 from sase.ace.hooks.processes import is_process_running
 from sase.core.process_identity import (
-    current_boot_time_utc,
     identity_from_previous_boot,
     process_identity_matches,
     process_identity_token,
+    process_started_at_unix,
 )
 from sase.notification_gates.durability import file_lock
 from sase.notification_gates.journal import (
@@ -42,7 +42,7 @@ def current_execution_owner() -> dict[str, Any]:
     identity_token = process_identity_token(pid)
     if identity_token:
         owner["identity_token"] = identity_token
-        started = _process_started_at_unix(identity_token)
+        started = process_started_at_unix(identity_token)
         if started is not None:
             owner["started_at_unix"] = started
     return owner
@@ -137,28 +137,6 @@ def _owner_pid(value: object) -> int | None:
 
 def _current_host() -> str:
     return socket.gethostname().strip() or "localhost"
-
-
-def _process_started_at_unix(identity_token: str) -> float | None:
-    boot_id, separator, ticks_text = identity_token.partition(":")
-    if not separator:
-        return None
-    try:
-        ticks = int(ticks_text)
-    except ValueError:
-        return None
-    if boot_id.startswith("darwin-"):
-        return float(ticks)
-    boot_time = current_boot_time_utc()
-    if boot_time is None:
-        return None
-    try:
-        ticks_per_second = os.sysconf("SC_CLK_TCK")
-    except (AttributeError, ValueError, OSError):
-        return None
-    if not isinstance(ticks_per_second, int) or ticks_per_second <= 0:
-        return None
-    return boot_time.timestamp() + (ticks / ticks_per_second)
 
 
 __all__ = [

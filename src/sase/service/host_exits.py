@@ -7,10 +7,12 @@ import time
 from typing import Any
 
 from sase.procs import (
+    TERMINAL_PROC_STATUSES,
     ProcFinish,
     ProcSettlement,
     begin_proc_settlement,
     finish_proc,
+    get_proc,
 )
 from sase.procs.service_meta import SERVICE_PROC_MODE_DAEMON
 from sase.service.config import ServiceConfigComposition
@@ -36,6 +38,33 @@ from sase.service.restart import (
 )
 from sase.service.state import ServiceStateSnapshot
 from sase.service.status import ServiceProcLastExit
+
+
+def settle_service_proc_row(settlement: ProcSettlement, finish: ProcFinish) -> None:
+    """Record how a child ended; never raises.
+
+    The row is bookkeeping, and other processes may settle it first. Supervision
+    goes by the exit the host saw itself, so no store error may stop it.
+    """
+    try:
+        begun = begin_proc_settlement(settlement).proc
+        if begun is not None and begun.settlement_outcome is not None:
+            # Another process froze a result. It, or reconciliation, publishes it.
+            return
+        finish_proc(finish)
+        return
+    except Exception as exc:  # noqa: BLE001 - bookkeeping never stops supervision.
+        problem = str(exc) or type(exc).__name__
+    try:
+        row = get_proc(finish.proc_id)
+        if row is None or row.status in TERMINAL_PROC_STATUSES:
+            return
+    except Exception as exc:  # noqa: BLE001 - bookkeeping never stops supervision.
+        problem = f"{problem}; could not read the row: {exc}"
+    print(
+        f"sase service host: could not settle proc {finish.proc_id}: {problem}",
+        file=sys.stderr,
+    )
 
 
 class ServiceHostExitsMixin:
@@ -71,16 +100,14 @@ class ServiceHostExitsMixin:
             finished_at=finished_at,
         )
         self._last_exits[name] = last_exit
-        begin_proc_settlement(
+        settle_service_proc_row(
             ProcSettlement(
                 proc_id=running.proc_id,
                 supervisor_id=running.supervisor_id,
                 settling_at=utc_timestamp(),
                 exit_code=exit_code,
                 message=message,
-            )
-        )
-        finish_proc(
+            ),
             ProcFinish(
                 proc_id=running.proc_id,
                 supervisor_id=running.supervisor_id,
@@ -89,7 +116,7 @@ class ServiceHostExitsMixin:
                 exit_code=exit_code,
                 message=message,
                 result={"service": {"name": name, "mode": SERVICE_PROC_MODE_DAEMON}},
-            )
+            ),
         )
 
         decision = decide_service_restart(

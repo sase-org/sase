@@ -8,7 +8,9 @@ legacy bare-PID behavior on platforms where that evidence cannot be read.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -102,6 +104,51 @@ def identity_from_previous_boot(recorded: object) -> bool:
     return bool(boot_id and current and boot_id != current)
 
 
+def process_started_at_unix(identity_token: str) -> float | None:
+    """Return when the process of a current-boot identity token started."""
+    boot_id, separator, ticks_text = identity_token.partition(":")
+    if not separator:
+        return None
+    try:
+        ticks = int(ticks_text)
+    except ValueError:
+        return None
+    if boot_id.startswith("darwin-"):
+        return float(ticks)
+    boot_time = current_boot_time_utc()
+    if boot_time is None:
+        return None
+    try:
+        ticks_per_second = os.sysconf("SC_CLK_TCK")
+    except (AttributeError, ValueError, OSError):
+        return None
+    if not isinstance(ticks_per_second, int) or ticks_per_second <= 0:
+        return None
+    return boot_time.timestamp() + (ticks / ticks_per_second)
+
+
+def process_environment_has(pid: int, entries: Mapping[str, str]) -> bool | None:
+    """Return whether *pid* was started with every ``NAME=value`` in *entries*.
+
+    ``None`` means its environment cannot be read. The environment itself can
+    hold secrets, so it is neither returned nor logged.
+    """
+    wanted = [f"{name}={value}" for name, value in entries.items()]
+    try:
+        raw = (_PROC_ROOT / str(pid) / "environ").read_bytes()
+    except OSError:
+        if not _can_use_darwin_fallback():
+            return None
+        environment = _darwin_process_environment(pid)
+        if not environment:
+            return None
+        return all(f" {entry} " in f" {environment} " for entry in wanted)
+    present = set(raw.split(b"\0")) - {b""}
+    if not present:
+        return None
+    return all(os.fsencode(entry) in present for entry in wanted)
+
+
 def pid_is_thread(pid: int) -> bool:
     """Return whether *pid* is currently a thread ID rather than a process ID."""
     try:
@@ -178,6 +225,20 @@ def _darwin_process_start_ticks(pid: int) -> int | None:
     return int(started.timestamp())
 
 
+def _darwin_process_environment(pid: int) -> str | None:
+    """Return *pid*'s space-separated environment, without its arguments."""
+    plain = _run_text_command(["ps", "-ww", "-p", str(pid), "-o", "command="])
+    full = _run_text_command(["ps", "eww", "-p", str(pid), "-o", "command="])
+    if plain is None or full is None or plain[0] != 0 or full[0] != 0:
+        return None
+    command = plain[1].strip()
+    combined = full[1].strip()
+    # Arguments can look like environment entries, so they have to go first.
+    if not command or not combined.startswith(f"{command} "):
+        return None
+    return combined[len(command) :].strip()
+
+
 def _run_text_command(argv: list[str]) -> tuple[int, str] | None:
     try:
         process = _SUBPROCESS_POPEN(
@@ -185,6 +246,7 @@ def _run_text_command(argv: list[str]) -> tuple[int, str] | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            errors="replace",
         )
         try:
             stdout, _stderr = process.communicate(timeout=1.0)
@@ -203,6 +265,8 @@ __all__ = [
     "identity_boot_id",
     "identity_from_previous_boot",
     "pid_is_thread",
+    "process_environment_has",
     "process_identity_matches",
     "process_identity_token",
+    "process_started_at_unix",
 ]
