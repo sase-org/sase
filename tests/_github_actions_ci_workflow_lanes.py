@@ -73,9 +73,12 @@ def test_redundant_lanes_are_consolidated_without_dropping_commands() -> None:
 
 
 def test_test_job_timeout_allows_slow_3_12_leg() -> None:
-    """120, not 90: headroom for the 3.12 coverage leg's 74-79 of 90 minutes."""
-    workflow = load_ci_workflow()
-    assert workflow["jobs"]["test"]["timeout-minutes"] == 120
+    """Only unsharded release coverage gets the extra half hour."""
+    job = load_ci_workflow()["jobs"]["test"]
+    assert job["timeout-minutes"] == (
+        "${{ inputs.caller-job == 'qualify-ci' && matrix.python-version == '3.12' "
+        "&& 150 || 120 }}"
+    )
 
 
 def test_test_job_only_collects_coverage_on_3_12_leg() -> None:

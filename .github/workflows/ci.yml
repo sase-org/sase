@@ -464,9 +464,9 @@ jobs:
       !cancelled() && (inputs.caller-job == 'full' ||
       (needs.prepare.result == 'success' && needs.build-core.result == 'success'))
     runs-on: ubuntu-latest
-    # 120, not 90: the 3.12 coverage leg already takes 74-79 of a 90-minute
-    # ceiling, and it must not become the fourth permanent Full CI timeout.
-    timeout-minutes: 120
+    # Release qualification runs coverage without shards. Both attempts of
+    # run 52215736176 hit 120 minutes at 99%, before pytest wrote its report.
+    timeout-minutes: ${{ inputs.caller-job == 'qualify-ci' && matrix.python-version == '3.12' && 150 || 120 }}
     strategy:
       # One flaky leg must not cancel its siblings: the default fail-fast has
       # been observed erasing the 3.12 coverage gate over a 3.14-only failure.
