@@ -525,6 +525,17 @@ def test_a_working_turn_that_a_restart_cut_off_keeps_its_transcript(
     assert "half done" not in result.prompt
 
 
+def test_same_boot_continuation_does_not_claim_a_reboot(
+    artifacts: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sase.core.process_identity.current_boot_id", lambda: "boot-1")
+    prompt = _prompt(artifacts, _held(artifacts, **_reboot())).prompt
+    assert "This machine has not restarted" in prompt
+    assert "A restart of this machine interrupted" not in prompt
+    assert prompt.endswith("\n\nDo the task.\n")
+
+
 def test_the_phase_from_before_the_stop_decides_about_the_warning(
     artifacts: Path,
 ) -> None:

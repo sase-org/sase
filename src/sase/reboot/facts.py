@@ -125,6 +125,18 @@ def judge_turns(
     ]
 
 
+def pause_facts(state: RebootState, turn: Turn, hijack_id: str | None) -> _Json:
+    """Read stop and cancellation facts, excluding this exact pause's own effects.
+
+    A pausing row isn't evidence of a competing stop. A personal hijack, even
+    of a different member of the same session, still is.
+    """
+    reader = _Reader(state, own_pause=hijack_id)
+    look = reader.look_at(turn)
+    _add_canceled_beads([look])
+    return look.facts
+
+
 def read_claims(project_file: str) -> list[WorkspaceClaim]:
     """Return the workspace claims in *project_file*.
 
@@ -150,7 +162,8 @@ class _Look:
 class _Reader:
     """Reads turns, and what they share only once."""
 
-    def __init__(self, state: RebootState) -> None:
+    def __init__(self, state: RebootState, *, own_pause: str | None = None) -> None:
+        self._own_pause = own_pause
         self._state = state
         self._claims: dict[str, list[WorkspaceClaim] | None] = {}
         self._hijacks = _read_hijacks()
@@ -163,7 +176,7 @@ class _Reader:
         launched = running
         if turn.artifacts_dir != turn.turn_dir:
             launched = read_turn_records(turn.artifacts_dir)
-        row = self._state.agent_row(turn.turn_dir)
+        row = {} if self._own_pause else self._state.agent_row(turn.turn_dir)
         stop, hijacked = self._stops(turn, running, launched)
         if running.is_command:
             return self._look_at_command(turn, running, row, stop, hijacked)
@@ -321,7 +334,7 @@ class _Reader:
         stops: list[bool | None] = [False]
         hijacks = [self._is_in_custody(turn, running)]
         for records in dict.fromkeys((running.directory, launched.directory)):
-            stopped, hijacked = _recorded_stops(Path(records))
+            stopped, hijacked = _recorded_stops(Path(records), self._own_pause)
             stops.append(stopped)
             hijacks.append(hijacked)
         return _any(stops), _any(hijacks)
@@ -340,6 +353,7 @@ class _Reader:
                 and record.get("project_file") == turn.project_file
             )
             for record in self._hijacks
+            if record.get("hijack_id") != self._own_pause
         )
 
 
@@ -357,7 +371,9 @@ def _read_hijacks() -> list[_Json] | None:
     ]
 
 
-def _recorded_stops(directory: Path) -> tuple[bool | None, bool | None]:
+def _recorded_stops(
+    directory: Path, own_pause: str | None = None
+) -> tuple[bool | None, bool | None]:
     """Return whether a turn's files say it was stopped, and whether hijacked."""
     from sase.agent._user_kill_intent import user_kill_intent_path
 
@@ -371,15 +387,26 @@ def _recorded_stops(directory: Path) -> tuple[bool | None, bool | None]:
     else:
         hijacked = request.get("mode") == "hijack"
         stopped = bool(request) and not hijacked
+        if own_pause and request.get("hijack_id") == own_pause:
+            hijacked = False
     try:
         wait = read_record(directory / "waiting.json")
         result = read_record(directory / "done.json")
     except UnreadableRecord:
         # Both have a fact of their own that says so.
         return stopped, hijacked
-    if wait.get("cancelled_by_hijack") is True or result.get("outcome") == "hijacked":
-        hijacked = True
-    elif _is_withdrawn(wait):
+    if wait.get("cancelled_by_hijack") is True:
+        if not own_pause or wait.get("hijack_id") != own_pause:
+            hijacked = True
+    if result.get("outcome") == "hijacked":
+        recovery = result.get("recovery")
+        if (
+            not own_pause
+            or not isinstance(recovery, dict)
+            or recovery.get("hijack_id") != own_pause
+        ):
+            hijacked = True
+    elif wait.get("cancelled_by_hijack") is not True and _is_withdrawn(wait):
         stopped = True
     return stopped, hijacked
 
@@ -582,4 +609,4 @@ def _any(answers: Iterable[bool | None]) -> bool | None:
     return None if None in seen else False
 
 
-__all__ = ["JudgedTurn", "judge_turns", "read_claims", "turn_of_process"]
+__all__ = ["JudgedTurn", "judge_turns", "pause_facts", "read_claims", "turn_of_process"]

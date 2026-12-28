@@ -141,15 +141,24 @@ def find_active_record_by_target_key(target_key: str) -> dict[str, Any] | None:
     return None
 
 
-def target_is_reserved(target_key: str) -> bool:
+def target_is_reserved(target_key: str, *, except_id: str | None = None) -> bool:
     """Return whether a hijack of *target_key* is under way.
 
     A hijack reserves its target before it writes a record, so a fresh slot
     counts too. An older one without an active record was left behind by a
     hijack that died. Ask while holding ``target_index_lock_path``.
     """
-    if find_active_record_by_target_key(target_key) is not None:
-        return True
+    active = find_active_record_by_target_key(target_key)
+    if active is not None:
+        return active["hijack_id"] != except_id
+    if (
+        except_id
+        and (read_hijack_record_payload(_target_index_path(target_key)) or {}).get(
+            "hijack_id"
+        )
+        == except_id
+    ):
+        return False
     try:
         reserved_at = _target_index_path(target_key).stat().st_mtime
     except OSError:
@@ -434,35 +443,42 @@ def cas_advance_record(
     matches, so concurrent writers yield exactly one winner.
     """
     hijack_id = str(record["hijack_id"])
-    expected_revision = int(record["revision"])
-    path = hijack_record_path(hijack_id)
-    event_payload = dict(event)
-    event_payload.setdefault("at", timestamp_for())
     try:
         with acquire_hijack_lock(
             "record", hijack_record_lock_path(hijack_id), timeout=10.0
         ):
-            current = read_hijack_record_payload(path)
-            if current is None:
-                raise HijackLedgerConflict(
-                    f"hijack record {hijack_id} disappeared during CAS"
-                )
-            if int(current.get("revision", -1)) != expected_revision:
-                raise HijackLedgerConflict(
-                    f"hijack record {hijack_id} revision "
-                    f"{current.get('revision')} != {expected_revision}"
-                )
-            advanced = advance_agent_hijack_record(current, event_payload)
-            atomic_write_json(path, advanced)
-            if advanced.get("state") in TERMINAL_STATES:
-                _move_to_settled(hijack_id)
-            return dict(advanced)
+            return cas_advance_record_locked(record, event)
     except HijackLedgerConflict:
         raise
     except FileNotFoundError as exc:
         raise HijackLedgerConflict(
             f"hijack record {hijack_id} disappeared during CAS"
         ) from exc
+
+
+def cas_advance_record_locked(
+    record: dict[str, Any],
+    event: dict[str, Any],
+) -> dict[str, Any]:
+    """Advance under an already held record lock, e.g. alongside a claim check."""
+    hijack_id = str(record["hijack_id"])
+    expected_revision = int(record["revision"])
+    path = hijack_record_path(hijack_id)
+    event_payload = dict(event)
+    event_payload.setdefault("at", timestamp_for())
+    current = read_hijack_record_payload(path)
+    if current is None:
+        raise HijackLedgerConflict(f"hijack record {hijack_id} disappeared during CAS")
+    if int(current.get("revision", -1)) != expected_revision:
+        raise HijackLedgerConflict(
+            f"hijack record {hijack_id} revision "
+            f"{current.get('revision')} != {expected_revision}"
+        )
+    advanced = advance_agent_hijack_record(current, event_payload)
+    atomic_write_json(path, advanced)
+    if advanced.get("state") in TERMINAL_STATES:
+        _move_to_settled(hijack_id)
+    return dict(advanced)
 
 
 def list_active_records() -> list[dict[str, Any]]:
@@ -608,6 +624,7 @@ __all__ = [
     "TARGET_INDEX_DIRNAME",
     "TERMINAL_STATES",
     "cas_advance_record",
+    "cas_advance_record_locked",
     "claim_target_slot",
     "claim_target_slot_locked",
     "create_record",

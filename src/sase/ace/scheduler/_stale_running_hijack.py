@@ -50,7 +50,12 @@ def apply_hijack_custody(
         # the runner marker and would publish held before latch evidence lands.
         return False, held_ttl_days
     if state in {"requested", "stopping"}:
-        _reconcile_abandoned_stop_record(project_file, claim, record, log_fn=log_fn)
+        # The restart owns repair through verified readback. A dead PID
+        # here may already belong to another boot.
+        from sase.agent.hijack.core import agent_hijack_provenance
+
+        if agent_hijack_provenance(record)["held_by"] == "person":
+            _reconcile_abandoned_stop_record(project_file, claim, record, log_fn=log_fn)
         return False, held_ttl_days
     if state == "resolving":
         _reconcile_resolving_record(record, log_fn=log_fn)

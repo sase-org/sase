@@ -27,6 +27,7 @@ from sase.agent.hijack._preview_values import (
 )
 from sase.agent.hijack_provenance import provenance_fields
 from sase.core.continuation_facade import plan_continuation_budget
+from sase.core import process_identity
 from sase.history.chat_fork.build import build_fork_injected_history
 from sase.history.chat_fork.common import load_json_object
 from sase.llm_provider.continuation_budget import normalized_decision, refusal_message
@@ -156,6 +157,11 @@ def build_hijack_continuation_prompt(
                 "restart_id": record.get("restart_id"),
                 "interrupted_turn": record.get("interrupted_turn"),
                 "save_result": record.get("save_result"),
+                **(
+                    {"current_boot_id": process_identity.current_boot_id()}
+                    if record.get("restart_id")
+                    else {}
+                ),
             }
         )
 

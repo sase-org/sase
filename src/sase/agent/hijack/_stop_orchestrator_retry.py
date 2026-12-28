@@ -27,7 +27,12 @@ def retry_stop_blocked(
 ) -> HijackStopResult:
     """Retry a ``stop_blocked`` target without starting a second stop."""
     from sase.agent.hijack import ledger
+    from sase.agent.hijack._stop_orchestrator_targets import coalesced_result
+    from sase.agent.hijack.core import agent_hijack_provenance
 
+    # Only reboot recovery can decide whether the runner's boot ended.
+    if agent_hijack_provenance(active)["held_by"] != "person":
+        return coalesced_result(name, active, subject=subject, decision=decision)
     hijack_id = str(active.get("hijack_id") or "")
     try:
         record = ledger.cas_advance_record(active, {"event": "retry_stop"})

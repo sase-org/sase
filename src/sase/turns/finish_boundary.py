@@ -109,12 +109,15 @@ def is_finishing(
 def _stopped_first(artifacts_dir: str) -> str | None:
     """Return why this turn was stopped, or ``None`` if it may finish."""
     from sase.agent._user_kill_intent import (
+        has_reboot_stop,
         own_bead_cancel_intent,
         withdraw_bead_cancel_intent,
     )
     from sase.agent.bead_cancel import canceled_start
     from sase.axe.runner_signals import was_killed
 
+    if has_reboot_stop(artifacts_dir):
+        return "the turn was paused for a machine restart"
     intent = own_bead_cancel_intent(artifacts_dir)
     if intent is None:
         return None

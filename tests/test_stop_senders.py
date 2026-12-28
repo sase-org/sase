@@ -85,9 +85,9 @@ _SENDERS: dict[str, _Sender] = {
     ),
     "agent/hijack/_stop_claim.py::terminate_tree": _records(
         2,
-        "agent/hijack/_stop_orchestrator_transaction.py::execute_stop_transaction",
+        "agent/hijack/_stop_orchestrator_transaction.py::write_stop_intent",
         "write_user_kill_intent",
-        "a hijack, which stops nothing if its request cannot be saved",
+        "personal and restart hijacks both persist the request before stopping",
     ),
     "agent/hijack/_recover_confirm_rollback.py::_default_terminate_successor": _records(
         1,
@@ -290,6 +290,22 @@ def test_the_request_is_saved_before_the_signal(name: str) -> None:
     assert saves, f"{sender.saved_in} does not call {sender.saved_by} any more"
     if sender.saved_in == name:
         assert min(saves) < min(_sender_lines(name))
+
+
+def test_hijack_paths_record_intent_and_pin_before_signalling() -> None:
+    personal = (
+        "agent/hijack/_stop_orchestrator_transaction.py::execute_stop_transaction"
+    )
+    reserve = "reboot/_pause_stop.py::_reserve"
+    pause = "reboot/_pause_stop.py::stop_for_pause"
+    for caller in (personal, reserve):
+        assert min(_call_lines(caller, {"write_stop_intent"})) < min(
+            _call_lines(caller, {"pin_claim"})
+        )
+    for caller, prepare in ((personal, "pin_claim"), (pause, "_reserve")):
+        assert min(_call_lines(caller, {prepare})) < min(
+            _call_lines(caller, {"terminate_with_retry"})
+        )
 
 
 def test_the_scan_sees_each_way_to_send_a_signal() -> None:

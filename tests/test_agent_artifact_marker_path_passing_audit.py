@@ -69,6 +69,18 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "that a wait nobody can read is not started again."
         ),
     ),
+    "src/sase/reboot/_pause_stop.py:_check_marker": PathPassingReview(
+        exemption=(
+            "Reads done.json to verify that the pending hijack belongs to this "
+            "restart before publishing custody."
+        ),
+    ),
+    "src/sase/reboot/_pause_stop.py:_finished_first": PathPassingReview(
+        exemption=(
+            "Reads done.json to detect a turn that finished first and leaves "
+            "its result untouched."
+        ),
+    ),
     "src/sase/llm_provider/_claude_bead_change_hook.py:_assigned_bead_id": PathPassingReview(
         exemption=(
             "Read-only hook check: agent_meta.json is read only to learn which "

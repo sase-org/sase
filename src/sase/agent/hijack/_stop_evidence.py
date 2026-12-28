@@ -43,7 +43,7 @@ def attach_evidence(hijack_id: str, evidence: dict[str, Any]) -> None:
         atomic_write_json(path, current)
 
 
-def _collect_evidence(target: HijackTarget, *, deps: StopDeps) -> dict[str, Any]:
+def collect_stop_evidence(target: HijackTarget, *, deps: StopDeps) -> dict[str, Any]:
     evidence: dict[str, Any] = {}
     now = deps.now() if deps.now is not None else time.time()
     if target.run_started_at is not None:
@@ -154,7 +154,7 @@ def collect_and_attach_evidence(
     evidence_error: str | None = None
     record: dict[str, Any] | None = None
     try:
-        evidence = _collect_evidence(target, deps=deps)
+        evidence = collect_stop_evidence(target, deps=deps)
         attach_evidence(hijack_id, evidence)
         record = ledger.load_record(hijack_id)
     except Exception as exc:  # noqa: BLE001 - evidence collection is best effort.
@@ -317,5 +317,6 @@ def _read_last_tool(
 
 __all__ = [
     "attach_evidence",
+    "collect_stop_evidence",
     "format_diff_summary",
 ]

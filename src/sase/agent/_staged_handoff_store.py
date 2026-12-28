@@ -87,9 +87,12 @@ def acquire_handoff_locks(root: Path, *, blocking: bool = True) -> Iterator[bool
 @contextmanager
 def acquire_stage_write_locks(root: Path) -> Iterator[None]:
     """Hold handoff then declaration locks for a staging mutation."""
+    from sase.agent._user_kill_intent import has_reboot_stop
     from sase.finalizers.declaration import hold_finalizer_declaration_lock
 
     with acquire_handoff_locks(root):
+        if has_reboot_stop(root):
+            raise StagedHandoffError("the turn was paused for a machine restart")
         with hold_finalizer_declaration_lock(root):
             yield
 

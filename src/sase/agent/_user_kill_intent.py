@@ -129,6 +129,18 @@ def user_kill_intent_source(artifacts_dir: str | Path) -> str | None:
     return source if isinstance(source, str) else None
 
 
+def has_reboot_stop(artifacts_dir: str | Path) -> bool:
+    """A planned pause won the turn's finish boundary before the signal."""
+    marker = _read_user_kill_intent(artifacts_dir)
+    return bool(
+        marker
+        and marker.get("mode") == "hijack"
+        and marker.get("origin") == "reboot"
+        and marker.get("restart_id")
+        and marker.get("hijack_id")
+    )
+
+
 def has_hijack_intent(artifacts_dir: str | Path | None) -> bool:
     """Return whether the user-kill marker records hijack mode."""
     if artifacts_dir is None:
@@ -356,6 +368,7 @@ __all__ = [
     "confirm_bead_cancel_intent",
     "ensure_user_kill_intent",
     "has_hijack_intent",
+    "has_reboot_stop",
     "has_user_kill_intent",
     "hijack_intent_id",
     "hijack_intent_custody_pid",

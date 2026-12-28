@@ -47,6 +47,36 @@ def resolve_direct_target(
     meta = read_json_dict(Path(artifacts_dir) / "agent_meta.json") or {}
     row = row_override or _find_live_row(name, deps=deps, artifacts_dir=artifacts_dir)
     claim = _find_claim(project_file, timestamp) if not is_home else None
+    return member_target(
+        str(getattr(found, "name", name) or name),
+        artifacts_dir=artifacts_dir,
+        project_name=project_name,
+        project_file=project_file,
+        timestamp=timestamp,
+        is_home=is_home,
+        meta=meta,
+        claim=claim,
+        row=row,
+        session_name=session_name,
+    )
+
+
+def member_target(
+    name: str,
+    *,
+    artifacts_dir: str,
+    project_name: str,
+    project_file: str,
+    timestamp: str,
+    is_home: bool,
+    meta: dict[str, Any],
+    claim: Any | None,
+    row: Any | None = None,
+    session_name: str | None = None,
+    launch_workspace: str | None = None,
+    status: str | None = None,
+) -> HijackTarget:
+    """Use the exact member and its launch claim, without a name or session lookup."""
     claim_pid = int(claim.pid) if claim is not None else None
     meta_pid = _valid_pid(meta.get("pid"))
     pid = claim_pid or meta_pid
@@ -55,10 +85,12 @@ def resolve_direct_target(
     workspace_num = (
         int(claim.workspace_num) if claim is not None else _valid_workspace(row)
     )
-    workspace_dir = _row_workspace_dir(row) or _meta_workspace_dir(meta)
+    workspace_dir = (
+        _row_workspace_dir(row) or launch_workspace or _meta_workspace_dir(meta)
+    )
     if workspace_dir is None and claim is not None:
         workspace_dir = _claim_workspace_dir(project_name, claim)
-    status = _row_status(row, artifacts_dir, pid)
+    status = status or _row_status(row, artifacts_dir, pid)
     capabilities = meta.get("runner_capabilities")
     capability_list = (
         [str(item) for item in capabilities] if isinstance(capabilities, list) else []
@@ -91,7 +123,7 @@ def resolve_direct_target(
             model=_hijack_model,
         )
     return HijackTarget(
-        name=str(getattr(found, "name", name) or name),
+        name=name,
         artifacts_dir=artifacts_dir,
         project_name=project_name,
         project_file=project_file,
@@ -319,5 +351,6 @@ def _parse_timestamp(value: object) -> float | None:
 
 __all__ = [
     "classify_turn",
+    "member_target",
     "resolve_target",
 ]

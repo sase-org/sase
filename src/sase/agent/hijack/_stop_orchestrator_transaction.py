@@ -38,6 +38,68 @@ def _read_done_outcome(artifacts_dir: str) -> str | None:
     return outcome
 
 
+def requested_stop_record(
+    target: HijackTarget,
+    *,
+    target_key: str,
+    resolved_id: str,
+    adapter: str,
+    restart_id: str | None = None,
+    interrupted_turn: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Prepare the shared stop record before the first effect on a turn."""
+    from sase.agent.hijack import ledger
+
+    record = ledger.new_requested_record(
+        hijack_id=resolved_id,
+        agent_name=target.name,
+        artifacts_dir=target.artifacts_dir,
+        pid=target.pid,
+        process_identity_token=(interrupted_turn or {}).get("process_identity"),
+        project_file=None if target.is_home else target.project_file,
+        workspace_num=target.workspace_num,
+        workspace_dir=target.workspace_dir,
+        expected_claim_owner_pid=target.claim_pid,
+        session=target.agent_session,
+        host=_local_host(),
+        model_alias=target.model_alias,
+        model_alias_trail=target.model_alias_trail,
+        model_origin=target.model_origin,
+        provider=target.provider,
+        model=target.model,
+        effort=target.effort,
+        target_key=target_key,
+        scope=adapter,
+        restart_id=restart_id,
+        interrupted_turn=interrupted_turn,
+    )
+    record["prior_pin_state"] = bool(target.claim_pinned)
+    return record
+
+
+def write_stop_intent(
+    target: HijackTarget,
+    record: Mapping[str, Any],
+    *,
+    adapter: str,
+    source: str,
+    reason: str | None,
+) -> Path | None:
+    """Tell the runner which stop owns its outcome, before pinning or signalling."""
+    from sase.agent._user_kill_intent import write_user_kill_intent
+
+    return write_user_kill_intent(
+        target.artifacts_dir,
+        pid=(int(target.pid or 0) if adapter in {"llm", "monitor"} else 0),
+        source=source,
+        reason=reason,
+        mode="hijack",
+        hijack_id=record["hijack_id"],
+        custody_pid=os.getpid() if adapter == "monitor" else None,
+        provenance=record,
+    )
+
+
 def execute_stop_transaction(
     name: str,
     target: HijackTarget,
@@ -60,29 +122,14 @@ def execute_stop_transaction(
     """
     from sase.agent.hijack import ledger
 
-    record = ledger.new_requested_record(
-        hijack_id=resolved_id,
-        agent_name=target.name,
-        artifacts_dir=target.artifacts_dir,
-        pid=target.pid,
-        project_file=None if target.is_home else target.project_file,
-        workspace_num=target.workspace_num,
-        workspace_dir=target.workspace_dir,
-        expected_claim_owner_pid=target.claim_pid,
-        session=target.agent_session,
-        host=_local_host(),
-        model_alias=target.model_alias,
-        model_alias_trail=target.model_alias_trail,
-        model_origin=target.model_origin,
-        provider=target.provider,
-        model=target.model,
-        effort=target.effort,
+    record = requested_stop_record(
+        target,
         target_key=target_key,
-        scope=adapter,
+        resolved_id=resolved_id,
+        adapter=adapter,
         restart_id=restart_id,
         interrupted_turn=interrupted_turn,
     )
-    record["prior_pin_state"] = bool(target.claim_pinned)
     try:
         record = ledger.create_record(record)
     except (FileExistsError, ValueError) as exc:
@@ -104,19 +151,8 @@ def execute_stop_transaction(
             workspace_num=target.workspace_num,
         )
 
-    from sase.agent._user_kill_intent import write_user_kill_intent
-
-    intent_path = write_user_kill_intent(
-        target.artifacts_dir,
-        pid=(
-            int(target.pid or 0) if decision.get("adapter") in {"llm", "monitor"} else 0
-        ),
-        source=source,
-        reason=reason,
-        mode="hijack",
-        hijack_id=resolved_id,
-        custody_pid=os.getpid() if decision.get("adapter") == "monitor" else None,
-        provenance=record,
+    intent_path = write_stop_intent(
+        target, record, adapter=adapter, source=source, reason=reason
     )
     if intent_path is None:
         abort_before_stop(target, resolved_id, reason="intent not persisted")
