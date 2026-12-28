@@ -1,4 +1,4 @@
-"""Host-composed attach children inherit the predecessor's bead association."""
+"""Bead and recovery goal bindings for host-composed attach children."""
 
 from __future__ import annotations
 
@@ -6,13 +6,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from sase.agent._agent_session_attach_types import AgentSessionAttachLaunchPlan
+from sase.agent.hijack.recovery_successor import RECOVERY_LINEAGE_ENV
 from sase.axe.run_agent_directive_metadata import (
     AgentMetadataInputs,
     build_agent_meta,
 )
 from sase.bead.assigned_bead import resolve_assigned_bead_id
 from sase.macro.directives import extract_prompt_directives
+from tests.agent._recovery_bootstrap_shared import lineage
 
 
 def _inputs(
@@ -138,6 +142,26 @@ def test_launch_time_bead_id_is_kept(tmp_path: Path) -> None:
     )
 
     assert meta["bead_id"] == "sase-launch"
+
+
+def test_only_recovery_inherits_the_interrupted_members_goal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = _write_meta(tmp_path / "parent", {"goal_id": "root"})
+    predecessor = _write_meta(tmp_path / "worker", {"goal": "original"})
+    plan = _attach_plan(
+        parent, role="code", host_composed=True, predecessor_dir=predecessor
+    )
+    monkeypatch.delenv(RECOVERY_LINEAGE_ENV, raising=False)
+    assert "goal_id" not in _build(tmp_path, attach_plan=plan)
+
+    monkeypatch.setenv(
+        RECOVERY_LINEAGE_ENV, json.dumps(lineage(predecessor="sess--worker"))
+    )
+    child = _build(tmp_path, bead_id="sase-launch", attach_plan=plan)
+    assert child["goal_id"] == "original" and child["bead_id"] == "sase-launch"
+    _write_meta(predecessor, {})
+    assert "goal_id" not in _build(tmp_path, attach_plan=plan)
 
 
 def test_launch_time_phase_bead_id_blocks_inheritance(tmp_path: Path) -> None:

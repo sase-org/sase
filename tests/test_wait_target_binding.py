@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sase.agent.hijack.recovery_successor import RECOVERY_STRICT_ENV
 from sase.agent.wait_target_binding import bind_explicit_wait_targets, bind_wait_target
 from sase.axe.run_agent_directives_flow import resolve_wait_state
 from sase.core.process_identity import process_identity_token
@@ -377,6 +378,40 @@ def test_resolve_wait_state_appends_turn_records(
     assert record["target"] == "turn"
     assert record["turn_name"] == "16h--gate"
     assert record["artifact_dir"] == str(gate)
+
+
+def test_recovery_pins_only_the_implicit_predecessor_fork(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_home(monkeypatch, tmp_path)
+    monkeypatch.setenv(RECOVERY_STRICT_ENV, "1")
+    root = _session_root(tmp_path, "20260506010101", "writer", done=True)
+    plan = SimpleNamespace(
+        host_composed=True,
+        parent_is_running=False,
+        predecessor_name="writer",
+        predecessor_artifacts_dir=str(root),
+    )
+    state = resolve_wait_state(
+        _directives("writer"),
+        fork_reference_prompt="#fork:writer\n#fork:reviewer",
+        batch_predecessor_binding=None,
+        agent_session_attach_plan=plan,
+    )
+    predecessor, reviewer = state.wait_fork_sources
+    assert predecessor["artifact_dir"] == str(root)
+    assert predecessor["target"] == "turn" and predecessor["history_only"]
+    assert reviewer["target"] == "session" and not reviewer.get("history_only")
+    assert state.wait_names == ["writer", "reviewer"]
+
+    explicit = resolve_wait_state(
+        _directives(),
+        fork_reference_prompt="#fork(writer, target=session)",
+        batch_predecessor_binding=None,
+        agent_session_attach_plan=plan,
+    )
+    assert explicit.wait_names == ["writer"]
+    assert explicit.wait_fork_sources[0]["target_explicit"]
 
 
 def test_fork_turn_keeps_an_explicit_session_wait(

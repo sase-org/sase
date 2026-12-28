@@ -108,17 +108,21 @@ def test_everybody_comes_back_in_their_place(
     assert claim.pinned
     assert len(world.runners(working)) == 1
     world.let_finish(working)
-    resumed = world.person("reboot", "resume", working)
-    assert "continued" in resumed.stdout or "queued" in resumed.stdout, resumed
+    world.race_resumes(working)
     successor = f"{working}--1"
     world.wait_until_done(successor)
+    assert len(world.runners(successor)) == 1
     assert world.meta(successor)["workspace_num"] == claim.workspace_num
+    assert world.meta(successor)["bead_id"] == working
     assert world.turn_dir(root) == original
+    assert world.state()["record"]["agents"][str(original)]["launches"] == 1
+    assert world.model_turns() == [*turns, successor]
     assert not any(map(world.is_done, siblings))
     world.person("bead", "close", working, "-n", "It is done.")
     world.wait_until_done(*siblings)
     assert sorted(world.model_turns()[len(turns) :]) == [successor, *siblings]
     assert len(world.alive_runners(land)) == 1 and not world.is_done(land)
+    assert all(len(world.runners(name)) == 2 for name in (*siblings, land))
     assert "nothing_to_recover" in world.tick() and len(world.summaries()) == 1
 
 

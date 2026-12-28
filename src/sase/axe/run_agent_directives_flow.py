@@ -9,10 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from sase.agent.agent_session_attach import AgentSessionAttachLaunchPlan
+    from sase.agent.names import ForkReference
     from sase.macro.directives import PromptDirectives
 
 
@@ -210,7 +213,9 @@ def resolve_wait_state(
                 name = normalized_wait_name(reference.name)
                 if parse_tribe_reference(name) is not None:
                     continue
-                source = fork_wait_dependency(
+                source = _recovery_fork_source(
+                    reference, agent_session_attach_plan
+                ) or fork_wait_dependency(
                     name,
                     target=reference.target,
                     target_explicit=reference.target_explicit,
@@ -260,6 +265,38 @@ def resolve_wait_state(
         wait_hoods=wait_hoods,
         batch_predecessor_context_payload=batch_predecessor_context_payload,
     )
+
+
+def _recovery_fork_source(
+    reference: ForkReference, plan: AgentSessionAttachLaunchPlan | None
+) -> dict[str, Any] | None:
+    """Bind recovery history to the stopped turn, even after session promotion.
+
+    Waiting for the bare name would wait for the successor itself. An explicit
+    wait or a fork of any other member keeps its ordinary dependency.
+    """
+    from sase.agent.fork_waits import artifact_identity
+    from sase.agent.hijack.recovery_successor import RECOVERY_STRICT_ENV
+
+    if (
+        reference.target_explicit
+        or os.environ.get(RECOVERY_STRICT_ENV) != "1"
+        or plan is None
+        or not plan.host_composed
+        or reference.name != plan.predecessor_name
+        or not plan.predecessor_artifacts_dir
+    ):
+        return None
+    return {
+        **artifact_identity(Path(plan.predecessor_artifacts_dir)),
+        "record_version": 2,
+        "kind": "agent",
+        "name": reference.name,
+        "turn_name": reference.name,
+        "target": "turn",
+        "target_explicit": False,
+        "history_only": True,
+    }
 
 
 def _preserved_record_list(

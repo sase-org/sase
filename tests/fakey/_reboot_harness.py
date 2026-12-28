@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 import json
 import os
@@ -35,12 +35,18 @@ import yaml  # type: ignore[import-untyped]
 
 from sase.bead.model import BeadTier, IssueType
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
+from sase.core.machine_restart_facade import begin_planned_restart, judge_before_restart
 from sase.core.process_identity import current_boot_id
 from sase.monitor.logs import MONITOR_LOG_FILENAME
 from sase.notifications.models import Notification
 from sase.notifications.store import load_notifications
+from sase.reboot.facts import pause_facts, turn_of_process
+from sase.reboot.records import read_turn_records
+from sase.reboot.state import Turn
+from sase.reboot.store import RebootStore
 from sase.running_field import WorkspaceClaim, get_claimed_workspaces
 from sase.service.state import read_service_state
+from tests._agent_process_tree_helpers import LAUNCHED_RUNNER_PIDS
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests.fakey._bead_change_harness import BeadChangeHarness, git, open_store
 
@@ -73,6 +79,30 @@ from pathlib import Path
 _root = Path(os.environ["REBOOT_TEST_MACHINE"])
 with open(_root / "processes", "a", encoding="utf-8") as _ledger:
     _ledger.write("\\x1f".join([str(os.getpid()), *sys.orig_argv]).replace("\\n", " ") + "\\n")
+
+
+def _note_target(pid):
+    with open(_root / "signals", "a", encoding="utf-8") as stream:
+        stream.write(f"{abs(pid)}\\n")
+
+
+def _note_signal(event, args):
+    if event in ("os.kill", "os.killpg") and args[1]:
+        _note_target(args[0])
+
+
+sys.addaudithook(_note_signal)
+
+# Linux tree termination first tries a pidfd. There is no Python audit
+# event for it, so count even an attempt to open a dead runner's pidfd.
+if hasattr(os, "pidfd_open"):
+    _open_pidfd = os.pidfd_open
+
+    def _observed_pidfd_open(pid, flags=0):
+        _note_target(pid)
+        return _open_pidfd(pid, flags)
+
+    os.pidfd_open = _observed_pidfd_open
 
 from sase.core import process_identity
 
@@ -150,8 +180,10 @@ class Identity:
 class RebootHarness(BeadChangeHarness):
     """One machine with one project, its beads, and its agents."""
 
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        super().__init__(tmp_path, monkeypatch)
+    def __init__(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, commits: bool = False
+    ) -> None:
+        super().__init__(tmp_path, monkeypatch, commits=commits)
         self.machine = tmp_path / "machine"
         site = self.machine / "site"
         site.mkdir(parents=True)
@@ -211,13 +243,18 @@ class RebootHarness(BeadChangeHarness):
         git(self.workspace, "pull")
         self.configure()
 
-    def configure(self, *, limit: int = 8, recover_agents: bool = True) -> None:
+    def configure(
+        self, *, limit: int = 8, recover_agents: bool = True, opt_in: bool = False
+    ) -> None:
         """Write the settings of this machine."""
         from sase.config import core as config_core
 
         config = {
             "max_running_agents": limit,
-            "reboot": {"recover_agents": recover_agents},
+            "reboot": {
+                "recover_agents": recover_agents,
+                "continue_after_unplanned": opt_in,
+            },
             "llm_provider": {
                 "provider": "fakey",
                 "model_aliases": {
@@ -234,7 +271,44 @@ class RebootHarness(BeadChangeHarness):
     # --- Boots --------------------------------------------------------------
 
     def _booted(self, at: float) -> None:
+        self.monkeypatch.setattr(
+            "sase.reboot.store.current_boot_time_utc",
+            lambda: datetime.fromtimestamp(at, UTC),
+        )
         (self.machine / "booted_at").write_text(str(at), encoding="utf-8")
+
+    def agree_to_pause(self, name: str) -> Turn:
+        """Plan one pause against the exact live turn and its pre-pin claim."""
+        directory = self.turn_dir(name)
+        claim = self.claims()[directory.name]
+        turn = replace(
+            turn_of_process([read_turn_records(directory)]),
+            claim=claim.to_line().strip(),
+        )
+        # The launcher exited. Register its detached runner with the test
+        # termination guard only after checking this machine and launch.
+        assert self.alive_runners(name) == [turn.pid] and turn.pid is not None
+        LAUNCHED_RUNNER_PIDS.add(turn.pid)
+        with RebootStore().change(None) as change:
+            change.begin_restart(
+                begin_planned_restart(
+                    restart_id="planned",
+                    host=change.state.host,
+                    boot_id=current_boot_id(),
+                    at=time.time(),
+                    previous=None,
+                )
+            )
+            (before,) = judge_before_restart([pause_facts(change.state, turn, None)])
+            assert before["verdict"] == "pause", before
+            change.advance(
+                [
+                    {"event": "agent_listed", "verdict": before, "name": name},
+                    {"event": "pausing_began"},
+                ],
+                turns=[turn],
+            )
+        return turn
 
     def go_down(self, *, power_cut: bool = False) -> None:
         """Take every process down, and lose what is only kept until then.
@@ -261,9 +335,13 @@ class RebootHarness(BeadChangeHarness):
         self._boots += 1
         _rename_boot(self.home, f"{self._boots:08x}-0000-4000-8000-000000000000")
 
+    def begin_boot(self) -> None:
+        """Begin the next boot without starting the service host yet."""
+        self._booted(time.time())
+
     def boot(self) -> None:
         """Boot, and start the service host."""
-        self._booted(time.time())
+        self.begin_boot()
         self.start_host()
 
     def restart(self, *, power_cut: bool = False) -> None:
@@ -356,9 +434,17 @@ class RebootHarness(BeadChangeHarness):
         return b"run_agent_runner.py" in command or b"run_agent_lean_wait.py" in command
 
     def close(self) -> None:
+        # Claims can name PIDs from earlier boots. Only stop processes
+        # carrying this test machine's marker, never a stale claim's PID.
         for pid in self.running():
             _send(pid, signal.SIGKILL)
-        super().close()
+        if self._host is not None:
+            self._host.wait(timeout=LOAD_TOLERANT_TIMEOUT)
+
+    def signaled_pids(self) -> set[int]:
+        """Signal targets and pidfd attempts by SASE on this machine."""
+        path = self.machine / "signals"
+        return set(map(int, path.read_text().splitlines())) if path.exists() else set()
 
     # --- The person ---------------------------------------------------------
 
@@ -376,6 +462,21 @@ class RebootHarness(BeadChangeHarness):
         front = yaml.safe_dump({"macros": macros})
         body = "\n---\n".join(map(self._addressed, prompts))
         self.person("run", f"---\n{front}---\n{body}")
+
+    def race_resumes(self, name: str) -> None:
+        """Run two people asking for the same turn alongside a recovery job."""
+        requests = [self.person_starts("reboot", "resume", name) for _ in range(2)]
+        self.tick()
+        results = [p.communicate(timeout=4 * LOAD_TOLERANT_TIMEOUT) for p in requests]
+        for process, (stdout, stderr) in zip(requests, results, strict=True):
+            if process.returncode:
+                # A slower request can see a hold already changing or gone.
+                assert (
+                    process.returncode == 1 and "refused" in (stdout + stderr).lower()
+                ), results
+        assert any(
+            "continued" in stdout or "queued" in stdout for stdout, _ in results
+        ), results
 
     def _addressed(self, prompt: str) -> str:
         return f"#git:{self.project}\n%model:fakey-large\n{prompt}"

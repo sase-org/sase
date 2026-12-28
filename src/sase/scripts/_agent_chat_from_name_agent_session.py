@@ -121,6 +121,12 @@ def _resolve_agent_session_member_shell(
     meta_path = read_json_string_field(
         member.artifacts_dir / "agent_meta.json", "chat_path"
     )
+    if meta_path is None and member.outcome == "hijacked":
+        # A stopped runner may have written the transcript without publishing
+        # chat_path. Use the same local fallback as the continuation preview.
+        transcript = member.artifacts_dir / "chat.md"
+        if transcript.is_file():
+            meta_path = str(transcript)
     if meta_path is not None:
         try:
             validate_readable_transcript(member.name, meta_path)
@@ -131,7 +137,7 @@ def _resolve_agent_session_member_shell(
         return ForkAgentSessionMemberSource(
             name=member.name,
             artifact_dir=str(member.artifacts_dir),
-            outcome=SUCCESS_OUTCOME,
+            outcome="hijacked" if member.outcome == "hijacked" else SUCCESS_OUTCOME,
             kind="agent",
             path=meta_path,
         )

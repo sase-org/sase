@@ -219,20 +219,19 @@ def build_agent_meta(
             clan_membership_plan=clan_membership_plan,
         )
     _qualify_agent_identity_metadata(agent_meta)
-    _apply_commit_expectation(agent_meta, inputs, agent_session_attach_plan)
-    _inherit_predecessor_bead_association(agent_meta, agent_session_attach_plan)
+    _apply_launch_bindings(agent_meta, inputs, agent_session_attach_plan)
     return agent_meta
 
 
 _BEAD_ASSOCIATION_KEYS = ("bead_id", "phase_bead_id", "epic_bead_id")
 
 
-def _apply_commit_expectation(
+def _apply_launch_bindings(
     agent_meta: dict[str, Any],
     inputs: AgentMetadataInputs,
     agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
 ) -> None:
-    """Stamp the expected-commit launch fact once the session role is final."""
+    """Bind the commit expectation, bead and recovery goal after role selection."""
     from sase.axe.commit_expectation_stamp import apply_launch_commit_expectation
     from sase.plan_chain import agent_session_role_value
 
@@ -242,8 +241,10 @@ def _apply_commit_expectation(
     ):
         # Repository responsibility follows the starter, not the attach
         # parent used for naming, so the stamp does too.
-        predecessor_meta = _read_agent_meta(
-            _host_composed_predecessor_dir(agent_session_attach_plan)
+        predecessor_dir = _host_composed_predecessor_dir(agent_session_attach_plan)
+        predecessor_meta = _read_agent_meta(predecessor_dir)
+        _inherit_predecessor_bindings(
+            agent_meta, agent_session_attach_plan, predecessor_meta or {}
         )
     apply_launch_commit_expectation(
         agent_meta,
@@ -253,28 +254,39 @@ def _apply_commit_expectation(
     )
 
 
-def _inherit_predecessor_bead_association(
+def _inherit_predecessor_bindings(
     agent_meta: dict[str, Any],
-    agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan,
+    predecessor: dict[str, Any],
 ) -> None:
-    """Copy the predecessor's bead association onto a host-composed attach child.
+    """Carry the bead and, for recovery, the exact predecessor's bound goal.
 
     Launch-time associations already on ``agent_meta`` always win, and a
     human ``%id(..., session=...)`` launch (``host_composed`` false) does
     not inherit. Missing or corrupt predecessor metadata is nothing to
     inherit.
     """
-    if agent_session_attach_plan is None or not getattr(
-        agent_session_attach_plan, "host_composed", False
+    from sase.agent.hijack.recovery_successor import HIJACK_LINEAGE_META_KEY
+
+    if (
+        HIJACK_LINEAGE_META_KEY in agent_meta
+        and agent_session_attach_plan.predecessor_artifacts_dir
+        and "goal_id" not in agent_meta
+        and "goal" not in agent_meta
     ):
-        return
+        # A different session member can be the naming parent. Only the
+        # interrupted member's goal can satisfy the strict bootstrap check.
+        for key in ("goal_id", "goal"):
+            goal = predecessor.get(key)
+            if isinstance(goal, str) and goal.strip():
+                agent_meta["goal_id"] = goal.strip()
+                break
     if _bead_association(agent_meta):
         return
-    predecessor_dir = _host_composed_predecessor_dir(agent_session_attach_plan)
-    inherited = _bead_association(_read_agent_meta(predecessor_dir) or {})
+    inherited = _bead_association(predecessor)
     if not inherited:
         parent_dir = agent_session_attach_plan.parent_artifacts_dir
-        if parent_dir != predecessor_dir:
+        if parent_dir != _host_composed_predecessor_dir(agent_session_attach_plan):
             inherited = _bead_association(_read_agent_meta(parent_dir) or {})
     agent_meta.update(inherited)
 
