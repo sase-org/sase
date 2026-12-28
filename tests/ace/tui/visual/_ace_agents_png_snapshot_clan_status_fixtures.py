@@ -164,6 +164,44 @@ def running_and_monitoring_agents() -> list[Agent]:
     )
 
 
+def clan_queue_budget_agents() -> list[Agent]:
+    """Three running clans with uniform, over-limit and mixed budgets."""
+    rows = []
+    for minute, (clan, role, capacity) in enumerate(
+        (
+            ("mixed", "build", 5),
+            ("mixed", "test", 7),
+            ("large", "audit", 9),
+            ("batch", "lint", 5),
+            ("batch", "test", 5),
+        )
+    ):
+        start = datetime(2026, 7, 24, 12, minute)
+        stamp = start.strftime("%Y%m%d%H%M%S")
+        rows.append(
+            Agent(
+                agent_type=AgentType.RUNNING,
+                cl_name=f"visual-{clan}-{role}",
+                project_file="/workspace/sase/visual_project.sase",
+                status="RUNNING",
+                start_time=start,
+                run_start_time=start,
+                raw_suffix=stamp,
+                artifacts_dir=f"/workspace/sase/artifacts/ace-run/{stamp}",
+                agent_name=f"{clan}.{role}",
+                agent_clan=clan,
+                agent_clan_generation="20260724120000",
+                tribe="epic",
+                pid=4100 + minute,
+                queue_capacity=capacity,
+                queue_capacity_explicit=True,
+                llm_provider="codex",
+                model="gpt-5",
+            )
+        )
+    return sort_and_reorder(rows, [])
+
+
 def queued_clan_agents() -> list[Agent]:
     """Return a clan with one global-cap wait and one explicit barrier."""
     generation = "20260724120000"

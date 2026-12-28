@@ -53,6 +53,11 @@ from ._agent_list_render_cache import (
     agent_render_key,
 )
 from ._agent_list_render_layout import build_runtime_suffix
+from ._clan_queue_budget import (
+    ClanQueueBudget,
+    append_clan_queue_budget_badge,
+    clan_queue_budget,
+)
 from ._owner_badge import append_owner_badge
 from ._queue_weight_badge import append_capacity_mark
 
@@ -171,6 +176,7 @@ def format_agent_option(
     wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_counts: ClanStatusCounts | None = None,
+    clan_budget: ClanQueueBudget | None = None,
     clan_unknown_wait_count: int = 0,
     unread_agent_ids: Collection[tuple[AgentType, str, str | None]] = (),
     turn_lanes: TurnLaneCounts | None = None,
@@ -208,6 +214,10 @@ def format_agent_option(
         clan_projects=visible_clan_projects,
         clan_wave_gutter=clan_wave_gutter,
     )
+    if agent.is_clan_container:
+        if clan_budget is None:
+            clan_budget = clan_queue_budget(agent)
+        append_clan_queue_budget_badge(text, clan_budget)
     cause_span = append_agent_row_status(
         text,
         agent,
@@ -423,17 +433,21 @@ def _drop_plain_span(text: Text, span: tuple[int, int]) -> Text:
     return dropped
 
 
+type _AgentOptionInputs = tuple[
+    str | None,
+    Any,
+    ClanStatusCounts | None,
+    ClanQueueBudget | None,
+    tuple[str, ...],
+    TurnLaneCounts,
+]
+
+
 def _derive_agent_option_inputs(
     agent: Agent,
     tribe_label: str | None,
     unread_agent_ids: Collection[tuple[AgentType, str, str | None]],
-) -> tuple[
-    str | None,
-    Any,
-    ClanStatusCounts | None,
-    tuple[str, ...],
-    TurnLaneCounts,
-]:
+) -> _AgentOptionInputs:
     """Derive the cache-key/render inputs computed from *agent* alone."""
     from ..models.agent_stranded import agent_stranded_view
 
@@ -459,6 +473,7 @@ def _derive_agent_option_inputs(
         inline_label,
         stranded_view,
         visible_clan_counts,
+        clan_queue_budget(agent) if agent.is_clan_container else None,
         visible_clan_projects,
         lanes,
     )
@@ -478,13 +493,7 @@ def _effective_cause_chip_width(agent: Agent, width: int) -> int:
 def _agent_option_key_from_derived(
     agent: Agent,
     index: int,
-    derived: tuple[
-        str | None,
-        Any,
-        ClanStatusCounts | None,
-        tuple[str, ...],
-        TurnLaneCounts,
-    ],
+    derived: _AgentOptionInputs,
     *,
     is_selected: bool,
     fold_annotation: str = "",
@@ -518,6 +527,7 @@ def _agent_option_key_from_derived(
         tribe_label,
         stranded_view,
         visible_clan_counts,
+        clan_budget,
         visible_clan_projects,
         lanes,
     ) = derived
@@ -541,6 +551,7 @@ def _agent_option_key_from_derived(
         wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         clan_counts=visible_clan_counts,
+        clan_budget=clan_budget,
         clan_unknown_wait_count=clan_unknown_wait_count,
         unread_agent_ids=unread_agent_ids,
         turn_lanes=lanes,
@@ -643,6 +654,7 @@ def cached_format_agent_option(
         tribe_label,
         stranded_view,
         visible_clan_counts,
+        clan_budget,
         visible_clan_projects,
         lanes,
     ) = derived
@@ -666,6 +678,7 @@ def cached_format_agent_option(
         wait_target_views=wait_target_views,
         has_unresolvable_wait_target=has_unresolvable_wait_target,
         clan_counts=visible_clan_counts,
+        clan_budget=clan_budget,
         clan_unknown_wait_count=clan_unknown_wait_count,
         unread_agent_ids=unread_agent_ids,
         turn_lanes=lanes,

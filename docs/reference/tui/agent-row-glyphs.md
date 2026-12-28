@@ -38,6 +38,8 @@ badges instead of verbose text:
 | `⋔N`  | N gates in a session/clan subtree or tribe panel title, colored by lifecycle bucket                                                                                                                                                                                                                               |
 | `▣`   | Stand-alone `%proc` named proc (row label)                                                                                                                                                                                                                                                                        |
 | `▣N`  | N stand-alone named procs in a panel title's separate proc chip                                                                                                                                                                                                                                                   |
+| `cN`  | Queue budget set by the author for an agent or for each counted member of a clan. A multiplier appears as `c1.5x`. |
+| `c*`  | Clan members have different budgets, or only some have a budget. The CLAN card gives the breakdown. |
 | `▰N`  | Occupancy mark: this Running-bucket row is charged N capacity units right now (`▰1` for the default claim, `▰0` for an explicit zero-weight claim)                                                                                                                                                                    |
 | `▱`   | Running-bucket row holding nothing (a serial rider, an unstarted row, or a pending human)                                                                                                                                                                                                                            |
 | `▱?`  | Occupancy unknown (no accounting entry, invalid weight, missing process evidence, or accounting unavailable — never spare capacity)                                                                                                                                                                                   |
@@ -227,25 +229,27 @@ and in `sase proc show`, and a dismissed Agents-tab row does not come back. See
 
 ## Capacity marks {#capacity-marks}
 
-Every Running-bucket agent row and clan container carries a dim occupancy mark
-showing what its claim is charged right now — the same accounting the header
-gauge, `sase agent load`, and `sase agent list -j` read. Agent nodes show the
-mark beside the `wN`/`cN` queue badges; clan containers show it after the
-`[R/M/W/D]` count chip, summing `charged_weight` over the members' distinct
-claims so the visible container marks add up to the gauge total. Collapsed
-clans keep the mark: the container aggregate covers hidden members.
+On a clan row, `c5` before the status means each counted member has a budget of
+five capacity units. The CLAN card's `Capacity:` line gives the per-member budget
+or breaks down `c*` by value, including members with no budget. It counts
+unfinished members while any remain, then all members.
+
+The dim occupancy mark after the clan's count chip shows the current charge
+across distinct claims, including hidden members. A collapsed clan can show
+both `c5` and `▰1` when one unit is in use. Running agents show their own
+occupancy mark beside the status when they have no budget badge. The header
+gauge, `sase agent load`, and `sase agent list -j` use the same accounting.
 
 The `▰`/`▱` family renders as single-cell text in the Fira Code / DejaVu /
 Noto Emoji snapshot stack with no emoji presentation, and neither glyph is an
 Agents-tab row token today (rows use `● ○ ◐ ▪ ◆ ★ ▲ ▼ ▸ ❯ ⚙ ⚠ ⚑ ⚡ ⚒ ⊛ ◌ ↻ ↺
 ⧖ ✗ ✓ ⏳ … ▶ ⋔ ▣ ‖`).
 
-Selecting a row shows a `Capacity:` line in its detail card — the one capacity
-field that also appears for monitors and clans: `Capacity: 1 (verify monitor,
-session …)`, `Capacity: 0 (wait monitor, explicit w0)`, `Capacity: none (not
-started — waiting on deps)`, or `Capacity: shared with <holder>`. Rider rows
-name the member whose claim they share; unknown rows read `Capacity: ? (…)` with
-the reason, so an unknown charge never looks like free capacity.
+Agent and monitor detail cards can show the charge as `Capacity: 1 (verify
+monitor, session …)`, `Capacity: 0 (wait monitor, explicit w0)`, or
+`Capacity: none (not started — waiting on deps)`. Rider rows name the member
+whose claim they share in `Capacity: shared with <holder>`. Unknown charges
+appear as `Capacity: ? (…)` with the reason.
 
 ## Related
 

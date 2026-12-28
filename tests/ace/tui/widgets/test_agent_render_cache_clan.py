@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from sase.ace.tui.models.agent import Agent
@@ -10,6 +12,7 @@ from sase.ace.tui.widgets._agent_list_rendering import (
     AgentRenderCache,
     cached_format_agent_option,
     format_agent_option,
+    peek_cached_agent_option,
 )
 
 from ._agent_render_cache_helpers import agent as _agent
@@ -66,6 +69,37 @@ def test_cached_clan_row_invalidates_when_wait_display_source_rank_changes() -> 
     assert "#3/4" in before[0].plain
     assert "#2/4" in after[0].plain
     assert "#3/4" not in after[0].plain
+
+
+@pytest.mark.parametrize("color_only", [False, True])
+def test_clan_cache_tracks_budget_outside_wait_source(color_only: bool) -> None:
+    cache = AgentRenderCache()
+    root, queued = _clan_with_member(member_status="QUEUED")
+    queued.queue_capacity = 5
+    queued.queue_capacity_explicit = True
+    queued.runner_effective_limit = 8
+    root.wait_display_source = queued
+    peer = replace(
+        queued,
+        cl_name="research.peer",
+        agent_name="research.peer",
+        raw_suffix="20260425143200",
+        status="WAITING",
+    )
+    root.runtime_children.append(peer)
+    before = cached_format_agent_option(cache, root, 0, is_selected=False)
+    assert peek_cached_agent_option(cache, root, 0, is_selected=False) is before
+    assert _style_at(before[0], before[0].plain.index("c5") + 1) == "#87AFD7"
+
+    if color_only:
+        peer.runner_effective_limit = 4
+    else:
+        peer.queue_capacity = 9
+    assert peek_cached_agent_option(cache, root, 0, is_selected=False) is None
+    after = cached_format_agent_option(cache, root, 0, is_selected=False)[0]
+    label = "c5" if color_only else "c*"
+    assert _style_at(after, after.plain.index(label) + 1) == "#FFD700"
+    assert after == format_agent_option(root, 0, is_selected=False)[0]
 
 
 def test_cached_clan_row_invalidates_when_member_joins_global_queue() -> None:

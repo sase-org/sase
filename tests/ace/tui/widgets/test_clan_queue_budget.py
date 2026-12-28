@@ -1,0 +1,195 @@
+"""Queue budget agreement between direct member rows, clan rows and CLAN cards."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from sase.ace.tui.models._agent_tree import project_clan_tree
+from sase.ace.tui.models.agent import Agent
+from sase.ace.tui.widgets._agent_list_render_agent import format_agent_option
+from sase.ace.tui.widgets._clan_queue_budget import ClanQueueBudget, clan_queue_budget
+from sase.ace.tui.widgets._queue_weight_badge import (
+    QueueBudgetBadge,
+    agent_queue_budget_badge,
+)
+from sase.ace.tui.widgets.prompt_panel._agent_display_clan import build_clan_detail_text
+from tests.ace.tui.models._agent_tree_clan_status_helpers import (
+    make_base_agent,
+    style_at,
+)
+
+
+def _member(name: str, capacity: int | None, status: str = "RUNNING") -> Agent:
+    member = make_base_agent(f"research.{name}", name, status=status)
+    member.project_display_name = "demo"
+    member.queue_capacity = capacity
+    member.queue_capacity_explicit = capacity is not None
+    member.runner_effective_limit = 8
+    return member
+
+
+def _clan(*members: Agent) -> Agent:
+    container = project_clan_tree(list(members))[0]
+    assert container.is_clan_container
+    return container
+
+
+@pytest.mark.parametrize(
+    ("capacity", "multiplier", "label", "description", "gold"),
+    [
+        (5, None, "5", "5 capacity units per member", False),
+        (0, None, "0", "legacy 0 per member", False),
+        (None, 1.5, "1.5x", "1.5x budget per member", True),
+        (None, 0.5, "0.5x", "0.5x budget per member", False),
+    ],
+)
+def test_uniform_clan_matches_member_rows_and_card(
+    capacity: int | None,
+    multiplier: float | None,
+    label: str,
+    description: str,
+    gold: bool,
+) -> None:
+    members = [_member("one", capacity), _member("two", capacity)]
+    for member in members:
+        member.queue_capacity_multiplier = multiplier
+    clan = _clan(*members)
+    budget = clan_queue_budget(clan)
+    assert budget.counts == ((label, 2),)
+    assert budget.badge == QueueBudgetBadge(label, gold)
+    for member in members:
+        assert agent_queue_budget_badge(member) == budget.badge
+    for row in [clan, *members]:
+        left = format_agent_option(row, 0, is_selected=False)[0]
+        assert f"c{label} (RUNNING)" in left.plain
+        start = left.plain.index(f"c{label}")
+        assert style_at(left, start) == "dim"
+        assert style_at(left, start + 1) == ("#FFD700" if gold else "#87AFD7")
+    card = build_clan_detail_text(clan).plain.splitlines()
+    status = next(i for i, line in enumerate(card) if line.startswith("Status:"))
+    assert card[status + 1] == f"Capacity: {description}"
+
+
+def test_counts_use_first_identity_and_merge_colors_by_label() -> None:
+    first = _member("one", 5)
+    second = _member("two", 5)
+    second.runner_effective_limit = 4
+    clan = _clan(first, second)
+    clan.runtime_children.append(replace(first, queue_capacity=9))
+    budget = clan_queue_budget(clan)
+    assert budget.counts == (("5", 2),)
+    assert budget.badge == QueueBudgetBadge("5", True)
+    assert clan_queue_budget(first) == ClanQueueBudget()
+
+
+def test_mixed_budget_sorts_by_count_then_label_with_unset_last() -> None:
+    members = [
+        _member(str(index), capacity)
+        for index, capacity in enumerate([9, None, 5, 3, None, 5, None])
+    ]
+    clan = _clan(*members)
+    assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", True)
+    left = format_agent_option(clan, 0, is_selected=False)[0]
+    assert "demo c* (RUNNING)" in left.plain
+    assert style_at(left, left.plain.index("*")) == "#FFD700"
+    assert (
+        "Capacity: varies by member · 5 ×2 · 3 ×1 · 9 ×1 · not set ×3\n"
+        in build_clan_detail_text(clan).plain
+    )
+
+
+def test_mixed_integer_and_multiplier_or_unset() -> None:
+    other = _member("two", None)
+    clan = _clan(_member("one", 5), other)
+    assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", False)
+    other.queue_capacity_multiplier = 1.5
+    assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", True)
+    assert "1.5x ×1 · 5 ×1" in build_clan_detail_text(clan).plain
+
+
+def test_empty_or_unbudgeted_clan_has_no_badge_or_capacity_line() -> None:
+    clan = _clan(_member("one", None), _member("two", None))
+    assert clan_queue_budget(clan).badge is None
+    assert "demo (RUNNING)" in format_agent_option(clan, 0, is_selected=False)[0].plain
+    assert "Capacity:" not in build_clan_detail_text(clan).plain
+    clan.runtime_children.clear()
+    assert clan_queue_budget(clan).badge is None
+
+
+def test_session_counts_once_using_queued_turn_budget_and_rank() -> None:
+    root = _member("session", 3, "QUEUED")
+    turn = make_base_agent(
+        "research.session--code",
+        "turn",
+        status="QUEUED",
+        parent_timestamp=root.raw_suffix,
+        clan=None,
+        generation=None,
+    )
+    turn.wait_runners = 5
+    turn.wait_runners_explicit = True
+    turn.runner_slot_queue_position = 2
+    turn.runner_slot_queue_size = 3
+    root.wait_display_source = turn
+    root.runtime_children.append(turn)
+    clan = _clan(root, turn)
+    assert clan_queue_budget(clan).counts == (("5", 1),)
+    assert (
+        "demo c5 (QUEUED #2/3)"
+        in format_agent_option(clan, 0, is_selected=False)[0].plain
+    )
+    assert agent_queue_budget_badge(turn) is None
+    turn.agent_session_parallel = True
+    turn.queue_capacity = 7
+    assert agent_queue_budget_badge(turn) == QueueBudgetBadge("7", False)
+
+
+@pytest.mark.parametrize("finished", ["DONE", "FAILED"])
+def test_unfinished_member_without_budget_still_excludes_terminal(
+    finished: str,
+) -> None:
+    waiter = _member("retry", 9, "WAITING")
+    clan = _clan(_member("old", 5, finished), waiter)
+    assert clan_queue_budget(clan).badge == QueueBudgetBadge("9", True)
+    assert (
+        "Capacity: 9 capacity units per member (unfinished only)"
+        in build_clan_detail_text(clan).plain
+    )
+    waiter.queue_capacity_explicit = False
+    assert clan_queue_budget(clan).badge is None
+    assert "Capacity:" not in build_clan_detail_text(clan).plain
+    assert "demo (" in format_agent_option(clan, 0, is_selected=False)[0].plain
+
+
+def test_stopped_member_still_counts_beside_queued_member() -> None:
+    clan = _clan(_member("pause", 5, "QUESTION"), _member("retry", 9, "QUEUED"))
+    assert clan_queue_budget(clan).counts == (("5", 1), ("9", 1))
+    assert "unfinished only" not in build_clan_detail_text(clan).plain
+
+
+def test_all_terminal_clan_counts_every_member() -> None:
+    failed = _member("two", 5, "FAILED")
+    clan = _clan(_member("one", 5, "DONE"), failed)
+    assert clan_queue_budget(clan).counts == (("5", 2),)
+    failed.queue_capacity = 9
+    assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", True)
+    assert "unfinished only" not in build_clan_detail_text(clan).plain
+
+
+def test_charge_stays_after_clan_counts_and_off_budgeted_agent_row() -> None:
+    member = _member("one", 5)
+    clan = _clan(member)
+    for row in (clan, member):
+        row.capacity_state = "holding"
+        row.capacity_charged = 1.0
+    left = format_agent_option(clan, 0, is_selected=False)[0]
+    assert "demo c5 (RUNNING) [R1] ▰1" in left.plain
+    member_left = format_agent_option(member, 1, is_selected=False)[0]
+    assert "c5 (RUNNING)" in member_left.plain and "▰" not in member_left.plain
+    member.project_display_name = None
+    member.project_file = ""
+    assert format_agent_option(clan, 0, is_selected=False)[0].plain.startswith("c5 (")
+    marked = format_agent_option(clan, 0, is_selected=False, is_marked=True)[0]
+    assert " c5 (" in marked.plain and "  c5" not in marked.plain

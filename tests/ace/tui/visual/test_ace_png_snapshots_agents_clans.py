@@ -10,11 +10,13 @@ from rich.text import Text
 from sase.ace.testing import AcePage
 from sase.ace.tui.actions.agents._display_helpers import panel_widget_id_for_key
 from sase.ace.tui.models.agent_groups import GroupingMode, build_agent_tree
+from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
 from sase.ace.tui.widgets.agent_list import AgentList
 from sase.ace.tui.widgets.agent_info_panel import AgentInfoPanel
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
 from sase.ace.tui.widgets.prompt_panel._identity_header import find_identity_header
 from tests.ace.tui.visual._ace_agents_png_snapshot_clan_fixtures import (
+    clan_queue_budget_agents,
     clan_tree_agents,
     failed_clan_incident_agents,
     multi_project_clan_agents,
@@ -64,11 +66,12 @@ async def test_queued_clan_counts_png_snapshot(
             option.prompt.plain
             for option in panel._options  # type: ignore[union-attr]
         )
-        assert "(QUEUED) ×2 [Q2]" in list_rows
+        assert "c* (QUEUED) ×2 [Q2]" in list_rows
         assert "#" not in list_rows
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         combined = prompt_header_and_body_text(prompt)
         assert "Status: QUEUED [Q2]" in combined
+        assert "Capacity: varies by member · 0 ×1 · not set ×1" in combined
         assert "Status: QUEUED #" not in combined
         # The sticky header owns clan identity; the roster lives in the jump
         # panel, not the scrolling body.
@@ -93,6 +96,53 @@ async def test_queued_clan_counts_png_snapshot(
             page,
             "agents_queued_clan_counts_120x40",
             title="ACE queued clan counts",
+        )
+
+
+async def test_clan_queue_budget_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 8)
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 24, 12, 5))
+    patch_startup_loaders(monkeypatch, agents=clan_queue_budget_agents())
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 3)
+        assert page.app._agents[page.app.current_idx].agent_clan == "batch"
+        await page.press("l")
+        await page.expect_state("agent_count", 5)
+        await page.press("k")
+        await wait_for_visual_idle(page)
+
+        # The visual harness disables the live machine report feed. Apply a
+        # deterministic report to the visible clan tree after unfolding.
+        updates = clan_queue_budget_agents()
+        refresh_runner_slot_context(
+            updates, effective_limit=8, is_pid_live=lambda _: True
+        )
+        page.app._apply_agents_capacity_row_updates(updates)
+        await page.press("d")
+        await wait_for_visual_idle(page)
+
+        panel = page.app.query_one(f"#{panel_widget_id_for_key('epic')}", AgentList)
+        rows = "\n".join(
+            option.prompt.plain
+            for option in panel._options  # type: ignore[union-attr]
+        )
+        assert rows.count("c5 (RUNNING)") == 3
+        assert "c9 (RUNNING) ×1 [R1] ▰1" in rows
+        assert "c* (RUNNING)" in rows
+        assert_page_svg_styled_text_contains(
+            page, "Capacity: 5 capacity units per member"
+        )
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_clan_queue_budget_120x40",
+            title="ACE clan queue budgets",
         )
 
 

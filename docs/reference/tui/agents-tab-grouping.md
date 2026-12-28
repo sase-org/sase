@@ -360,9 +360,17 @@ as `QUEUED #3/12`, followed by `pN` for an explicit queue priority and by
 sequential session whose next member is queued shows that member's `QUEUED` status and
 queue position on the session row. A clan with exactly one queued direct member does the
 same on the clan row and CLAN `Status:` line; two queued members stay generic `QUEUED`
-with no rank. Authored capacity renders as a quiet `cN` badge beside the existing `wN`
-weight badge, and turns gold when the launch's budget exceeds the current effective
-global limit. Non-default queue weights render as the same quiet `wN` badge used on
+with no rank.
+
+Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
+It turns gold when the budget exceeds the known effective limit or the multiplier
+exceeds `1x`. A clan shows the budget its unfinished members share, including members
+paused for input. Once all members are **Done** or **Failed**, it counts them all.
+Different budgets or a mix of set and unset budgets yield `c*`. If no counted member
+has a budget, the badge disappears. Any gold member badge makes the clan badge gold.
+The CLAN card shows the per-member budget or a breakdown by value.
+
+Non-default queue weights render as the same quiet `wN` badge used on
 running rows and queue-ladder entries; an explicit zero renders `w0`, including on a
 zero-weight monitor row. The detail pane
 repeats these values as `Weight:` and `Capacity:` lines. Remote rows show the same

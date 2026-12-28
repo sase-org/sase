@@ -33,6 +33,7 @@ from ._agent_list_render_agent_signature import (
     live_tool_run_chip_token,
     runtime_signature,
 )
+from ._clan_queue_budget import ClanQueueBudget, clan_queue_budget
 
 if TYPE_CHECKING:
     from ._clan_wave_gutter import ClanWaveGutter
@@ -116,6 +117,7 @@ def agent_render_key(
     wait_target_views: tuple[WaitTargetView, ...] = (),
     has_unresolvable_wait_target: bool = False,
     clan_counts: ClanStatusCounts | None = None,
+    clan_budget: ClanQueueBudget | None = None,
     clan_unknown_wait_count: int = 0,
     unread_agent_ids: Collection[tuple[AgentType, str, str | None]] = (),
     turn_lanes: TurnLaneCounts | None = None,
@@ -137,6 +139,8 @@ def agent_render_key(
     from sase.core.wait_epic_follow_view import epic_follow_state_token
 
     wait_agent = wait_display_agent(agent)
+    if agent.is_clan_container and clan_budget is None:
+        clan_budget = clan_queue_budget(agent)
     visible_clan_counts = (
         (
             clan_member_counts(agent, unread_agent_ids)
@@ -307,6 +311,7 @@ def agent_render_key(
         agent_has_confirmed_bead(agent),
         ordered_row_providers(agent),
         visible_clan_counts,
+        clan_budget.badge if clan_budget is not None else None,
         visible_clan_projects,
         clan_unknown_wait_count,
         agent.hidden,

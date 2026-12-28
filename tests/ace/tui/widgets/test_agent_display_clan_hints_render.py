@@ -185,3 +185,77 @@ def test_clan_snapshot_merge_invalidates_cached_hint_document() -> None:
 
     assert merged is not None and merged.revision == 2
     assert not panel.hint_document_is_current(container)
+
+
+def test_clan_hints_track_breakdown_and_individual_wait_annotations() -> None:
+    members = [
+        make_clan_agent(
+            f"research.{name}", status="QUEUED", start=datetime(2026, 7, 17, 12)
+        )
+        for name in ("one", "two")
+    ]
+    container = project_clan_tree(members)[0]
+    panel = FakePromptPanel()
+    panel.app = fold_app(FoldLevel.EXPANDED)
+    for first, second in ((5, 7), (5, 8), (8, 5)):
+        for member, value in zip(members, (first, second), strict=True):
+            member.wait_runners = value
+            member.wait_runners_explicit = True
+        # Check before preparing a new snapshot. The old roster still has
+        # the previous wait annotations, even when the breakdown is unchanged.
+        assert not panel.hint_document_is_current(container)
+        panel.update_display_with_hints(container)
+        assert panel.hint_document_is_current(container)
+        plain = plain_of(panel.captured[-1])
+        fresh = build_clan_detail_text(container, fold_level=FoldLevel.EXPANDED).plain
+        capacity = next(
+            line for line in plain.splitlines() if line.startswith("Capacity:")
+        )
+        assert (
+            capacity == f"Capacity: varies by member · 5 ×1 · {max(first, second)} ×1"
+        )
+        assert capacity in fresh
+        roster = _roster_block(plain)
+        assert roster == _roster_block(fresh)
+        assert any(".one " in line and f"wait c{first}" in line for line in roster)
+        assert any(".two " in line and f"wait c{second}" in line for line in roster)
+
+    # Only the summary changes. Both raw wait annotations are still present.
+    members[0].wait_runners_explicit = False
+    assert not panel.hint_document_is_current(container)
+    panel.update_display_with_hints(container)
+    plain = plain_of(panel.captured[-1])
+    assert "Capacity: varies by member · 5 ×1 · not set ×1" in plain
+    assert _roster_block(plain) == roster
+
+
+def test_clan_hints_track_nested_turn_budget_without_changing_clan_budget() -> None:
+    root = make_clan_agent(
+        "research.one", status="RUNNING", start=datetime(2026, 7, 17, 12)
+    )
+    turn = make_clan_agent(
+        "research.one--code",
+        status="WAITING",
+        start=datetime(2026, 7, 17, 12, 1),
+        parent_timestamp=root.raw_suffix,
+    )
+    root.runtime_children.append(turn)
+    container = project_clan_tree([root, turn])[0]
+    panel = FakePromptPanel()
+    panel.app = fold_app(FoldLevel.EXPANDED)
+    for multiplier, capacity, annotation in (
+        (1.5, None, "wait c1.5x"),
+        (0.5, None, "wait c0.5x"),
+        (0.5, 5, None),
+    ):
+        turn.queue_capacity_multiplier = multiplier
+        turn.queue_capacity = capacity
+        assert not panel.hint_document_is_current(container)
+        panel.update_display_with_hints(container)
+        assert panel.hint_document_is_current(container)
+        plain = plain_of(panel.captured[-1])
+        assert "Capacity:" not in plain
+        if annotation is None:
+            assert "wait c" not in plain
+        else:
+            assert annotation in plain

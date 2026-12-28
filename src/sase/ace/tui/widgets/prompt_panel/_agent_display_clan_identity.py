@@ -22,6 +22,7 @@ from ...models.tribe_display import (
 from .._agent_list_render_agent_status import append_queued_status_extras
 from .._agent_list_styling import _CLAN_NAME_STYLE
 from .._clan_project_label import append_clan_project_label
+from .._clan_queue_budget import clan_queue_budget
 from ._agent_display_clan_roster import duration_label
 from ._fold_language import append_fold_header_line
 from ._identity_header_compact import (
@@ -113,6 +114,8 @@ def append_clan_identity_fields(
         text.append_text(wave_pips)
     text.append("\n")
 
+    _append_clan_capacity(text, agent)
+
     text.append("Runtime: ", style=CLAN_FIELD_LABEL_STYLE)
     text.append(f"{duration_label(agent, now=now)}\n", style="bold #BCBCBC")
 
@@ -123,6 +126,29 @@ def append_clan_identity_fields(
     )
 
     append_fold_header_line(text, level=fold_level, scale=CLAN_FOLD_SCALE)
+
+
+def _append_clan_capacity(text: Text, agent: Agent) -> None:
+    budget = clan_queue_budget(agent)
+    badge = budget.badge
+    if badge is None:
+        return
+    text.append("Capacity: ", style=CLAN_FIELD_LABEL_STYLE)
+    if badge.label == "*":
+        breakdown = " · ".join(
+            f"{label or 'not set'} ×{count}" for label, count in budget.counts
+        )
+        description = f"varies by member · {breakdown}"
+    elif badge.label == "0":
+        description = "legacy 0 per member"
+    elif badge.label.endswith("x"):
+        description = f"{badge.label} budget per member"
+    else:
+        description = f"{badge.label} capacity units per member"
+    text.append(description, style=badge.number_style)
+    if budget.unfinished_only:
+        text.append(" (unfinished only)", style="dim")
+    text.append("\n")
 
 
 def build_clan_compact_lines(

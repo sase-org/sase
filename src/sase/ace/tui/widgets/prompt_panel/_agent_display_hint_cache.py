@@ -25,6 +25,7 @@ from ...models.agent_session_members import (
 from ...models.agent_hoods import agent_owns_sase_agent
 from ...llm_calls.slow import slow_tool_call_threshold_ms_from_widget
 from ...util.lazy_syntax import CachedRenderable
+from .._clan_queue_budget import clan_queue_budget
 from ._agent_clan_aggregation import get_cached_clan_section_snapshot
 from ._agent_display_clan import panel_fold_state_from_widget
 from ._agent_display_content import get_prompt_content
@@ -103,6 +104,9 @@ def _member_status_signature(member: Agent) -> tuple[object, ...]:
         bucket,
         AGENT_STATUS_BUCKET_GLYPHS.get(bucket, ""),
         row_is_monitoring(member, bucket),
+        member.wait_runners,
+        member.queue_capacity,
+        member.queue_capacity_multiplier,
     )
 
 
@@ -302,6 +306,7 @@ def agent_hint_render_cache_key(
             member_states,
             agent.agent_clan,
             agent.agent_clan_generation,
+            clan_queue_budget(agent),
             _clan_wave_render_signature(agent),
             snapshot.revision if snapshot is not None else 0,
         )

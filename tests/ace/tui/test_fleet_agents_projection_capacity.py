@@ -147,6 +147,26 @@ def test_project_fleet_agents_carries_remote_queue_capacity_without_local_charge
     assert capacity.occupied_capacity == 1.0
 
 
+def test_remote_clan_renders_budget_reported_by_owner() -> None:
+    summaries = tuple(
+        fleet_summary(
+            agent_id=f"agent-{name}",
+            run_id=f"run-{name}",
+            agent_name=f"build.{name}",
+            agent_clan="build",
+            agent_clan_generation="20260910120000",
+            queue_capacity=5,
+            queue_capacity_explicit=True,
+        )
+        for name in ("lint", "test")
+    )
+    response = fleet_host_response(alias="apollo", summaries=summaries)
+    rows = project_fleet_agents(catalog_response=response).fleet_rows
+    (clan,) = (row for row in rows if row.is_clan_container)
+    assert clan.fleet_origin_alias == "apollo"
+    assert "c5 (RUNNING)" in format_agent_option(clan, 0, is_selected=False)[0].plain
+
+
 def test_project_fleet_agents_carries_remote_explicit_zero_queue_capacity() -> None:
     summary = fleet_summary(
         agent_id="drained",

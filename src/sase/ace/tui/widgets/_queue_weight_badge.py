@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from rich.text import Text
 
@@ -33,6 +34,28 @@ CAPACITY_MARK_STYLE = "dim"
 QUEUE_WEIGHT_BADGE_NUMBER_STYLE = "#87D7D7"
 QUEUE_CAPACITY_BADGE_NUMBER_STYLE = "#87AFD7"
 QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE = "#FFD700"
+
+
+@dataclass(frozen=True, slots=True)
+class QueueBudgetBadge:
+    """The displayed budget label without its ``c`` prefix."""
+
+    label: str
+    over_limit: bool
+
+    @property
+    def number_style(self) -> str:
+        return (
+            QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+            if self.over_limit
+            else QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+        )
+
+    def append_to(self, text: Text, *, pad: bool = True) -> None:
+        if pad:
+            text.append(" ")
+        text.append("c", style=QUEUE_WEIGHT_BADGE_PREFIX_STYLE)
+        text.append(self.label, style=self.number_style)
 
 
 def append_queue_weight_badge(
@@ -88,22 +111,39 @@ def append_queue_capacity_badge(
     multiplier: object | None = None,
 ) -> bool:
     """Append ``cN`` (or ``c<M>x``) for an authored queue-capacity budget."""
+    badge = _queue_budget_badge(
+        capacity,
+        explicit=explicit,
+        effective_limit=effective_limit,
+        multiplier=multiplier,
+    )
+    if badge is None:
+        return False
+    badge.append_to(text, pad=pad)
+    return True
+
+
+def _queue_budget_badge(
+    capacity: object,
+    *,
+    explicit: bool,
+    effective_limit: object | None,
+    multiplier: object | None,
+) -> QueueBudgetBadge | None:
     value = format_queue_capacity_badge_value(
         capacity, explicit=explicit, multiplier=multiplier
     )
     if value is None:
-        return False
-    if pad:
-        text.append(" ")
-    text.append("c", style=QUEUE_WEIGHT_BADGE_PREFIX_STYLE)
+        return None
     number_style = queue_capacity_badge_number_style(
         capacity,
         explicit=explicit,
         effective_limit=effective_limit,
         multiplier=multiplier,
     )
-    text.append(value, style=number_style)
-    return True
+    return QueueBudgetBadge(
+        value, number_style == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    )
 
 
 def _capacity_mark_text(agent: Agent) -> str | None:
@@ -144,39 +184,41 @@ def append_capacity_mark(text: Text, agent: Agent) -> bool:
     return True
 
 
-def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
-    """Append authored row badges for agent-bearing rows only."""
-    appended = _append_agent_queue_weight_badge(text, agent)
-    if agent.is_clan_container:
-        # Clan containers carry the mark after the R/W/D chip instead
-        # (see ``format_agent_option``), never beside queue badges.
-        return appended
+def agent_queue_budget_badge(agent: Agent) -> QueueBudgetBadge | None:
+    """Return the budget visible on this member's own row."""
     if (
-        agent.is_named_proc
+        agent.is_clan_container
+        or agent.is_named_proc
         or agent.is_gate
         or agent.is_monitor
         or (agent.is_child_row and not agent.agent_session_parallel)
     ):
-        return append_capacity_mark(text, agent) or appended
+        return None
     wait_agent = wait_display_agent(agent)
     capacity = (
         wait_agent.queue_capacity
         if wait_agent.queue_capacity is not None
         else wait_agent.wait_runners
     )
-    return (
-        append_queue_capacity_badge(
-            text,
-            capacity,
-            explicit=(
-                wait_agent.queue_capacity_explicit or wait_agent.wait_runners_explicit
-            ),
-            effective_limit=wait_agent.runner_effective_limit,
-            multiplier=wait_agent.queue_capacity_multiplier,
-        )
-        or append_capacity_mark(text, agent)
-        or appended
+    return _queue_budget_badge(
+        capacity,
+        explicit=wait_agent.queue_capacity_explicit or wait_agent.wait_runners_explicit,
+        effective_limit=wait_agent.runner_effective_limit,
+        multiplier=wait_agent.queue_capacity_multiplier,
     )
+
+
+def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
+    """Append authored row badges for agent-bearing rows only."""
+    if agent.is_clan_container:
+        # Clan rows draw the member budget before status and occupancy after counts.
+        return False
+    appended = _append_agent_queue_weight_badge(text, agent)
+    badge = agent_queue_budget_badge(agent)
+    if badge is not None:
+        badge.append_to(text)
+        return True
+    return append_capacity_mark(text, agent) or appended
 
 
 def format_queue_capacity_badge_value(

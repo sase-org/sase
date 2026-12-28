@@ -10,6 +10,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_clan_membership_fixtures impo
     wave_clan_agents,
 )
 from tests.ace.tui.visual._ace_agents_png_snapshot_clan_status_fixtures import (
+    clan_queue_budget_agents,
     failed_clan_incident_agents,
     queued_clan_agents,
     running_and_monitoring_agents,
@@ -21,6 +22,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_clan_tree_fixtures import (
 )
 
 __all__ = [
+    "clan_queue_budget_agents",
     "clan_tree_agents",
     "decorate_clan_panel_sections",
     "epic_clan_agents",
