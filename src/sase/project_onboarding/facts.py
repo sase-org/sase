@@ -32,6 +32,7 @@ def gather_facts(
     *,
     actor: str,
     options: Mapping[str, str] | None = None,
+    probe_remote: bool = True,
 ) -> dict[str, Any]:
     """Gather planner facts without resolving refs, writing, or pruning.
 
@@ -44,7 +45,11 @@ def gather_facts(
     del actor
     workflow_type = str(target.get("workflow_type") or "")
     repo_ref = str(target.get("ref") or "")
-    remote = _probe_remote(workflow_type, repo_ref)
+    remote = (
+        _probe_remote(workflow_type, repo_ref)
+        if probe_remote
+        else {"status": "unavailable", "message": "local checkout only"}
+    )
     checkout_dir = _checkout_path(target)
     checkout = _observe_checkout(
         target,
@@ -253,6 +258,19 @@ def _local_managed_at(checkout_dir: Path) -> bool | None:
     if not status.valid:
         return None
     return bool(status.is_sase_managed)
+
+
+def usable_checkout(checkout: Path) -> bool:
+    """Require a worktree root with an actual commit, including on retries."""
+    if not (checkout / ".git").exists():
+        return False
+    result = _run_git(
+        checkout, "rev-parse", "--show-toplevel", "--verify", "HEAD^{commit}"
+    )
+    if result is None or result.returncode:
+        return False
+    root, _, commit = result.stdout.strip().partition("\n")
+    return bool(commit) and Path(root).resolve() == checkout.resolve()
 
 
 def _run_git(checkout: Path, *args: str) -> subprocess.CompletedProcess[str] | None:

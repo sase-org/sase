@@ -292,6 +292,7 @@ def load_project_tag_catalog(
     projects_dir: Path | str | None = None,
     *,
     use_cache: bool = True,
+    refresh: bool = False,
 ) -> ProjectTagCatalog:
     """Return the project-tag catalog, rebuilding while specs are unchanged.
 
@@ -300,6 +301,7 @@ def load_project_tag_catalog(
             projects directory.
         use_cache: When ``True`` (default), reuse the cached snapshot while
             the project-spec signature is unchanged.
+        refresh: Rebuild even if only the checkout or provider changed.
 
     Returns:
         The current :class:`ProjectTagCatalog` snapshot.
@@ -310,7 +312,12 @@ def load_project_tag_catalog(
     resolved = Path(projects_dir) if projects_dir is not None else sase_projects_dir()
     signature = _catalog_signature(resolved)
 
-    if use_cache and signature is not None and _CATALOG_CACHE is not None:
+    if (
+        use_cache
+        and not refresh
+        and signature is not None
+        and _CATALOG_CACHE is not None
+    ):
         cached_signature, cached_catalog = _CATALOG_CACHE
         if cached_signature == signature:
             return cached_catalog

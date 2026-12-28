@@ -62,6 +62,30 @@ def match_project_onboarding_record(
     )
 
 
+def check_automatic_project_add(
+    entries: list[dict[str, Any]],
+    records: list[dict[str, Any]],
+    expected: Mapping[str, str],
+    *,
+    requires_management: bool,
+    remote: Mapping[str, Any] | None,
+    local_managed: bool | None,
+) -> dict[str, Any]:
+    """Check a launch binding against fresh catalog and management observations."""
+    return _call(
+        "check_automatic_project_add",
+        {
+            "entries": entries,
+            "records": records,
+            "expected": dict(expected),
+            "requires_management": requires_management,
+            "remote": dict(remote or {}),
+            "local_managed": local_managed,
+        },
+        "automatic project add",
+    )
+
+
 def plan_project_onboarding(
     request: Mapping[str, Any],
     facts: Mapping[str, Any],
@@ -107,6 +131,7 @@ def _require_wire_schema() -> None:
 
 __all__ = [
     "PROJECT_ONBOARDING_WIRE_SCHEMA_VERSION",
+    "check_automatic_project_add",
     "classify_project_candidates",
     "evaluate_repo_creation_form",
     "match_configured_projects",

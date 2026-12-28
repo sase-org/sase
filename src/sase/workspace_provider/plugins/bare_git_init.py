@@ -54,6 +54,7 @@ def init_bare_git_project(
     bare_dir: str | None = None,
     clone_dir: str | None = None,
     existing_bare: str | None = None,
+    clone_only: bool = False,
 ) -> str:
     """Initialize a new bare-repo-backed git project.
 
@@ -65,6 +66,8 @@ def init_bare_git_project(
             ``~/projects/git/<name>/``.
         existing_bare: Path to an existing bare repo to clone from
             instead of creating a new one.
+        clone_only: Register an existing nonempty source without initializing
+            SDD, rebuilding a source, committing, or pushing.
 
     Returns:
         The path to the created ``.gp`` project file.
@@ -114,7 +117,15 @@ def init_bare_git_project(
     if clone_state.state is _CloneState.CONFLICT:
         _raise_init_conflict(project_name, clone_state.detail)
 
-    if clone_state.state is _CloneState.MISSING_OR_EMPTY:
+    if clone_only:
+        if bare_state.state is not _BareRepoState.HAS_REFS:
+            _raise_init_conflict(
+                project_name, f"missing or empty bare repository: {bare_path}"
+            )
+        if clone_state.state is _CloneState.MISSING_OR_EMPTY:
+            _clone_existing_bare(bare_path, clone_path)
+        _run_git(["rev-parse", "--verify", "HEAD^{commit}"], cwd=clone_path)
+    elif clone_state.state is _CloneState.MISSING_OR_EMPTY:
         if bare_state.state is _BareRepoState.HAS_REFS:
             _clone_existing_bare_and_init_sdd(bare_path, clone_path)
         elif existing_bare and bare_state.state is _BareRepoState.MISSING:
@@ -128,8 +139,14 @@ def init_bare_git_project(
     elif bare_state.state in {_BareRepoState.MISSING, _BareRepoState.EMPTY}:
         _rebuild_bare_from_matching_clone(bare_path, clone_path)
 
-    set_bare_repo_dir(project_file, str(bare_path))
-    set_workspace_dir(project_file, _workspace_dir_value(clone_path))
+    bare_recorded = set_bare_repo_dir(project_file, str(bare_path))
+    if clone_only and not bare_recorded:
+        raise RuntimeError(f"Failed to register the bare repository at {bare_path}")
+    workspace_recorded = set_workspace_dir(
+        project_file, _workspace_dir_value(clone_path)
+    )
+    if clone_only and not workspace_recorded:
+        raise RuntimeError(f"Failed to register the checkout at {clone_path}")
 
     return project_file
 
@@ -316,9 +333,13 @@ def _fresh_init_empty_bare_project(bare_path: Path, clone_path: Path) -> None:
     _run_git(["push", "origin", "HEAD"], cwd=clone_path)
 
 
-def _clone_existing_bare_and_init_sdd(bare_path: Path, clone_path: Path) -> None:
+def _clone_existing_bare(bare_path: Path, clone_path: Path) -> None:
     clone_path.parent.mkdir(parents=True, exist_ok=True)
     _run_git(["clone", str(bare_path), str(clone_path)])
+
+
+def _clone_existing_bare_and_init_sdd(bare_path: Path, clone_path: Path) -> None:
+    _clone_existing_bare(bare_path, clone_path)
 
     from sase.sdd.files import ensure_bare_git_sdd_initialized
 

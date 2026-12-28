@@ -76,6 +76,10 @@ _LAZY_EXPORTS = {
         "sase.project_onboarding.render",
         "render_suggest_json",
     ),
+    "setup_configured_project": (
+        "sase.project_onboarding.setup",
+        "setup_configured_project",
+    ),
     "suggest": ("sase.project_onboarding.discovery", "suggest"),
 }
 
@@ -117,5 +121,6 @@ __all__ = [
     "record_provider_selection",
     "record_visibility_selection",
     "render_suggest_json",
+    "setup_configured_project",
     "suggest",
 ]

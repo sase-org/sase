@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from sase.project_onboarding.configured import onboarding_provider_context
 from sase.project_onboarding.facts import gather_facts
 from sase.project_onboarding.human_only import HUMAN_ONLY_CREATE_MESSAGE, detect_actor
 from sase.project_onboarding.journal import (
@@ -25,6 +26,9 @@ from sase.project_onboarding._apply_effects import (
 )
 from sase.project_onboarding._apply_locks import ApplyLockTimeout, hold_apply_locks
 
+if TYPE_CHECKING:
+    from sase.project_onboarding.setup import AutomaticAdd
+
 _ADD_STEP_ORDER = ("checkout", "reenable", "identity", "manage", "current")
 _CREATE_STEP_ORDER = ("create_remote", *_ADD_STEP_ORDER)
 
@@ -36,6 +40,7 @@ def run_request(
     proc_id: str,
     preview: Mapping[str, Any] | None,
     lock_timeout: float,
+    automatic: AutomaticAdd | None = None,
 ) -> dict[str, Any]:
     mode = str(request.get("mode") or "add")
     raw_target = request.get("target")
@@ -75,10 +80,28 @@ def run_request(
             next_argv=[],
             message="cannot onboard without a repository identity",
         )
+
+    def waiting() -> None:
+        if automatic:
+            send(
+                {
+                    "event": "step",
+                    "id": "wait",
+                    "status": "running",
+                    "label": f"Waiting for another launch to finish setting up +{automatic.name}",
+                }
+            )
+
     try:
-        with hold_apply_locks(identity_key, checkout_dir, timeout=lock_timeout):
+        with (
+            hold_apply_locks(
+                identity_key, checkout_dir, timeout=lock_timeout, on_wait=waiting
+            ),
+            onboarding_provider_context(target_map),
+        ):
             return _apply_locked(
                 request,
+                automatic=automatic,
                 mode=mode,
                 identity_key=identity_key,
                 checkout_dir=checkout_dir,
@@ -89,6 +112,10 @@ def run_request(
                 proc_id=proc_id,
                 preview=preview,
             )
+    except StepBlocked as exc:
+        return _finish(
+            send, status="blocked", key="", name="", next_argv=[], message=exc.message
+        )
     except ApplyLockTimeout as exc:
         return _finish(
             send,
@@ -97,7 +124,9 @@ def run_request(
             name="",
             next_argv=[],
             message=(
-                f"another onboarding operation holds {exc}; "
+                f"Timed out waiting to set up +{automatic.name}. Launch again."
+                if automatic
+                else f"another onboarding operation holds {exc}; "
                 "wait for it to finish, then re-run the same command"
             ),
         )
@@ -106,6 +135,7 @@ def run_request(
 def _apply_locked(
     request: Mapping[str, Any],
     *,
+    automatic: AutomaticAdd | None,
     mode: str,
     identity_key: str,
     checkout_dir: str,
@@ -116,6 +146,26 @@ def _apply_locked(
     proc_id: str,
     preview: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
+    order: tuple[str, ...] = _CREATE_STEP_ORDER if mode == "create" else _ADD_STEP_ORDER
+    probe_remote = True
+    if automatic:
+        project = automatic.check()
+        automatic.check_journal()
+        if project.status == "ready":
+            automatic.verify(project)
+            return _finish(
+                send,
+                status="ok",
+                key=project.project_key,
+                name=project.name,
+                next_argv=[],
+                message=f"+{project.name} is ready",
+            )
+        automatic.check_tag(project)
+        probe_remote = project.status == "not_set_up"
+        order = ("checkout", "identity") if probe_remote else ("identity",)
+        request = automatic.request(project)
+
     actor = str(request.get("actor") or detect_actor())
     raw_target = request.get("target")
     target_map = raw_target if isinstance(raw_target, Mapping) else {}
@@ -142,7 +192,9 @@ def _apply_locked(
     if target_map.get("configured"):
         target["configured"] = True
     options = _creation_options(request)
-    observed = gather_facts(target, mode, actor=actor, options=options)
+    observed = gather_facts(
+        target, mode, actor=actor, options=options, probe_remote=probe_remote
+    )
     document = build_plan_document(request, facts=observed)
     send({"event": "plan", "plan": document})
     plan_target = document.get("target")
@@ -156,6 +208,23 @@ def _apply_locked(
     plan_project_map = plan_project if isinstance(plan_project, Mapping) else {}
     actual_key = str(plan_project_map.get("key") or "")
     actual_name = str(plan_project_map.get("name") or canonical_display or actual_key)
+    if automatic:
+        # A probe may have taken long enough for another claim or config edit.
+        if automatic.check(observed) != project:
+            raise StepBlocked(
+                f"The binding for +{automatic.name} changed. Launch again."
+            )
+        if (
+            mode != "add"
+            or setup_enabled
+            or actual_key != automatic.project_key
+            or _step_state(document, "reenable") == "pending"
+            or (not probe_remote and _step_state(document, "checkout") != "done")
+        ):
+            raise StepBlocked(
+                f"The onboarding plan for +{automatic.name} changed. Launch again."
+            )
+        automatic.check_journal(fingerprint=fingerprint)
     if preview is not None:
         preview_fingerprint = str(preview.get("intent_fingerprint") or "")
         if preview_fingerprint and preview_fingerprint != fingerprint:
@@ -218,6 +287,7 @@ def _apply_locked(
                 }
             )
     ctx = RunContext(
+        automatic=automatic,
         identity_key=resume_identity,
         journal_identity_key=identity_key,
         display=canonical_display,
@@ -244,8 +314,8 @@ def _apply_locked(
         intent_fingerprint=fingerprint,
         proc_id=proc_id,
         setup_required=setup_enabled,
+        automatic=automatic is not None,
     )
-    order = _CREATE_STEP_ORDER if mode == "create" else _ADD_STEP_ORDER
     for step_id in order:
         step = _find_step(document, step_id)
         if step is None or _step_state(document, step_id) != "pending":
@@ -343,10 +413,15 @@ def _finish_run(
     send: Callable[..., None],
 ) -> dict[str, Any]:
     next_argv = _next_argv(document, ctx.actual_key)
+    if ctx.automatic and ctx.failed is None and ctx.blocked is None:
+        try:
+            ctx.automatic.verify()
+        except StepBlocked as exc:
+            ctx.blocked = {"message": exc.message}
     if ctx.blocked is not None:
         set_journal_status(
             ctx.journal_identity_key,
-            "complete",
+            "failed" if ctx.automatic else "complete",
             display=ctx.display,
             project_key=ctx.actual_key,
             message=str(ctx.blocked.get("message") or ""),
@@ -367,7 +442,7 @@ def _finish_run(
             "complete",
             display=ctx.display,
             project_key=ctx.actual_key,
-            init_pending=init_pending,
+            init_pending=None if ctx.automatic else init_pending,
         )
         if init_pending:
             message = (
@@ -377,7 +452,11 @@ def _finish_run(
                 f"Run `{' '.join(next_argv)}` from a terminal to initialize."
             )
         else:
-            message = f"{ctx.display} is ready"
+            message = (
+                f"+{ctx.automatic.name} is ready"
+                if ctx.automatic
+                else f"{ctx.display} is ready"
+            )
         return _finish(
             send,
             status="ok",

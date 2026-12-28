@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 import fcntl
@@ -33,14 +33,18 @@ def _apply_identity_lock_path(identity_key: str) -> Path:
 
 
 def _checkout_lock_path(checkout_dir: str) -> Path:
-    normalized = str(Path(checkout_dir).expanduser())
+    normalized = str(Path(checkout_dir).expanduser().resolve())
     digest = hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:12]
     return journals_dir() / f".checkout-{digest}.lock"
 
 
 @contextmanager
 def hold_apply_locks(
-    identity_key: str, checkout_dir: str, *, timeout: float
+    identity_key: str,
+    checkout_dir: str,
+    *,
+    timeout: float,
+    on_wait: Callable[[], None] | None = None,
 ) -> Iterator[None]:
     """Hold the identity and checkout locks in deterministic order."""
 
@@ -58,10 +62,14 @@ def hold_apply_locks(
             while True:
                 try:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError:
-                    if time.monotonic() >= deadline:
+                except BlockingIOError:
+                    if on_wait is not None:
+                        on_wait()
+                        on_wait = None
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
                         raise ApplyLockTimeout(path_text) from None
-                    time.sleep(_LOCK_POLL_SECONDS)
+                    time.sleep(min(_LOCK_POLL_SECONDS, remaining))
                 else:
                     break
         yield

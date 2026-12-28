@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase import workspace_provider
+from sase.project_onboarding.configured import normalized_path
 from sase.project_onboarding.discovery import (
     identity_for_origin,
     read_git_origin_url,
@@ -17,6 +18,9 @@ from sase.project_onboarding.journal import record_remote
 from sase.project_onboarding.manage import ManagementError, manage_repository
 from sase.project_onboarding.planning import build_plan_document
 from sase.project_onboarding.refs import UserRefError, parse_user_ref
+
+if TYPE_CHECKING:
+    from sase.project_onboarding.setup import AutomaticAdd
 
 
 class StepFailed(RuntimeError):
@@ -66,7 +70,9 @@ class RunContext:
         options: Mapping[str, str] | None = None,
         request: Mapping[str, Any] | None = None,
         journal_identity_key: str | None = None,
+        automatic: AutomaticAdd | None = None,
     ) -> None:
+        self.automatic = automatic
         self.identity_key = identity_key
         self.journal_identity_key = journal_identity_key or identity_key
         self.display = display
@@ -196,19 +202,57 @@ def _effect_checkout(ctx: RunContext) -> None:
         parsed = parse_user_ref(ctx.ref, workflow_type=ctx.workflow_type or None)
     except UserRefError as exc:
         raise StepFailed(str(exc)) from exc
-    fresh = gather_facts(_effect_target(ctx), ctx.mode, actor=ctx.actor)
+    fresh = gather_facts(
+        _effect_target(ctx), ctx.mode, actor=ctx.actor, probe_remote=not ctx.automatic
+    )
     checkout = fresh.get("checkout")
     fresh_state = (
         str(checkout.get("state") or "") if isinstance(checkout, Mapping) else ""
     )
     record = fresh.get("record")
+    if ctx.automatic:
+        if (
+            fresh.get("record_blocker")
+            or record
+            or fresh_state not in {"absent", "empty_dir", "matching"}
+            or parsed.identity_key != ctx.identity_key
+            or normalized_path(parsed.checkout_dir) != normalized_path(ctx.checkout_dir)
+        ):
+            raise StepBlocked(
+                "The checkout or registration changed before cloning. Launch again."
+            )
+        if ctx.workflow_type == "git":
+            from sase.workspace_provider.plugins.bare_git_init import (
+                init_bare_git_project,
+            )
+
+            try:
+                init_bare_git_project(
+                    parsed.project_key_base,
+                    existing_bare=parsed.identity_key.removeprefix("git:"),
+                    clone_dir=ctx.checkout_dir,
+                    clone_only=True,
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise StepFailed(_short_error(exc)) from exc
+            _check_registration(ctx)
+            return
+        # Some providers treat any existing directory as a completed clone.
+        if fresh_state == "empty_dir" and not _remove_if_still_empty(ctx.checkout_dir):
+            raise StepBlocked(
+                "Checkout directory changed before cloning. Launch again."
+            )
     if fresh_state == "matching" and isinstance(record, Mapping):
         _adopt_record(ctx, record)
         return
     try:
         resolved = workspace_provider.resolve_ref(parsed.ref, ctx.workflow_type)
     except Exception as exc:
-        if fresh_state == "empty_dir" and _remove_if_still_empty(ctx.checkout_dir):
+        if (
+            not ctx.automatic
+            and fresh_state == "empty_dir"
+            and _remove_if_still_empty(ctx.checkout_dir)
+        ):
             try:
                 resolved = workspace_provider.resolve_ref(parsed.ref, ctx.workflow_type)
             except Exception as retry_exc:
@@ -221,6 +265,15 @@ def _effect_checkout(ctx: RunContext) -> None:
                 _short_error(exc),
                 hint="Re-run the same command to retry the clone.",
             ) from exc
+    if ctx.automatic:
+        if resolved.project_name != ctx.automatic.project_key or normalized_path(
+            resolved.primary_workspace_dir
+        ) != normalized_path(ctx.checkout_dir):
+            raise StepBlocked(
+                "The provider returned a different project or checkout. Launch again."
+            )
+        _check_registration(ctx)
+        return
     _adopt_resolved(ctx, resolved)
     origin = read_git_origin_url(ctx.actual_checkout)
     if resolve_git_dir(ctx.actual_checkout) is None:
@@ -237,6 +290,14 @@ def _effect_checkout(ctx: RunContext) -> None:
     post_record = post.get("record")
     if isinstance(post_record, Mapping):
         _adopt_record(ctx, post_record)
+
+
+def _check_registration(ctx: RunContext) -> None:
+    if ctx.automatic:
+        project = ctx.automatic.check()
+        if project.status == "not_set_up":
+            raise StepFailed("The provider did not register the checkout.")
+        ctx.automatic.check_tag(project)
 
 
 def _effect_reenable(ctx: RunContext) -> None:
@@ -264,7 +325,15 @@ def _effect_identity(ctx: RunContext) -> None:
 
     if not ctx.actual_key:
         raise StepFailed("no project record is available for identity")
-    fresh = gather_facts(_effect_target(ctx), ctx.mode, actor=ctx.actor)
+    fresh = gather_facts(
+        _effect_target(ctx), ctx.mode, actor=ctx.actor, probe_remote=not ctx.automatic
+    )
+    if ctx.automatic and (
+        _record_state(fresh) != "enabled" or fresh["checkout"]["state"] != "matching"
+    ):
+        raise StepBlocked(
+            "The configured project is no longer enabled with a matching checkout."
+        )
     record = fresh.get("record")
     record_map = record if isinstance(record, Mapping) else {}
     current_name = str(record_map.get("name") or "")
@@ -293,7 +362,9 @@ def _effect_identity(ctx: RunContext) -> None:
             _short_error(exc),
             hint="Fix the name or alias collision, then re-run the same command.",
         ) from exc
-    post = gather_facts(_effect_target(ctx), ctx.mode, actor=ctx.actor)
+    post = gather_facts(
+        _effect_target(ctx), ctx.mode, actor=ctx.actor, probe_remote=not ctx.automatic
+    )
     post_record = post.get("record")
     post_map = post_record if isinstance(post_record, Mapping) else {}
     if wanted_name and str(post_map.get("name") or "") != wanted_name:

@@ -113,16 +113,34 @@ def load_configured_projects(
     snapshot: tuple[dict[str, Any], dict[str, Path]] | None = None,
 ) -> list[ConfiguredProject]:
     """Match user declarations with local facts, without probing any remote."""
+    return load_configured_catalog(records, snapshot=snapshot).projects
+
+
+@dataclass(frozen=True)
+class _ConfiguredCatalog:
+    """Matched projects and the exact inputs for the automatic-add check."""
+
+    projects: list[ConfiguredProject]
+    entries: list[dict[str, Any]]
+    records: list[dict[str, Any]]
+
+
+def load_configured_catalog(
+    records: Sequence[ProjectRecordWire] | None = None,
+    *,
+    snapshot: tuple[dict[str, Any], dict[str, Path]] | None = None,
+) -> _ConfiguredCatalog:
     config, sources = snapshot if snapshot is not None else load_project_config()
     specs = config.get("projects")
     if not specs:
-        return []
+        return _ConfiguredCatalog([], [], [])
     if records is None:
         records = list_project_records(sase_projects_dir(), ("enabled", "disabled"))
     with provider_config(config):
         entries = [_entry(str(name), spec) for name, spec in specs.items()]
         facts = registration_facts(records)
-        rows = match_configured_projects([item[0] for item in entries], facts)
+        declarations = [item[0] for item in entries]
+        rows = match_configured_projects(declarations, facts)
     projects = []
     for (entry, parsed), row in zip(entries, rows, strict=True):
         index = row["record_index"]
@@ -143,7 +161,7 @@ def load_configured_projects(
                 hint=row["hint"],
             )
         )
-    return projects
+    return _ConfiguredCatalog(projects, declarations, facts)
 
 
 def configured_by_name(

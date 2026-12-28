@@ -172,6 +172,7 @@ def record_intent(
     proc_id: str = "",
     project_key: str = "",
     setup_required: bool | None = None,
+    automatic: bool = False,
 ) -> dict[str, Any]:
     """Write or refresh the active intent before any onboarding effect."""
 
@@ -197,6 +198,10 @@ def record_intent(
             intent_fingerprint=intent_fingerprint,
             now=now,
         )
+        if automatic:
+            record["automatic"] = True
+            if current.get("init_pending"):
+                record["init_pending"] = True
         if same_intent:
             record["remote"] = _merge_mapping(current.get("remote"), record["remote"])
             record["steps"] = _merge_mapping(current.get("steps"), record["steps"])

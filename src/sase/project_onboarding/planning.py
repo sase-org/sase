@@ -175,7 +175,7 @@ def _canonical_target(target: Mapping[str, Any]) -> dict[str, Any]:
             or ""
         ),
         "storage_policy": str(
-            target.get("storage_policy") or _storage_policy(workflow_type)
+            target.get("storage_policy") or storage_policy(workflow_type)
         ),
     }
     if not canonical["provider_display"]:
@@ -392,7 +392,7 @@ def _provider_display(workflow_type: str) -> str:
     return str(display or workflow_type)
 
 
-def _storage_policy(workflow_type: str) -> str:
+def storage_policy(workflow_type: str) -> str:
     if not workflow_type:
         return ""
     try:

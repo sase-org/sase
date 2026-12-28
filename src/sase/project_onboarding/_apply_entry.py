@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sase.project_onboarding.configured import onboarding_provider_context
 from sase.project_onboarding.events import emit_event
 from sase.project_onboarding.journal import set_journal_status
 from sase.project_onboarding._apply_run import run_request
+
+if TYPE_CHECKING:
+    from sase.project_onboarding.setup import AutomaticAdd
 
 
 def apply_plan(
@@ -18,6 +20,7 @@ def apply_plan(
     proc_id: str = "",
     plan: Mapping[str, Any] | None = None,
     lock_timeout: float = 30.0,
+    automatic: AutomaticAdd | None = None,
 ) -> dict[str, Any]:
     """Execute the add-mode steps of *request* and return the result event.
 
@@ -31,14 +34,14 @@ def apply_plan(
 
     send = emit_event if emit is None else emit
     try:
-        with onboarding_provider_context(request.get("target") or {}):
-            return run_request(
-                request,
-                send=send,
-                proc_id=proc_id,
-                preview=plan,
-                lock_timeout=lock_timeout,
-            )
+        return run_request(
+            request,
+            send=send,
+            proc_id=proc_id,
+            preview=plan,
+            lock_timeout=lock_timeout,
+            automatic=automatic,
+        )
     except Exception as exc:  # noqa: BLE001 - executor ends with one result
         identity = ""
         try:
@@ -46,7 +49,9 @@ def apply_plan(
         except Exception:
             identity = ""
         message = f"internal error during project onboarding: {exc}"
-        if identity:
+        # Automatic requests can fail before owning an intent, or after
+        # dropping the locks to a waiter. Never overwrite its journal here.
+        if identity and automatic is None:
             try:
                 set_journal_status(identity, "failed", message=message)
             except Exception:
