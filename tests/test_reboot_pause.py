@@ -74,7 +74,8 @@ def _plan(machine: Machine, turn: Turn, monkeypatch: pytest.MonkeyPatch) -> list
         "sase.agent.process_tree.process_is_running", lambda pid: not signals
     )
     monkeypatch.setattr(
-        "sase.reboot.facts.process_identity_token", lambda pid: turn.process_identity
+        "sase.reboot._facts_reader.process_identity_token",
+        lambda pid: turn.process_identity,
     )
     monkeypatch.setattr(
         "sase.agent.user_kill.surviving_agent_processes",

@@ -148,7 +148,8 @@ def _plan_same_boot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paused:
     live = {work.turn.pid}
     monkeypatch.setattr("sase.agent.process_tree.process_is_running", live.__contains__)
     monkeypatch.setattr(
-        facts, "process_identity_token", lambda pid: work.turn.process_identity
+        "sase.reboot._facts_reader.process_identity_token",
+        lambda pid: work.turn.process_identity,
     )
     monkeypatch.setattr(
         "sase.agent.user_kill.surviving_agent_processes",

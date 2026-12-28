@@ -85,7 +85,7 @@ def machine(service: Service, monkeypatch: pytest.MonkeyPatch) -> Machine:
     machine.boot("test")
     monkeypatch.setattr("sase.agent.process_tree.process_is_running", lambda pid: True)
     monkeypatch.setattr(
-        "sase.reboot.facts.process_identity_token", lambda pid: f"test:{pid}"
+        "sase.reboot._facts_reader.process_identity_token", lambda pid: f"test:{pid}"
     )
     return machine
 

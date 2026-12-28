@@ -57,19 +57,19 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "running.json to learn which process ran the turn."
         ),
     ),
-    "src/sase/reboot/facts.py:_finished": PathPassingReview(
+    "src/sase/reboot/_turn_files.py:finished": PathPassingReview(
         exemption=(
             "Reboot recovery only reads the outcome in done.json to distinguish "
             "a completed turn from a hijack during a pause."
         ),
     ),
-    "src/sase/reboot/facts.py:_recorded_stops": PathPassingReview(
+    "src/sase/reboot/_turn_files.py:recorded_stops": PathPassingReview(
         exemption=(
             "Read-only: waiting.json and done.json are read to learn whether "
             "somebody stopped or hijacked the turn."
         ),
     ),
-    "src/sase/reboot/facts.py:_saved_start": PathPassingReview(
+    "src/sase/reboot/_turn_files.py:saved_start": PathPassingReview(
         exemption=(
             "Read-only: waiting.json is read to learn whether it is damaged, so "
             "that a wait nobody can read is not started again."
