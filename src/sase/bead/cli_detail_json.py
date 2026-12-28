@@ -99,6 +99,9 @@ def issue_detail_wire_dict(
     }
     if detail.works_on is not None:
         envelope["works_on"] = _works_on_to_wire_dict(detail)
+    if detail.run_history is not None:
+        envelope["runs_total"] = detail.run_history.total
+        envelope["runs"] = []
     if runs := detail.runs:
         envelope["runs"] = [_run_to_wire_dict(run) for run in runs]
     if emit_links:
@@ -478,6 +481,9 @@ def _run_to_wire_dict(run: Issue) -> dict[str, object]:
         "created_at": run.created_at,
         "closed_at": run.closed_at,
         "resolution": run.resolution.value if run.resolution else None,
+        **(
+            {"task_type_fields": run.task_type_fields} if run.task_type == "run" else {}
+        ),
         "return_outcome": record.outcome.value if record else None,
         "return_summary": record.summary if record else None,
     }

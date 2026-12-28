@@ -11,6 +11,7 @@ from sase.bead.cli_detail_links import BeadLinkView
 from sase.bead.model import BeadTier, Issue, IssueType
 from sase.bead.project import BeadProject
 from sase.bead.runs import bead_runs, is_run_on
+from sase.bead.standing import StandingActivity, standing_activity
 from sase.core.bead_read_facade import BeadArtifactLinkRow
 
 
@@ -44,10 +45,13 @@ class IssueDetail:
     include_links: bool = True
     #: The bead this one works on, when it is a run.
     works_on: IssueRef | None = None
+    run_history: StandingActivity | None = None
 
     @property
     def runs(self) -> tuple[Issue, ...]:
         """The runs on this bead, newest first."""
+        if self.run_history is not None:
+            return self.run_history.runs
         return bead_runs(self.issue.id, (ref.issue for ref in self.depends_on))
 
     @property
@@ -174,6 +178,11 @@ def resolve_issue_detail(
             plan=_resolve_plan_link(resolved_issue, ancestors),
             bead_owned_artifact_links=getattr(snapshot, "artifact_links", ()),
             include_links=include_links,
+            run_history=(
+                standing_activity(view.beads_dir, resolved_issue)
+                if resolved_issue.task_type == "standing"
+                else None
+            ),
             works_on=_resolve_works_on(view, resolved_issue, snapshot.blocks),
         )
 

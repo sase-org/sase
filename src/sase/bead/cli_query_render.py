@@ -100,7 +100,19 @@ def _flag_compact_cells(issue: Issue, *, use_color: bool) -> str:
     return f"  {flag_key_cli_cell(fields.key, use_color=use_color)} {due_cell}"
 
 
-def render_list_compact(issues: list[Issue], *, use_color: bool) -> str:
+def _standing_summary(issue: Issue, view: BeadProject | None) -> str:
+    if issue.task_type != "standing" or view is None:
+        return ""
+    from sase.bead.standing import standing_activity
+
+    page = standing_activity(view.beads_dir, issue)
+    count = f"{page.total} run{'s' if page.total != 1 else ''}"
+    return f"  [{page.state} · {count}]"
+
+
+def render_list_compact(
+    issues: list[Issue], *, use_color: bool, view: BeadProject | None = None
+) -> str:
     # Measured (not assumed) so the column stays aligned even though the three
     # type glyphs may not always share a Unicode width class.
     from sase.bead.attachment_presentation import compact_attachment_suffix
@@ -122,6 +134,7 @@ def render_list_compact(issues: list[Issue], *, use_color: bool) -> str:
             f"{type_cell} {_task_type_column(issue, use_color=use_color)}{status_glyph} "
             f"{compact_size_column(issue, use_color=use_color, width=size_width)}"
             f"{issue_id} · {issue.title}"
+            f"{_standing_summary(issue, view)}"
             f"{_flag_compact_cells(issue, use_color=use_color)}"
             f"{row_badges(issue, use_color=use_color)}"
             f"{compact_attachment_suffix(issue)}{parent}"

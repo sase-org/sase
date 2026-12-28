@@ -216,6 +216,12 @@ def dispatch_remaining_commands(args: Any) -> None:
 
         handle_snippet_command(args)
 
+    # --- standing ---
+    if args.command == "standing":
+        from .standing_handler import handle_standing_command
+
+        sys.exit(handle_standing_command(args))
+
     # --- stats ---
     if args.command == "stats":
         from .stats_handler import handle_stats_command

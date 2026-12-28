@@ -338,6 +338,98 @@
       "source": "builtin",
       "package": "sase",
       "digest": "37366acc1543cf5793a8c8d9c2cdca3f9583ee1f30b8ca9fce3936bc88da52be"
+    },
+    {
+      "task_type": "run",
+      "label": "Run",
+      "summary": "One attempt to restore a standing task's statement.",
+      "when_to_use": "SASE records a run when a check finds work for a standing task.",
+      "create_refusal": "Use `sase standing start <id>` to request a run.",
+      "glyph": "▶",
+      "accent_color": "#5FD7FF",
+      "agent_creatable": false,
+      "fields": [
+        {
+          "name": "item",
+          "label": "Items",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ],
+          "help": "One item per line"
+        },
+        {
+          "name": "evidence",
+          "label": "Evidence",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ]
+        },
+        {
+          "name": "verdict",
+          "label": "Verdict",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ],
+          "pattern": "^(fixed|missed|interrupted|already_true)$"
+        }
+      ],
+      "triage": {
+        "min_plus_ones": 0
+      },
+      "source": "builtin",
+      "package": "sase",
+      "digest": "56342b0a48b843e98c69eb73468337944320f923e92f13dd482d57ebe474f33f"
+    },
+    {
+      "task_type": "standing",
+      "label": "Standing task",
+      "summary": "A statement that a scheduled job checks and keeps true.",
+      "when_to_use": "Use `sase standing new` to connect a project to a configured job.",
+      "create_refusal": "Ask a person to run `sase standing new` through /sase_gate.",
+      "glyph": "⟳",
+      "accent_color": "#5FD7AF",
+      "agent_creatable": false,
+      "fields": [
+        {
+          "name": "paused_at",
+          "label": "Paused at",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ]
+        },
+        {
+          "name": "paused_reason",
+          "label": "Pause reason",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ]
+        },
+        {
+          "name": "resumed_at",
+          "label": "Resumed at",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ]
+        }
+      ],
+      "triage": {
+        "min_plus_ones": 0
+      },
+      "source": "builtin",
+      "package": "sase",
+      "digest": "25fb0707bc3adf2a1ee50a64782b34f7dc0cb32022a634fd4e55233bd7d6a02c"
     }
   ]
 }

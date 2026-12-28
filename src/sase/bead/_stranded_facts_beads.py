@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.bead.standing import scheduler_managed
 from sase.bead._stranded_facts_members import epoch, member_facts, record_is_remote
 from sase.bead._stranded_facts_snapshot import (
     record_matches_assignee,
@@ -43,6 +44,7 @@ def payload_for_snapshot(
     context: list[Issue],
 ) -> dict[str, Any]:
     """Build reducer input for one snapshot's candidate and context rows."""
+    candidates = [issue for issue in candidates if not scheduler_managed(issue)]
     sessions = session_record_cache(
         project,
         {key for issue in candidates for key in _session_keys_for_issue(issue)},

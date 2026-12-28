@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from sase.core.disk_footprint import collect_disk_footprint
 from sase.core.disk_footprint import largest_unowned_rows
 from sase.core.disk_footprint_inventory import cargo_stray_rows
@@ -16,6 +18,12 @@ from sase.core.disk_footprint_utils import TreeSizeMeasurement
 from sase.core.disk_footprint_utils import du_size
 
 from tests.core._disk_footprint_helpers import _Inventory, _ProjectInfo, _write
+
+
+@pytest.fixture(autouse=True)
+def _isolate_mirror_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep Git mirrors outside the synthetic disk inventory for each test."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
 def _roomy_usage(total: int = 100 * 1024**3, used: int = 10 * 1024**3):

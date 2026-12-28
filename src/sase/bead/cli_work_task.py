@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from sase.bead.standing import scheduler_managed
 from sase.bead._store_contention import (
     BeadStoreContentionError,
     retry_bead_store_mutation,
@@ -180,6 +181,11 @@ def launch_task_bead_work(
         raise TaskBeadWorkError(
             f"sase bead work task launches require a task bead "
             f"(got {issue.issue_type.value} for {task_id})"
+        )
+    if scheduler_managed(issue):
+        named = issue.works_on.bead_id if issue.works_on else issue.id
+        raise TaskBeadWorkError(
+            f"{task_id} is managed by the scheduler. Use `sase standing start {named}`."
         )
     if issue.status not in {Status.OPEN, Status.READY, Status.IN_PROGRESS}:
         raise TaskBeadWorkError(

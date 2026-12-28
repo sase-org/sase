@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
+from sase.bead.standing import scheduler_managed
 from sase.bead.flag_fields import is_flag_bead
 from sase.bead.model import Issue, Status
 from sase.bug_links import normalize_external_ref
@@ -196,15 +197,15 @@ def blocked_reason(
 def build_identity_index(beads: list[Issue], *, project: str) -> dict[str, CoveredBead]:
     index: dict[str, CoveredBead] = {}
     for bead in beads:
-        if is_flag_bead(bead):
-            # Temporary feature-flag hygiene is internal-only; flag beads must
+        if is_flag_bead(bead) or scheduler_managed(bead):
+            # Internal flag and standing-task records must
             # not cover or reconcile external tracker issues.
             continue
         normalized = normalize_external_ref(bead.external_ref, project=project)
         if normalized and normalized not in index:
             index[normalized] = CoveredBead(bead, mirrored=True)
     for bead in beads:
-        if is_flag_bead(bead):
+        if is_flag_bead(bead) or scheduler_managed(bead):
             continue
         for raw_ref in bead.refs:
             if not raw_ref.strip().casefold().startswith("bug:"):

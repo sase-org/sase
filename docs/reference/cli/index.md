@@ -82,6 +82,7 @@ Groups:
 | [`sase service`](service.md)           | Manage the per-machine SASE service host                                          |
 | [`sase skill`](skill.md)               | Inspect and initialize generated SASE skills                                      |
 | [`sase snippet`](snippet.md)           | Add, delete, list, and show SASE snippets                                         |
+| [`sase standing`](standing.md)         | Inspect and manage standing tasks across enabled projects                         |
 | [`sase stats`](stats.md)               | Show Admin Center Statistics views from the command line.                         |
 | [`sase stitch`](stitch.md)             | Dispatch a commit, or show the cross-repository timeline                          |
 | [`sase sudo`](sudo.md)                 | Request, inspect, and answer typed sudo gates                                     |

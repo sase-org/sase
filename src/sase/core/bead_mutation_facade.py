@@ -46,6 +46,7 @@ from sase.core._bead_mutation_lifecycle import (
     open_issue,
     record_return,
     recover_failed_closes,
+    set_standing_pause,
     snooze,
     unmark_ready_to_work,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "remove_note",
     "require_bead_create_works_on",
     "set_link_projections",
+    "set_standing_pause",
     "snooze",
     "unmark_ready_to_work",
     "update",

@@ -73,6 +73,8 @@ def test_registry_includes_builtins_with_no_plugins_or_project_config(
         "feature",
         "flake",
         "memory",
+        "run",
+        "standing",
     ]
     assert all(record.provenance.builtin for record in registry.records)
     assert registry.diagnostics == ()

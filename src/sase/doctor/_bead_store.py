@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from sase.agent.names import is_process_alive
 from sase.bead.project import BEADS_DIRNAME, BEADS_DIRNAME_NON_VC
 from sase.bead.model import Issue, Status
+from sase.bead.standing import scheduler_managed
 from sase.bead.stranded import StrandedReport, load_stranded_report
 from sase.bead.stranded_presentation import (
     STRANDED_GLYPH,
@@ -196,6 +197,7 @@ def _claim_advisories(issues: list[Issue], projects_root: Path) -> list[str]:
     pre-launch agent whose bead is still ``open`` even though the
     ``bead_claim_checks`` job should have claimed it for that agent.
     """
+    issues = [issue for issue in issues if not scheduler_managed(issue)]
     claimed = [issue for issue in issues if issue.status == Status.CLAIMED]
     open_ids = {issue.id for issue in issues if issue.status == Status.OPEN}
     if not claimed and not open_ids:

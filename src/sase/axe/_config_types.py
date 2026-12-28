@@ -230,6 +230,8 @@ class ChopConfig:
     source: AxeDeclaringSource = "user"
     declared_by: str = ""
 
+    standing: str | None = None
+
     @property
     def script_name(self) -> str:
         """Return the exact executable name configured for this chop."""

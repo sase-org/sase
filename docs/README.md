@@ -142,6 +142,7 @@
 - [sase service](reference/cli/service.md) — Manage the per-machine SASE service host.
 - [sase skill](reference/cli/skill.md) — Inspect, initialize, and audit generated SASE skills.
 - [sase snippet](reference/cli/snippet.md) — Inspect or update the effective Snipstop snippet catalog for a project.
+- [sase standing](reference/cli/standing.md) — A standing task names a statement a scheduled job checks.
 - [sase stats](reference/cli/stats.md) — Show Admin Center Statistics views from the command line.
 - [sase stitch](reference/cli/stitch.md) — Dispatch a commit, proposal, or pull request, or show the cross-repository stitch timeline for the primary repo and configured linked repos.
 - [sase sudo](reference/cli/sudo.md) — Create typed sudo request gates and answer them from a controlling terminal through the dedicated sudo runner.
@@ -316,6 +317,7 @@
 - [Plan format](reference/work-units/plan-format.md) — The fields, validation rules, and decision sections used in SASE plans.
 - [Plans](reference/work-units/plans.md) — Spec-Driven Development storage, artifacts, and plan lifecycle in SASE.
 - [ProjectSpec](reference/work-units/project-spec.md) — The shared project-level file for project metadata and Patch records.
+- [Standing tasks](reference/work-units/standing-tasks.md) — List, create, pause and resume standing tasks, read local scheduler results and inspect a task's run history.
 - [Workflow Specification](reference/workflows.md) — YAML workflow files, step types, inputs, and execution behavior.
 
 ## Contribute

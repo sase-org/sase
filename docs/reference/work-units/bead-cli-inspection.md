@@ -283,10 +283,16 @@ ends in `closes when done` or `stays open`:
 For <bead-id> · Flaky under the full parallel lane · closes when done
 ```
 
-JSON keeps the runs in `depends_on` and also lists them in `runs`, with `close`,
-`created_at`, `closed_at`, `resolution`, `return_outcome`, and `return_summary`. A run's
-own envelope has `works_on`: the resolved bead, `close`, and `delivered`, which is
-`true` if this run closed it. Both keys are omitted when there is nothing to list.
+For a [standing task](standing-tasks.md), **RUNS** gives the total and shows the newest
+20 runs, including those that already released their dependency. JSON provides
+`runs_total` and the same page in `runs`. Only dependencies still held appear in
+`depends_on`.
+
+For other beads, JSON keeps the runs in `depends_on` and also lists them in `runs`, with
+`close`, `created_at`, `closed_at`, `resolution`, `return_outcome`, and
+`return_summary`. A run's own envelope has `works_on`: the resolved bead, `close`, and
+`delivered`, which is `true` if this run closed it. Both keys are omitted when there is
+nothing to list.
 
 When a worker has [recorded a return](bead-cli-records.md#sase-bead-return-id), the full
 view shows a **RETURN** section with the outcome, summary, verification instructions,

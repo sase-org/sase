@@ -1,4 +1,4 @@
-{"count": 3875, "rev": "3f807dd6b306", "schema": "sase.footprint.catalog/1"}
+{"count": 3885, "rev": "b8e56269b997", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1890,6 +1890,16 @@
 {"area": "cli.snippet", "id": "cli:snippet.show#format", "kind": "option", "label": "Option --format of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.show#project", "kind": "option", "label": "Option --project of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
 {"area": "cli.snippet", "id": "cli:snippet.show#scope", "kind": "option", "label": "Option --scope of cli:snippet.show", "ns": "cli", "parent": "cli:snippet.show", "src": "sase/main/parser_snippet.py:register_snippet_parser"}
+{"area": "cli.standing", "id": "cli:standing", "kind": "command", "label": "Inspect and manage standing tasks across enabled projects", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.list", "kind": "command", "label": "Show standing tasks, missing tasks and local check results", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.list#format", "kind": "option", "label": "Option --format of cli:standing.list", "ns": "cli", "parent": "cli:standing.list", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.new", "kind": "command", "label": "Create or reopen a configured job's standing task", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.new#project", "kind": "option", "label": "Option --project of cli:standing.new", "ns": "cli", "parent": "cli:standing.new", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.new#title", "kind": "option", "label": "Option --title of cli:standing.new", "ns": "cli", "parent": "cli:standing.new", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.new#yes", "kind": "option", "label": "Option --yes of cli:standing.new", "ns": "cli", "parent": "cli:standing.new", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.pause", "kind": "command", "label": "Pause new runs and record why", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.pause#reason", "kind": "option", "label": "Option --reason of cli:standing.pause", "ns": "cli", "parent": "cli:standing.pause", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.resume", "kind": "command", "label": "Resume checks and reset accumulated misses", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.stats", "id": "cli:stats", "kind": "command", "label": "Show Admin Center Statistics views from the command line.", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project", "kind": "command", "label": "Show the Admin Center Statistics → Projects view: what each project produced, how big its code is, and this machine's agent runs", "ns": "cli", "parent": null, "src": "sase/main/parser_stats.py:register_stats_parser"}
 {"area": "cli.stats", "id": "cli:stats.project#fetch", "kind": "option", "label": "Option --fetch of cli:stats.project", "ns": "cli", "parent": "cli:stats.project", "src": "sase/main/parser_stats.py:register_stats_parser"}

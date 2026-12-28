@@ -14,6 +14,8 @@ _EXPECTED_ACCENTS = {
     "feature": "#5FD75F",
     "flake": "#00D7D7",
     "memory": "#8787FF",
+    "run": "#5FD7FF",
+    "standing": "#5FD7AF",
 }
 _EXPECTED_GLYPHS = {
     "bug": "⨯",
@@ -21,6 +23,8 @@ _EXPECTED_GLYPHS = {
     "feature": "✦",
     "flake": "≈",
     "memory": "▤",
+    "run": "▶",
+    "standing": "⟳",
 }
 _EXPECTED_FIELDS = {
     "bug": ("location", "repro", "impact"),
@@ -28,6 +32,8 @@ _EXPECTED_FIELDS = {
     "feature": ("proposal", "why_out_of_scope"),
     "flake": ("node_id", "repro_cmd", "evidence"),
     "memory": ("path", "proposed_change"),
+    "run": ("item", "evidence", "verdict"),
+    "standing": ("paused_at", "paused_reason", "resumed_at"),
 }
 
 
@@ -35,8 +41,16 @@ def _by_slug() -> dict[str, dict[str, Any]]:
     return {spec["task_type"]: spec for spec in _builtin_task_type_specs()}
 
 
-def test_builtin_catalog_has_the_five_planned_slugs() -> None:
-    assert list(_by_slug()) == ["bug", "ci", "feature", "flake", "memory"]
+def test_builtin_catalog_has_the_planned_slugs() -> None:
+    assert list(_by_slug()) == [
+        "bug",
+        "ci",
+        "feature",
+        "flake",
+        "memory",
+        "run",
+        "standing",
+    ]
 
 
 def test_every_builtin_spec_validates_and_has_a_stable_digest() -> None:
@@ -95,10 +109,13 @@ def test_declared_corroboration_bars_match_the_shipped_defaults() -> None:
     assert "triage" not in specs["memory"]
 
 
-def test_builtins_leave_default_size_unset_and_stay_agent_creatable() -> None:
+def test_builtins_leave_default_size_unset_and_reserve_scheduler_types() -> None:
     for spec in _builtin_task_type_specs():
         assert "default_size" not in spec
-        assert spec.get("agent_creatable", True) is True
+        managed = spec["task_type"] in {"standing", "run"}
+        assert spec.get("agent_creatable", True) is (not managed)
+        if managed:
+            assert "triage" not in spec
 
 
 def test_memory_when_to_use_names_the_close_ritual() -> None:

@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from sase.bead.standing import scheduler_managed
 from sase.bead.config import (
     get_task_triage_min_plus_ones,
     get_task_triage_stale_after_days,
@@ -278,7 +279,7 @@ def _collect_stale(
             continue
         projects += 1
         for issue in issues:
-            if is_flag_task_bead(issue):
+            if is_flag_task_bead(issue) or scheduler_managed(issue):
                 continue
             if stale_task_bead(
                 issue,

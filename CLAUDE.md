@@ -210,9 +210,9 @@ Raw Prompt; Receipt; Reference Memory (reference memory); Required Plugin (requi
 plugin); Routine (Lumberjack); Sase Agent (agent); Sase Agent Session (agent session);
 Sase Gate (gate); Sase Monitor (monitor, monitor turn); Sase Node (node); Sase Project;
 Sase Repo; Sase Scheduler (scheduler, AXE); Sase Service (service host); Sase Turn
-(turn); Sase Workspace (workspace); Service Proc; Stash Trash; Stitch; Strand Keyword;
-Task Type (task type); Tool Catalog; Tool Run; Triage Verdict; Usage Window
-(usage-window)
+(turn); Sase Workspace (workspace); Service Proc; Standing Task (standing bug, standing
+bead); Stash Trash; Stitch; Strand Keyword; Task Type (task type); Tool Catalog; Tool
+Run; Triage Verdict; Usage Window (usage-window)
 
 ### 3.3 Task Bead Types (task_types)
 

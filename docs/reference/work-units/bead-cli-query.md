@@ -125,6 +125,10 @@ need closed history. When the default active query is empty and no explicit `--s
 was given, the command falls back to listing closed beads. `--status`, `--type`, and
 `--tier` are repeatable.
 
+When a [standing task](standing-tasks.md) appears on the same page as its runs, the text
+listing folds them into the task. Compact rows show the state and run count. Use
+`-T run` to see individual run beads. JSON preserves the filtered rows.
+
 Compact rows lead with aligned, colored type, task-type, and size indicators ahead of
 the ID:
 

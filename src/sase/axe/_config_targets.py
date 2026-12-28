@@ -291,11 +291,15 @@ def _validate_target_config(
     lumberjack_name: str,
     instance_id: str,
     config: dict[str, Any],
+    target: dict[str, Any],
 ) -> None:
     """Fail closed when target overrides produce an invalid chop config."""
     validation_config = deepcopy(config)
     validation_config.pop("name", None)
     validation_config.pop("for_each", None)
+    if "standing" in validation_config:
+        # Rust requires a project target even when validating just one instance.
+        validation_config["for_each"] = [{"target": target}]
     diagnostics = validate_axe_config(
         {
             "lumberjacks": {
@@ -414,6 +418,7 @@ def _chop_from_raw(
             lumberjack_name,
             str(instance["instance_id"]),
             merged,
+            target,
         )
 
     env = dict(lumberjack_env)
@@ -438,6 +443,7 @@ def _chop_from_raw(
         inhibit_if=_normalize_guards(merged.get("inhibit_if")),
         trigger=_normalize_trigger(merged.get("trigger")),
         once_per=_normalize_once_per(merged.get("once_per")),
+        standing=merged.get("standing"),
         target_key=str(instance.get("target_key") or ""),
         target=target,
         vars=deepcopy(raw_vars) if isinstance(raw_vars, dict) else {},

@@ -9,6 +9,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sase.bead.standing import scheduler_managed
 from sase.bead.flag_due import flag_removal_due
 from sase.bead.flag_fields import flag_fields, is_flag_task_bead
 from sase.bead.model import Issue, IssueType, Status
@@ -180,6 +181,8 @@ def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]
     blocked_ids = {issue.id for issue in rust_beads.blocked(beads_dir)}
     gateable: list[Issue] = []
     for issue in issues:
+        if scheduler_managed(issue):
+            continue
         if is_flag_task_bead(issue):
             fields = flag_fields(issue)
             if (

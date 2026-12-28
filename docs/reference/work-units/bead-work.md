@@ -16,6 +16,9 @@ agent for each phase that is neither closed nor delegated, plus a final agent to
 the work (the land agent). If all authored phases are closed, a retry launches only the
 land agent. A [task](#task-launches) launches one worker or a group of agents.
 
+A [standing task](standing-tasks.md) has no assigned worker. `sase bead work` refuses it
+and points to `sase standing start <id>`.
+
 With multiple targets, SASE processes each launch in order. Agents from earlier launches
 can keep working while SASE processes the next target. The first error stops the command
 before it validates or launches later targets. Earlier launches stand. Declining a

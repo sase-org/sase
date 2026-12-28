@@ -17,6 +17,20 @@ from sase.core.bead_wire import issues_from_list
 from sase.core.rust import require_rust_binding
 
 
+def set_standing_pause(
+    beads_dir: Path | str, issue_id: str, reason: str | None, *, now: str
+) -> tuple[Issue, dict[str, Any]]:
+    """Resume when reason is None, otherwise pause with that reason."""
+    guard_bead_store_write(beads_dir, "standing_pause")
+    if reason is None:
+        binding = require_rust_binding("bead_standing_resume")
+        payload = call_bead_mutation(binding, str(beads_dir), issue_id, now)
+    else:
+        binding = require_rust_binding("bead_standing_pause")
+        payload = call_bead_mutation(binding, str(beads_dir), issue_id, reason, now)
+    return issue_payload(payload), payload
+
+
 def snooze(
     beads_dir: Path | str,
     issue_id: str,

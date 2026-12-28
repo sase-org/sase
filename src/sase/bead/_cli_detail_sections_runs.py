@@ -18,13 +18,18 @@ from sase.bead.run_presentation import (
 def render_run_lines(detail: IssueDetail, *, palette: DetailPalette) -> list[str]:
     """Render every run on this bead as an aligned row, newest first."""
     rows = [run_view(run) for run in detail.runs]
+    heading = RUNS_SECTION_LABEL
+    if detail.run_history is not None:
+        heading += f" · {detail.run_history.total} total"
+        if detail.run_history.total > len(rows):
+            heading += f", newest {len(rows)} shown"
     if not rows:
-        return []
+        return ["", palette.section(heading)] if detail.run_history is not None else []
     id_width = max(cell_len(row.run_id) for row in rows)
     state_width = max(cell_len(row.state) for row in rows)
     return [
         "",
-        palette.section(RUNS_SECTION_LABEL),
+        palette.section(heading),
         *(
             f"  {palette.accent(row.glyph, row.cli_style)} "
             f"{palette.accent(row.run_id, ANSI_BOLD_BLUE)}"

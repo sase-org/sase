@@ -44,6 +44,7 @@ from sase.bead.plus_one_presentation import (
     plus_one_badge,
 )
 from sase.bead.reopen_presentation import REOPEN_CLI_STYLE, reopen_badge
+from sase.bead.standing import standing_state
 from sase.bead_status_presentation import bead_status_presentation
 from sase.bead_time_presentation import (
     BEAD_TIME_CLI_STYLE,
@@ -77,15 +78,24 @@ def render_issue_detail(
         detail, plan_roots=plan_roots, design_cwd=design_cwd
     )
     status = bead_status_presentation(issue.status)
+    label = issue.status.value
+    icon = status_icon(issue.status)
+    if issue.task_type == "standing":
+        label = (
+            detail.run_history.state
+            if detail.run_history
+            else standing_state(issue, detail.runs)
+        )
+        icon = "⟳"
     badge = plus_one_badge(issue.plus_one_count)
     reopened = reopen_badge(len(issue.close_history))
     post_close = post_close_plus_one_badge(post_close_plus_one_count(issue))
     lines = [
         (
-            f"{palette.accent(status_icon(issue.status), status.cli_style)} "
+            f"{palette.accent(icon, status.cli_style)} "
             f"{palette.accent(issue.id, ANSI_BOLD_BLUE)} "
             f"{palette.separator('·')} {palette.title(issue.title)}"
-            f"   {palette.accent(f'[{issue.status.value.upper()}]', status.cli_style)}"
+            f"   {palette.accent(f'[{label.upper()}]', status.cli_style)}"
             + (f" {palette.accent(f'[{badge}]', PLUS_ONE_CLI_STYLE)}" if badge else "")
             + (
                 f" {palette.accent(f'[{reopened}]', REOPEN_CLI_STYLE)}"

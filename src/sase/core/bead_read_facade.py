@@ -62,6 +62,14 @@ class BeadIssueDetailSnapshot:
     artifact_links: tuple[BeadArtifactLinkRow, ...] = ()
 
 
+def run_page(
+    beads_dir: Path | str, issue_id: str, limit: int = 20
+) -> tuple[int, list[Issue]]:
+    """Read newest works_on links, including runs that have released their hold."""
+    payload = require_rust_binding("bead_runs")(str(beads_dir), issue_id, limit)
+    return int(payload["total"]), issues_from_list(payload["runs"])
+
+
 def show(beads_dir: Path | str, issue_id: str) -> Issue:
     binding = require_rust_binding("bead_show")
     try:
@@ -643,6 +651,7 @@ __all__ = [
     "read_model_verify_cache",
     "referenced_artifact_ids",
     "resolve_id",
+    "run_page",
     "seal_watch_triggers",
     "search",
     "show",

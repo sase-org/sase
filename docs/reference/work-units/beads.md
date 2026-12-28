@@ -184,6 +184,9 @@ The issue type is `plan`, `phase`, or `task`. Only a task has a `task_type`, suc
 `flake` for a flaky test or `flag` for feature flag removal. Older tasks without a type
 stay readable and display a dim `untyped` chip.
 
+The built-in `standing` and `run` types belong to [standing tasks](standing-tasks.md).
+Agents cannot create either type. Use `sase bead task-type list -a` to include them.
+
 ```bash
 sase bead create -T 'task(flake)' -t "Fix flaky retry" -z medium \
   -w "CI flakes on the retry path three times this week" \

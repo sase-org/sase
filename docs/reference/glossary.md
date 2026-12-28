@@ -749,6 +749,14 @@ Services-tab nav item, which stays the same row across restarts; `enabled: false
 machine overlay keeps it off that machine. Every launch is a distinct durable Proc
 carrying a `service` marker, hidden from the Procs tab and proc gear by default.
 
+## Standing Task {#standing-task}
+
+_Also known as: standing bug, standing bead._
+
+A task bead whose title is a statement that should stay true, such as "Docs match the
+code". It stays open until a person closes it. When its check finds the statement false,
+SASE records a run, starts agents, and checks again.
+
 ## Stash Trash {#stash-trash}
 
 Stash Trash is the bounded, transactional recovery bin for drafts deliberately discarded

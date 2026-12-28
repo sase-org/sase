@@ -190,6 +190,9 @@ an additional reporter; a retry is an unchanged no-op that points the reporter t
 `sase bead note` for supplementary evidence. The evidence entries—not a mutable
 counter—derive the visible total and machine-readable `plus_one_count`.
 
+On a [standing task](standing-tasks.md) or its scheduler run, SASE records the evidence
+and keeps the current status. The following promotion rules apply to ordinary tasks.
+
 Adding new evidence to an `open` draft atomically promotes it to `ready`. A closed task
 reopens and promotes only when the reporter's observation window starts strictly after
 the current close. SASE CLI callers derive that window from the current agent's

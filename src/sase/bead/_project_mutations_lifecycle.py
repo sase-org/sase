@@ -20,6 +20,17 @@ class BeadProjectMutationLifecycleMixin:
     _record_mutation_outcome: Callable[[dict[str, object]], None]
     _refresh_config_after_mutation: Callable[[], None]
 
+    def set_standing_pause(self, issue_id: str, reason: str | None) -> Issue:
+        """Pause with a reason or resume with None, recording the mutation for publication."""
+        from sase.core import bead_mutation_facade as rust_beads
+
+        issue, outcome = rust_beads.set_standing_pause(
+            self.beads_dir, issue_id, reason, now=self._current_time()
+        )
+        self._record_mutation_outcome(outcome)
+        self._refresh_config_after_mutation()
+        return issue
+
     def close(
         self,
         issue_ids: list[str],

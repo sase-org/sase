@@ -1,7 +1,6 @@
 """SASE's builtin declarative task-type specs.
 
-The five host types — ``bug``, ``ci``, ``feature``, ``flake``, and ``memory`` —
-register through the same hookspec plugins use. Builtin slugs are reserved
+Host types register through the same hookspec plugins use. Builtin slugs are reserved
 against plugin definitions; a project-config ``use: builtin@<slug>`` entry may
 still override one.
 """
@@ -278,8 +277,51 @@ def _memory_spec() -> dict[str, Any]:
     }
 
 
+def _run_spec() -> dict[str, Any]:
+    return {
+        "schema_version": _TASK_TYPE_SPEC_SCHEMA_VERSION,
+        "task_type": "run",
+        "label": "Run",
+        "summary": "One attempt to restore a standing task's statement.",
+        "when_to_use": "SASE records a run when a check finds work for a standing task.",
+        "agent_creatable": False,
+        "create_refusal": "Use `sase standing start <id>` to request a run.",
+        "glyph": "▶",
+        "accent_color": "#5FD7FF",
+        "fields": [
+            _field("item", role=_DATA_ONLY, label="Items", help="One item per line"),
+            _field("evidence", role=_DATA_ONLY, label="Evidence"),
+            _field(
+                "verdict",
+                role=_DATA_ONLY,
+                label="Verdict",
+                pattern="^(fixed|missed|interrupted|already_true)$",
+            ),
+        ],
+    }
+
+
+def _standing_spec() -> dict[str, Any]:
+    return {
+        "schema_version": _TASK_TYPE_SPEC_SCHEMA_VERSION,
+        "task_type": "standing",
+        "label": "Standing task",
+        "summary": "A statement that a scheduled job checks and keeps true.",
+        "when_to_use": "Use `sase standing new` to connect a project to a configured job.",
+        "agent_creatable": False,
+        "create_refusal": "Ask a person to run `sase standing new` through /sase_gate.",
+        "glyph": "⟳",
+        "accent_color": "#5FD7AF",
+        "fields": [
+            _field("paused_at", role=_DATA_ONLY, label="Paused at"),
+            _field("paused_reason", role=_DATA_ONLY, label="Pause reason"),
+            _field("resumed_at", role=_DATA_ONLY, label="Resumed at"),
+        ],
+    }
+
+
 def _builtin_task_type_specs() -> tuple[dict[str, Any], ...]:
-    """Return the five builtin task-type specs in slug order."""
+    """Return the builtin task-type specs in slug order."""
 
     return (
         _bug_spec(),
@@ -287,6 +329,8 @@ def _builtin_task_type_specs() -> tuple[dict[str, Any], ...]:
         _feature_spec(),
         _flake_spec(),
         _memory_spec(),
+        _run_spec(),
+        _standing_spec(),
     )
 
 

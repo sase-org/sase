@@ -113,6 +113,17 @@ def handle_bead_list(args: argparse.Namespace) -> None:
             limit = getattr(args, "limit", None)
             if limit:
                 issues = issues[-limit:]
+        # Preserve the raw, filtered JSON rows and explicit run-only queries.
+        # Only fold when the named standing task is on this page.
+        if args.format != "json":
+            standing = {issue.id for issue in issues if issue.task_type == "standing"}
+            before = len(issues)
+            issues = [
+                issue
+                for issue in issues
+                if not (issue.works_on and issue.works_on.bead_id in standing)
+            ]
+            total -= before - len(issues)
         summary_rows: Sequence[BeadSummaryRow] = issues
         summary = summarize_bead_rows(summary_rows, matched=total)
         implicit_limit = not explicit_limit
@@ -129,7 +140,9 @@ def handle_bead_list(args: argparse.Namespace) -> None:
                     return
                 if implicit_closed:
                     print("No open beads to show — defaulting to --status closed.")
-                print(render_list_compact(issues, use_color=use_color), end="")
+                print(
+                    render_list_compact(issues, use_color=use_color, view=view), end=""
+                )
                 print(f"\n{summary_line}")
             case "json":
                 print(

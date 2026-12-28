@@ -27,7 +27,13 @@ _WAITING = _RunStateStyle("○", "\x1b[36m", "#87D7FF")
 _DONE = _RunStateStyle("✓", "\x1b[32m", "#5FD787")
 _PARTIAL = _RunStateStyle("◐", "\x1b[33m", "#FFAF5F")
 _STOPPED = _RunStateStyle("✗", "\x1b[90m", "#8A8A8A")
-_ENDED_STYLES = {"done": _DONE, "partial": _PARTIAL}
+_ENDED_STYLES = {
+    "done": _DONE,
+    "partial": _PARTIAL,
+    "fixed": _DONE,
+    "already_true": _DONE,
+    "missed": _PARTIAL,
+}
 
 
 @dataclass(frozen=True)
@@ -59,7 +65,9 @@ def run_view(run: Issue, *, relative: bool = True) -> _RunView:
         )
         state = f"{outcome} · {day}" if day else outcome
     else:
-        running = run.status is Status.IN_PROGRESS
+        running = run.status is Status.IN_PROGRESS or (
+            run.task_type == "run" and run.status is Status.OPEN
+        )
         style = _RUNNING if running else _WAITING
         state = "running" if running else run.status.value
         age = bead_age_label(run.created_at) if relative else ""
@@ -77,6 +85,8 @@ def run_view(run: Issue, *, relative: bool = True) -> _RunView:
 
 def _outcome(run: Issue) -> str:
     """Return what the run's return says, unless the run was called off."""
+    if run.task_type == "run" and (verdict := run.task_type_fields.get("verdict")):
+        return verdict
     if run.resolution in (Resolution.CANCELED, Resolution.SUPERSEDED):
         return run.resolution.value
     if run.return_record is not None:
@@ -85,9 +95,18 @@ def _outcome(run: Issue) -> str:
 
 
 def _headline(run: Issue) -> str:
-    if run.status is Status.CLOSED and run.return_record is not None:
-        return run.return_record.summary
-    return run.title
+    summary = (
+        run.return_record.summary
+        if run.status is Status.CLOSED and run.return_record is not None
+        else ""
+    )
+    if run.task_type == "run":
+        items = ", ".join(run.task_type_fields.get("item", "").splitlines())
+        proof = summary or run.task_type_fields.get("evidence", "")
+        return " · ".join(
+            filter(None, (items or run.title, " ".join(proof.splitlines())))
+        )
+    return summary or run.title
 
 
 def works_on_close_label(works_on: BeadWorksOn) -> str:

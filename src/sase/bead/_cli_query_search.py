@@ -120,13 +120,33 @@ def handle_bead_ready(args: argparse.Namespace) -> None:
 
 def handle_bead_blocked(args: argparse.Namespace) -> None:
     with get_read_view() as view:
-        issues = view.blocked()
+        issues = []
+        blocked_by: dict[str, list[str]] = {}
+        for issue in view.blocked():
+            blockers = [d.depends_on_id for d in issue.dependencies]
+            if issue.task_type == "standing":
+                from sase.bead.runs import is_run_on
+
+                # A run holds the standing task while it works. Show only
+                # unrelated active dependencies as blockers.
+                detail = view.show_issue_detail(issue.id, include_links=False)
+                blockers = [
+                    dep.id
+                    for dep in detail.depends_on
+                    if dep
+                    and dep.status != Status.CLOSED
+                    and not is_run_on(dep, issue.id)
+                ]
+                if not blockers:
+                    continue
+            issues.append(issue)
+            blocked_by[issue.id] = blockers
         if not issues:
             print("No blocked issues.")
             return
         size_width = compact_size_column_width(issues)
         for issue in issues:
-            blockers = [d.depends_on_id for d in issue.dependencies]
+            blockers = blocked_by[issue.id]
             blocker_str = ", ".join(blockers)
             print(
                 f"● {compact_size_column(issue, use_color=False, width=size_width)}"

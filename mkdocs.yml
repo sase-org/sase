@@ -195,6 +195,7 @@ nav:
               - sase service: reference/cli/service.md
               - sase skill: reference/cli/skill.md
               - sase snippet: reference/cli/snippet.md
+              - sase standing: reference/cli/standing.md
               - sase stats: reference/cli/stats.md
               - sase stitch: reference/cli/stitch.md
               - sase sudo: reference/cli/sudo.md
@@ -273,6 +274,7 @@ nav:
           - Overview: reference/work-units/index.md
           - Beads:
               - Beads: reference/work-units/beads.md
+              - Standing tasks: reference/work-units/standing-tasks.md
               - Lifecycles: reference/work-units/bead-lifecycles.md
               - Triage: reference/work-units/bead-triage.md
               - Approved launch: reference/work-units/bead-approved-launch.md
