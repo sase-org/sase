@@ -37,14 +37,28 @@ def _configure_publication(
     *,
     agent_name: str = "foo--code",
     owner: AgentOwnerIdentity | None = None,
-) -> MagicMock:
+) -> tuple[MagicMock, MagicMock]:
+    """Return the mocked provider and the default artifact-link store stub.
+
+    A successful publication ends by draining the artifact-link outbox. Resolving
+    the real store for that clones the project's sidecar repos into the test's fake
+    home, so both the resolver and the drain are stubbed here by default.
+    """
     monkeypatch.setenv("SASE_AGENT_NAME", agent_name)
     owner = owner or AgentOwnerIdentity("test-user", "test_host")
     monkeypatch.setattr("sase.config.require_agent_owner_identity", lambda: owner)
     provider = make_provider(dispatch_result=(True, "not-a-sha"))
     provider.revision_id.return_value = "a" * 40
     mock_get.return_value = provider
-    return provider
+    resolve_link_store = MagicMock(return_value=SimpleNamespace())
+    monkeypatch.setattr(
+        "sase.sdd.artifact_link_store.resolve_machine_artifact_link_store",
+        resolve_link_store,
+    )
+    monkeypatch.setattr(
+        "sase.sdd.artifact_link_outbox.drain_artifact_link_outbox", MagicMock()
+    )
+    return provider, resolve_link_store
 
 
 @patch(_PROVIDER_TARGET)
@@ -53,7 +67,7 @@ def test_commit_publishes_post_commit_revision_not_pre_dispatch_head(
     artifacts_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
     mock_get.return_value.revision_id.side_effect = ["0" * 40, "1" * 40, "2" * 40]
     prompt_revisions: list[str] = []
     hood_revisions: list[str] = []
@@ -90,6 +104,7 @@ def test_commit_publishes_post_commit_revision_not_pre_dispatch_head(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     assert prompt_revisions == ["1" * 40]
     assert hood_revisions == ["1" * 40]
 
@@ -101,7 +116,7 @@ def test_publication_failure_with_durable_outbox_keeps_primary_successful(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
 
     with (
         patch(
@@ -120,6 +135,7 @@ def test_publication_failure_with_durable_outbox_keeps_primary_successful(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     publish.assert_called_once_with(
         "foo--code",
         "a" * 40,
@@ -202,7 +218,7 @@ def test_deferred_prompt_archive_rides_the_durable_agent_publication(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
 
     with (
         patch(
@@ -227,6 +243,7 @@ def test_deferred_prompt_archive_rides_the_durable_agent_publication(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     output = " ".join(capsys.readouterr().out.split())
     assert "prompt archive publication was deferred and will retry with " in output
     assert "agent publication: agents sync lock is busy" in output
@@ -279,7 +296,7 @@ def test_publication_without_target_warns_but_keeps_primary_successful(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
 
     with (
         patch(
@@ -297,6 +314,7 @@ def test_publication_without_target_warns_but_keeps_primary_successful(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     publish.assert_called_once_with(
         "foo--code",
         "a" * 40,
@@ -317,7 +335,7 @@ def test_publication_warning_names_quarantined_backlog(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
 
     with (
         patch(
@@ -337,6 +355,7 @@ def test_publication_warning_names_quarantined_backlog(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     output = " ".join(capsys.readouterr().out.split())
     assert "already has 2 quarantined agent-hood publication requests" in output
     assert "link written to this commit may remain unavailable" in output
@@ -352,7 +371,7 @@ def test_publication_warning_names_drop_command_for_retired_backlog(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _configure_publication(mock_get, monkeypatch)
+    _, resolve_link_store = _configure_publication(mock_get, monkeypatch)
 
     with (
         patch(
@@ -372,6 +391,7 @@ def test_publication_warning_names_drop_command_for_retired_backlog(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     output = " ".join(capsys.readouterr().out.split())
     assert "already has 3 retired agent-hood publication requests" in output
     assert "sase agent sync --drop-retired" in output
@@ -389,7 +409,7 @@ def test_agent_session_member_commit_uses_metadata_for_footer_and_publication(
         '{"name": "ms--code", "workflow_name": "ms"}',
         encoding="utf-8",
     )
-    provider = _configure_publication(
+    provider, resolve_link_store = _configure_publication(
         mock_get,
         monkeypatch,
         agent_name="ms",
@@ -419,6 +439,7 @@ def test_agent_session_member_commit_uses_metadata_for_footer_and_publication(
             RunResult.OK
         )
 
+    resolve_link_store.assert_called_once()
     payload = provider.create_commit.call_args.args[0]
     assert payload["message"] == (
         "fix: bug\n\nSASE_AGENT=[bbugyi200.athena.ms--code][1]\n\n"
