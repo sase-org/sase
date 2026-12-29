@@ -39,7 +39,7 @@ from sase.ace.tui.widgets.artifacts.beads_navigation_detail import (
 from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
 from sase.ace.tui.widgets.artifacts.entry_navigation import ArtifactEntryTarget
 from sase.ace.tui.widgets.artifacts.plans_data_models import PlansProject
-from sase.axe import config, standing_detail, state
+from sase.axe import config, standing_detail, standing_store, state
 from sase.axe.standing_detail import StandingDetail, load_standing_detail
 from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.model import Issue, IssueType, Status
@@ -239,7 +239,7 @@ def _standing_with_runs(project: BeadProject, verdicts: list[str]) -> Issue:
 
 
 def _configure_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(standing_detail, "local_timezone_name", lambda: "UTC")
+    monkeypatch.setattr(standing_store, "local_timezone_name", lambda: "UTC")
     routines = config._parse_lumberjacks(
         {
             "size": {
@@ -281,7 +281,7 @@ def test_the_detail_reads_the_job_its_limit_and_what_is_set_aside(
 
     # A machine without the job still knows the runs.
     monkeypatch.setattr(standing_detail, "load_axe_config", lambda: config.AxeConfig())
-    monkeypatch.setattr(standing_detail, "local_timezone_name", lambda: "UTC")
+    monkeypatch.setattr(standing_store, "local_timezone_name", lambda: "UTC")
     facts = dict(load_standing_detail("alpha", store.beads_dir, task).facts)
     assert facts["Last check"] == "No job configured on this machine"
     assert facts["Set aside"] == "big.py"

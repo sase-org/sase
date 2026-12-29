@@ -8,7 +8,7 @@ launching a script and the script reads it to discover its environment.
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,8 @@ class ChopScriptContext:
     result_file: str = ""
     target: dict[str, Any] | None = None
     vars: dict[str, Any] | None = None
+    #: Findings of a standing job that no run may work on for now.
+    set_aside: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.routine_name and self.routine_name != self.lumberjack_name:
@@ -109,7 +111,7 @@ def read_chop_context(path: str) -> ChopScriptContext:
     if not isinstance(data, dict):
         raise ValueError(f"job context must be a JSON object: {path}")
     _normalize_context_aliases(data)
-    known_fields = {field.name for field in fields(ChopScriptContext)}
+    known_fields = {item.name for item in fields(ChopScriptContext)}
     filtered = {key: value for key, value in data.items() if key in known_fields}
     return ChopScriptContext(**filtered)
 
@@ -123,6 +125,7 @@ def prepare_chop_run_context(
     dry_run: bool = False,
     target: dict[str, Any] | None = None,
     vars: dict[str, Any] | None = None,
+    set_aside: list[str] | None = None,
 ) -> str:
     """Copy a shared tick context and add this run's result-file path.
 
@@ -143,6 +146,8 @@ def prepare_chop_run_context(
     data["dry_run"] = dry_run
     data["target"] = dict(target or {})
     data["vars"] = dict(vars or {})
+    if set_aside is not None:
+        data["set_aside"] = list(set_aside)
     _atomic_json_write(data, destination)
     return destination
 

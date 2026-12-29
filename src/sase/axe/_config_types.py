@@ -6,7 +6,7 @@ import importlib.metadata
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from .chop_env import ChopEnvValue
 from .config_backend import AxeDeclaringSource
@@ -201,8 +201,13 @@ class AxeConfigError(ValueError):
         super().__init__(message)
 
 
-#: The core's ``runs.per_day`` when a standing job does not set one.
-DEFAULT_STANDING_RUNS_PER_DAY = 12
+@dataclass(frozen=True)
+class StandingRunsConfig:
+    """How a standing job may start runs (the job's ``runs`` mapping)."""
+
+    per_day: int = 12
+    review: Literal["misses", "each"] = "misses"
+    observe: bool = False
 
 
 @dataclass
@@ -234,9 +239,10 @@ class ChopConfig:
     source: AxeDeclaringSource = "user"
     declared_by: str = ""
 
+    #: Key of the target project's standing task, without which this job's
+    #: launches are not recorded as runs.
     standing: str | None = None
-    #: Most runs a scheduled check may start in one calendar day.
-    runs_per_day: int = DEFAULT_STANDING_RUNS_PER_DAY
+    runs: StandingRunsConfig = field(default_factory=StandingRunsConfig)
 
     @property
     def script_name(self) -> str:

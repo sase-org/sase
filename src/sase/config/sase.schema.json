@@ -585,6 +585,35 @@
             }
           ]
         },
+        "standing": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "description": "Key of the standing task this job works for in each target project. The job then records a run before it launches agents, and launches none while the task is missing, paused or closed. Requires a project target"
+        },
+        "runs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Limits on the runs this job starts for its standing task. Requires standing",
+          "properties": {
+            "per_day": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 12,
+              "description": "Most runs this job may start in one calendar day"
+            },
+            "review": {
+              "enum": ["misses", "each"],
+              "default": "misses",
+              "description": "Which runs a person reviews: only repeated misses, or each one. Each needs a review plugin; without one the job launches nothing"
+            },
+            "observe": {
+              "type": "boolean",
+              "default": false,
+              "description": "Launch as if the job named no standing task, so the two behaviors can be compared"
+            }
+          }
+        },
         "for_each": {
           "description": "Literal targets or a named target source expanded into stable job instances",
           "oneOf": [
@@ -3989,6 +4018,35 @@
                           "description": "Positive compound duration (e.g., '30s', '1h30m', '1d') controlling the maximum runtime for this job",
                           "minLength": 2,
                           "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
+                        },
+                        "standing": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                          "description": "Key of the standing task this job works for in each target project. The job then records a run before it launches agents, and launches none while the task is missing, paused or closed. Requires a project target"
+                        },
+                        "runs": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "description": "Limits on the runs this job starts for its standing task. Requires standing",
+                          "properties": {
+                            "per_day": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "default": 12,
+                              "description": "Most runs this job may start in one calendar day"
+                            },
+                            "review": {
+                              "enum": ["misses", "each"],
+                              "default": "misses",
+                              "description": "Which runs a person reviews: only repeated misses, or each one. Each needs a review plugin; without one the job launches nothing"
+                            },
+                            "observe": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "Launch as if the job named no standing task, so the two behaviors can be compared"
+                            }
+                          }
                         },
                         "for_each": {
                           "$ref": "#/definitions/axeChop/properties/for_each"

@@ -239,7 +239,8 @@ active `%if`/`%proc` directive keeps using the plain launch path unchanged.
 
 Python job packages should use the public `sase.jobs` SDK (`load_job_invocation`,
 `JobLogger`, `JobReport`, `JobResultBuilder`, and `launch_proposal`) for argument
-parsing, summaries, reports, validation, and atomic result writes.
+parsing, summaries, reports, validation, and atomic result writes. A job that names a
+standing task also [reports findings](../work-units/standing-tasks.md#report-findings).
 
 ### Interrupted Launch Batches
 

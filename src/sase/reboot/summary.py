@@ -19,7 +19,6 @@ from sase.reboot.status import (
     agent_statuses,
     diagnostic,
 )
-from sase.reboot.store import RebootStore
 
 GROUPS = ("needs_you", "paused", "starting", "back", "stopped", "unchanged")
 
@@ -88,6 +87,9 @@ def _restart_summary(
 
 def read_restart_summary() -> RestartSummary:
     """Read off the UI thread. A damaged record may contain private data."""
+    # Off the TUI startup path: the store brings the gate locks and atomic writes.
+    from sase.reboot.store import RebootStore
+
     store = RebootStore()
     try:
         state = store.read()

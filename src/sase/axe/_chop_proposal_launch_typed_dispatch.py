@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from sase.core.agent_launch_wire import launch_plan_from_dict
+from sase.core.agent_launch_wire import LaunchPlanWire, launch_plan_from_dict
 
 from .chop_proposal_launch import ChopProposalLaunches
 from .chop_proposal_models import PlannedChopProposal
@@ -136,6 +137,28 @@ def _persist_typed_outer_batch(
     return run_id, ownership_acquired
 
 
+def _record_launch_beads(
+    bundle_dir: Path,
+    typed_plan: LaunchPlanWire,
+    metadata: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Tie each unit to the bead its job launches it for, before it can wait.
+
+    The queue asks about that bead, so a cancel stops a unit that still waits.
+    """
+    from sase.agent.launch_admission_beads import record_unit_launch_beads
+    from sase.agent.launch_admission_store import admission_dir
+    from sase.agent.launch_bead import launch_bead_fields_from_env
+
+    launched_for = {
+        logical_id: fields
+        for logical_id, unit in metadata.items()
+        if (fields := launch_bead_fields_from_env(unit.get("env") or {}))
+    }
+    if launched_for:
+        record_unit_launch_beads(admission_dir(bundle_dir), typed_plan, launched_for)
+
+
 def maybe_dispatch_typed_chop_proposals(
     *,
     lumberjack_name: str,
@@ -223,6 +246,7 @@ def maybe_dispatch_typed_chop_proposals(
                     str(bundle_dir),
                     "an interrupted typed bundle has different chop dispatch metadata",
                 )
+            _record_launch_beads(bundle_dir, typed_plan, metadata)
             recovered_batch_id, ownership_acquired = _persist_typed_outer_batch(
                 lumberjack_name=lumberjack_name,
                 chop_name=chop_name,
@@ -308,6 +332,7 @@ def maybe_dispatch_typed_chop_proposals(
             str(bundle_dir),
             "an existing typed launch bundle has different chop dispatch metadata",
         )
+    _record_launch_beads(bundle_dir, typed_plan, metadata)
     typed_admission = typed_admission_record(
         bundle_dir=bundle_dir,
         payload=payload,

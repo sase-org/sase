@@ -32,6 +32,11 @@ class _BeadModalTestApp(App[None]):
         self.push_screen(self.modal)
 
 
+# A held load must outlast any stall of a busy host: if it gives up early, the
+# preview arrives before the key press the test is about.
+_HANDSHAKE_TIMEOUT = 60.0
+
+
 def _store() -> BeadStoreRef:
     return BeadStoreRef(
         project_key="sase",
@@ -123,7 +128,7 @@ async def test_loading_then_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
     preview = _preview()
 
     def load(_bead_id: str, _store: BeadStoreRef) -> BeadPreview:
-        release.wait(timeout=2)
+        release.wait(timeout=_HANDSHAKE_TIMEOUT)
         return preview
 
     monkeypatch.setattr(
@@ -382,7 +387,7 @@ async def test_back_discards_delayed_child_load(
 
     def load(_bead_id: str, _store: BeadStoreRef) -> BeadPreview:
         started.set()
-        release.wait(timeout=3)
+        release.wait(timeout=_HANDSHAKE_TIMEOUT)
         return _preview(issue=phase_issue, ancestors=(epic_issue,), plan_path=None)
 
     monkeypatch.setattr(
@@ -392,7 +397,7 @@ async def test_back_discards_delayed_child_load(
     app = _BeadModalTestApp(modal)
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.press("1")
-        assert await asyncio.to_thread(started.wait, 2)
+        assert await asyncio.to_thread(started.wait, _HANDSHAKE_TIMEOUT)
         await pilot.press("backspace")
         assert modal._bead_id == epic_issue.id
         assert modal._preview is epic
@@ -419,7 +424,7 @@ async def test_navigation_discards_pending_detail_resolution(
 
     def delayed_detail(*_args: object, **_kwargs: object) -> LinkResolution:
         started.set()
-        release.wait(timeout=3)
+        release.wait(timeout=_HANDSHAKE_TIMEOUT)
         return resolution
 
     monkeypatch.setattr(
@@ -434,7 +439,7 @@ async def test_navigation_discards_pending_detail_resolution(
     app = _BeadModalTestApp(modal)
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.press("enter")
-        assert await asyncio.to_thread(started.wait, 2)
+        assert await asyncio.to_thread(started.wait, _HANDSHAKE_TIMEOUT)
         await pilot.press("1")
         await wait_for(pilot, lambda: modal._preview is phase)
         release.set()
@@ -453,7 +458,7 @@ async def test_close_discards_delayed_load(
 
     def load(_bead_id: str, _store: BeadStoreRef) -> BeadPreview:
         started.set()
-        release.wait(timeout=3)
+        release.wait(timeout=_HANDSHAKE_TIMEOUT)
         return _preview()
 
     monkeypatch.setattr(
@@ -462,7 +467,7 @@ async def test_close_discards_delayed_load(
     modal = BeadPreviewModal(_store(), "sase-1aa")
     app = _BeadModalTestApp(modal)
     async with app.run_test(size=(100, 30)) as pilot:
-        assert await asyncio.to_thread(started.wait, 2)
+        assert await asyncio.to_thread(started.wait, _HANDSHAKE_TIMEOUT)
         await pilot.press("escape")
         release.set()
         await pilot.pause()
@@ -490,7 +495,7 @@ async def test_reload_owns_latest_parent_load_after_navigation(
         current = parent_call
         parent_call += 1
         parent_started[current].set()
-        assert parent_release[current].wait(timeout=3)
+        assert parent_release[current].wait(timeout=_HANDSHAKE_TIMEOUT)
         return epic if current == 0 else latest_epic
 
     monkeypatch.setattr(
@@ -502,9 +507,9 @@ async def test_reload_owns_latest_parent_load_after_navigation(
         await pilot.press("1")
         await wait_for(pilot, lambda: modal._preview is phase)
         await pilot.press("p")
-        assert await asyncio.to_thread(parent_started[0].wait, 2)
+        assert await asyncio.to_thread(parent_started[0].wait, _HANDSHAKE_TIMEOUT)
         await pilot.press("r")
-        assert await asyncio.to_thread(parent_started[1].wait, 2)
+        assert await asyncio.to_thread(parent_started[1].wait, _HANDSHAKE_TIMEOUT)
 
         parent_release[0].set()
         await pilot.pause()

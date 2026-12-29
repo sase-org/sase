@@ -115,6 +115,8 @@ def test_bundled_lumberjack_and_chop_friendly_field_order() -> None:
         "inhibit_if",
         "trigger",
         "once_per",
+        "standing",
+        "runs",
         "for_each",
         "vars",
     ]
@@ -126,10 +128,12 @@ def test_bundled_lumberjack_and_chop_friendly_field_order() -> None:
             "inhibit_if",
             "trigger",
             "once_per",
+            "runs",
             "for_each",
             "vars",
         )
     )
+    assert chop._form.field("standing").editor_kind == "string"
 
 
 def test_new_seed_intentionally_touches_only_declared_initial_fields() -> None:

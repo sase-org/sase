@@ -21,12 +21,12 @@ from sase.core.project_lifecycle_facade import list_project_records
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
 
 from ._config_types import (
-    DEFAULT_STANDING_RUNS_PER_DAY,
     DEFAULT_ROUTINE_MAX_CONCURRENT_JOBS,
     AxeConfigError,
     AxeConfigDiagnostic,
     ChopConfig,
     LumberjackConfig,
+    StandingRunsConfig,
 )
 from .chop_env import ChopEnvValue
 from .config_backend import AxeEntityOrigin
@@ -445,9 +445,7 @@ def _chop_from_raw(
         trigger=_normalize_trigger(merged.get("trigger")),
         once_per=_normalize_once_per(merged.get("once_per")),
         standing=merged.get("standing"),
-        runs_per_day=(merged.get("runs") or {}).get(
-            "per_day", DEFAULT_STANDING_RUNS_PER_DAY
-        ),
+        runs=StandingRunsConfig(**(merged.get("runs") or {})),
         target_key=str(instance.get("target_key") or ""),
         target=target,
         vars=deepcopy(raw_vars) if isinstance(raw_vars, dict) else {},

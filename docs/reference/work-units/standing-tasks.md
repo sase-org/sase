@@ -44,6 +44,53 @@ Run `sase standing new` to choose from the configured jobs. Use `routine/job` an
 the key belongs to a closed task, SASE offers to reopen that ID with its original title
 and history. An open task already owns its key, even while paused.
 
+## How a job starts a run
+
+Set two keys on a job that has a project target. A target's `overrides` can change both.
+
+```yaml
+standing: file-size
+runs:
+  per_day: 12 # runs per calendar day
+  review: misses # or: each
+  observe: false # true: launch as if there were no standing task
+```
+
+When the job's check proposes agents, SASE first asks whether a run may start. The task
+must be open and not paused, no other run may be open, and today's limit must not be
+used up. An item that was missed twice is set aside for seven days while the other items
+continue. If a run can't start, the job launches nothing and its job run gives the
+reason. A bead store that can't be read also starts nothing.
+
+Otherwise SASE records the run, publishes it, and only then launches. One run covers
+every agent of that launch. After a crash, the job's next tick finds the same run and
+finishes the same launch. If no agent could start, the run ends as `interrupted`.
+
+`review: each` needs a review plugin. Without one the job launches nothing. A scheduled
+job that launches agents without `standing` still works, but its output and
+`sase axe job doctor` warn that a later version will refuse it.
+
+### Report findings
+
+The job script should list everything that is false now as `findings`, including what it
+does not propose yet. Each finding has an `item`, its `evidence` and an optional
+`title`. An empty list means that everything is true. A proposal can name the `item` it
+works on.
+
+```python
+from sase.jobs import JobResultBuilder
+
+result = JobResultBuilder(summary="files: over_limit=1")
+result.add_finding("src/large.py", "900 lines", title="Split large.py")
+result.propose("Split src/large.py.", "gh:sase-org/sase", item="src/large.py")
+result.write(context=invocation.context)
+```
+
+`invocation` comes from the [job SDK](../automation/scheduler-jobs.md)'s
+`load_job_invocation`. `context.set_aside` lists the items that no run may work on for
+now. Skip those and propose the next one. A job that reports no `findings` counts as one
+finding for the whole project whenever it proposes a launch.
+
 ## Pause, resume and close
 
 ```bash
@@ -56,6 +103,10 @@ Pausing prevents new runs and records the reason. Resuming clears the pause and 
 the starting point for counting misses. A person can resume an open task before it
 pauses. Agents must ask a person through `/sase_gate` to create, pause or resume a task.
 A `+1` adds evidence without changing the task's status.
+
+Canceling a run stops its agents, also those that still wait in the queue. The task
+stays open, so the next check can start another run. Canceling the standing task cancels
+its open run too. Closing the task as done lets that run finish.
 
 ## Read the runs
 

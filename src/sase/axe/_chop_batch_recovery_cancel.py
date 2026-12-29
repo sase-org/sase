@@ -102,6 +102,39 @@ def cancel_chop_batches_for_clan(
     return cancelled
 
 
+def cancel_batch_of_canceled_bead(
+    routine: str, job: str, manifest: Mapping[str, Any]
+) -> str | None:
+    """Cancel what a batch still has to start if a person canceled its bead.
+
+    Returns why, or ``None`` when no cancel covers the batch. Without this every
+    member would be refused at its spawn, and retried as if that were an error.
+    """
+    from sase.agent.bead_cancel import canceled_launches
+    from sase.agent.launch_bead import launch_bead_fields_from_env
+    from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
+
+    for member in manifest.get("members", []):
+        fields = launch_bead_fields_from_env(member.get("env") or {})
+        if not fields:
+            continue
+        workspace = str(member.get("workspace") or "").lstrip("#")
+        known = resolve_known_project_vcs_launch_ref(f"#{workspace}")
+        project = known.ref if known is not None else None
+        canceled = canceled_launches(project, {"batch": fields}).get("batch")
+        if canceled is None:
+            continue
+        chop_batch_store.apply_chop_batch_event(
+            routine,
+            job,
+            str(manifest["batch_id"]),
+            "cancel_clan_generation",
+            reason=canceled.reason,
+        )
+        return canceled.reason
+    return None
+
+
 def _generation_matches(
     manifest: Mapping[str, Any], clan: str, generation: str
 ) -> bool:

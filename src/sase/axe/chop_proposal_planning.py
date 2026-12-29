@@ -96,6 +96,7 @@ def prepare_chop_proposals(
                 ),
                 wait_on=normalized.get("wait_on"),
                 wait_runners=lumberjack_wait_runners,
+                item=normalized.get("item"),
             )
         )
     summaries_by_clan: dict[str, str] = {}

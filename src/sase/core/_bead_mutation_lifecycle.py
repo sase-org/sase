@@ -31,6 +31,36 @@ def set_standing_pause(
     return issue_payload(payload), payload
 
 
+def start_standing_run(
+    beads_dir: Path | str, request: Mapping[str, Any]
+) -> tuple[Issue, dict[str, Any]]:
+    """Create the run for ``external_ref``, or return the one it already has."""
+    guard_bead_store_write(beads_dir, "standing_start")
+    binding = require_rust_binding("bead_standing_start")
+    payload = call_bead_mutation(binding, str(beads_dir), dict(request))
+    return issue_payload(payload), payload
+
+
+def hold_standing_run(
+    beads_dir: Path | str, external_ref: str
+) -> tuple[Issue, dict[str, Any]]:
+    """Make the standing task depend on its open run. Safe to repeat."""
+    guard_bead_store_write(beads_dir, "standing_hold")
+    binding = require_rust_binding("bead_standing_hold")
+    payload = call_bead_mutation(binding, str(beads_dir), external_ref)
+    return issue_payload(payload), payload
+
+
+def settle_standing_run(
+    beads_dir: Path | str, run_id: str, request: Mapping[str, Any]
+) -> tuple[Issue, dict[str, Any]]:
+    """Record a run's verdict and return, close it, and release its hold."""
+    guard_bead_store_write(beads_dir, "standing_settle")
+    binding = require_rust_binding("bead_standing_settle")
+    payload = call_bead_mutation(binding, str(beads_dir), run_id, dict(request))
+    return issue_payload(payload), payload
+
+
 def snooze(
     beads_dir: Path | str,
     issue_id: str,

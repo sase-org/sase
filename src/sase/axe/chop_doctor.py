@@ -27,6 +27,7 @@ from sase.axe.config import AxeConfig, AxeConfigError
 from sase.axe.config import ChopConfig
 from sase.axe.chop_env import ChopEnvValue, secret_reference_description
 from sase.axe.chop_policy import check_chop_trigger_runtime
+from sase.axe.state import read_chop_run, read_chop_run_index
 from sase.config import get_machine_name, load_merged_config
 from sase.diagnostics import CheckStatus
 
@@ -119,6 +120,7 @@ def _build_chop_checks(
     checks: list[ChopCheck] = []
     checks.extend(_configured_chop_checks(inventory))
     checks.extend(_declarative_chop_checks(inventory))
+    checks.extend(_standing_task_checks(inventory))
     checks.extend(_unconfigured_chop_checks(inventory))
     checks.extend(_telegram_checks(inventory, which_fn=which_fn))
     checks.extend(_telegram_entrypoint_checks(inventory))
@@ -284,6 +286,42 @@ def _declarative_chop_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
             summary="Declarative trigger, guard, checkpoint, and once-per policies validate.",
             details=(f"configured_policies={len(configured)}",),
         ),
+    )
+
+
+def _standing_task_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
+    """Warn about scheduled jobs that launch agents without a standing task."""
+    jobs = tuple(
+        f"{chop.lumberjack}/{chop.name}"
+        for chop in inventory.configured_chops
+        if chop.status != "disabled"
+        and chop.standing is None
+        and _launched_on_schedule(chop)
+    )
+    if not jobs:
+        return ()
+    return (
+        ChopCheck(
+            id="standing_tasks",
+            status="WARN",
+            summary="Scheduled jobs launch agents without naming a standing task.",
+            details=jobs,
+            next_steps=(
+                "A later version of SASE will refuse these launches. Add `standing: <key>` to each job, then run `sase standing new`.",
+            ),
+        ),
+    )
+
+
+def _launched_on_schedule(chop: ConfiguredChopRecord) -> bool:
+    """Return whether a recent scheduled run of the job launched an agent."""
+    runs = (
+        read_chop_run(chop.lumberjack, chop.name, run_id)
+        for run_id in read_chop_run_index(chop.lumberjack, chop.name)
+    )
+    return any(
+        run is not None and run.source == "scheduled" and bool(run.launches)
+        for run in runs
     )
 
 

@@ -49,6 +49,7 @@ class ConfiguredChopRecord:
     latest_run_status: ChopRunStatus | None = None
     latest_run_id: str | None = None
     latest_run_reason: str | None = None
+    standing: str | None = None
 
 
 @dataclass(frozen=True)
@@ -236,6 +237,7 @@ def _configured_chops(axe_config: AxeConfig) -> tuple[ConfiguredChopRecord, ...]
                     ),
                     target=dict(chop.target),
                     provenance=dict(chop.provenance),
+                    standing=chop.standing,
                     status=(
                         "disabled"
                         if not chop.enabled

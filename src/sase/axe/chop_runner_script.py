@@ -115,6 +115,21 @@ def run_script_chop_once(
             dry_run=dry_run,
             advances_cadence=False,
         )
+    if not dry_run:
+        from .standing_launch import AgentLaunchers, continue_standing_launch
+
+        continued = continue_standing_launch(
+            lumberjack_name,
+            chop,
+            AgentLaunchers(
+                one=launch_agent_from_cwd_fn,
+                many=launch_agents_from_cwd_fn,
+                pause_requested=pause_requested_fn,
+                chop_verbose=chop_verbose,
+            ),
+        )
+        if continued is not None:
+            return continued
     finalize_launched_chop_runs(lumberjack_name, [chop.name])
     live = active_script_chop_run(
         lumberjack_name,
@@ -359,6 +374,11 @@ def run_script_chop_once(
     env.update(bead_event_origin_env("host"))
     add_job_env_aliases(env)
     try:
+        set_aside: list[str] | None = None
+        if chop.standing is not None and not chop.runs.observe:
+            from .standing_store import set_aside_items
+
+            set_aside = set_aside_items(chop.target, chop.standing, chop.runs)
         context_file = prepare_chop_run_context(
             context_file,
             result_file=str(result_path),
@@ -367,6 +387,7 @@ def run_script_chop_once(
             dry_run=dry_run,
             target=chop.target,
             vars=chop.vars,
+            set_aside=set_aside,
         )
     except Exception as e:
         tb = capture_traceback()
@@ -475,6 +496,7 @@ def run_script_chop_once(
         chop_verbose=chop_verbose,
         preflight=preflight,
         wait_runners_default=wait_runners_default,
+        source=source,
         launch_agent_from_cwd_fn=launch_agent_from_cwd_fn,
         launch_agents_from_cwd_fn=launch_agents_from_cwd_fn,
         pause_requested_fn=pause_requested_fn,

@@ -26,6 +26,7 @@ class PreparedChopProposal:
     dedupe_key: str | None
     wait_on: int | str | None
     wait_runners: int | None = None
+    item: str | None = None
 
 
 @dataclass(frozen=True)

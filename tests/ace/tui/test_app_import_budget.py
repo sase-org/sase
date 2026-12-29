@@ -150,6 +150,9 @@ _DEFERRED_MODULES = (
     "sase.bead.mutation_commit",
     # Light finalizer siblings are on first paint; execution must not follow them.
     "sase.finalizers.controller",
+    # Only a job run needs these; they pull in the bead read and mutation facades.
+    "sase.axe.standing_launch",
+    "sase.axe.standing_store",
     "sase.service.status",
     "sase.service.control",
     "sase.dev_update",

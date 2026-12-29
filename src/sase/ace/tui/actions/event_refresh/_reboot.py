@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import Any
 
 from sase.reboot.status import AgentStatus
-from sase.reboot.store import RebootStore
 from sase.reboot.summary import RestartSummary, read_restart_summary
 
 from ...modals.reboot_details import RebootDetailsModal
@@ -99,4 +98,7 @@ class RebootReturnMixin:
 
 
 def _mark_seen(restart_id: str) -> bool:
+    # Off the startup path: the store brings the gate locks and atomic writes.
+    from sase.reboot.store import RebootStore
+
     return RebootStore().mark_seen(restart_id)

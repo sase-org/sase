@@ -42,12 +42,15 @@ from sase.core._bead_mutation_evidence import (
 from sase.core._bead_mutation_lifecycle import (
     cancel_snooze,
     close,
+    hold_standing_run,
     mark_ready_to_work,
     open_issue,
     record_return,
     recover_failed_closes,
     set_standing_pause,
+    settle_standing_run,
     snooze,
+    start_standing_run,
     unmark_ready_to_work,
 )
 from sase.core._bead_mutation_links import (
@@ -84,6 +87,7 @@ __all__ = [
     "edit_note",
     "export_jsonl",
     "init_store",
+    "hold_standing_run",
     "mark_ready_to_work",
     "open_issue",
     "plus_one",
@@ -99,7 +103,9 @@ __all__ = [
     "require_bead_create_works_on",
     "set_link_projections",
     "set_standing_pause",
+    "settle_standing_run",
     "snooze",
+    "start_standing_run",
     "unmark_ready_to_work",
     "update",
     "update_many",

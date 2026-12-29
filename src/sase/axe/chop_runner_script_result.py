@@ -30,7 +30,7 @@ from .chop_runner_trace import NO_PYTHON_TRACEBACK, capture_traceback
 from .chop_runner_types import ChopRunOutcome
 from .chop_swap_guard import CodeSwapWriterProbe, overlapping_exit_reason
 from .config import ChopConfig
-from .state import append_chop_run_output
+from .state import ChopRunSource, append_chop_run_output
 
 
 class _ScriptResult(Protocol):
@@ -54,6 +54,7 @@ def process_script_chop_result(
     launch_agents_from_cwd_fn: Callable[..., Any] | None,
     pause_requested_fn: Callable[[], bool] | None = None,
     code_swap_writer_holder_fn: CodeSwapWriterProbe | None = None,
+    source: ChopRunSource = "manual",
 ) -> ChopRunOutcome:
     """Validate a script result, apply dedupe, and launch accepted proposals."""
     from .chop_runner_script_result_keys import release_unlaunched_once_per_keys
@@ -430,6 +431,34 @@ def process_script_chop_result(
             reason=reason,
         )
 
+    if chop.standing is not None and not chop.runs.observe:
+        from .standing_launch import AgentLaunchers, launch_standing_run
+
+        return launch_standing_run(
+            lumberjack_name=lumberjack_name,
+            chop=chop,
+            run_id=run_id,
+            started_at=started_at,
+            result_path=result_path,
+            preflight=preflight,
+            structured_result=structured_result,
+            accepted_proposals=accepted_proposals,
+            launchers=AgentLaunchers(
+                one=launch_agent_from_cwd_fn,
+                many=launch_agents_from_cwd_fn,
+                pause_requested=pause_requested_fn,
+                chop_verbose=chop_verbose,
+            ),
+        )
+    if chop.standing is None and source == "scheduled":
+        append_chop_run_output(
+            lumberjack_name,
+            chop.name,
+            run_id,
+            "Warning: this scheduled job launches agents without a standing task. "
+            "A later version of SASE will refuse that. Add standing: to the job "
+            "and run sase standing new.\n",
+        )
     return launch_accepted_script_chop_proposals(
         lumberjack_name=lumberjack_name,
         chop=chop,

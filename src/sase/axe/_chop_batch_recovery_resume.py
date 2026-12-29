@@ -362,6 +362,17 @@ def _recover_one_batch(
             launch_agent_from_cwd_fn=launch_agent_from_cwd_fn,
             pause_requested_fn=pause_requested_fn,
         )
+    from ._chop_batch_recovery_cancel import cancel_batch_of_canceled_bead
+
+    canceled = cancel_batch_of_canceled_bead(routine, job, manifest)
+    if canceled is not None:
+        return ChopBatchRecoveryResult(
+            routine=routine,
+            job=job,
+            batch_id=batch_id,
+            kind="cancelled",
+            reason=canceled,
+        )
     return _recover_ordinary_batch(
         routine,
         job,

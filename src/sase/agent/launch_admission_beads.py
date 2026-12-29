@@ -21,8 +21,16 @@ from sase.core.atomic_json import write_json_marker_atomic
 _FILENAME = "launch_beads.json"
 
 
-def record_unit_launch_beads(admission_dir: Path, plan: LaunchPlanWire) -> None:
+def record_unit_launch_beads(
+    admission_dir: Path,
+    plan: LaunchPlanWire,
+    launched_for: Mapping[str, Mapping[str, str]] | None = None,
+) -> None:
     """Record how each unit's bead was closed when the plan was admitted.
+
+    *launched_for* gives the launch-bead fields of units that work for a bead
+    without being assigned to it, such as the run of a standing task. For those
+    units it comes before the bead they are assigned to.
 
     Only the first pass over *plan* writes it. A cancel that is newer than this
     stops the unit, and one that is older was known when the plan was launched.
@@ -33,7 +41,7 @@ def record_unit_launch_beads(admission_dir: Path, plan: LaunchPlanWire) -> None:
         for unit in plan.units
         if isinstance(unit.payload, AgentUnitWire) and unit.payload.bead_id
     }
-    if not beads or path.exists():
+    if not (beads or launched_for) or path.exists():
         return
     from sase.agent.launch_bead import assigned_launch_bead_fields
     from sase.bead.changes.origin import resolve_bead_event_origin
@@ -47,6 +55,12 @@ def record_unit_launch_beads(admission_dir: Path, plan: LaunchPlanWire) -> None:
             recorded[unit.logical_id] = assigned_launch_bead_fields(
                 bead_id, project, deliberate=deliberate
             )
+    recorded.update(
+        {
+            logical_id: dict(fields)
+            for logical_id, fields in (launched_for or {}).items()
+        }
+    )
     write_json_marker_atomic(path, recorded)
 
 

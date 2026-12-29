@@ -260,6 +260,7 @@ def launch_proposal(
     env: Mapping[str, str] | None = None,
     dedupe_key: str | None = None,
     wait_on: int | str | None = None,
+    item: str | None = None,
 ) -> dict[str, Any]:
     """Build one structured agent-launch proposal."""
 
@@ -277,6 +278,7 @@ def launch_proposal(
         "effort": effort,
         "dedupe_key": dedupe_key,
         "wait_on": wait_on,
+        "item": item,
     }
     proposal.update(
         {key: value for key, value in optional.items() if value is not None}
@@ -297,6 +299,9 @@ class ChopResultBuilder:
     evidence: list[str] = field(default_factory=list)
     proposed_launches: list[dict[str, Any]] = field(default_factory=list)
     report: ChopReport | Mapping[str, Any] | None = None
+    #: Everything that is false now, whether or not it is proposed. ``None``
+    #: means the job does not report findings; an empty list, that all is true.
+    findings: list[dict[str, str]] | None = None
 
     @classmethod
     def from_summary(cls, summary: ChopSummary) -> ChopResultBuilder:
@@ -321,6 +326,17 @@ class ChopResultBuilder:
         self.evidence.append(os.fspath(path))
         return self
 
+    def add_finding(
+        self, item: str, evidence: str, *, title: str | None = None
+    ) -> ChopResultBuilder:
+        """Report one thing that is false now, and the proof."""
+
+        finding = {"item": item, "evidence": evidence}
+        if title is not None:
+            finding["title"] = title
+        self.findings = [*(self.findings or []), finding]
+        return self
+
     def propose(
         self,
         prompt: str,
@@ -336,8 +352,12 @@ class ChopResultBuilder:
         env: Mapping[str, str] | None = None,
         dedupe_key: str | None = None,
         wait_on: int | str | None = None,
+        item: str | None = None,
     ) -> ChopResultBuilder:
-        """Append a launch proposal built by :func:`launch_proposal`."""
+        """Append a launch proposal built by :func:`launch_proposal`.
+
+        *item* names the finding that the launch works on.
+        """
 
         self.proposed_launches.append(
             launch_proposal(
@@ -353,6 +373,7 @@ class ChopResultBuilder:
                 env=env,
                 dedupe_key=dedupe_key,
                 wait_on=wait_on,
+                item=item,
             )
         )
         return self
@@ -372,6 +393,7 @@ class ChopResultBuilder:
         env: Mapping[str, str] | None = None,
         dedupe_key: str | None = None,
         wait_on: int | str | None = None,
+        item: str | None = None,
     ) -> ChopResultBuilder:
         """Alias for :meth:`propose` with an explicit collection-style name."""
 
@@ -388,6 +410,7 @@ class ChopResultBuilder:
             env=env,
             dedupe_key=dedupe_key,
             wait_on=wait_on,
+            item=item,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -405,6 +428,8 @@ class ChopResultBuilder:
             document["reason"] = self.reason
         if self.evidence:
             document["evidence"] = list(self.evidence)
+        if self.findings is not None:
+            document["findings"] = list(self.findings)
         if isinstance(self.report, ChopReport):
             if self.report:
                 document["report"] = self.report.to_dict()
