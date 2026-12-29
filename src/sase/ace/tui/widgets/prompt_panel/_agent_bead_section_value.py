@@ -14,9 +14,8 @@ from sase.bead.section_presentation import (
 )
 
 from ...models.agent_associated_plan import BeadSectionSummary
-from ._agent_context_common import COLOR_TRUNCATION, count_phrase
+from ._agent_context_common import more_lines_text
 
-BEAD_FOLD_HINT = "zz to show"
 BEAD_SECTION_DIGEST_LINES = 12
 
 
@@ -33,7 +32,7 @@ class BeadSectionValue:
         text = Text("\n").join(line.text for line in self._visible_lines())
         if hidden := self._hidden_line_count():
             text.append("\n")
-            text.append_text(_more_lines_text(hidden))
+            text.append_text(more_lines_text(hidden))
         return text
 
     def __rich_console__(
@@ -48,7 +47,7 @@ class BeadSectionValue:
             width=options.max_width,
         )
         if hidden := self._hidden_line_count():
-            yield _more_lines_text(hidden)
+            yield more_lines_text(hidden)
 
     def _hidden_line_count(self) -> int:
         if not self.digest:
@@ -71,10 +70,3 @@ class BeadSectionValue:
 def bead_section_is_foldable(section: BeadSectionSummary) -> bool:
     """Return whether the resting fold level hides part of ``section``."""
     return len(section.lines) > BEAD_SECTION_DIGEST_LINES
-
-
-def _more_lines_text(hidden: int) -> Text:
-    return Text(
-        f"+{count_phrase(hidden, 'more line')} ({BEAD_FOLD_HINT})",
-        style=COLOR_TRUNCATION,
-    )

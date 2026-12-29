@@ -32,21 +32,14 @@ from collections.abc import Callable
 from sase.content_layout import discover_project_root
 
 from .proc_adapter import monitor_proc_argv
+from .unwrapped_log import UNWRAPPED_LOG_PREFIX, format_unwrapped_log_line
 
 VERIFY_MONITOR_PROFILE_NAME = "verify"
-
-UNWRAPPED_LOG_PREFIX = "sase: running unwrapped"
 
 
 def _sase_argv() -> list[str]:
     """Return the supervisor's own ``sase`` invocation (never ``PATH``)."""
     return [sys.executable, "-m", "sase"]
-
-
-def format_unwrapped_log_line(reason: str) -> str:
-    """Return the single self-explaining log line for an unwrapped monitor."""
-    one_line = " ".join(str(reason).split())
-    return f"{UNWRAPPED_LOG_PREFIX} ({one_line})\n"
 
 
 _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")

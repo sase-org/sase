@@ -138,6 +138,8 @@ def test_lifecycle_on_unmount_releases_projected_detail_owners(monkeypatch) -> N
         "/tmp/projects/lifecycle/artifacts/ace-run/20260617120000",
         cl_name="lifecycle-release",
     )
+    # A stash is what marks the full shape as hydrated rather than native.
+    detail_record.stash_applied_detail(agent, dict(vars(agent)))
     agent.record_shape = "full"
     detail_record.note_projected_detail_retained(agent)
     generation = id(agent)

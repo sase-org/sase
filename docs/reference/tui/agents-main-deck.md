@@ -455,9 +455,12 @@ from that preserved position.
   `--commit` as `AGENT (commit)`, and numeric feedback suffixes such as `--2` as
   `AGENT (plan round 2)`. Custom session members render the same way with their suffix
   token, e.g. `AGENT (bar)`. A monitor member is a named proc, so its phase renders as
-  an amber `⚙ MONITOR` divider followed by the monitor's command, its recorded detail
-  fields, and its full captured output — the same block the monitor's own panel shows. A
-  gate-turn member renders as a lifecycle-colored `⋔ GATE` divider with its decision,
+  an amber `⚙ MONITOR TURN` divider followed by the monitor's name and status, why it
+  runs, what it is doing now, what happens next, its command, and its captured output —
+  the same rows [the monitor's own panel](../automation/monitor-operations.md) shows. At
+  the session's fold level 1 the next instructions and the command are previews that end
+  in `+N more lines (zz to show)`; level 2 shows them in full with a Details group, and
+  the `V` pager always does. A gate-turn member renders as a lifecycle-colored `⋔ GATE` divider with its decision,
   kind, state, deadline, reason, request identity, branch policy, follow-up disposition,
   and captured command output. Its phase remains in the consolidated session reply after
   settlement, including terminal branches that intentionally launch no successor. Older

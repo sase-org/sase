@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+from rich.console import Console
+from rich.segment import Segment
 from rich.text import Text
 
 from sase.ace.tui.llm_calls._entry import ToolCallEntry
@@ -312,6 +314,8 @@ def test_jump_meta_matches_block_header() -> None:
 
 
 def test_monitor_section_tool_run_row() -> None:
+    from sase.ace.tui.models.fold_state import FoldLevel
+    from sase.ace.tui.tool_runs.links_jumps import TOOLRUN_JUMP_META_KEY
     from sase.ace.tui.models.agent import Agent
     from sase.ace.tui.models.agent_types import AgentType
     from sase.ace.tui.widgets.prompt_panel._agent_monitor_section import (
@@ -332,17 +336,35 @@ def test_monitor_section_tool_run_row() -> None:
     row = run_links.context_tool_run_line(
         _brief("ab12cd34" * 4, bucket="pass"), now_ts=_NOW_TS
     )
-    with_row = Text()
-    for part in build_monitor_section(agent, tool_run_row=row):
-        if isinstance(part, Text):
-            with_row.append_text(part)
-    assert "Tool run:" in with_row.plain
-    assert "⚒ check ✓" in with_row.plain
-    without_row = Text()
-    for part in build_monitor_section(agent):
-        if isinstance(part, Text):
-            without_row.append_text(part)
-    assert "Tool run:" not in without_row.plain
+
+    def rendered(*, level: FoldLevel, tool_run_row: Text | None) -> list[Segment]:
+        console = Console(width=80)
+        return [
+            segment
+            for part in build_monitor_section(
+                agent, panel_level=level, tool_run_row=tool_run_row
+            )
+            for segment in console.render(part)  # type: ignore[arg-type]
+        ]
+
+    def text_of(segments: list[Segment]) -> str:
+        return "".join(segment.text for segment in segments)
+
+    expanded = rendered(level=FoldLevel.EXPANDED, tool_run_row=row)
+    assert "Tool run:" in text_of(expanded)
+    assert "⚒ check ✓" in text_of(expanded)
+    # The row still jumps to its run after the section wraps it.
+    assert {
+        segment.style.meta[TOOLRUN_JUMP_META_KEY]
+        for segment in expanded
+        if segment.style and TOOLRUN_JUMP_META_KEY in segment.style.meta
+    } == {"ab12cd34" * 4}
+    assert "Tool run:" not in text_of(
+        rendered(level=FoldLevel.COLLAPSED, tool_run_row=row)
+    )
+    assert "Tool run:" not in text_of(
+        rendered(level=FoldLevel.EXPANDED, tool_run_row=None)
+    )
 
 
 def test_named_proc_section_tool_run_row() -> None:

@@ -1,4 +1,4 @@
-"""Suffix and id allocation for monitor agent-session members."""
+"""Suffix, id, and default-label rules for monitor agent-session members."""
 
 from __future__ import annotations
 
@@ -44,6 +44,12 @@ def short_monitor_id(monitor_id: str) -> str:
     return short_turn_id(monitor_id, _MONITOR_ID_SPEC)
 
 
+def default_label(command: str) -> str:
+    """Return the label a request without an explicit one gets."""
+    head = command.strip().split(maxsplit=1)[0] if command.strip() else command
+    return head[:48]
+
+
 def allocate_monitor_suffix(lane: str, *, has_existing_monitor: bool) -> str:
     """Return the next free monitor suffix for *lane*.
 
@@ -63,6 +69,7 @@ __all__ = [
     "MONITOR_SEQUENCE_SUFFIX_TEMPLATE",
     "SHORT_MONITOR_ID_LENGTH",
     "allocate_monitor_suffix",
+    "default_label",
     "new_monitor_id",
     "short_monitor_id",
 ]

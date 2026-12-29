@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from typing import TYPE_CHECKING, Any
 
 from sase.core.agent_scan_wire import AgentArtifactRecordWire, PromptStepMarkerWire
@@ -13,9 +14,47 @@ from ._projected_record_detail import (
     note_projected_detail_retained,
     stash_applied_detail,
 )
+from ._session_turn_detail import retain_own_turn_detail, turn_kind
 
 if TYPE_CHECKING:
     from .agent import Agent
+
+
+#: Facts that hydration must not take back from the list for a live row. The
+#: list folds a workspace claim into the artifact row, and only the claim knows
+#: the live process. The status may also carry later overlays.
+_LIVE_LIST_FACTS = (
+    "pid",
+    "process_identity",
+    "workspace_num",
+    "runner_claim_owner_key",
+    "status",
+    "status_bucket",
+)
+
+#: Facts that group a monitor or gate row in the Agents list. Its detail is
+#: kept beside the row, so selecting the row must not move it.
+_TURN_LIST_FACTS = (
+    "process_identity",
+    "status",
+    "status_bucket",
+    "monitor_state",
+    "monitor_next_action",
+    "monitor_followup_outcome",
+    "monitor_followup_error",
+    "monitor_host_completion_status",
+    "gate_state",
+)
+
+#: Containers the full enrichment appends to. The compact pass already filled
+#: them with the same values.
+_LIST_FILLED_CONTAINERS = (
+    "plan_times",
+    "feedback_times",
+    "questions_times",
+    "retry_times",
+    "feedback_plan_paths",
+)
 
 
 def apply_projected_agent_record(
@@ -38,10 +77,20 @@ def apply_projected_agent_record(
     # The detached ``record`` drops out of scope here; nothing retains the
     # wire tree.
     pre_hydration = dict(vars(agent))
+    for name in _LIST_FILLED_CONTAINERS:
+        setattr(agent, name, copy(pre_hydration[name]))
     _apply_full_record(agent, record)
+    kept = list(_LIST_FILLED_CONTAINERS)
+    if record.done is None and not record.has_done_marker:
+        kept.extend(_LIVE_LIST_FACTS)
+    if turn_kind(agent) is not None:
+        kept.extend(_TURN_LIST_FACTS)
+    for name in kept:
+        setattr(agent, name, pre_hydration[name])
     agent.record_shape = "full"
     stash_applied_detail(agent, pre_hydration)
     note_projected_detail_retained(agent)
+    retain_own_turn_detail(agent, record)
     mark_projected_agent_hydration_attempted(agent)
     return True
 
@@ -224,6 +273,7 @@ def _restore_deferred_done_turn_detail(
 
     from ._loaders._meta_enrichment_gate import apply_gate_done
     from ._loaders._meta_enrichment_monitor import apply_monitor_done
+    from ._loaders._turn_wire_fields import gate_done_fields, monitor_done_fields
 
     done = record.done
     if done is None:
@@ -236,114 +286,10 @@ def _restore_deferred_done_turn_detail(
         if hasattr(agent, "monitor_followup_prompt_path")
         else None,
     )
-    done_turn = done.agent_session_turn
-    done_monitor_turn = (
-        done_turn if done_turn is not None and done_turn.kind == "monitor" else None
-    )
-    done_monitor = done_monitor_turn.monitor if done_monitor_turn is not None else None
-    done_gate_turn = (
-        done_turn if done_turn is not None and done_turn.kind == "gate" else None
-    )
-    done_gate = done_gate_turn.gate if done_gate_turn is not None else None
     if outcome == "monitored":
-        apply_monitor_done(
-            agent,
-            monitor_state=(
-                done_monitor_turn.state if done_monitor_turn is not None else None
-            ),
-            monitor_exit_code=(
-                done_monitor.exit_code if done_monitor is not None else None
-            ),
-            status_label=done.status_label,
-            monitor_followup_outcome=(
-                done_monitor_turn.followup_outcome
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_followup_error=(
-                done_monitor_turn.followup_error
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_followup_agent=(
-                done_monitor_turn.followup_agent
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_followup_degraded_reason=(
-                done_monitor_turn.followup_degraded_reason
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_followup_prompt_path=(
-                done_monitor_turn.followup_prompt_path
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_host_completion_status=(
-                done_monitor_turn.host_completion_status
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_host_completion_message=(
-                done_monitor_turn.host_completion_message
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_host_completion_reason=(
-                done_monitor_turn.host_completion_reason
-                if done_monitor_turn is not None
-                else None
-            ),
-            monitor_diagnostic_manifest_ref=done.monitor_diagnostic_manifest_ref,
-            monitor_retained_log_ref=done.monitor_retained_log_ref,
-            continuation_monitor_result_id=done.continuation_monitor_result_id,
-            continuation_monitor_result_ref=done.continuation_monitor_result_ref,
-            continuation_checkpoint_ref=done.continuation_checkpoint_ref,
-            continuation_node_ref=done.continuation_node_ref,
-            continuation_manifest_ref=done.continuation_manifest_ref,
-            monitor_budget_decision_path=(
-                done.continuation_budget_decision_path
-                or done.monitor_followup_budget_decision_path
-            ),
-        )
+        apply_monitor_done(agent, **monitor_done_fields(done))
     elif outcome == "gated":
-        apply_gate_done(
-            agent,
-            gate_id=done_gate_turn.id if done_gate_turn is not None else None,
-            gate_kind=done_gate.kind if done_gate is not None else None,
-            gate_state=done_gate_turn.state if done_gate_turn is not None else None,
-            gate_elapsed_seconds=(
-                done_gate_turn.elapsed_seconds if done_gate_turn is not None else None
-            ),
-            gate_output_path=(
-                done_gate_turn.output_path if done_gate_turn is not None else None
-            ),
-            gate_output_truncated=(
-                done_gate_turn.output_truncated if done_gate_turn is not None else None
-            ),
-            gate_bundle_path=done_gate.bundle_path if done_gate is not None else None,
-            gate_notification_id=(
-                done_gate.notification_id if done_gate is not None else None
-            ),
-            status_label=done.status_label,
-            gate_followup_outcome=(
-                done_gate_turn.followup_outcome if done_gate_turn is not None else None
-            ),
-            gate_followup_error=(
-                done_gate_turn.followup_error if done_gate_turn is not None else None
-            ),
-            gate_followup_degraded_reason=(
-                done_gate_turn.followup_degraded_reason
-                if done_gate_turn is not None
-                else None
-            ),
-            gate_followup_prompt_path=(
-                done_gate_turn.followup_prompt_path
-                if done_gate_turn is not None
-                else None
-            ),
-        )
+        apply_gate_done(agent, **gate_done_fields(done))
     else:
         return False
     # The settled status label is authoritative list state; convergence must

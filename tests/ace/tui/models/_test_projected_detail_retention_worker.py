@@ -22,10 +22,10 @@ from sase.ace.tui.models import (
 from sase.ace.tui.models._loaders._compact_meta_enrichment import (
     enrich_agent_from_compact_meta,
 )
+from sase.ace.tui.models._projected_record_load import _ProjectedSelectionDetail
 from sase.ace.tui.models.agent import Agent
 from sase.core.agent_scan_list_wire import AgentArtifactListMetaWire
 from sase.core.agent_scan_wire import (
-    AgentArtifactRecordWire,
     AgentSessionTurnMonitorWire,
     AgentSessionTurnWire,
 )
@@ -102,12 +102,16 @@ async def test_hydration_worker_drops_result_for_equal_identity_replacement(
     started = Event()
     release = Event()
 
-    def load_detached(_artifact_dir: str) -> tuple[AgentArtifactRecordWire, bool]:
+    def load_detached(
+        _artifact_dir: str | None, _requests: object
+    ) -> _ProjectedSelectionDetail:
         started.set()
         assert release.wait(timeout=5)
-        return record, False
+        return _ProjectedSelectionDetail(record=record)
 
-    monkeypatch.setattr(projected_record, "load_projected_agent_record", load_detached)
+    monkeypatch.setattr(
+        projected_record, "load_projected_selection_detail", load_detached
+    )
     task = asyncio.create_task(
         owner._hydrate_projected_record_detail(
             row.identity,
@@ -145,12 +149,16 @@ async def test_hydration_worker_drops_result_after_tab_switch(
     started = Event()
     release = Event()
 
-    def load_detached(_artifact_dir: str) -> tuple[AgentArtifactRecordWire, bool]:
+    def load_detached(
+        _artifact_dir: str | None, _requests: object
+    ) -> _ProjectedSelectionDetail:
         started.set()
         assert release.wait(timeout=5)
-        return full_record(artifact_dir, timestamp), False
+        return _ProjectedSelectionDetail(record=full_record(artifact_dir, timestamp))
 
-    monkeypatch.setattr(projected_record, "load_projected_agent_record", load_detached)
+    monkeypatch.setattr(
+        projected_record, "load_projected_selection_detail", load_detached
+    )
     task = asyncio.create_task(
         owner._hydrate_projected_record_detail(
             row.identity,
@@ -184,13 +192,17 @@ async def test_canceled_hydration_worker_never_applies_detached_payload(
     release = Event()
     finished = Event()
 
-    def load_detached(_artifact_dir: str) -> tuple[AgentArtifactRecordWire, bool]:
+    def load_detached(
+        _artifact_dir: str | None, _requests: object
+    ) -> _ProjectedSelectionDetail:
         started.set()
         assert release.wait(timeout=5)
         finished.set()
-        return full_record(artifact_dir, timestamp), False
+        return _ProjectedSelectionDetail(record=full_record(artifact_dir, timestamp))
 
-    monkeypatch.setattr(projected_record, "load_projected_agent_record", load_detached)
+    monkeypatch.setattr(
+        projected_record, "load_projected_selection_detail", load_detached
+    )
     task = asyncio.create_task(
         owner._hydrate_projected_record_detail(
             row.identity,

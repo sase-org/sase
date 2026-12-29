@@ -17,6 +17,11 @@ from rich.text import Text
 
 from .lazy_syntax import CachedRenderable
 
+#: Optional small, immutable attribute of a ``plain``/``spans`` renderable. It
+#: names the state that changes its layout but not its text, such as a fold
+#: level, so a change there repaints even when the source text is identical.
+LAYOUT_TOKEN_ATTR = "sase_layout_token"
+
 
 def renderable_content_digest(node: object) -> str:
     """Return a content hash for ``node`` that ignores object identity."""
@@ -94,6 +99,10 @@ def _update_digest(hasher: Any, node: object) -> None:
         hasher.update(b"H")
         hasher.update(plain.encode("utf-8", errors="replace"))
         hasher.update(str(getattr(node, "end", "")).encode("utf-8", errors="replace"))
+        layout = getattr(node, LAYOUT_TOKEN_ATTR, None)
+        if layout is not None:
+            hasher.update(b"L")
+            hasher.update(repr(layout).encode("utf-8", errors="replace"))
         if spans:
             for span in spans:
                 hasher.update(
@@ -252,6 +261,7 @@ def renderable_cheap_token(node: object) -> object:
             "H",
             plain,
             str(getattr(node, "end", "")),
+            getattr(node, LAYOUT_TOKEN_ATTR, None),
             span_token,
             section_token,
         )
@@ -264,4 +274,4 @@ def renderable_cheap_token(node: object) -> object:
         return ("R", type(node).__name__, "")
 
 
-__all__ = ["renderable_cheap_token", "renderable_content_digest"]
+__all__ = ["LAYOUT_TOKEN_ATTR", "renderable_cheap_token", "renderable_content_digest"]

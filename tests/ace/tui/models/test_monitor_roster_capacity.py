@@ -277,6 +277,63 @@ def test_monitor_running_claim_merges_without_losing_projected_fields(
     assert refresh_runner_slot_context(agents, effective_limit=8).occupied_capacity == 1
 
 
+@pytest.mark.parametrize("kind", ["monitor", "worker"])
+def test_running_claim_does_not_mark_a_compact_row_as_loaded(
+    projects: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A claim knows the live process, not the detail that the row still lacks."""
+    from sase.ace.tui.models._projected_record import (
+        hydrate_projected_agent,
+        projected_agent_needs_hydration,
+    )
+    from sase.ace.tui.models._session_turn_detail import turn_display_row
+    from sase.running_field import WorkspaceClaim
+
+    directory = _artifact(projects, kind=kind, meta_pid=None, owner="claim-owner")
+    meta_path = directory / "agent_meta.json"
+    meta = json.loads(meta_path.read_text())
+    if kind == "monitor":
+        meta |= {"monitor_reason": "Verify it", "monitor_next_action": "Land it"}
+    else:
+        meta |= {"output_variables": {"plan": "one.md"}}
+    meta_path.write_text(json.dumps(meta))
+    project_file = projects / "demo" / "demo.sase"
+    claim = WorkspaceClaim(
+        workspace_num=7,
+        pid=12345,
+        workflow="ace-monitor" if kind == "monitor" else "ace(run)",
+        cl_name="agent-0",
+        artifacts_timestamp=directory.name,
+    )
+    project_file.write_text("PROJECT_NAME: demo\nRUNNING:\n" + claim.to_line() + "\n")
+    for target in (
+        "sase.ace.tui.models._agent_loader_sources.get_all_project_files",
+        "sase.ace.tui.models._agent_loader_tiered.get_all_project_files",
+    ):
+        monkeypatch.setattr(target, lambda: [str(project_file)])
+    monkeypatch.setattr(
+        "sase.ace.tui.models._loaders._running_loaders.is_process_running",
+        lambda _: True,
+    )
+
+    [row] = _load(projects, [directory], "index")
+    live = ("pid", "process_identity", "workspace_num", "status", "status_bucket")
+    before = {name: getattr(row, name) for name in live}
+    assert before["pid"] == 12345
+    assert before["workspace_num"] == 7
+    assert row.record_shape == "list"
+    assert projected_agent_needs_hydration(row)
+
+    assert hydrate_projected_agent(row)
+
+    assert {name: getattr(row, name) for name in live} == before
+    if kind == "monitor":
+        assert turn_display_row(row, row).monitor_reason == "Verify it"
+        assert row.monitor_next_action is None
+    else:
+        assert row.output_variables == {"plan": "one.md"}
+
+
 @pytest.mark.parametrize("path", ["full", "index", "viewport", "delta", "filesystem"])
 def test_monitor_metadata_pid_takes_precedence(projects: Path, path: str) -> None:
     directory = _artifact(projects, meta_pid=12345, running_pid=54321)

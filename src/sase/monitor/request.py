@@ -20,6 +20,7 @@ from sase.monitor_status import (
 
 from .followup_prompt import DEFAULT_NEXT_OUTPUT
 from .models import MonitorRecord
+from .naming import default_label
 
 DEFAULT_TAIL_LINES = 200
 DEFAULT_TIMEOUT_SECONDS = 3600.0
@@ -72,12 +73,6 @@ class StartMonitorRequest:
             self, "start_status", clamp_monitor_status(self.start_status)
         )
         object.__setattr__(self, "stop_status", clamp_monitor_status(self.stop_status))
-
-
-def default_label(command: str) -> str:
-    """Return the label a request without an explicit one gets."""
-    head = command.strip().split(maxsplit=1)[0] if command.strip() else command
-    return head[:48]
 
 
 def monitor_request_fingerprint(

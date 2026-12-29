@@ -231,3 +231,62 @@ async def test_pager_refresh_and_search_use_fresh_conversation_off_thread(
         assert screen._search.query == "Appended"
         assert "Appended content" in screen._search.corpus
         assert screen._search.current_selection is not None
+
+
+@pytest.mark.parametrize("answer", ["found", "busy"])
+def test_early_open_reads_missing_turn_detail_without_touching_the_roster(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    from sase.ace.tui.actions.agents import _metadata_pager_conversation as conversation
+    from sase.ace.tui.models._projected_record_detail import TURN_DETAILS_ATTR
+    from sase.ace.tui.models._projected_record_load import _ProjectedSelectionDetail
+    from sase.ace.tui.models._session_turn_detail import TurnDetail
+
+    root = _agent(tmp_path)
+    root.agent_name = root.agent_session = "demo"
+    root.agent_session_role = "root"
+    monitor = make_agent(status="WAITING BACKUP")
+    monitor.raw_suffix = "20261229101406"
+    monitor.agent_session_role = "monitor"
+    monitor.role_suffix = "--mon"
+    monitor.monitor_id = "b3jj93tztw2c"
+    monitor.monitor_state = "running"
+    monitor.monitor_label = "athena hourly backup"
+    monitor.record_shape = "list"
+    monitor.index_record_dir = str(tmp_path / "mon")
+    root.followup_agents = [monitor]
+    action = "\n".join(f"step {number}" for number in range(12))
+    reads: list[int] = []
+
+    def load(artifact_dir: str | None, requests: tuple) -> _ProjectedSelectionDetail:
+        assert artifact_dir is None
+        reads.append(len(requests))
+        if answer == "busy":
+            return _ProjectedSelectionDetail(retryable=True)
+        detail = TurnDetail(
+            (("monitor_reason", "Wait for it"), ("monitor_next_action", action))
+        )
+        return _ProjectedSelectionDetail(
+            turn_details=tuple((request, detail) for request in requests)
+        )
+
+    monkeypatch.setattr(conversation, "load_projected_selection_detail", load)
+    before = vars(monitor).copy()
+
+    bodies = _bodies(build_agent_metadata_document(root))
+    [body] = [text for title, text in bodies.items() if "MONITOR TURN" in title]
+
+    assert reads == [1]
+    assert "athena hourly backup" in body
+    if answer == "found":
+        # The pager always shows the whole action and the Details group.
+        assert "Wait for it" in body
+        assert "step 11" in body
+        assert "Details" in body
+        assert "zz to show" not in body
+    else:
+        assert "Loading details…" in body
+        assert "Press r to load the details." in body
+        assert "No follow-up" not in body
+    assert vars(monitor) == before
+    assert not hasattr(root, TURN_DETAILS_ATTR)

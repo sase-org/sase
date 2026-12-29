@@ -300,28 +300,42 @@ failed, timed-out, or lost monitor counts in the finished (grey) lane along with
 completion. The tribe panel title aggregates both lanes across the whole tribe, so a
 fully collapsed panel still reports running and completed monitored work.
 
-Selecting a monitor row keeps the ordinary agent header and renders a `MONITOR` detail
-section in place of the usual prompt and reply body. It opens with compact `Result`,
-`Next`, and `Evidence` rows, then shows the shell-highlighted `Command`, whichever of
-`Cwd`, `Reason`, `Next action`, `Next model`, `Next output`, profile, policy, and
-completion fields were recorded, then `Status` (the effective label in its pair accent,
-with the other half dim after a `→`) and `State` (a colored glyph plus the machine state
-name, with `(exit N)` appended once an exit code is known). `Timeout` reports elapsed
-time against the budget (`3m12s of 45m0s budget`), falling back to a plain `Elapsed` row
-for a record with no recorded budget, and an `--idle-timeout` adds its own
-`Idle timeout` row. Next come the full `Monitor id`, its short form, and the exact
-`sase monitor show <short-id> --follow` command to stream the rest from a shell. When
-recorded, trailing rows show a follow-up error (`Follow-up`) or degradation
-(`Degraded`), the host-completion status (`Host final`), and the evidence and
-continuation locators: `Diagnostics`, `Retained log`, `Result ref`, `Checkpoint`,
-`Node ref`, `Manifest`, `Budget`, and `Saved prompt`.
+Selecting a monitor row keeps the ordinary agent header and renders a `MONITOR TURN`
+section in place of the usual prompt and reply body. Its headline is the monitor's
+`--label` and its status; without a label of its own, the monitor is named by the first
+line of its command. The rows below answer, in order:
+
+- **Why**: the recorded `--reason`.
+- **Now** while the command runs: the elapsed time and when it gives up, for example
+  `Running for 7m53s · gives up after 3h, at 13:14`. The row turns amber once 80% of the
+  timeout is used. A finished command shows **Result** instead, for example
+  `Failed with exit code 1 after 12m`.
+- **Then**: the planned follow-up and its instructions, or what followed once that is
+  recorded. An outcome policy can choose a different branch per result, so the row says
+  `Next step depends on the result` when the record names no shared instruction.
+- **Command**: the shell-highlighted command. It is left out when the headline already
+  shows all of it.
+- **Id**: the short id and the exact `sase monitor show <short-id> --follow` command.
+
+At fold level 1 the instructions show their first 3 lines and the command its first 4,
+then `+N more lines (zz to show)`. Higher levels show both in full and add a dim
+**Details** group with everything else the monitor recorded: the status pair and machine
+state, working directory, profile, policy, tool run, full id, unused instructions,
+follow-up problems, the host-completion status (`Host final`), and the evidence and
+continuation locators.
+
+The panel says `Loading details…` until it has read the full record, and
+`Details unavailable here` when there is none. A monitor on another machine shows the
+facts that machine sends, then `Details are on <machine>`.
 
 Beneath that, an `OUTPUT` block renders the captured stdout/stderr. Because
 `live_reply.md` holds a command's raw merged output rather than prose, it is rendered as
 a plain ANSI-aware log rather than through the markdown path used for agent replies, and
 a monitor whose retained output was capped shows an
 `… output truncated (head + tail retained) …` notice above it. A monitor that has not
-written anything yet shows `No output yet.`.
+written anything yet shows `No output yet.`, and a finished one that wrote nothing shows
+`No output.`. The log's own `sase: running unwrapped (<reason>)` first line is not
+command output, so the panel lists it under Details as `Wrapper`.
 
 When the monitor's session (or its starter) is selected, that same block appears inline
 as a `MONITOR` phase in the AGENT REPLY stream, at the starter's position in the session

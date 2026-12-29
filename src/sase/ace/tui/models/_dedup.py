@@ -443,11 +443,8 @@ def dedup_running_vs_workflow(agents: list[Agent]) -> list[Agent]:
                 matched.response_path = agent.response_path
             if matched.diff_path is None and agent.diff_path is not None:
                 matched.diff_path = agent.diff_path
-            matched.record_shape = (
-                "full"
-                if matched.record_shape == "full" or agent.record_shape == "full"
-                else "list"
-            )
+            # Keep the survivor's own ``record_shape``: a claim is full-shaped
+            # but carries none of the detail that a compact row still lacks.
             if matched.index_record_dir is None and agent.index_record_dir is not None:
                 matched.index_record_dir = agent.index_record_dir
             if (

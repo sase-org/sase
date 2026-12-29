@@ -8,6 +8,7 @@ from rich.text import Text
 
 from sase.ace.tui.llm_calls.report import SlowToolCallReportSpec
 
+from ...models._session_turn_detail import turn_display_row
 from ...models.agent import Agent
 from ...models.fold_state import FoldLevel
 from ._agent_display_header import AgentHeader
@@ -142,8 +143,9 @@ def render_monitor_hint_document(
         if isinstance(lane_fold_overrides, Mapping)
         else lane_fold_level
     )
+    shown = turn_display_row(agent, agent)
     for part in build_monitor_section(
-        agent,
+        shown,
         panel_level=section_level,
         annotate=annotate,
     ):
@@ -164,7 +166,7 @@ def render_monitor_hint_document(
         hint_mappings,
         workspace_dir,
     )
-    for part in build_monitor_output(agent, annotate=annotate_out):
+    for part in build_monitor_output(shown, annotate=annotate_out):
         if isinstance(part, Text):
             reply_text.append_text(part)
     hint_counter = hint_count_out()
@@ -207,8 +209,9 @@ def render_gate_hint_document(
         if isinstance(lane_fold_overrides, Mapping)
         else lane_fold_level
     )
+    shown = turn_display_row(agent, agent)
     for part in build_gate_section(
-        agent,
+        shown,
         panel_level=section_level,
     ):
         if isinstance(part, Text):
@@ -229,7 +232,7 @@ def render_gate_hint_document(
         hint_mappings,
         workspace_dir,
     )
-    for part in build_gate_output(agent, annotate=annotate_out):
+    for part in build_gate_output(shown, annotate=annotate_out):
         if isinstance(part, Text):
             reply_text.append_text(part)
     hint_counter = hint_count_out()

@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.text import Text
 
 from sase.ace.tui.models.agent import Agent
+from sase.monitor.presentation import MonitorName, monitor_name
 from sase.ace.tui.widgets.prompt_panel._agent_turn_section import (
     TURN_LANE_LIMIT,
     ResponsiveTurnSection,
@@ -197,9 +198,10 @@ def test_mixed_agent_and_monitor_agent_session_keeps_turn_order_and_alignment() 
     assert lines == [
         "Turns: --plan · CLAUDE(opus)",
         "       --mon  · ⚙ just check",
+        "         ↳ Verify the refactor before replying",
         "       --code · CLAUDE(sonnet)",
     ]
-    dot_positions = {line.index("·") for line in lines}
+    dot_positions = {line.index("·") for line in lines if "↳" not in line}
     assert len(dot_positions) == 1
 
 
@@ -225,10 +227,11 @@ def test_mixed_agent_monitor_and_gate_agent_session_keeps_turn_order_and_alignme
     assert lines == [
         "Turns: --plan · CLAUDE(opus)",
         "       --mon  · ⚙ just check",
+        "         ↳ Verify the refactor before replying",
         "       --gate · ⋔ Approve deploy · pending due in 0s",
         "       --code · CLAUDE(sonnet)",
     ]
-    dot_positions = {line.index("·") for line in lines}
+    dot_positions = {line.index("·") for line in lines if "↳" not in line}
     assert len(dot_positions) == 1
 
 
@@ -282,7 +285,7 @@ def test_monitor_lane_never_renders_stale_model_metadata() -> None:
     ).logical_text.plain
 
     assert "CLAUDE(sonnet)" not in lines
-    assert "why" in lines
+    assert "⚙ just check-full --all-targets" in lines
     assert "Full-suite verification before landing" in lines
 
 
@@ -427,98 +430,85 @@ def test_responsive_wide_width_matches_logical_text() -> None:
     assert _render(section, width=200) == section.logical_text.plain
 
 
-def test_monitor_command_that_exactly_fits_stays_on_one_line() -> None:
-    command = "just check"
-    lane = _MonitorTurnLane("--mon", command=command, reason="Should not render")
-    section = ResponsiveTurnSection((lane,))
-    width = (
-        cell_len("Turns: ")
-        + cell_len("--mon")
-        + cell_len(" · ")
-        + cell_len("⚙ ")
-        + cell_len(command)
+def _command_name(command: str) -> MonitorName:
+    return monitor_name(None, command, fallback="session--mon")
+
+
+def _exact_name_width(name: str) -> int:
+    return sum(map(cell_len, ("Turns: ", "--mon", " · ", "⚙ ", name)))
+
+
+def test_monitor_lane_shows_label_with_reason_beneath() -> None:
+    lane = _MonitorTurnLane(
+        "--mon",
+        name=monitor_name(
+            "athena hourly backup", "until ssh athena true; do :; done", fallback="x"
+        ),
+        reason="Wait for the first backup",
     )
+
+    assert _render(ResponsiveTurnSection((lane,)), width=80).splitlines() == [
+        "Turns: --mon · ⚙ athena hourly backup",
+        "         ↳ Wait for the first backup",
+    ]
+
+
+def test_monitor_name_is_shortened_only_when_it_does_not_fit() -> None:
+    lane = _MonitorTurnLane("--mon", name=_command_name("just check"), reason=None)
+    section = ResponsiveTurnSection((lane,))
+    width = _exact_name_width("just check")
 
     assert _render(section, width=width).splitlines() == ["Turns: --mon · ⚙ just check"]
+    assert _render(section, width=width - 1).splitlines() == [
+        "Turns: --mon · ⚙ just che…"
+    ]
 
 
-def test_monitor_command_one_cell_too_wide_uses_reason_continuation() -> None:
-    command = "just check"
+def test_monitor_multiline_command_shows_its_first_line() -> None:
     lane = _MonitorTurnLane(
         "--mon",
-        command=command,
-        reason="Full-suite verification before landing",
-    )
-    section = ResponsiveTurnSection((lane,))
-    exact_width = (
-        cell_len("Turns: ")
-        + cell_len("--mon")
-        + cell_len(" · ")
-        + cell_len("⚙ ")
-        + cell_len(command)
+        name=_command_name("\nset -e\njust check\n"),
+        reason="Verify the refactor",
     )
 
-    lines = _render(section, width=exact_width - 1).splitlines()
-
-    assert lines[0] == "Turns: --mon · ⚙ why"
-    assert lines[1].startswith("         ↳ Full-suite")
-    assert "just check" not in "\n".join(lines)
-
-
-def test_monitor_multiline_command_uses_reason_even_when_short() -> None:
-    lane = _MonitorTurnLane(
-        "--mon",
-        command="just check\njust test",
-        reason="Two commands run under the monitor",
-    )
-    section = ResponsiveTurnSection((lane,))
-
-    lines = _render(section, width=120).splitlines()
-
-    assert lines == [
-        "Turns: --mon · ⚙ why",
-        "         ↳ Two commands run under the monitor",
+    assert _render(ResponsiveTurnSection((lane,)), width=80).splitlines() == [
+        "Turns: --mon · ⚙ set -e …",
+        "         ↳ Verify the refactor",
     ]
 
 
 def test_monitor_reason_wraps_with_hanging_indent_and_no_overflow() -> None:
-    reason = (
-        "Full-suite verification before landing so the final report can cite the "
-        "combined check result without hiding a failed narrow render"
-    )
     lane = _MonitorTurnLane(
         "--mon",
-        command="just check-full --include visual --include slow --include all",
-        reason=reason,
+        name=_command_name("just check-full --with-a-very-long-command-line"),
+        reason="Verify a long reason that must wrap across several physical lines",
     )
-    section = ResponsiveTurnSection((lane,))
-    width = 52
 
-    lines = _render(section, width=width).splitlines()
+    lines = _render(ResponsiveTurnSection((lane,)), width=36).splitlines()
 
-    assert lines[0] == "Turns: --mon · ⚙ why"
-    assert lines[1].startswith("         ↳ Full-suite verification")
+    assert len(lines) > 2
+    assert all(cell_len(line) <= 36 for line in lines)
+    assert lines[0].endswith("…")
+    assert lines[1].startswith("         ↳ ")
     assert all(line.startswith("           ") for line in lines[2:])
-    assert all(cell_len(line) <= width for line in lines)
 
 
-def test_monitor_without_reason_wraps_long_command_as_diagnostic() -> None:
-    command = "just check-full --include visual --include slow"
-    lane = _MonitorTurnLane("--mon", command=command, reason="  ")
-    section = ResponsiveTurnSection((lane,))
+def test_compact_monitor_names_itself_before_its_detail_loads() -> None:
+    labelled = _monitor_member(
+        monitor_command=None, monitor_reason=None, monitor_label="nightly backup"
+    )
+    bare = _monitor_member(monitor_command=None, monitor_reason=None)
 
-    lines = _render(section, width=40).splitlines()
-
-    assert lines[0] == "Turns: --mon · ⚙ cmd"
-    assert "just check-full --include" in lines[1]
-    assert "visual --include slow" in lines[2]
-
-
-def test_monitor_empty_command_and_reason_renders_unavailable_placeholder() -> None:
-    lane = _MonitorTurnLane("--mon", command="  ", reason=None)
-    section = ResponsiveTurnSection((lane,))
-
-    assert _render(section, width=80).splitlines() == ["Turns: --mon · ⚙ unavailable"]
+    for member, expected in (
+        (labelled, "nightly backup"),
+        (bare, "session--mon"),
+    ):
+        lanes = build_agent_session_turn_lanes(
+            _agent_session(_agent_session_root(model="opus"), member)
+        )
+        text = ResponsiveTurnSection(lanes).logical_text.plain
+        assert f"--mon  · ⚙ {expected}\n" in text
+        assert "unavailable" not in text
 
 
 def test_styles_label_and_member_label() -> None:

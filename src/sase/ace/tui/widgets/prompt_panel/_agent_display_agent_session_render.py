@@ -9,7 +9,9 @@ from rich.console import RenderableType
 from rich.syntax import Syntax
 from rich.text import Text
 
+from ...models._session_turn_detail import turn_display_row
 from ...models.agent import Agent
+from ...models.fold_scale import AGENT_SESSION_FOLD_SCALE
 from ...models.fold_state import FoldLevel
 from ._agent_display_content import (
     get_phase_label,
@@ -32,7 +34,11 @@ from ._agent_display_macro import (
     raw_prompt_hints_enabled,
 )
 from ._agent_gate_section import GateTextAnnotator, build_gate_phase
-from ._agent_monitor_section import MonitorTextAnnotator, build_monitor_phase
+from ._agent_monitor_section import (
+    MONITOR_SECTION_ID,
+    MonitorTextAnnotator,
+    build_monitor_phase,
+)
 from ._agent_macro_highlighting import (
     AgentPromptHighlightContext,
     agent_prompt_highlight_context,
@@ -195,16 +201,26 @@ class AgentSessionDisplayMixin:
         from ._agent_questions_render import QuestionNumberCursor
 
         question_numbering = QuestionNumberCursor()
+        monitor_level = effective_agent_session_fold_level(
+            MONITOR_SECTION_ID, level, overrides
+        )
         if hint_state is None:
 
             def render_phase(phase: Agent, block_id: str) -> list[Any]:
                 if phase.is_monitor:
-                    parts = build_monitor_phase(phase, block_id=block_id)
+                    parts = build_monitor_phase(
+                        turn_display_row(agent, phase),
+                        panel_level=monitor_level,
+                        scale=AGENT_SESSION_FOLD_SCALE,
+                        block_id=block_id,
+                    )
                     append_finalizer_receipt(parts, phase)
                     return parts
                 if phase.is_gate:
                     return build_gate_phase(
-                        phase, block_id=block_id, numbering=question_numbering
+                        turn_display_row(agent, phase),
+                        block_id=block_id,
+                        numbering=question_numbering,
                     )
                 reply_renderables = render_agent_reply_content(
                     phase,
@@ -235,7 +251,7 @@ class AgentSessionDisplayMixin:
             def render_phase(phase: Agent, block_id: str) -> list[Any]:
                 if phase.is_monitor:
                     parts = build_monitor_phase(
-                        phase,
+                        turn_display_row(agent, phase),
                         annotate=self._monitor_phase_annotator(
                             phase, hint_state, hint_budget
                         ),
@@ -245,7 +261,7 @@ class AgentSessionDisplayMixin:
                     return parts
                 if phase.is_gate:
                     return build_gate_phase(
-                        phase,
+                        turn_display_row(agent, phase),
                         annotate=self._gate_phase_annotator(
                             phase, hint_state, hint_budget
                         ),

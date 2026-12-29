@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, RenderResult
@@ -17,6 +18,7 @@ from sase.gate_turn.state import GATE_FAILURE_GLYPH_COLOR, GATE_GLYPH
 from sase.llm_provider.model_label import model_value_text
 from sase.monitor_state import MONITOR_GLYPH, MONITOR_GLYPH_COLOR
 
+from ...models._session_turn_detail import turn_display_row
 from ...models.agent import Agent
 from ...models.agent_session_members import concrete_agent_session_turn_rows
 from .._agent_list_styling import _AGENT_NAME_ANNOTATION_STYLE, _STEP_TYPE_COLORS
@@ -28,6 +30,9 @@ from ._agent_context_common import (
 )
 from ._agent_display_agent_session import agent_session_member_label
 from ._helpers import PROMPT_PANEL_LINE_CELL_LIMIT, wrap_text_by_cells
+
+if TYPE_CHECKING:
+    from sase.monitor.presentation import MonitorName
 
 TURN_SECTION_ID = "turns"
 #: Pre-rename fold-section id (``turns``). Read for compatibility, never written.
@@ -41,10 +46,11 @@ _TURN_LANE_SEPARATOR_STYLE = "dim"
 _TURN_LANE_DEFAULT_STYLE = "dim #AF87D7"
 _TURN_LANE_TAIL_STYLE = "dim italic"
 _TURN_MONITOR_GLYPH_STYLE = f"bold {MONITOR_GLYPH_COLOR}"
-_TURN_MONITOR_COMMAND_STYLE = _STEP_TYPE_COLORS["bash"]
-_TURN_MONITOR_REASON_MARKER_STYLE = f"bold {COLOR_REASON}"
-_TURN_MONITOR_COMMAND_MARKER_STYLE = f"bold {_TURN_MONITOR_COMMAND_STYLE}"
-_TURN_MONITOR_PLACEHOLDER = "unavailable"
+_TURN_MONITOR_NAME_STYLES = {
+    "label": "bold",
+    "command": _STEP_TYPE_COLORS["bash"],
+    "fallback": COLOR_EMPTY,
+}
 _TURN_GATE_GLYPH_STYLE = "bold #0BCDEC"
 _TURN_GATE_SETTLED_GLYPH_STYLE = "#9E9E9E"
 _TURN_GATE_FAILED_GLYPH_STYLE = f"bold {GATE_FAILURE_GLYPH_COLOR}"
@@ -68,7 +74,7 @@ class _MonitorTurnLane:
     """One named-proc monitor lane in a agent_session metadata lane."""
 
     label: str
-    command: str | None
+    name: MonitorName
     reason: str | None
 
 
@@ -86,14 +92,6 @@ class _GateTurnLane:
 type TurnLane = _AgentTurnLane | _MonitorTurnLane | _GateTurnLane
 
 
-@dataclass(frozen=True, slots=True)
-class _MonitorSelection:
-    marker: str
-    marker_style: str
-    continuation: str | None
-    continuation_style: str
-
-
 def build_agent_session_turn_lanes(
     agent: Agent,
     *,
@@ -107,15 +105,21 @@ def build_agent_session_turn_lanes(
     ):
         label = agent_session_member_label(member, agent_session_name)
         if member.is_monitor:
+            # Use-site import: monitor sentences stay out of the TUI startup
+            # closure (see test_tui_app_import_stays_under_startup_budget).
+            from ._agent_monitor_story import monitor_display_name
+
+            shown = turn_display_row(agent, member)
             lanes.append(
                 _MonitorTurnLane(
                     label=label,
-                    command=member.monitor_command,
-                    reason=member.monitor_reason,
+                    name=monitor_display_name(shown),
+                    reason=shown.monitor_reason,
                 )
             )
             continue
         if member.is_gate:
+            member = turn_display_row(agent, member)
             lanes.append(
                 _GateTurnLane(
                     label=label,
@@ -198,15 +202,7 @@ def _squeeze_safe_gutter_width(
     return own_label_width
 
 
-def _normalized_command(command: str | None) -> str:
-    return "" if command is None else command.strip()
-
-
-def _single_physical_line(value: str) -> bool:
-    return "\n" not in value and "\r" not in value
-
-
-def _monitor_command_width(total_width: int, gutter_width: int) -> int:
+def _monitor_name_width(total_width: int, gutter_width: int) -> int:
     prefix_width = _lane_prefix_width(gutter_width)
     glyph_width = cell_len(f"{MONITOR_GLYPH} ")
     return max(1, total_width - prefix_width - glyph_width)
@@ -279,51 +275,6 @@ def _bounded_gate_title(
     return (wrapped[0] if wrapped else normalized[:width]).rstrip() + "…"
 
 
-def _monitor_selection(
-    lane: _MonitorTurnLane,
-    *,
-    total_width: int,
-    gutter_width: int,
-) -> _MonitorSelection:
-    command = _normalized_command(lane.command)
-    if (
-        command
-        and _single_physical_line(command)
-        and cell_len(command) <= _monitor_command_width(total_width, gutter_width)
-    ):
-        return _MonitorSelection(
-            marker=command,
-            marker_style=_TURN_MONITOR_COMMAND_STYLE,
-            continuation=None,
-            continuation_style=COLOR_REASON,
-        )
-
-    reason = normalize_context_display(lane.reason or "")
-    if reason:
-        return _MonitorSelection(
-            marker="why",
-            marker_style=_TURN_MONITOR_REASON_MARKER_STYLE,
-            continuation=reason,
-            continuation_style=COLOR_REASON,
-        )
-
-    diagnostic = normalize_context_display(command)
-    if diagnostic:
-        return _MonitorSelection(
-            marker="cmd",
-            marker_style=_TURN_MONITOR_COMMAND_MARKER_STYLE,
-            continuation=diagnostic,
-            continuation_style=_TURN_MONITOR_COMMAND_STYLE,
-        )
-
-    return _MonitorSelection(
-        marker=_TURN_MONITOR_PLACEHOLDER,
-        marker_style=COLOR_EMPTY,
-        continuation=None,
-        continuation_style=COLOR_EMPTY,
-    )
-
-
 def _append_monitor_lane(
     text: Text,
     *,
@@ -332,33 +283,29 @@ def _append_monitor_lane(
     gutter_width: int,
     total_width: int,
 ) -> None:
-    selection = _monitor_selection(
-        lane,
-        total_width=total_width,
-        gutter_width=gutter_width,
-    )
+    """Append one monitor's name, with the reason it runs beneath."""
     text.append_text(_lane_prefix(index, lane.label, gutter_width))
     text.append(MONITOR_GLYPH, style=_TURN_MONITOR_GLYPH_STYLE)
     text.append(" ")
-    text.append(selection.marker, style=selection.marker_style)
+    name = Text(lane.name.text, style=_TURN_MONITOR_NAME_STYLES[lane.name.source])
+    name.truncate(_monitor_name_width(total_width, gutter_width), overflow="ellipsis")
+    text.append_text(name)
     text.append("\n")
-    if selection.continuation is None:
+    reason = normalize_context_display(lane.reason or "")
+    if not reason:
         return
 
-    payload_width = _monitor_reason_payload_width(total_width)
-    wrapped = wrap_text_by_cells(selection.continuation, payload_width)
-    if not wrapped:
-        return
+    wrapped = wrap_text_by_cells(reason, _monitor_reason_payload_width(total_width))
     arrow_indent = cell_len(TURN_FIELD_LABEL) + _TURN_CONTINUATION_INDENT
     payload_indent = arrow_indent + cell_len(REASON_GLYPH) + 1
     text.append(" " * arrow_indent)
-    text.append(REASON_GLYPH, style=selection.continuation_style)
+    text.append(REASON_GLYPH, style=COLOR_REASON)
     text.append(" ")
-    text.append(wrapped[0], style=selection.continuation_style)
+    text.append(wrapped[0], style=COLOR_REASON)
     text.append("\n")
     for line in wrapped[1:]:
         text.append(" " * payload_indent)
-        text.append(line, style=selection.continuation_style)
+        text.append(line, style=COLOR_REASON)
         text.append("\n")
 
 

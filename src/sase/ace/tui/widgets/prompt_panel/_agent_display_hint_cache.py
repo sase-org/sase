@@ -16,6 +16,7 @@ from sase.project_display_names import project_display_name_map_signature
 
 from ...agent_completion import agent_wait_status_maps_for_app
 from ...models._agent_clan_sections import clan_section_member_rows
+from ...models._session_turn_detail import turn_detail_signature
 from ...models.agent import Agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
@@ -329,9 +330,11 @@ def agent_hint_render_cache_key(
                 )
                 for member in concrete_agent_session_turn_rows(model_container)
             )
-            agent_state_digest = _digest_parts(agent, session_member_states)
+            agent_state_digest = _digest_parts(
+                agent, session_member_states, turn_detail_signature(agent)
+            )
         else:
-            agent_state_digest = _digest_parts(agent)
+            agent_state_digest = _digest_parts(agent, turn_detail_signature(agent))
         source_digest = _source_digest_cached(widget, agent)
         summary_key = detail_header_summary_cache_key(widget, agent)
         raw_prompt = agent.get_raw_prompt_content()

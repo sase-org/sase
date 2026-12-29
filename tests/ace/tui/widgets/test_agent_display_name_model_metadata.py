@@ -242,7 +242,7 @@ class TestAgentSessionTurnMetadata:
         header, _ = build_header_text(agent, cheap=True)
 
         assert "Turns: --plan · CLAUDE(opus)\n" in header.plain
-        assert "       --mon  · ⚙ why\n" in header.plain
+        assert "       --mon  · ⚙ just check" in header.plain
         assert "         ↳ Full-suite verification before landing\n" in header.plain
         assert "CLAUDE(sonnet)" not in header.plain
 

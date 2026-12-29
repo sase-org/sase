@@ -8,6 +8,7 @@ from typing import Any
 from rich.text import Text
 
 from ...models._projected_record import resolve_step_output
+from ...models._session_turn_detail import turn_display_row
 from ...models.agent import Agent
 from ..decks.card_block import BlockSpreadOnly, card_block_id
 from ._agent_display_agent_session import legacy_followup_shell_facts
@@ -198,7 +199,11 @@ def render_agent_prompt_hint_body(
                         workspace_dir,
                     )
                     segment.append_text(
-                        monitor_phase_text(phase, annotate=annotate, block_id=block_id)
+                        monitor_phase_text(
+                            turn_display_row(agent, phase),
+                            annotate=annotate,
+                            block_id=block_id,
+                        )
                     )
                     _append_hint_receipt(segment, phase)
                     hint_counter = hint_count()
@@ -209,7 +214,11 @@ def render_agent_prompt_hint_body(
                         workspace_dir,
                     )
                     segment.append_text(
-                        gate_phase_text(phase, annotate=annotate, block_id=block_id)
+                        gate_phase_text(
+                            turn_display_row(agent, phase),
+                            annotate=annotate,
+                            block_id=block_id,
+                        )
                     )
                     hint_counter = hint_count()
                 else:

@@ -11,6 +11,7 @@ from rich.console import Console, Group
 from rich.text import Text
 
 from sase.ace.tui.models.agent import Agent, AgentType
+from sase.ace.tui.models.fold_state import FoldLevel
 from sase.ace.tui.widgets.decks.card_part import flatten_card_document
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
 from tests.ace.tui.widgets._agent_display_helpers import FakePromptPanel, plain_of
@@ -65,9 +66,16 @@ def _monitor_agent(
     return Agent(**values)  # type: ignore[arg-type]
 
 
-def _render(agent: Agent) -> object:
+def _render(agent: Agent, *, level: FoldLevel = FoldLevel.COLLAPSED) -> object:
     panel = AgentPromptPanel.__new__(AgentPromptPanel)
-    with patch.object(panel, "update") as mock_update:
+    with (
+        patch.object(panel, "update") as mock_update,
+        patch(
+            "sase.ace.tui.widgets.prompt_panel._agent_display_render_main"
+            ".panel_fold_state_from_widget",
+            return_value=(level, {}),
+        ),
+    ):
         panel.update_display(agent)
     return flatten_card_document(mock_update.call_args.args[0])
 
@@ -75,6 +83,9 @@ def _render(agent: Agent) -> object:
 def _iter_texts(renderable: object) -> list[Text]:
     if isinstance(renderable, Text):
         return [renderable]
+    logical = getattr(renderable, "logical_text", None)
+    if isinstance(logical, Text):
+        return [logical]
     if isinstance(renderable, Group):
         texts: list[Text] = []
         for child in renderable.renderables:
@@ -182,17 +193,19 @@ def _assert_monitor_phase(
     assert "MONITOR" in text
     assert "AGENT (monitor)" not in text
     assert "just check-full" in text
-    assert "/home/bryan/sase" in text
-    assert "Verify the refactor before replying" in text
-    assert "completed" in text
-    assert "exit 0" in text
+    assert "Why      Verify the refactor before replying" in text
+    assert "✓ TESTED" in text
+    assert "Finished" in text
     assert "sase monitor show m123ab --follow" in text
+    # The resting fold keeps bookkeeping out of the way.
+    assert "Details" not in text
+    assert "/home/bryan/sase" not in text
     if expect_output is not None:
         assert expect_output in text
     if expect_truncated:
         assert "truncated" in text.lower()
     if expect_no_output:
-        assert "No output yet." in text
+        assert "No output." in text
 
 
 def _assert_failed_is_ansi_styled(rendered: object) -> None:
@@ -226,23 +239,18 @@ def _text_containing(rendered: object, token: str) -> Text:
     raise AssertionError(f"{token!r} not found in rendered monitor section")
 
 
-def test_monitor_section_shows_status_pair_above_state() -> None:
-    rendered = _render(_monitor_agent())
+def test_monitor_details_hold_the_status_pair_above_the_state() -> None:
+    rendered = _render(_monitor_agent(), level=FoldLevel.EXPANDED)
     text = "\n".join(_console_lines(rendered))
 
-    result_at = text.index("Result:")
-    next_at = text.index("Next:")
-    evidence_at = text.index("Evidence:")
-    status_at = text.index("Status:")
-    state_at = text.index("State:")
-    assert result_at < next_at < evidence_at < status_at
-    assert status_at < state_at
-    assert "TESTING" in text
-    assert "TESTED" in text
-    assert "→" in text
+    details_at = text.index("  Details")
+    assert text.index("  Why") < text.index("  Now") < text.index("  Then")
+    assert text.index("  Then") < details_at
+    assert details_at < text.index("Status:") < text.index("State:")
+    assert "TESTING → TESTED" in text
 
 
-def test_monitor_section_shows_compact_completion_evidence_rows() -> None:
+def test_monitor_details_show_completion_evidence_rows() -> None:
     rendered = _render(
         _monitor_agent(
             status="TESTED",
@@ -254,51 +262,52 @@ def test_monitor_section_shows_compact_completion_evidence_rows() -> None:
             monitor_host_completion_status="completed_by_host",
             monitor_diagnostic_manifest_ref="artifact:diag",
             continuation_monitor_result_ref="artifact:result",
-        )
+        ),
+        level=FoldLevel.EXPANDED,
     )
     text = "\n".join(_console_lines(rendered))
 
-    assert "Required checks passed" in text
-    assert "Completed by host" in text
+    assert "Result   Required checks passed" in text
+    assert "Then     Completed by host" in text
     assert "auto - diagnostics, result ref" in text
     assert "Profile:" in text
     assert "verify" in text
     assert "Completion:" in text
     assert "cci:test" in text
+    # The host finished the work, so the instruction was never used.
+    assert "Next action:  Reply to the user." in text
 
 
-def test_monitor_section_shows_recovery_and_evidence_refs() -> None:
-    rendered = _render(
-        _monitor_agent(
-            status="TESTED",
-            monitor_state="failed",
-            exit_code=1,
-            monitor_next_output="auto",
-            monitor_diagnostic_manifest_ref="artifact:diag",
-            monitor_retained_log_ref="artifact:log",
-            continuation_monitor_result_ref="artifact:result",
-            continuation_checkpoint_ref="local:continuation/checkpoints/manual.yml",
-            continuation_node_ref="artifact:node",
-            continuation_manifest_ref="artifact:manifest",
-            monitor_budget_decision_path="/tmp/budget.json",
-            monitor_followup_prompt_path="/tmp/followup.md",
-        )
+def test_monitor_details_show_recovery_and_evidence_refs() -> None:
+    agent = _monitor_agent(
+        status="TESTED",
+        monitor_state="failed",
+        exit_code=1,
+        monitor_next_output="auto",
+        monitor_diagnostic_manifest_ref="artifact:diag",
+        monitor_retained_log_ref="artifact:log",
+        continuation_monitor_result_ref="artifact:result",
+        continuation_checkpoint_ref="local:continuation/checkpoints/manual.yml",
+        continuation_node_ref="artifact:node",
+        continuation_manifest_ref="artifact:manifest",
+        monitor_budget_decision_path="/tmp/budget.json",
+        monitor_followup_prompt_path="/tmp/followup.md",
     )
-    text = "\n".join(_console_lines(rendered))
+    text = "\n".join(_console_lines(_render(agent, level=FoldLevel.EXPANDED)))
+    preview = "\n".join(_console_lines(_render(agent)))
 
     assert "auto - diagnostics, result ref, checkpoint, retained log" in text
-    assert "Diagnostics:" in text
-    assert "artifact:diag" in text
-    assert "Retained log:" in text
-    assert "artifact:log" in text
-    assert "Checkpoint:" in text
-    assert "local:continuation/checkpoints/manual.yml" in text
-    assert "Manifest:" in text
-    assert "artifact:manifest" in text
-    assert "Budget:" in text
-    assert "/tmp/budget.json" in text
-    assert "Saved prompt:" in text
-    assert "/tmp/followup.md" in text
+    for label, value in (
+        ("Diagnostics:", "artifact:diag"),
+        ("Retained log:", "artifact:log"),
+        ("Checkpoint:", "local:continuation/checkpoints/manual.yml"),
+        ("Manifest:", "artifact:manifest"),
+        ("Budget:", "/tmp/budget.json"),
+        ("Saved prompt:", "/tmp/followup.md"),
+    ):
+        assert label in text
+        assert value in text
+        assert value not in preview
 
 
 def test_monitor_section_marks_dropped_followup_needs_attention() -> None:
@@ -313,53 +322,57 @@ def test_monitor_section_marks_dropped_followup_needs_attention() -> None:
     )
     text = "\n".join(_console_lines(rendered))
 
-    assert "Needs attention - workspace missing" in text
-    assert "Follow-up:" in text
+    assert "Then     Needs attention: workspace missing" in text
 
 
-def test_monitor_section_dims_the_inactive_status_half() -> None:
-    running = _text_containing(_render(_monitor_agent()), "TESTING")
-    assert _style_at(running, "TESTING") == "bold #6FC4FF"
-    assert _style_at(running, "TESTED") == "dim"
+def test_monitor_headline_and_details_accent_the_effective_status() -> None:
+    running = _text_containing(
+        _render(_monitor_agent(), level=FoldLevel.EXPANDED), "● TESTING"
+    )
+    assert _style_at(running, "● TESTING") == "bold #6FC4FF"
+    assert _style_at(running, " → TESTED") == "dim"
 
     done = _text_containing(
         _render(
-            _monitor_agent(status="TESTED", monitor_state="completed", exit_code=0)
+            _monitor_agent(status="TESTED", monitor_state="completed", exit_code=0),
+            level=FoldLevel.EXPANDED,
         ),
-        "TESTING",
+        "✓ TESTED",
     )
-    assert _style_at(done, "TESTING") == "dim"
-    assert _style_at(done, "TESTED") == "#6FC4FF"
+    assert _style_at(done, "✓ TESTED") == "#6FC4FF"
+    assert _style_at(done, "TESTING → ") == "dim"
 
 
 def test_monitor_row_renders_monitor_section_fields() -> None:
     rendered = _render(_monitor_agent())
 
     assert isinstance(rendered, Group)
-    lines = _console_lines(rendered)
-    text = "\n".join(lines)
+    text = "\n".join(_console_lines(rendered))
 
-    assert "MONITOR" in text
-    assert "just check-full" in text
-    assert "/home/bryan/sase" in text
-    assert "Verify the refactor before replying" in text
+    assert "MONITOR TURN" in text
+    assert "just check  ● TESTING" in text
+    assert "Command  just check-full" in text
+    assert "Why      Verify the refactor before replying" in text
+    assert "Then     Planned follow-up on the inherited model" in text
     assert "Reply to the user." in text
-    assert "running" in text
-    assert "10m0s without output" in text
-    assert "m123abc456def" in text
-    assert "sase monitor show m123ab --follow" in text
+    assert "or after 10m without output" in text
+    assert "Id       m123ab · sase monitor show m123ab --follow" in text
     assert "AGENT PROMPT" not in text
     assert "AGENT REPLY" not in text
 
 
 def test_monitor_row_shows_exit_code_and_timeout_budget() -> None:
-    rendered = _render(
-        _monitor_agent(status="MONITORED", monitor_state="failed", exit_code=1)
+    agent = _monitor_agent(
+        status="MONITORED",
+        monitor_state="failed",
+        exit_code=1,
+        stop_time=datetime(2026, 8, 12, 9, 12, 0),
     )
-    text = "\n".join(_console_lines(rendered))
+    text = "\n".join(_console_lines(_render(agent, level=FoldLevel.EXPANDED)))
 
-    assert "exit 1" in text
-    assert "of 45m0s budget" in text
+    assert "Result   Failed with exit code 1 after 12m" in text
+    assert "failed  (exit 1)" in text
+    assert "Timeout:      45m0s" in text
 
 
 def test_monitor_row_no_output_shows_placeholder() -> None:

@@ -120,7 +120,7 @@ and records the wait output where the follow-up can inspect it.
   `/sase_monitor` (for example `SLEEPING FOR 300s` → `SLEPT FOR 300s`).
 - `-r/--reason` defaults to `run command`. `-t/--timeout` defaults to `1h` (bare
   seconds, or `90s` / `45m` / `2h`). Pass both when the default reason or budget would
-  be misleading.
+  be misleading. The TUI headlines `--label` and shows `--reason` as **Why**.
 - `-w/--weight 0` makes a pure wait (a `sleep`, CI watch, or external poll) hold no
   runner capacity; see [Runner slots](#runner-slots). Only `0` is accepted.
 - `--idle-timeout` / `-i` is optional. It kills a command that stops producing output

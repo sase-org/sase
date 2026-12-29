@@ -58,6 +58,9 @@ COLOR_FRONTMATTER = "dim italic"
 COLOR_REASON = "#D7D7AF"
 COLOR_TRUNCATION = "dim italic"
 COLOR_EMPTY = "dim italic"
+
+#: The key that shows what a folded preview leaves out.
+FOLD_HINT = "zz to show"
 COLOR_ROLE = "italic #AF87FF"
 COLOR_BEAD_CLOSED_GLYPH = "bold #5FD75F"
 COLOR_BEAD_CLOSED_CAP = "#5FD75F"
@@ -137,6 +140,14 @@ def truncate_display(value: str, limit: int) -> str:
 def count_phrase(n: int, singular: str) -> str:
     suffix = "" if n == 1 else "s"
     return f"{n} {singular}{suffix}"
+
+
+def more_lines_text(hidden: int) -> Text:
+    """Return the tail that says how many folded lines a preview leaves out."""
+    return Text(
+        f"+{count_phrase(hidden, 'more line')} ({FOLD_HINT})",
+        style=COLOR_TRUNCATION,
+    )
 
 
 def append_context_lane_header(

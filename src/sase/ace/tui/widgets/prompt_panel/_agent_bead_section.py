@@ -28,7 +28,6 @@ from ...models.fold_scale import FoldScale, fold_scale_position
 from ...models.fold_state import FoldLevel
 from ._artifact_files import append_artifact_file_path
 from ._agent_bead_section_value import (
-    BEAD_FOLD_HINT,
     BeadSectionValue,
     bead_section_is_foldable,
 )
@@ -39,6 +38,7 @@ from ._agent_context_common import (
     COLOR_REASON,
     COLOR_SUMMARY,
     COLOR_TRUNCATION,
+    FOLD_HINT,
     append_context_lane_header,
     count_phrase,
 )
@@ -286,7 +286,7 @@ class ResponsiveBeadSection:
         text = Text()
         append_fold_glyph(text, FoldLevel.COLLAPSED)
         text.append(
-            f"{count_phrase(len(lines), 'line')} ({BEAD_FOLD_HINT})",
+            f"{count_phrase(len(lines), 'line')} ({FOLD_HINT})",
             style=COLOR_TRUNCATION,
         )
         return text

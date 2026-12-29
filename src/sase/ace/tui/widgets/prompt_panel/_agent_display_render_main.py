@@ -10,6 +10,7 @@ from rich.text import Text
 from ...agent_completion import agent_wait_status_maps_for_app
 from ...models.agent import Agent, AgentType
 from ...models._projected_record import resolve_step_output
+from ...models._session_turn_detail import turn_display_row
 from ...models.agent_session_members import agent_session_roster_container
 from ...models.agent_hoods import agent_owns_sase_agent
 from ...llm_calls.slow import slow_tool_call_threshold_ms_from_widget
@@ -54,7 +55,7 @@ from ._agent_display_macro import (
 )
 from ._agent_finalizer_receipt import append_finalizer_receipt
 from ._agent_gate_section import build_gate_phase
-from ._agent_monitor_section import build_monitor_phase
+from ._agent_monitor_section import MONITOR_SECTION_ID, build_monitor_phase
 from ..decks.card_part import card_document, context_card, reply_card, summary_card
 from ._helpers import append_section_heading, format_output
 from ._member_roster import member_jump_map_publisher_for
@@ -324,12 +325,20 @@ class AgentDisplayRenderMixin(
 
                 def render_legacy_phase(phase: Agent, block_id: str) -> list[Any]:
                     if phase.is_monitor:
-                        monitor_parts = build_monitor_phase(phase, block_id=block_id)
+                        monitor_parts = build_monitor_phase(
+                            turn_display_row(agent, phase),
+                            panel_level=lane_fold_overrides.get(
+                                MONITOR_SECTION_ID, lane_fold_level
+                            ),
+                            block_id=block_id,
+                        )
                         append_finalizer_receipt(monitor_parts, phase)
                         return monitor_parts
                     if phase.is_gate:
                         return build_gate_phase(
-                            phase, block_id=block_id, numbering=question_numbering
+                            turn_display_row(agent, phase),
+                            block_id=block_id,
+                            numbering=question_numbering,
                         )
                     legacy_parts: list[Any] = [
                         render_phase_divider(

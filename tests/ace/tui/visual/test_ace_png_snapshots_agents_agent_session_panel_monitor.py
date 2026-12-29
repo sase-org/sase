@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,7 @@ from sase.ace.tui.widgets.decks.card_block import card_block_id
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
 from sase.monitor.models import MONITOR_FOLLOWUP_DEGRADED_OUTCOME
 from sase.monitor.presentation import HOST_COMPLETED_OUTCOME
+from sase.monitor.unwrapped_log import format_unwrapped_log_line
 from sase.monitor_state import monitor_state_bucket
 from tests.ace.tui.visual._ace_agents_png_snapshot_agent_session_panel_fixtures import (
     _agent_session_agents,
@@ -76,7 +77,7 @@ def _monitor_state_agent(
         status_bucket=monitor_state_bucket(monitor_state),
         start_time=started,
         run_start_time=started,
-        stop_time=started if terminal else None,
+        stop_time=started + timedelta(minutes=4, seconds=12) if terminal else None,
         raw_suffix=f"20260912120000-{slug}",
         artifacts_dir=str(artifacts_dir),
         agent_name=f"visual-monitor-{slug}--mon",
@@ -248,9 +249,10 @@ async def test_monitor_state_detail_png_snapshots(
         if width >= 120:
             await scroll_main_section_to_top(page, "monitor")
             assert_page_svg_contains(page, "MONITOR")
-            assert_page_svg_contains(page, "Result:")
-            assert_page_svg_contains(page, "Next:")
-            assert_page_svg_contains(page, "Evidence:")
+            assert_page_svg_contains(page, slug)
+            assert_page_svg_contains(page, "Why")
+            assert_page_svg_contains(page, "Now" if slug == "running" else "Result")
+            assert_page_svg_contains(page, "Then")
         # At 90 columns the agent list squeezes the detail column to 0-19
         # cells, so no Main section can be targeted or matched as text; that
         # squeezed layout (task sase-18p) is what the 90-column snapshots capture.
@@ -312,9 +314,9 @@ async def test_agent_session_panel_turns_monitor_metadata_png_snapshot(
         combined = prompt_header_and_body_text(
             page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         )
-        # At assertion width the monitor lane shows its command; at panel
-        # width it wraps to the "why" reason continuation instead.
-        assert "just check-full --include visual" in combined
+        # The fixture's label is not the command's first word, so it names the lane.
+        assert "⚙ just check\n" in combined
+        assert "↳ Full-suite verification before landing" in combined
         ace_png_visual.assert_page_png(
             page,
             "agents_session_panel_turns_monitor_120x40",
@@ -407,6 +409,101 @@ async def test_agent_session_conversation_monitor_phase_png_snapshot(
             page,
             "agents_session_conversation_monitor_120x40",
             title="ACE session conversation with monitor phase",
+        )
+
+
+async def test_running_wait_explains_itself_at_both_folds_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The wait that prompted this panel, from its owning session's Reply card."""
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 18, 13, 11, 53))
+    pin_decks_paged(monkeypatch)
+    agents = _agent_session_agents(
+        tmp_path,
+        member_count=2,
+        with_content=False,
+        with_monitor=True,
+        monitor_command=(
+            "until ssh -o BatchMode=yes -o ConnectTimeout=15 athena "
+            '"test -f /mnt/hercules/backup/home/hourly/backup.txt"; do\n'
+            "  sleep 60\n"
+            "done\n"
+            "ls -l /mnt/hercules/backup/home/hourly\n"
+            "echo ready\n"
+        ),
+        monitor_reason=(
+            "Wait for athena's first scheduled hourly backup after the root-cron "
+            "install to finish"
+        ),
+    )
+    [monitor] = [
+        turn for turn in concrete_agent_session_turn_rows(agents[0]) if turn.is_monitor
+    ]
+    monitor.status = monitor.monitor_start_status = "WAITING BACKUP"
+    monitor.monitor_stop_status = "BACKUP DONE"
+    monitor.status_bucket = monitor_state_bucket("running")
+    monitor.monitor_state = "running"
+    monitor.monitor_exit_code = None
+    monitor.monitor_label = "athena hourly backup"
+    monitor.monitor_timeout_seconds = 10800.0
+    monitor.monitor_next_model = "opus@high"
+    monitor.monitor_next_action = "Continue the approved backup plan.\n" + "\n".join(
+        f"{step}. Verify backup step {step}." for step in range(1, 9)
+    )
+    monitor.stop_time = None
+    monitor.run_start_time = monitor.start_time
+    log = Path(monitor.artifacts_dir or "") / "live_reply.md"
+    log.write_text(format_unwrapped_log_line("no verify profile"), encoding="utf-8")
+    patch_startup_loaders(monkeypatch, agents=agents)
+
+    async with AcePage(
+        query='"visual-family-root"',
+        size=(190, 50),
+        patches=patches(),
+    ) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await wait_for_visual_idle(page)
+        block_id = card_block_id(monitor.identity)
+        await select_main_card(page, "reply")
+        detail = page.app.query_one("#agent-detail-panel", AgentDetail)
+        panel = detail.deck_area.panel(0)
+        await page.wait_for(
+            lambda _state: panel.main_view.active_block_id("reply") == block_id
+        )
+        await page.wait_for(lambda _state: panel.main_view.is_bottom_pin_settled)
+        await wait_for_visual_idle(page)
+        # The first view, before any scrolling, already answers the questions.
+        for words in (
+            "athena hourly backup",
+            "WAITING BACKUP",
+            "Why",
+            "gives up after 3h, at 16:04",
+            "Planned follow-up on opus@high",
+            "zz to show",
+            "No output yet.",
+            "sase monitor show",
+        ):
+            assert_page_svg_contains(page, words)
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_session_monitor_wait_preview_190x50",
+            title="ACE session reply with a running wait, folded",
+        )
+
+        await page.press("z", "z")
+        await wait_for_visual_idle(page)
+        await page.wait_for(lambda _state: panel.main_view.is_bottom_pin_settled)
+        assert_page_svg_contains(page, "Details")
+        assert_page_svg_contains(page, "running unwrapped (no verify profile)")
+        assert "zz to show" not in page_svg_text(page)
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_session_monitor_wait_expanded_190x50",
+            title="ACE session reply with a running wait, expanded",
         )
 
 

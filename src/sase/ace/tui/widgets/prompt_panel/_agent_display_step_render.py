@@ -10,6 +10,7 @@ from rich.text import Text
 
 from ...models.agent import Agent
 from ...models._projected_record import resolve_step_output
+from ...models._session_turn_detail import turn_display_row
 from ...models.fold_state import FoldLevel
 from ...util.lazy_syntax import lazy_renderable
 from ._agent_display_header import AgentHeader
@@ -150,17 +151,18 @@ class AgentStepDisplayMixin:
         overrides = section_fold_overrides or {}
         section_level = overrides.get(MONITOR_SECTION_ID, panel_level)
 
+        shown = turn_display_row(agent, agent)
         context_parts: list[Any] = [
             header_text,
             *build_monitor_section(
-                agent,
+                shown,
                 panel_level=section_level,
                 tool_run_row=_cached_tool_run_row(agent),
             ),
         ]
         output_parts: list[Any] = [
             *build_traceback_block(error_tb_syntax),
-            *build_monitor_output(agent),
+            *build_monitor_output(shown),
         ]
 
         self.update(  # type: ignore[attr-defined]
@@ -183,13 +185,14 @@ class AgentStepDisplayMixin:
         overrides = section_fold_overrides or {}
         section_level = overrides.get(GATE_SECTION_ID, panel_level)
 
+        shown = turn_display_row(agent, agent)
         context_parts = [
             header_text,
-            *build_gate_section(agent, panel_level=section_level),
+            *build_gate_section(shown, panel_level=section_level),
         ]
         output_parts: list[Any] = [
             *build_traceback_block(error_tb_syntax),
-            *build_gate_output(agent),
+            *build_gate_output(shown),
         ]
 
         self.update(  # type: ignore[attr-defined]

@@ -17,8 +17,16 @@ from sase.pager.link_context import agent_link_context
 from sase.pager.owner import document_owner_from_path
 
 from ...models._agent_clan_sections import ClanDiskSection, clan_section_member_rows
+from ...models._projected_record import load_projected_selection_detail
+from ...models._session_turn_detail import (
+    turn_detail_requests,
+    turn_detail_state,
+    turn_display_copy,
+    turn_display_row,
+)
 from ...models.agent import Agent
 from ...models.agent_session_members import concrete_agent_session_turn_rows
+from ...models.fold_state import FoldLevel
 from ...widgets.prompt_panel._agent_clan_member_content import (
     load_clan_disk_member_snapshot,
 )
@@ -50,6 +58,36 @@ def _tag_styled_raw_prompt_body(raw: str) -> Text:
     return Text(humanized)
 
 
+_INDEX_BUSY_NOTICE = "The artifact index is busy. Press r to load the details.\n"
+
+
+def _turn_member_views(
+    agent: Agent, members: tuple[Agent, ...]
+) -> tuple[dict[int, Agent], bool]:
+    """Return monitor and gate members with their detail, and a busy flag.
+
+    The pager can open or refresh before the panel has read a turn's detail.
+    The missing ones are read here, in this worker, in one bounded call. The
+    result only decorates temporary copies: the roster and the panel's own
+    retained detail stay untouched.
+    """
+    requests = turn_detail_requests(agent, members)
+    loaded = load_projected_selection_detail(None, requests)
+    details = {
+        id(member): detail
+        for request, detail in loaded.turn_details
+        if (member := request.member_ref()) is not None
+    }
+    views = {
+        id(member): turn_display_copy(member, details[id(member)])
+        if id(member) in details
+        else turn_display_row(agent, member)
+        for member in members
+        if member.is_monitor or member.is_gate
+    }
+    return views, loaded.retryable
+
+
 def build_agent_conversation_sections(agent: Agent) -> tuple[PagerSection, ...]:
     """Show each concrete member's conversation in the panel's member order."""
     if agent.is_clan_container:
@@ -59,6 +97,7 @@ def build_agent_conversation_sections(agent: Agent) -> tuple[PagerSection, ...]:
     else:
         members = (agent,)
     attributed = agent.is_clan_container or bool(agent.followup_agents)
+    turn_views, index_busy = _turn_member_views(agent, members)
     sections: list[PagerSection] = []
     for member in members:
         label = (
@@ -78,13 +117,20 @@ def build_agent_conversation_sections(agent: Agent) -> tuple[PagerSection, ...]:
         suffix = f" · {label}" if attributed else ""
         if member.is_monitor or member.is_gate:
             title = "MONITOR TURN" if member.is_monitor else "GATE TURN"
-            build_phase = build_monitor_phase if member.is_monitor else build_gate_phase
+            view = turn_views[id(member)]
+            parts: list[object] = (
+                build_monitor_phase(view, panel_level=FoldLevel.FULLY_EXPANDED)
+                if member.is_monitor
+                else build_gate_phase(view)
+            )
+            if index_busy and turn_detail_state(view) == "loading":
+                parts.append(Text(_INDEX_BUSY_NOTICE, style="italic yellow"))
             sections.append(
                 PagerSection(
                     identity=f"{prefix}-output",
                     title=title + suffix,
                     kind="agent",
-                    body=Group(*cast(list[RenderableType], build_phase(member))),
+                    body=Group(*cast(list[RenderableType], parts)),
                     link_anchors=context.anchors,
                     owner=owner,
                 )

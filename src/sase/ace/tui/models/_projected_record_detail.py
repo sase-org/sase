@@ -13,8 +13,12 @@ if TYPE_CHECKING:
 _HYDRATION_ATTEMPTED_ATTR = "_projected_record_hydration_attempted"
 _HYDRATION_PENDING_ATTR = "_projected_record_hydration_pending"
 _PROJECTED_DETAIL_STASH_ATTR = "_projected_detail_stash"
+#: Detail that a selected row holds for the turns it renders, keyed by member.
+#: Holds values and weak row references only; see ``_session_turn_detail``.
+TURN_DETAILS_ATTR = "_session_turn_details"
 
-#: How many hydrated roster agents the detail owner retains. The current
+#: How many selections the detail owner retains. A selection is one roster
+#: agent plus the detail it holds for the turns it renders. The current
 #: selection plus the most recent previous one: toggling between two rows
 #: reuses retained detail instead of re-reading the full record, while
 #: everything older falls back to the compact list facts. Roster
@@ -33,9 +37,15 @@ _detail_owner_lock = threading.RLock()
 def projected_agent_needs_hydration(agent: Agent) -> bool:
     """Return True when *agent* is a list-shaped index record needing hydration."""
 
-    return projected_agent_waiting_for_hydration(agent) and not bool(
-        getattr(agent, _HYDRATION_PENDING_ATTR, False)
-    )
+    return projected_agent_waiting_for_hydration(
+        agent
+    ) and not projected_agent_hydration_is_pending(agent)
+
+
+def projected_agent_hydration_is_pending(agent: Agent) -> bool:
+    """Return whether a worker is reading detail for *agent*'s selection."""
+
+    return bool(getattr(agent, _HYDRATION_PENDING_ATTR, False))
 
 
 def projected_agent_waiting_for_hydration(agent: Agent) -> bool:
@@ -46,6 +56,12 @@ def projected_agent_waiting_for_hydration(agent: Agent) -> bool:
         and bool(agent.index_record_dir)
         and not bool(getattr(agent, _HYDRATION_ATTEMPTED_ATTR, False))
     )
+
+
+def projected_agent_hydration_was_attempted(agent: Agent) -> bool:
+    """Return whether a read settled what is known about *agent*'s detail."""
+
+    return bool(getattr(agent, _HYDRATION_ATTEMPTED_ATTR, False))
 
 
 def mark_projected_agent_hydration_pending(agent: Agent, pending: bool) -> None:
@@ -132,6 +148,7 @@ def prepare_projected_agent_copy(original: Agent, clone: Agent) -> None:
         _PROJECTED_DETAIL_STASH_ATTR,
         _HYDRATION_ATTEMPTED_ATTR,
         _HYDRATION_PENDING_ATTR,
+        TURN_DETAILS_ATTR,
     ):
         try:
             delattr(clone, attr)
@@ -140,7 +157,7 @@ def prepare_projected_agent_copy(original: Agent, clone: Agent) -> None:
 
 
 def note_projected_detail_retained(agent: Agent) -> None:
-    """Register a hydrated agent with the bounded detail owner.
+    """Register a selected agent with the bounded detail owner.
 
     Evicts the oldest retained generation beyond the bound, restoring its
     compact list facts first. Dead references (roster replacement drops
@@ -186,11 +203,13 @@ def _release_projected_agent_detail(agent: Agent) -> bool:
     re-hydrate on the next selection, and drops the owner's registration.
     A field changed after hydration (liveness stamps, optimistic edits)
     keeps its newer value: only fields still holding the hydrated value
-    are restored. Returns True when any roster state changed.
+    are restored. A row that loaded full was never hydrated, so it keeps
+    its shape and gives up only the detail held for its turns. Returns True
+    when any roster state changed.
     """
 
     stash = getattr(agent, _PROJECTED_DETAIL_STASH_ATTR, None)
-    changed = False
+    changed = vars(agent).pop(TURN_DETAILS_ATTR, None) is not None
     if stash:
         current_vars = vars(agent)
         for key, (old, hydrated) in stash.items():
@@ -212,7 +231,7 @@ def _release_projected_agent_detail(agent: Agent) -> bool:
                 setattr(agent, key, old)
                 changed = True
         setattr(agent, _PROJECTED_DETAIL_STASH_ATTR, {})
-    if agent.record_shape != "list":
+    if isinstance(stash, dict) and agent.record_shape != "list":
         agent.record_shape = "list"
         changed = True
     if getattr(agent, _HYDRATION_ATTEMPTED_ATTR, False):

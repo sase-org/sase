@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sase.core.agent_scan_facade import (
@@ -17,6 +19,11 @@ from ._projected_record_detail import (
     projected_agent_needs_hydration,
 )
 from ._projected_record_restore import apply_projected_agent_record
+from ._session_turn_detail import (
+    TurnDetail,
+    TurnDetailRequest,
+    extract_turn_detail,
+)
 
 if TYPE_CHECKING:
     from .agent import Agent
@@ -52,7 +59,7 @@ def hydrate_projected_agent(agent: Agent) -> bool:
     if agent.record_shape != "list" or not artifact_dir:
         return False
 
-    record, retryable = load_projected_agent_record(artifact_dir)
+    record, retryable = _load_projected_agent_record(artifact_dir)
     if record is None:
         if not retryable:
             mark_projected_agent_hydration_attempted(agent)
@@ -64,7 +71,7 @@ def hydrate_projected_agent(agent: Agent) -> bool:
     )
 
 
-def load_projected_agent_record(
+def _load_projected_agent_record(
     artifact_dir: str,
 ) -> tuple[AgentArtifactRecordWire | None, bool]:
     """Read one full record without mutating or retaining its Agent row.
@@ -75,22 +82,68 @@ def load_projected_agent_record(
     applies any payload.
     """
 
+    records, retryable = _load_records((artifact_dir,))
+    return (records[0] if records else None), retryable
+
+
+def _load_records(
+    artifact_dirs: tuple[str, ...],
+) -> tuple[list[AgentArtifactRecordWire], bool]:
+    """Read *artifact_dirs* at once; the boolean means a busy index."""
     index_path = default_agent_artifact_index_path()
     if not index_path.is_file():
-        return None, False
+        return [], False
 
     try:
-        records = load_agent_artifact_records(index_path, [artifact_dir])
+        records = load_agent_artifact_records(index_path, list(artifact_dirs))
     except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
         log.debug(
-            "projected record hydration failed for %s", artifact_dir, exc_info=True
+            "projected record hydration failed for %s", artifact_dirs, exc_info=True
         )
-        return None, False
+        return [], False
 
-    if records is None:
-        return None, True
+    return ([], True) if records is None else (records, False)
 
-    if not records:
-        return None, False
 
-    return records[0], False
+@dataclass(frozen=True, slots=True)
+class _ProjectedSelectionDetail:
+    """One batched read for a selected row and the turns it renders."""
+
+    record: AgentArtifactRecordWire | None = None
+    turn_details: tuple[tuple[TurnDetailRequest, TurnDetail], ...] = ()
+    #: The index was busy, so nothing was learned about any requested row.
+    retryable: bool = False
+
+
+def load_projected_selection_detail(
+    artifact_dir: str | None,
+    requests: Sequence[TurnDetailRequest],
+) -> _ProjectedSelectionDetail:
+    """Read one selection's full records in a single bounded index call.
+
+    *artifact_dir* names the selected row's own record, when it needs one. May
+    block on SQLite, so call it from a worker. It touches no roster row, and a
+    record missing for one directory does not hide the others.
+    """
+    wanted = [artifact_dir] if artifact_dir else []
+    wanted.extend(request.artifact_dir for request in requests)
+    if not wanted:
+        return _ProjectedSelectionDetail()
+    records, retryable = _load_records(tuple(dict.fromkeys(wanted)))
+    if retryable:
+        return _ProjectedSelectionDetail(retryable=True)
+    by_dir = {record.artifact_dir: record for record in records}
+    return _ProjectedSelectionDetail(
+        record=by_dir.get(artifact_dir) if artifact_dir else None,
+        turn_details=tuple(
+            (
+                request,
+                extract_turn_detail(
+                    by_dir.get(request.artifact_dir),
+                    kind=request.kind,
+                    turn_id=request.turn_id,
+                ),
+            )
+            for request in requests
+        ),
+    )
