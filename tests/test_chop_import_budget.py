@@ -185,11 +185,11 @@ def test_hooks_lane_job_script_import_excludes_heavy_packages(
 
 
 def test_stale_running_sweep_closure_excludes_monitor_and_llm_graphs() -> None:
-    """The 5 s stale sweep's modules stay off the monitor-start/LLM/notification graphs.
+    """The stale sweep's modules stay off the monitor-start/LLM/notification graphs.
 
-    ``stale_running_cleanup`` runs on the hooks lane's ``always`` trigger, so
-    its import closure is the spawn floor. Each heavy package below used to
-    load through a package ``__init__`` or a facade import on that path.
+    ``stale_running_cleanup`` runs in the hooks lane after every process exit
+    and at least once a minute. Each heavy package below used to load through a
+    package ``__init__`` or a facade import on that path.
     """
     _run_probe(
         """
@@ -229,6 +229,30 @@ def test_stale_running_sweep_closure_excludes_monitor_and_llm_graphs() -> None:
             "sase.axe.lumberjack",
             "sase.axe.orchestrator",
             "sase.agents_sync",
+        ]
+        present = [name for name in heavy if name in sys.modules]
+        assert not present, present
+        """
+    )
+
+
+def test_process_exit_trigger_adds_no_heavy_graph_to_the_routine() -> None:
+    """The check runs in the routine process itself, on every hooks tick."""
+    _run_probe(
+        """
+        import sys
+        import time
+        from sase.axe.process_exit_snapshot import process_exit_snapshot
+
+        assert "error" not in process_exit_snapshot({}, time.time())
+        heavy = [
+            "sase.ace.tui",
+            "sase.agents_sync",
+            "sase.axe.lumberjack",
+            "sase.axe.orchestrator",
+            "sase.llm_provider",
+            "sase.monitor",
+            "sase.notifications.store",
         ]
         present = [name for name in heavy if name in sys.modules]
         assert not present, present

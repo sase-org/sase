@@ -1492,11 +1492,14 @@ axe:
             Reads all Patches and workspace claims, regardless of the axe query, then releases unpinned claims tied
             to Reverted Patches when their owning PID is absent or dead. Live claims and pinned workspaces are left
             untouched.
-        # stale_running_cleanup keeps the default `always` trigger: its actual input is
-        # process liveness (a dead PID), which has no filesystem proxy to watch - a claim's
-        # owning process can die without any project spec, claim, or artifact file changing.
+        # A process can die without any file changing, so an fs trigger cannot watch for
+        # this job. process_exit looks for dead owners inside the routine instead. The
+        # copy in `checks` runs unconditionally, in case this trigger misses something.
         - name: stale_running_cleanup
           script: sase_job_stale_running_cleanup
+          trigger:
+            provider: process_exit
+            max_quiet: "60s"
           description: |-
             Release workspace claims and terminalize proc rows held by dead processes
 
@@ -1818,8 +1821,8 @@ axe:
             five-minute placement still frees stale workspace claims and proc rows if the fast hooks lane is disabled,
             restarting, or repeatedly failing.
         # orphan_agent_scope_reap keeps the default `always` trigger: process death
-        # leaves no filesystem event to watch, so no fs proxy exists - the same
-        # rationale as stale_running_cleanup.
+        # leaves no filesystem event to watch, and the process_exit trigger does not
+        # look at agent scopes.
         - name: orphan_agent_scope_reap
           script: sase_job_orphan_agent_scope_reap
           timeout: "2m"

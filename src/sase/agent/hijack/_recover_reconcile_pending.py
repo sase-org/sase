@@ -44,6 +44,18 @@ def read_pending_repairs() -> list[str]:
     return seen[:_PENDING_REPAIRS_LIMIT]
 
 
+def has_pending_repairs() -> bool:
+    """Return whether a repair is queued, without taking the lock.
+
+    Raises ``OSError`` or ``ValueError`` if that cannot be told.
+    """
+    try:
+        payload = json.loads(_pending_repairs_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    return isinstance(payload, list) and bool(payload)
+
+
 def add_pending_repair(hijack_id: str) -> None:
     if not hijack_id:
         return

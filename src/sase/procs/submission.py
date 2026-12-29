@@ -327,7 +327,7 @@ def reconcile_named_procs(
     """
     reconciled: list[Proc] = []
     for proc in read_procs(status=ACTIVE_PROC_STATUSES):
-        if not is_named_proc_row(proc) or not _should_reconcile(proc):
+        if not is_named_proc_row(proc) or not named_proc_needs_reconciliation(proc):
             continue
         if match is not None and not match(proc):
             continue
@@ -495,7 +495,8 @@ def _settle_failed_start(current: Proc, message: str) -> None:
     )
 
 
-def _should_reconcile(proc: Proc) -> bool:
+def named_proc_needs_reconciliation(proc: Proc) -> bool:
+    """Return whether an active named-proc row lost its supervisor for good."""
     # legacy sase-shell spelling: pre-rename rows carry ``proc-shell``.
     if proc.lifecycle not in ("named-proc", "proc-shell"):
         return False

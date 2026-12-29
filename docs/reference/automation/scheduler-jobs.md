@@ -348,6 +348,9 @@ Policy is runner-owned and evaluated before the script:
   cannot be read (as opposed to one that does not exist, which is itself a valid token
   state) fails open and fires without advancing the checkpoint. `fs` always uses
   `on_observation` checkpoint semantics; it has no `checkpoint_policy` setting.
+- `process_exit` fires when a process dies that holds a workspace claim or proc row, on
+  every tick while such work is settling, and after its required `max_quiet`. See
+  [the hooks routine](scheduler-default-routines.md#process-exit-trigger).
 - Checkpoint policy can be `on_observation`, `on_action_accepted`, or
   `on_action_success`. The last option advances only after every linked proposal agent
   succeeds.

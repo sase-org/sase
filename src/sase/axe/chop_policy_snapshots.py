@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from sase.core.project_lifecycle_wire import (
 )
 
 from .config import ChopConfig
+from .process_exit_snapshot import process_exit_snapshot
 
 _GIT_TIMEOUT_SECONDS = 15
 
@@ -51,6 +53,11 @@ def check_chop_trigger_runtime(chop: ChopConfig) -> str | None:
         _, error = _compute_fs_trigger_token(paths if isinstance(paths, list) else [])
         if error is not None:
             return f"fs trigger paths could not be read: {error}"
+        return None
+    if provider == "process_exit":
+        error = process_exit_snapshot({}, time.time()).get("error")
+        if error is not None:
+            return f"process_exit trigger inputs could not be read: {error}"
         return None
     return None
 

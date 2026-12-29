@@ -25,7 +25,7 @@ def test_cleanup_keeps_dead_monitor_claim_when_member_not_terminal() -> None:
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -62,7 +62,7 @@ def test_cleanup_releases_dead_monitor_claim_once_member_is_terminal() -> None:
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -107,7 +107,7 @@ def test_cleanup_keeps_dead_gate_claim_when_member_not_terminal() -> None:
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -144,7 +144,7 @@ def test_cleanup_releases_dead_gate_claim_once_member_is_terminal() -> None:
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -195,7 +195,7 @@ def test_cleanup_skip_monitor_claims_leaves_ace_monitor_claims_untouched() -> No
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(

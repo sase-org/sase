@@ -365,7 +365,7 @@ def test_settlement_cleanup_never_releases_resolving() -> None:
         admission_request_id="req-1",
     )
     with (
-        patch.object(cleanup, "_get_all_project_files", return_value=[project_file]),
+        patch.object(cleanup, "get_all_project_files", return_value=[project_file]),
         patch.object(cleanup, "get_claimed_workspaces", return_value=[claim]),
         patch.object(cleanup, "matching_hijack_record", return_value=dict(record)),
         patch.object(hijack, "_reconcile_resolving_record", return_value=None),

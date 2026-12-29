@@ -221,17 +221,23 @@ open SQLite; index drift with a live watcher calls the bounded `changes_since` c
 and queues exact artifact-dir deltas. Cursor overflow or an epoch reset gets one Tier 1
 load and a new head anchor. Pulse-only drift still uses the in-memory bridge.
 
-The spawn budget sits on a floor no fs trigger can remove: `stale_running_cleanup`'s
-real input is process liveness (a dead PID touches no file), so it stays on the `always`
-trigger in both the hooks (5s) and checks (300s) lanes — ~12/min at full idle on its
-own. The rest of the shipped-config floor is `max_quiet: 120s` re-fires from the nine
-fs-guarded jobs (~4.5/min), the `run_every: 30s` waits-lane pair (~4/min), and the ≥60s
-always-trigger lanes (~2/min): ≈ 22/min total. At the post-diet import cost (< 0.2s per
-boot) that floor is well under a tenth of a core, which is why the budget is a low spawn
-_rate_, not zero; a periodic proc-liveness cache could shave the `stale_running_cleanup`
-term but has not been worth new machinery.
+The spawn budget sits on a floor of unconditional starts. `stale_running_cleanup` waits
+for process exits, which touch no file, so no fs trigger can guard it. Its hooks (5s)
+copy uses the `process_exit` trigger, which looks for dead owners inside the routine. At
+idle that copy starts only every `max_quiet: 60s`, and the unconditional checks (300s)
+copy adds one start every five minutes: ~1.2/min together, down from ~12/min on the
+`always` trigger. The rest of the shipped-config floor is `max_quiet: 120s` re-fires
+from the nine fs-guarded jobs (~4.5/min), the `run_every: 30s` waits-lane pair (~4/min),
+and the ≥60s always-trigger lanes (~2/min): ≈ 12/min total. At the post-diet import cost
+(< 0.2s per boot) that floor is well under a tenth of a core, which is why the budget is
+a low spawn _rate_, not zero.
 
-`stale_running_cleanup` is the costliest floor job, because each run does real work
+The `process_exit` check itself runs on every hooks tick, so it has to stay cheap. It
+starts no processes, does not decode the agent index, and parses a ProjectSpec or the
+proc store again only after the file changed. On athena (2026-12-28, 80 project
+directories, 12 dead owners) one check took 3.4 ms at the median; keep it under 5 ms.
+
+`stale_running_cleanup` is the costliest of these jobs, because each run does real work
 beyond its import. On athena (2026-11-21, 11 retained dead-pid monitor holds), one idle
 run cost 4.3 s of CPU before the spawn-floor phase (`tailnet-1e.6.1.4`) and 0.8 s after
 it. The retained holds were not new work on each sweep. The cost came from:
@@ -323,12 +329,12 @@ PY
 ```
 
 A quiet host after the diet should show `sase axe routine status` **Job load** at or
-below the ~22/min shipped-config floor — fs-guarded jobs contribute 0.0 between
-`max_quiet` re-fires and their lanes report last tick `0 spawned`, while ~12/min of the
-floor is `stale_running_cleanup` and is expected — and `refresh.auto_tick` records with
+below the ~12/min shipped-config floor — fs-guarded jobs and the hooks copy of
+`stale_running_cleanup` contribute 0.0 between `max_quiet` re-fires, and their lanes
+report last tick `0 spawned` — and `refresh.auto_tick` records with
 `surfaces_reloaded=0` (or only `axe`/`notifications` when those tokens actually moved)
 and `axe_file_opens` near zero. If spawn rate is well above the floor, check whether
-shipped jobs lost their `fs` trigger in `src/sase/default_config.yml`.
+shipped jobs lost their `fs` or `process_exit` trigger in `src/sase/default_config.yml`.
 
 ### macOS idle-host measurement
 
@@ -834,10 +840,11 @@ two 0.1 s polls, and CPU that a job's exited children hand back to it. All proce
 starts, including git (37.7/min) and ssh (16.7/min) children of jobs, ran at 92.8 a
 minute. The job-spawn target counts only `sase_job_*` processes.
 
-`stale_running_cleanup` now runs more often (10.3 a minute against 6.7) because cheap
-hooks ticks let it reach its `always` floor of about 12 a minute. It is still the
-largest single cost; the [Idle-host CPU diet](#idle-host-cpu-diet) section explains its
-remaining 0.25 s index decode.
+`stale_running_cleanup` ran more often after the change (10.3 a minute against 6.7)
+because cheap hooks ticks let it reach the floor of about 12 a minute that its `always`
+trigger had then. It was still the largest single cost; the
+[Idle-host CPU diet](#idle-host-cpu-diet) section explains its remaining 0.25 s index
+decode.
 
 Hourly housekeeping wall time is the median of the 10 runs from 2026-11-21 22:08 to
 2026-11-22 07:15 EST, against the baseline median of 10:

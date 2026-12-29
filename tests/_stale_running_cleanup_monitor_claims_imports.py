@@ -65,7 +65,7 @@ def test_cleanup_skip_monitor_claims_survives_unimportable_monitor_start(
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -108,7 +108,7 @@ def test_cleanup_never_imports_monitor_start(
     """The 5 s sweep reads the claim label without the monitor supervisor stack."""
     _block_monitor_start_import(monkeypatch, "start")
     with patch(
-        "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+        "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
         return_value=[],
     ):
         assert cleanup_stale_running_entries(skip_monitor_claims=False) == 0

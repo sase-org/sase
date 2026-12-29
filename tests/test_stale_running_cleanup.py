@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 from sase.ace.scheduler.stale_running_cleanup import cleanup_stale_running_entries
-from sase.ace.scheduler.stale_running_sweep import _get_all_project_files
+from sase.ace.scheduler.stale_running_sweep import get_all_project_files
 from sase.running_field import WorkspaceClaim
 
 
@@ -18,7 +18,7 @@ def test_cleanup_keeps_running_process_entries() -> None:
 
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files"
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files"
         ) as mock_get_files,
         patch(
             "sase.ace.scheduler.stale_running_sweep.get_claimed_workspaces"
@@ -53,7 +53,7 @@ def test_cleanup_logs_entry_without_cl_name() -> None:
 
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files"
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files"
         ) as mock_get_files,
         patch(
             "sase.ace.scheduler.stale_running_sweep.get_claimed_workspaces"
@@ -77,18 +77,18 @@ def test_cleanup_logs_entry_without_cl_name() -> None:
 
 
 def test_get_all_project_files_nonexistent_dir() -> None:
-    """Test _get_all_project_files when projects dir doesn't exist."""
+    """Test get_all_project_files when projects dir doesn't exist."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Point home to temp dir with no .sase/projects directory
         fake_home = Path(tmpdir)
         with patch.dict("os.environ", {"SASE_HOME": str(fake_home / ".sase")}):
-            result = _get_all_project_files()
+            result = get_all_project_files()
 
             assert result == []
 
 
 def test_get_all_project_files_finds_project_spec_files() -> None:
-    """Test _get_all_project_files finds project spec files in project dirs."""
+    """Test get_all_project_files finds project spec files in project dirs."""
     with tempfile.TemporaryDirectory() as tmpdir:
         fake_home = Path(tmpdir)
         projects_dir = fake_home / ".sase" / "projects"
@@ -107,7 +107,7 @@ def test_get_all_project_files_finds_project_spec_files() -> None:
         (projects_dir / "somefile.txt").write_text("not a dir")
 
         with patch.dict("os.environ", {"SASE_HOME": str(fake_home / ".sase")}):
-            result = _get_all_project_files()
+            result = get_all_project_files()
 
             # Should only find proj1.sase
             assert len(result) == 1
@@ -140,7 +140,7 @@ def test_cleanup_releases_each_dead_claim_by_identity() -> None:
 
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -199,7 +199,7 @@ def test_cleanup_skips_pinned_entries() -> None:
 
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files"
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files"
         ) as mock_get_files,
         patch(
             "sase.ace.scheduler.stale_running_sweep.get_claimed_workspaces"

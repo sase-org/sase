@@ -39,7 +39,7 @@ def test_cleanup_releases_dead_gate_claim_after_held_ttl() -> None:
         project_file = "/tmp/projects/proj/proj.sase"
         with (
             patch(
-                "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+                "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
                 return_value=[project_file],
             ),
             patch(
@@ -91,7 +91,7 @@ def test_cleanup_keeps_dead_gate_claim_when_held_ttl_disabled(
     project_file = "/tmp/projects/proj/proj.sase"
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -287,7 +287,7 @@ def _run_cleanup_sweep(fixture: dict) -> int:
     """Run one stale-running sweep over the leaked claim's project file."""
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[fixture["project_file"]],
         ),
         patch(
@@ -402,7 +402,7 @@ def test_cleanup_sweep_never_reaches_workspace_provider_ensure(
 
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[fixture["project_file"]],
         ),
         patch(

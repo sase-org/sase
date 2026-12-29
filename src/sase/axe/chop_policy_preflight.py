@@ -20,6 +20,7 @@ from .chop_policy_snapshots import (
 from .chop_policy_state import read_checkpoint_document
 from .chop_policy_types import ChopPreflight
 from .config import ChopConfig
+from .process_exit_snapshot import process_exit_snapshot
 
 
 def evaluate_chop_preflight(
@@ -42,7 +43,7 @@ def evaluate_chop_preflight(
             reason="forced manual run bypassed declarative guards and trigger",
         )
 
-    timestamp = (now or datetime.now(get_timezone())).isoformat()
+    moment = now or datetime.now(get_timezone())
     try:
         checkpoint = read_checkpoint_document(lumberjack_name, chop.name)
         patches = (
@@ -67,6 +68,7 @@ def evaluate_chop_preflight(
         trigger = chop.trigger if scheduled else {"provider": "always"}
         git: list[dict[str, Any]] = []
         fs: dict[str, Any] | None = None
+        process_exit: dict[str, Any] | None = None
         checkpoint_for_decision = checkpoint
         if trigger.get("provider") == "git.commits_since":
             git_snapshot_data, checkpoint_for_decision = git_snapshot(
@@ -77,6 +79,8 @@ def evaluate_chop_preflight(
                 git.append(git_snapshot_data)
         elif trigger.get("provider") == "fs":
             fs = fs_snapshot(trigger)
+        elif trigger.get("provider") == "process_exit":
+            process_exit = process_exit_snapshot(checkpoint, moment.timestamp())
 
         request: dict[str, Any] = {
             "schema_version": CHOP_ENGINE_SCHEMA_VERSION,
@@ -86,10 +90,12 @@ def evaluate_chop_preflight(
             "agents": agents,
             "git": git,
             "checkpoint": checkpoint_for_decision,
-            "now": timestamp,
+            "now": moment.isoformat(),
         }
         if fs is not None:
             request["fs"] = fs
+        if process_exit is not None:
+            request["process_exit"] = process_exit
         decision = evaluate_chop_decision(request)
     except Exception as exc:
         return ChopPreflight(

@@ -270,7 +270,7 @@ def cleanup_stale_running_entries(
         nonlocal unchanged_skips
         unchanged_skips += 1
 
-    for project_file in _get_all_project_files():
+    for project_file in get_all_project_files():
         claims = get_claimed_workspaces(project_file)
 
         for claim in claims:
@@ -416,7 +416,7 @@ def cleanup_stale_running_entries(
     return released_count
 
 
-def _get_all_project_files() -> list[str]:
+def get_all_project_files() -> list[str]:
     """Get all project file paths from ~/.sase/projects/.
 
     Returns:

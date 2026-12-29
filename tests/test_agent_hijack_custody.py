@@ -120,7 +120,7 @@ def test_cleanup_retains_requested_hijack_without_done_json() -> None:
     claim = _claim(pinned=False)
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -155,7 +155,7 @@ def test_cleanup_retains_held_claim_younger_than_hijacked_at_ttl() -> None:
     record = _held_record(hijacked_at=now.isoformat())
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -194,7 +194,7 @@ def test_cleanup_expire_snapshot_failure_keeps_the_hold() -> None:
     record = _held_record(hijacked_at="2026-08-01T12:00:00")
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(

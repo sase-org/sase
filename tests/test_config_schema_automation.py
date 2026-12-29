@@ -125,6 +125,28 @@ def test_config_schema_accepts_declarative_chop_policies() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("trigger", "valid"),
+    [
+        ({"provider": "process_exit", "max_quiet": "60s"}, True),
+        ({"process_exit": {"max_quiet": "60s"}}, True),
+        ({"process_exit": {}}, False),
+        ({"process_exit": {"max_quiet": "60s", "paths": ["x"]}}, False),
+    ],
+)
+@pytest.mark.parametrize("group", ["lumberjacks", "routines"])
+def test_config_schema_process_exit_trigger(
+    trigger: dict[str, object], valid: bool, group: str
+) -> None:
+    job = {"name": "cleanup", "description": "Clean up", "trigger": trigger}
+    config = {"axe": {group: {"hooks": {"description": "Hooks", "jobs": [job]}}}}
+    if valid:
+        _validate(config)
+    else:
+        with pytest.raises(ValidationError):
+            _validate(config)
+
+
 def test_config_schema_accepts_fs_trigger() -> None:
     _validate(
         {

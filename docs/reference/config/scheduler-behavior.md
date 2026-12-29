@@ -148,10 +148,14 @@ axe:
             Reads all Patches and workspace claims, regardless of the axe query, then releases unpinned claims tied
             to Reverted Patches when their owning PID is absent or dead. Live claims and pinned workspaces are left
             untouched.
-        # stale_running_cleanup keeps the default `always` trigger: dead-PID detection
-        # has no filesystem proxy to watch.
+        # A process can die without any file changing, so an fs trigger cannot watch for
+        # this job. process_exit looks for dead owners inside the routine instead. The
+        # copy in `checks` runs unconditionally, in case this trigger misses something.
         - name: stale_running_cleanup
           script: sase_job_stale_running_cleanup
+          trigger:
+            provider: process_exit
+            max_quiet: "60s"
           description: |-
             Release workspace claims and terminalize proc rows held by dead processes
 
@@ -299,8 +303,8 @@ axe:
             five-minute placement still frees stale workspace claims and proc rows if the fast hooks lane is disabled,
             restarting, or repeatedly failing.
         # orphan_agent_scope_reap keeps the default `always` trigger: process death
-        # leaves no filesystem event to watch, so no fs proxy exists - the same
-        # rationale as stale_running_cleanup.
+        # leaves no filesystem event to watch, and the process_exit trigger does not
+        # look at agent scopes.
         - name: orphan_agent_scope_reap
           script: sase_job_orphan_agent_scope_reap
           timeout: "2m"
@@ -492,14 +496,16 @@ participating agent lanes are occupied, a participating-lane count distinct from
 weighted `%queue(capacity=N)` admission budget. Weighted capacity is tracked separately
 by the runner-capacity snapshot and sase's TUI header. A `STARTING` agent has not yet
 been admitted and does not count; an agent parked on a question has yielded its capacity
-and does not count. `trigger` accepts `always`, `git.commits_since`, or `fs`; the git
-provider requires `project` and `threshold`, and its checkpoint policy is
-`on_observation`, `on_action_accepted`, or `on_action_success`. The `fs` provider
-requires `paths` (bare path strings or `{path, glob}` objects, stat'd shallowly — no
-recursion, no content reads) and a positive `max_quiet` duration, fires when its
+and does not count. `trigger` accepts `always`, `git.commits_since`, `fs`, or
+`process_exit`; the git provider requires `project` and `threshold`, and its checkpoint
+policy is `on_observation`, `on_action_accepted`, or `on_action_success`. The `fs`
+provider requires `paths` (bare path strings or `{path, glob}` objects, stat'd shallowly
+— no recursion, no content reads) and a positive `max_quiet` duration, fires when its
 computed state token changes or `max_quiet` elapses since the last fire, always uses
 `on_observation` checkpoint semantics, and fails open (fires without advancing its
-checkpoint) on an unreadable path. See
+checkpoint) on an unreadable path. The `process_exit` provider takes only a positive
+`max_quiet` duration and fires when a process that holds a workspace claim or proc row
+has died, while such work is settling, or after `max_quiet`. See
 [AXE — Triggers, Guards, Dedupe, and Targets](../automation/scheduler-jobs.md#triggers-guards-dedupe-and-targets)
 for the full contract. Skips are recorded with reasons. Manual runs bypass the trigger
 but honor guards; with `agent_runners`, a manual run while participating lanes are

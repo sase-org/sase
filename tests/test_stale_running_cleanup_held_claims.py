@@ -40,7 +40,7 @@ def _run_pinned_cleanup(
     clock = now or datetime(2026, 9, 7, 12, 0, 0)
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[project_file],
         ),
         patch(
@@ -240,7 +240,7 @@ def test_staged_origin_retains_claim_before_and_after_receipt(
         pinned=pinned,
     )
     monkeypatch.setattr(
-        cleanup, "_get_all_project_files", lambda: [str(tmp_path / "proj/proj.sase")]
+        cleanup, "get_all_project_files", lambda: [str(tmp_path / "proj/proj.sase")]
     )
     monkeypatch.setattr(cleanup, "get_claimed_workspaces", lambda _: [claim])
     monkeypatch.setattr(cleanup, "is_process_running", lambda _: False)

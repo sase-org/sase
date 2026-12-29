@@ -38,8 +38,14 @@ Patch-driven jobs watch every enabled project's ProjectSpec file
 (`paths: [{path: projects, glob: "*/*.sase"}, {path: projects, glob: "*/*.gp"}]`), and
 `pending_checks_poll` watches the sharded `~/.sase/checks/` output directory. Each
 carries `max_quiet: "120s"`, so a missed observation only delays a fire by up to two
-minutes. `stale_running_cleanup` keeps the default `always` trigger: its actual input is
-process liveness, which has no filesystem proxy. It also ends
+minutes.
+
+<a id="process-exit-trigger"></a>`stale_running_cleanup` waits for process exits, which
+change no file. Its `process_exit` trigger checks inside the routine and starts the job
+when the dead owners of claims, proc rows, or hijack latches change. The job then runs
+every tick for two minutes, or while a cut-off agent, hijack recovery, or settlement
+repair is pending. A dead claim kept on purpose starts it only every `max_quiet: "60s"`;
+an unreadable input always does. It also ends
 [agents that were cut off](scheduler.md#cut-off-agents).
 
 ## waits (10-second interval) {#waits-10-second-interval}

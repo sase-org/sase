@@ -508,14 +508,14 @@
           ]
         },
         "trigger": {
-          "description": "Runner-evaluated trigger provider: always, git.commits_since, or fs",
+          "description": "Runner-evaluated trigger provider: always, git.commits_since, fs, or process_exit",
           "oneOf": [
             { "type": "string", "enum": ["always"] },
             {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "provider": { "enum": ["always", "git.commits_since", "fs"] },
+                "provider": { "enum": ["always", "git.commits_since", "fs", "process_exit"] },
                 "project": { "type": "string", "minLength": 1 },
                 "threshold": { "type": "integer", "minimum": 1 },
                 "checkpoint_policy": { "enum": ["on_observation", "on_action_accepted", "on_action_success"] },
@@ -523,7 +523,7 @@
                 "paths": { "$ref": "#/definitions/axeFsWatchPaths" },
                 "max_quiet": {
                   "type": "string",
-                  "description": "Positive compound duration (e.g., '60s', '5m') after which the fs trigger fires even without a watched-path change",
+                  "description": "Positive compound duration (e.g., '60s', '5m') after which an fs or process_exit trigger fires even without a change",
                   "minLength": 2,
                   "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
                 },
@@ -547,6 +547,20 @@
                     "paths": { "$ref": "#/definitions/axeFsWatchPaths" },
                     "max_quiet": {
                       "type": "string",
+                      "minLength": 2,
+                      "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
+                    }
+                  }
+                },
+                "process_exit": {
+                  "type": "object",
+                  "description": "Start the job when a process that holds a workspace claim or proc row has died",
+                  "required": ["max_quiet"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "max_quiet": {
+                      "type": "string",
+                      "description": "Positive compound duration after which the job starts even without a new process exit",
                       "minLength": 2,
                       "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
                     }
@@ -3874,7 +3888,7 @@
                               "additionalProperties": false,
                               "properties": {
                                 "provider": {
-                                  "enum": ["always", "git.commits_since", "fs"]
+                                  "enum": ["always", "git.commits_since", "fs", "process_exit"]
                                 },
                                 "project": { "type": "string", "minLength": 1 },
                                 "threshold": { "type": "integer", "minimum": 1 },
@@ -3936,6 +3950,20 @@
                                     }
                                   },
                                   "additionalProperties": false
+                                },
+                                "process_exit": {
+                                  "type": "object",
+                                  "description": "Start the job when a process that holds a workspace claim or proc row has died",
+                                  "required": ["max_quiet"],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "max_quiet": {
+                                      "type": "string",
+                                      "description": "Positive compound duration after which the job starts even without a new process exit",
+                                      "minLength": 2,
+                                      "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
+                                    }
+                                  }
                                 }
                               }
                             }

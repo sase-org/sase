@@ -384,7 +384,7 @@ def test_monitor_claim_survives_stale_cleanup_allocation_and_followup_transfer(
         assert monitor_meta["monitor_cwd"] == str(scratch_cwd)
 
         monkeypatch.setattr(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             lambda: [project_file],
         )
         monkeypatch.setattr(

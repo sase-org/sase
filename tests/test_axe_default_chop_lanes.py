@@ -12,8 +12,8 @@ from sase.scripts.sase_chop_reboot_recovery import (
 from tests._axe_default_chop_triggers_helpers import PATCH_GLOB_CHOPS, default_chop
 
 
-def test_stale_running_cleanup_keeps_the_always_trigger_in_both_lanes() -> None:
-    """No fs proxy exists for a dead PID; this chop is deliberately left unguarded."""
+def test_stale_running_cleanup_has_an_unconditional_backstop() -> None:
+    """The hooks lane waits for process exits; the checks lane trusts no trigger."""
     hooks_chop = default_chop("hooks", "stale_running_cleanup")
     checks_cfg = load_axe_config()
     checks_chop = next(
@@ -21,7 +21,7 @@ def test_stale_running_cleanup_keeps_the_always_trigger_in_both_lanes() -> None:
         for chop in checks_cfg.lumberjacks["checks"].chops
         if chop.name == "stale_running_cleanup"
     )
-    assert hooks_chop.trigger == {"provider": "always"}
+    assert hooks_chop.trigger == {"provider": "process_exit", "max_quiet": "60s"}
     assert checks_chop.trigger == {"provider": "always"}
 
 
@@ -117,10 +117,14 @@ def test_runner_ready_poll_interval_is_half_second() -> None:
 
 
 def test_shipped_hooks_lane_has_exactly_seven_fs_guarded_chops() -> None:
-    """Living contract: 8 hooks-lane chops, all but ``stale_running_cleanup`` guarded."""
+    """Living contract: all 8 hooks-lane chops are guarded, seven of them by ``fs``."""
     cfg = load_axe_config()
     hooks_lane = cfg.lumberjacks["hooks"]
     fs_guarded = [c.name for c in hooks_lane.chops if c.trigger.get("provider") == "fs"]
-    always = [c.name for c in hooks_lane.chops if c.trigger.get("provider") == "always"]
+    others = {
+        c.name: c.trigger.get("provider")
+        for c in hooks_lane.chops
+        if c.name not in fs_guarded
+    }
     assert sorted(fs_guarded) == sorted(PATCH_GLOB_CHOPS + ("pending_checks_poll",))
-    assert always == ["stale_running_cleanup"]
+    assert others == {"stale_running_cleanup": "process_exit"}

@@ -150,9 +150,7 @@ def test_idle_tick_spawns_nothing_for_fs_guarded_hooks_lane_chops(
     """An idle lumberjack tick performs zero ``Popen`` calls once warmed up.
 
     Uses the real shipped hooks-lane chop configs (minus ``stale_running_cleanup``,
-    which has no fs proxy and is exempt by design - see
-    ``test_stale_running_cleanup_keeps_the_always_trigger_in_both_lanes`` in
-    ``test_axe_default_chop_lanes.py``).
+    whose ``process_exit`` trigger ``test_axe_process_exit_trigger.py`` covers).
     """
     axe_cfg = load_axe_config()
     guarded_chops = [

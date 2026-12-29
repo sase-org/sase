@@ -72,7 +72,7 @@ def _run_sweep_logged(fixture: dict) -> tuple[int, list[str]]:
     lines: list[str] = []
     with (
         patch(
-            "sase.ace.scheduler.stale_running_sweep._get_all_project_files",
+            "sase.ace.scheduler.stale_running_sweep.get_all_project_files",
             return_value=[fixture["project_file"]],
         ),
         patch(

@@ -127,6 +127,17 @@ def cut_off_notes() -> list[CutOffRun]:
     return [run for path in paths if (run := _read_note(path)) is not None]
 
 
+def has_any_cut_off_note() -> bool:
+    """Return whether the sweep has a note to look at.
+
+    Raises ``OSError`` if that cannot be told.
+    """
+    try:
+        return any(path.suffix == ".json" for path in _notes_dir().iterdir())
+    except FileNotFoundError:
+        return False
+
+
 def has_cut_off_note(run: CutOffRun) -> bool:
     """Return whether *run* is still noted."""
     return _note_path(run).exists()
@@ -247,6 +258,7 @@ __all__ = [
     "agent_had_started",
     "cut_off_notes",
     "forget_cut_off_note",
+    "has_any_cut_off_note",
     "has_cut_off_note",
     "judge_dead_claim",
     "read_meta",

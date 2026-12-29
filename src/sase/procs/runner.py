@@ -25,6 +25,7 @@ from .request import ProcSubmitRequest
 from .submission import (
     ProcControlError,
     ProcSubmitError,
+    named_proc_needs_reconciliation,
     reconcile_named_procs,
     stop_named_proc,
     submit_proc_request,
@@ -220,6 +221,13 @@ def reconcile_running_procs() -> list[Proc]:
         if outcome.proc is not None:
             reconciled.append(outcome.proc)
     return reconciled
+
+
+def proc_needs_reconciliation(proc: Proc) -> bool:
+    """Return whether :func:`reconcile_running_procs` would settle an active row."""
+    if is_named_proc_row(proc):
+        return named_proc_needs_reconciliation(proc)
+    return _legacy_is_orphaned(proc)
 
 
 def _reconcile_wait_target(proc: Proc) -> Proc:
