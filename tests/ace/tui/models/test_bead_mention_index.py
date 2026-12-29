@@ -6,7 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from sase.ace.tui.models import bead_preview as bead_preview_models
+from sase.ace.tui.models import _bead_preview_mentions as mention_models
+from sase.ace.tui.models import _bead_preview_routing as routing_models
 from sase.ace.tui.models.bead_preview import (
     BeadMentionEntry,
     BeadMentionIndex,
@@ -165,7 +166,7 @@ def test_worker_queries_unknown_ids_and_marks_missing(
     request1 = BeadMentionRequest("sase-1")
     request9 = BeadMentionRequest("sase-9")
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "route_bead_mention",
         lambda bead_id, _directory, **_kwargs: BeadRouteFound(bead_id, store),
     )
@@ -193,7 +194,7 @@ def test_worker_skips_fresh_entries_and_revalidates_on_token_change(
     request = BeadMentionRequest("sase-1")
     known = ((request, BeadMentionEntry("in_progress", str(store.beads_dir), "tok-1")),)
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "route_bead_mention",
         lambda bead_id, _directory, **_kwargs: BeadRouteFound(bead_id, store),
     )
@@ -213,7 +214,7 @@ def test_worker_is_fail_open_per_store(monkeypatch: Any, tmp_path: Path) -> None
     good = _store(tmp_path, "sase")
     bad = _store(tmp_path, "other")
     monkeypatch.setattr(
-        bead_preview_models, "_store_fingerprint_token", lambda _beads_dir: "tok"
+        mention_models, "_store_fingerprint_token", lambda _beads_dir: "tok"
     )
 
     def fake_statuses(beads_dir: Path | str, ids: list[str]) -> dict[str, str]:
@@ -226,7 +227,7 @@ def test_worker_is_fail_open_per_store(monkeypatch: Any, tmp_path: Path) -> None
     bad_request = BeadMentionRequest("other-1")
     routes = {"sase-1": good, "other-1": bad}
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "route_bead_mention",
         lambda bead_id, _directory, **_kwargs: BeadRouteFound(bead_id, routes[bead_id]),
     )
@@ -244,15 +245,13 @@ def test_worker_retries_status_when_fingerprint_unavailable(
     store = _store(tmp_path)
     request = BeadMentionRequest("sase-1")
     calls: list[str] = []
-    monkeypatch.setattr(
-        bead_preview_models, "_store_fingerprint_token", lambda _d: None
-    )
+    monkeypatch.setattr(mention_models, "_store_fingerprint_token", lambda _d: None)
     monkeypatch.setattr(
         "sase.core.bead_read_facade.statuses_for_ids",
         lambda _directory, ids: calls.extend(ids) or {"sase-1": "open"},
     )
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "route_bead_mention",
         lambda bead_id, _directory, **_kwargs: BeadRouteFound(bead_id, store),
     )
@@ -270,7 +269,7 @@ def test_worker_marks_unavailable_owner_unstyled(
     store = _store(tmp_path)
     request = BeadMentionRequest("sase-1")
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "route_bead_mention",
         lambda bead_id, _directory, **_kwargs: BeadRouteUnavailable(
             bead_id,
@@ -303,7 +302,7 @@ def test_worker_uses_actual_owner_for_shared_prefix(
         second_ids=frozenset({bead_id}),
     )
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "_store_fingerprint_token",
         lambda beads_dir: f"token:{beads_dir}",
     )
@@ -338,12 +337,12 @@ def test_worker_keeps_ambiguous_shared_prefix_unstyled_and_honors_project(
         second_ids=frozenset({bead_id}),
     )
     monkeypatch.setattr(
-        bead_preview_models,
+        routing_models,
         "probe_bead_target_owner",
         lambda *_args: ("hit", bead_id),
     )
     monkeypatch.setattr(
-        bead_preview_models,
+        mention_models,
         "_store_fingerprint_token",
         lambda beads_dir: f"token:{beads_dir}",
     )

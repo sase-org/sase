@@ -136,7 +136,7 @@ def test_route_ambiguous_without_and_with_project_ref(
         ),
     )
     monkeypatch.setattr(
-        "sase.ace.tui.models.bead_preview.route_full_id_with_snapshots",
+        "sase.ace.tui.models._bead_preview_routing.route_full_id_with_snapshots",
         lambda *_a, **_k: BeadTargetRoute(
             requested_id="sase-1aa",
             error=_BeadTargetRouteError(
@@ -152,7 +152,7 @@ def test_route_ambiguous_without_and_with_project_ref(
     assert "bob-cli" in route.project_labels
 
     monkeypatch.setattr(
-        "sase.ace.tui.models.bead_preview.probe_bead_target_owner",
+        "sase.ace.tui.models._bead_preview_routing.probe_bead_target_owner",
         lambda beads_dir, _bead_id: (
             ("hit", None) if Path(beads_dir) == first else ("miss", None)
         ),
@@ -173,7 +173,7 @@ def test_route_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         )
     )
     monkeypatch.setattr(
-        "sase.ace.tui.models.bead_preview.route_full_id_with_snapshots",
+        "sase.ace.tui.models._bead_preview_routing.route_full_id_with_snapshots",
         lambda *_a, **_k: BeadTargetRoute(
             requested_id="sase-1aa",
             error=_BeadTargetRouteError(kind="unavailable", message="locked"),
