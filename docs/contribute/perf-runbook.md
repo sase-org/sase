@@ -330,6 +330,464 @@ floor is `stale_running_cleanup` and is expected — and `refresh.auto_tick` rec
 and `axe_file_opens` near zero. If spawn rate is well above the floor, check whether
 shipped jobs lost their `fs` trigger in `src/sase/default_config.yml`.
 
+### macOS idle-host measurement
+
+The Linux recipe above reads `/proc`, so on macOS take two snapshots 30 minutes apart
+with `proc_pid_rusage` (`RUSAGE_INFO_V4`) instead. Do not poll in between: macOS
+accumulates each process's own CPU (`ri_user_time`, `ri_system_time`) and that of its
+reaped children (`ri_child_user_time`, `ri_child_system_time`) on the parent process.
+Convert those counters with `mach_timebase_info` — on Apple Silicon they are Mach
+absolute time ticks (24 MHz, `125/3` ns), not nanoseconds.
+
+The script below reports, for the TUI, the service host, the scheduler, each routine,
+the Telegram receiver, and the gateway:
+
+- own CPU (`SELF%`), finished children CPU (`CHILD%`), and combined CPU (`TOTAL%`) as a
+  percentage of one core;
+- physical memory footprint (`PHYS_MB`, from `ri_phys_footprint`) and the SASE total;
+- job starts per minute (`SPAWNS/M`) and no-op share (`NO-OP%`) from routine
+  `metrics.json` deltas;
+- `tmux` server own + finished children CPU and footprint on a separate line outside
+  SASE's total;
+- any process that started or ended during the window (keyed by `(pid, start_abstime)`),
+  plus the SASE commit, whether the TUI was open, any agents seen, and system sleep
+  detection (`WALL_S - AWAKE_S`).
+
+`SAMPLE_SECONDS` defaults to `1800` (30 minutes). Run it on the Mac (or pipe it over
+SSH):
+
+```bash
+SAMPLE_SECONDS=1800 python3 - <<'PY'
+import ctypes, datetime, json, os, pathlib, shlex, subprocess, sys, time
+
+DURATION = float(os.environ.get("SAMPLE_SECONDS", "1800"))
+RUSAGE_INFO_V4 = 4
+MIB = 1024 * 1024
+VALUE_FLAGS = frozenset({"-F", "-f", "--enable-feature", "--disable-feature"})
+TMUX_CLIENT_CMDS = frozenset(
+    {"attach", "attach-session", "a", "at", "ls", "list-sessions", "display-message"}
+)
+EXPECTED_ROLES = ("tui", "service_host", "scheduler", "telegram_receiver", "gateway")
+
+
+class MachTimebaseInfo(ctypes.Structure):
+    _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
+
+
+class RusageInfoV4(ctypes.Structure):
+    _fields_ = [
+        ("ri_uuid", ctypes.c_uint8 * 16),
+        ("ri_user_time", ctypes.c_uint64),
+        ("ri_system_time", ctypes.c_uint64),
+        ("ri_pkg_idle_wkups", ctypes.c_uint64),
+        ("ri_interrupt_wkups", ctypes.c_uint64),
+        ("ri_pageins", ctypes.c_uint64),
+        ("ri_wired_size", ctypes.c_uint64),
+        ("ri_resident_size", ctypes.c_uint64),
+        ("ri_phys_footprint", ctypes.c_uint64),
+        ("ri_proc_start_abstime", ctypes.c_uint64),
+        ("ri_proc_exit_abstime", ctypes.c_uint64),
+        ("ri_child_user_time", ctypes.c_uint64),
+        ("ri_child_system_time", ctypes.c_uint64),
+        ("ri_child_pkg_idle_wkups", ctypes.c_uint64),
+        ("ri_child_interrupt_wkups", ctypes.c_uint64),
+        ("ri_child_pageins", ctypes.c_uint64),
+        ("ri_child_elapsed_abstime", ctypes.c_uint64),
+        ("ri_diskio_bytesread", ctypes.c_uint64),
+        ("ri_diskio_byteswritten", ctypes.c_uint64),
+        ("ri_cpu_time_qos_default", ctypes.c_uint64),
+        ("ri_cpu_time_qos_maintenance", ctypes.c_uint64),
+        ("ri_cpu_time_qos_background", ctypes.c_uint64),
+        ("ri_cpu_time_qos_utility", ctypes.c_uint64),
+        ("ri_cpu_time_qos_legacy", ctypes.c_uint64),
+        ("ri_cpu_time_qos_user_initiated", ctypes.c_uint64),
+        ("ri_cpu_time_qos_user_interactive", ctypes.c_uint64),
+        ("ri_billed_system_time", ctypes.c_uint64),
+        ("ri_serviced_system_time", ctypes.c_uint64),
+        ("ri_logical_writes", ctypes.c_uint64),
+        ("ri_lifetime_max_phys_footprint", ctypes.c_uint64),
+        ("ri_instructions", ctypes.c_uint64),
+        ("ri_cycles", ctypes.c_uint64),
+        ("ri_billed_energy", ctypes.c_uint64),
+        ("ri_serviced_energy", ctypes.c_uint64),
+        ("ri_interval_max_phys_footprint", ctypes.c_uint64),
+        ("ri_runnable_time", ctypes.c_uint64),
+    ]
+
+
+lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+lib.mach_timebase_info.argtypes = [ctypes.POINTER(MachTimebaseInfo)]
+lib.mach_timebase_info.restype = ctypes.c_int
+lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+lib.proc_pid_rusage.restype = ctypes.c_int
+
+tb = MachTimebaseInfo()
+if lib.mach_timebase_info(ctypes.byref(tb)) != 0:
+    raise RuntimeError("mach_timebase_info failed")
+TICK_S = (tb.numer / tb.denom) * 1e-9
+MY_UID = os.getuid()
+
+
+def parse_tokens(args):
+    try:
+        return shlex.split(args)
+    except ValueError:
+        return args.split()
+
+
+def sase_subcommands(tokens):
+    pos, i = [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in VALUE_FLAGS:
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        pos.append(tok)
+        i += 1
+    return pos
+
+
+def classify(ppid, args):
+    tokens = parse_tokens(args)
+    if not tokens:
+        return None
+    i = 0
+    if os.path.basename(tokens[0]).startswith("python"):
+        i = 1
+        while i < len(tokens) and tokens[i].startswith("-"):
+            if tokens[i] == "-m":
+                i += 1
+                break
+            if tokens[i] == "-c":
+                return None
+            if tokens[i] in ("-W", "-X"):
+                i += 2
+                continue
+            i += 1
+        if i >= len(tokens):
+            return None
+    exe = os.path.basename(tokens[i])
+    rest = tokens[i + 1 :]
+    if exe == "sase_gateway":
+        return "gateway"
+    if exe == "sase_job_tg_inbound" and "--receiver" in rest:
+        return "telegram_receiver"
+    if exe == "sase":
+        sub = sase_subcommands(rest)
+        if sub[:2] == ["service", "run"]:
+            return "service_host"
+        if sub[:2] == ["scheduler", "run"]:
+            return "scheduler"
+        if sub[:3] == ["axe", "routine", "run"] and len(sub) >= 4:
+            return f"routine:{sub[3]}"
+        if sub[:1] in (["tui"], ["ace"]):
+            return "tui"
+    if exe == "tmux" and ppid == 1 and not (TMUX_CLIENT_CMDS & set(rest)):
+        return "tmux"
+    return None
+
+
+def rusage(pid):
+    ru = RusageInfoV4()
+    if lib.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(ru)) != 0:
+        return None
+    return (
+        ru.ri_proc_start_abstime,
+        (ru.ri_user_time + ru.ri_system_time) * TICK_S,
+        (ru.ri_child_user_time + ru.ri_child_system_time) * TICK_S,
+        ru.ri_phys_footprint,
+    )
+
+
+def snapshot():
+    procs, agents = {}, []
+    out = subprocess.check_output(
+        ["ps", "-ww", "-axo", "pid=,ppid=,uid=,args="], text=True
+    )
+    for line in out.splitlines():
+        parts = line.strip().split(None, 3)
+        if len(parts) < 4:
+            continue
+        pid, ppid, uid, args = int(parts[0]), int(parts[1]), int(parts[2]), parts[3]
+        if uid != MY_UID:
+            continue
+        if "run_agent_runner.py" in args or "run_agent_lean_wait.py" in args:
+            agents.append(pid)
+        label = classify(ppid, args)
+        if not label:
+            continue
+        ru = rusage(pid)
+        if ru is None:
+            continue
+        start_abs, self_s, child_s, phys = ru
+        procs[(pid, start_abs)] = {
+            "label": label,
+            "pid": pid,
+            "ppid": ppid,
+            "self_s": self_s,
+            "child_s": child_s,
+            "phys": phys,
+        }
+    metrics = {}
+    root = pathlib.Path.home() / ".sase" / "axe" / "lumberjacks"
+    if root.exists():
+        for path in sorted(root.glob("*/metrics.json")):
+            try:
+                data = json.loads(path.read_text())
+                metrics[path.parent.name] = (
+                    int(data.get("chops_spawned", 0)),
+                    int(data.get("chops_no_op", 0)),
+                )
+            except (OSError, ValueError, TypeError):
+                pass
+    return procs, metrics, agents
+
+
+def sase_commit():
+    repo = pathlib.Path(
+        os.environ.get(
+            "SASE_REPO",
+            str(pathlib.Path.home() / "projects" / "github" / "sase-org" / "sase"),
+        )
+    )
+    if not repo.exists():
+        return "unknown"
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except OSError:
+        return "unknown"
+
+
+def recent_workflows(since_epoch):
+    wf_root = pathlib.Path.home() / ".sase" / "workflows"
+    found = []
+    if wf_root.exists():
+        for path in wf_root.glob("*/*.txt"):
+            try:
+                if path.stat().st_mtime >= since_epoch:
+                    found.append(path.name)
+            except OSError:
+                pass
+    return sorted(found)
+
+
+wall0_dt = datetime.datetime.now().astimezone()
+wall0, mono0 = time.time(), time.monotonic()
+p0, m0, a0 = snapshot()
+print(
+    f"Snapshot 0 taken at {wall0_dt.isoformat(timespec='seconds')} "
+    f"({len(p0)} tracked procs); sleeping {DURATION:.0f}s...",
+    file=sys.stderr,
+    flush=True,
+)
+time.sleep(DURATION)
+p1, m1, a1 = snapshot()
+wall1, mono1 = time.time(), time.monotonic()
+wall1_dt = datetime.datetime.now().astimezone()
+
+awake_s = mono1 - mono0
+wall_s = wall1 - wall0
+started = sorted(set(p1) - set(p0), key=lambda k: (p1[k]["label"], k[0]))
+ended = sorted(set(p0) - set(p1), key=lambda k: (p0[k]["label"], k[0]))
+stable_keys = sorted(set(p0) & set(p1), key=lambda k: (p1[k]["label"], k[0]))
+
+restarted_routines = set()
+for k in started:
+    if p1[k]["label"].startswith("routine:"):
+        restarted_routines.add(p1[k]["label"].split(":", 1)[1])
+for k in ended:
+    if p0[k]["label"].startswith("routine:"):
+        restarted_routines.add(p0[k]["label"].split(":", 1)[1])
+
+routine_spawns = {}
+total_spawns = total_noops = 0
+metrics_resets = []
+for name in sorted(set(m0) | set(m1)):
+    sp0, no0 = m0.get(name, (0, 0))
+    sp1, no1 = m1.get(name, (0, 0))
+    reset = name in restarted_routines or sp1 < sp0 or no1 < no0
+    if reset:
+        d_sp, d_no = sp1, no1
+        metrics_resets.append(name)
+    else:
+        d_sp, d_no = sp1 - sp0, no1 - no0
+    routine_spawns[name] = (d_sp, d_no, reset)
+    total_spawns += d_sp
+    total_noops += d_no
+
+rows = []
+for k in stable_keys:
+    r0, r1 = p0[k], p1[k]
+    ds = max(0.0, r1["self_s"] - r0["self_s"]) / awake_s * 100.0
+    dc = max(0.0, r1["child_s"] - r0["child_s"]) / awake_s * 100.0
+    rows.append((r1["label"], r1["pid"], ds, dc, ds + dc, r1["phys"] / MIB, "ok"))
+for k in started:
+    r1 = p1[k]
+    ds = r1["self_s"] / awake_s * 100.0
+    dc = r1["child_s"] / awake_s * 100.0
+    rows.append((r1["label"], r1["pid"], ds, dc, ds + dc, r1["phys"] / MIB, "STARTED"))
+for k in ended:
+    r0 = p0[k]
+    rows.append((r0["label"], r0["pid"], None, None, None, None, "ENDED"))
+
+sase_rows = sorted(
+    [r for r in rows if r[0] != "tmux"],
+    key=lambda r: (r[4] is None, -(r[4] or 0.0), r[0], r[1]),
+)
+tmux_rows = sorted([r for r in rows if r[0] == "tmux"], key=lambda r: r[1])
+
+live_labels = {p1[k]["label"] for k in p1}
+missing = [role for role in EXPECTED_ROLES if role not in live_labels]
+wfs = recent_workflows(wall0)
+agents_info = []
+if a0 or a1:
+    agents_info.append(f"pids={sorted(set(a0) | set(a1))}")
+if wfs:
+    agents_info.append(f"workflows={wfs}")
+
+start_iso = wall0_dt.isoformat(timespec="seconds")
+end_iso = wall1_dt.isoformat(timespec="seconds")
+tui_open = "tui" in live_labels
+agents_str = ", ".join(agents_info) if agents_info else "none"
+print(
+    f"WINDOW {start_iso} -> {end_iso}  "
+    f"AWAKE_S={awake_s:.1f}  WALL_S={wall_s:.1f}  TIMEBASE={tb.numer}/{tb.denom}"
+)
+print(
+    f"SASE_COMMIT={sase_commit()}  TUI_OPEN={tui_open}  "
+    f"AGENTS_SEEN={agents_str}  STABLE={not started and not ended}"
+)
+if wall_s - awake_s > 5.0:
+    print(
+        f"WARNING: system slept ~{wall_s - awake_s:.1f}s during window (rates use AWAKE_S)"
+    )
+if started or ended:
+    print("WARNING: process lifecycle changed during window:")
+    for k in ended:
+        print(f"  ENDED   {p0[k]['label']} pid={p0[k]['pid']}")
+    for k in started:
+        print(f"  STARTED {p1[k]['label']} pid={p1[k]['pid']}")
+if missing:
+    print("MISSING_ROLES=" + ", ".join(missing))
+if metrics_resets:
+    print("METRICS_RESET=" + ", ".join(metrics_resets))
+
+hdr = (
+    f"{'PROCESS':<28}{'PID':>7}{'SELF%':>8}{'CHILD%':>8}{'TOTAL%':>8}"
+    f"{'PHYS_MB':>9}{'SPAWNS/M':>10}{'NO-OP%':>8}  FLAG"
+)
+print(hdr)
+
+
+def fmt_row(label, pid, ds, dc, dt, mb, flag):
+    sp_col = no_col = "-"
+    if label.startswith("routine:"):
+        rname = label.split(":", 1)[1]
+        if rname in routine_spawns and flag != "ENDED":
+            d_sp, d_no, reset = routine_spawns[rname]
+            sp_col = f"{d_sp * 60.0 / awake_s:.2f}" + ("*" if reset else "")
+            no_col = f"{d_no / d_sp * 100.0:.0f}%" if d_sp else "n/a"
+    s_ds = "-" if ds is None else f"{ds:.2f}"
+    s_dc = "-" if dc is None else f"{dc:.2f}"
+    s_dt = "-" if dt is None else f"{dt:.2f}"
+    s_mb = "-" if mb is None else f"{mb:.1f}"
+    return (
+        f"{label:<28}{pid:>7}{s_ds:>8}{s_dc:>8}{s_dt:>8}"
+        f"{s_mb:>9}{sp_col:>10}{no_col:>8}  {flag}"
+    )
+
+
+for row in sase_rows:
+    print(fmt_row(*row))
+
+tot_self = sum(r[2] for r in sase_rows if r[2] is not None)
+tot_child = sum(r[3] for r in sase_rows if r[3] is not None)
+tot_cpu = sum(r[4] for r in sase_rows if r[4] is not None)
+tot_mb = sum(r[5] for r in sase_rows if r[5] is not None)
+tot_sp_m = total_spawns * 60.0 / awake_s
+tot_no_s = f"{total_noops / total_spawns * 100.0:.0f}%" if total_spawns else "n/a"
+live_sase = sum(1 for r in sase_rows if r[6] != "ENDED")
+tot_label = f"SASE TOTAL ({live_sase} live)"
+print("-" * len(hdr))
+print(
+    f"{tot_label:<28}{'':>7}"
+    f"{tot_self:>8.2f}{tot_child:>8.2f}{tot_cpu:>8.2f}{tot_mb:>9.1f}"
+    f"{tot_sp_m:>10.2f}{tot_no_s:>8}  ({tot_mb / 1024.0:.2f} GiB)"
+)
+if tmux_rows:
+    for row in tmux_rows:
+        print(fmt_row("tmux (outside SASE)", *row[1:]))
+else:
+    print("tmux (outside SASE)          none")
+PY
+```
+
+#### MacBook baseline (sase-26s.1)
+
+Captured with the recipe above on **2026-12-28, 16:36:18–17:06:18 EST** (`1800.1 s`
+awake, `1800.2 s` wall — no system sleep; `mach_timebase_info = 125/3`).
+
+- **Host:** Apple M1, 8 GiB RAM, macOS 26.5 (build `25F71`), on battery power (37% → 22%
+  discharging).
+- **Commits:** `sase` `cfed2bef47` (`sase-core` `fdbdf13c`) — post-`sase-26r` (service
+  shutdown and restart fixes live) and pre-`sase-26s.1` (before any `sase-26s.1` phase
+  deployed to the Mac).
+- **Workload:** `sase tui` open and idle (PID `51558`); no agents ran
+  (`AGENTS_SEEN=none`).
+- **Stability:** `STABLE=True` — all 19 SASE processes (service host, scheduler,
+  gateway, Telegram receiver, 14 routines, and TUI) plus the `tmux` server stayed live
+  for the full 30-minute window with zero restarts and zero routine errors.
+- **Epic target (`sase-26s.1`):** at most **60%** of one core sustained SASE CPU (the
+  `< 40%` idle-host budget stays the longer-term goal), at most **25** job starts/min
+  across routines, and physical memory footprint compared before vs. after.
+  `mac-rollout` (`sase-26s.1.7`) adds the **After** column to the tables below.
+
+| Metric                       | Before                                                 | Target               |
+| ---------------------------- | ------------------------------------------------------ | -------------------- |
+| SASE total CPU (% of 1 core) | **99.39%** (`23.73%` own + `75.66%` children)          | <= 60%               |
+| SASE job starts/min          | **31.60** (`84%` no-op)                                | <= 25                |
+| SASE physical footprint      | **1970.2 MiB** (`1.92 GiB`, 19 live processes)         | compare before/after |
+| `tmux` CPU (outside SASE)    | **21.52%** (`1.10%` own + `20.42%` children; 12.2 MiB) | —                    |
+
+Per-process breakdown (sorted by descending total CPU before):
+
+| Process                     | Own % (before) | Child % (before) | Total % (before) | Footprint MiB (before) | Spawns/min (before) | No-op % (before) |
+| --------------------------- | -------------: | ---------------: | ---------------: | ---------------------: | ------------------: | ---------------: |
+| `routine:waits`             |           0.73 |            18.42 |            19.15 |                   64.3 |                7.77 |              65% |
+| `tui`                       |          13.38 |             4.43 |            17.82 |                  888.7 |                   — |                — |
+| `routine:bob_dispatch`      |           0.19 |            14.52 |            14.71 |                   62.9 |                0.87 |              96% |
+| `routine:hooks`             |           1.65 |             8.40 |            10.05 |                   65.7 |               14.37 |             100% |
+| `routine:checks`            |           0.16 |             7.96 |             8.12 |                   62.0 |                1.20 |              50% |
+| `routine:bob_dispatch_lane` |           0.77 |             4.73 |             5.49 |                   64.9 |                0.07 |             100% |
+| `routine:sidecar_sync`      |           0.22 |             5.11 |             5.34 |                   61.9 |                1.87 |              86% |
+| `routine:comments`          |           0.16 |             3.83 |             3.99 |                   61.8 |                0.93 |             100% |
+| `service_host`              |           1.77 |             1.24 |             3.00 |                   65.3 |                   — |                — |
+| `routine:usage`             |           0.18 |             2.02 |             2.20 |                   61.7 |                0.97 |              59% |
+| `telegram_receiver`         |           2.05 |             0.00 |             2.05 |                   79.4 |                   — |                — |
+| `routine:external_mirror`   |           0.14 |             1.58 |             1.73 |                   61.8 |                0.67 |             100% |
+| `routine:agent_waits`       |           0.75 |             0.80 |             1.54 |                   63.9 |                0.70 |             100% |
+| `routine:telegram`          |           0.37 |             1.00 |             1.37 |                   61.6 |                1.00 |               0% |
+| `routine:launch_admission`  |           0.70 |             0.39 |             1.10 |                   63.8 |                1.00 |             100% |
+| `routine:housekeeping`      |           0.13 |             0.91 |             1.04 |                   61.4 |                0.00 |              n/a |
+| `routine:publication`       |           0.25 |             0.31 |             0.57 |                   61.5 |                0.20 |               0% |
+| `scheduler`                 |           0.12 |             0.00 |             0.12 |                   46.4 |                   — |                — |
+| `gateway`                   |           0.00 |             0.00 |             0.00 |                   11.3 |                   — |                — |
+| **SASE total (19 live)**    |      **23.73** |        **75.66** |        **99.39** |  **1970.2 (1.92 GiB)** |           **31.60** |          **84%** |
+| `tmux` (outside SASE)       |           1.10 |            20.42 |            21.52 |                   12.2 |                   — |                — |
+
+`routine:housekeeping` runs on a 60-minute cadence and did not trigger a new job inside
+this 30-minute window (`0.00` spawns/min). Across the 19 SASE processes, physical memory
+splits roughly evenly between `tui` (`888.7 MiB`) and the 14 routine processes
+(`879.2 MiB` combined, `61.4–65.7 MiB` each), with the remaining four service processes
+using `202.4 MiB`.
+
 ## Service-host CPU diet (tailnet-1e.6)
 
 Epic `tailnet-1e.6.1` cut athena's `sase.service` from 1.85 cores and about 46 job
