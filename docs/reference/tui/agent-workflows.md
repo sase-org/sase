@@ -245,7 +245,7 @@ gate determines which actions can run.
 | `m`          | Select coder model                 |
 | `p`          | Edit additional coder prompt       |
 | `w`          | Edit wait dependencies             |
-| `c`          | Edit capacity (Epic / Legend only) |
+| `c`          | Edit capacity                      |
 | `Ctrl+N`/`P` | Next / previous action             |
 | `q` / `Esc`  | Cancel                             |
 
@@ -261,9 +261,12 @@ defaults.
   entry waits for that agent's current turn instead of the whole session; the approval
   row shows it as `agent (turn)`. Approve and Tale hold the coder follow-up; Epic and
   Legend hold the launched bead work.
-- **Capacity** — For Epic and Legend, `c` sets the launch's runner capacity.
-  A blank entry keeps the queue defaults. A value of `1` admits one default-weight
-  agent at a time.
+- **Capacity** — Approve and Tale set the coder's queue budget. Epic and Legend set
+  the budget for each agent they launch. Leave this field blank to keep queue
+  defaults, or enter `1` to run a default-weight agent alone. If an agent weighs
+  more than the budget, SASE raises the budget to fit its weight. For a coder,
+  this field overrides any capacity in **Additional prompt** and preserves the
+  priority and weight.
 - **Coder model** — Select an LLM model for the next follow-up agent instead of using
   the role default. For Approve and Tale that agent is the coder. Shows all registered
   models grouped by provider (Claude, Codex, Antigravity, Qwen, OpenCode, Muse Code,

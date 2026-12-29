@@ -102,7 +102,7 @@ def plan_approval_result_for_choice(
         coder_prompt=coder_prompt,
         coder_model=coder_model,
         wait_spec=wait_spec,
-        capacity=capacity if choice in {"epic", "legend"} else None,
+        capacity=capacity if PLAN_APPROVE_OPTION_ID in selected_option_ids else None,
         choice=choice,
         selected_option_ids=selected_option_ids,
     )
@@ -137,15 +137,16 @@ def plan_approval_result_for_selection(
             option_inputs=resolved_inputs,
         )
     multi_phase = legend or epic
+    run_coder = multi_phase or PLAN_APPROVE_OPTION_ID in selected
     resolved_action = "legend" if legend else ("epic" if epic else "approve")
     return PlanApprovalResult(
         action=resolved_action,
         commit_plan=multi_phase or PLAN_COMMIT_OPTION_ID in selected,
-        run_coder=multi_phase or PLAN_APPROVE_OPTION_ID in selected,
+        run_coder=run_coder,
         coder_prompt=coder_prompt,
         coder_model=coder_model,
         wait_spec=wait_spec,
-        capacity=capacity if multi_phase else None,
+        capacity=capacity if run_coder else None,
         choice=(
             "legend"
             if legend

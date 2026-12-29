@@ -52,6 +52,7 @@ from ._plan_gate_shared import (
 )
 
 _LIVE_AUTO_POLICY = object()
+_TALE_CAPACITY_SCHEMA = {**PLAN_GATE_CAPACITY_SCHEMA, "minimum": 1}
 
 if TYPE_CHECKING:
     from sase.sdd.plan_validate import PlanValidationResult
@@ -435,6 +436,7 @@ def _plan_input_schema(
             {
                 "coder_prompt": {"type": "string"},
                 "coder_model": {"type": "string"},
+                "capacity": dict(_TALE_CAPACITY_SCHEMA),
                 "wait": {"type": "string"},
             }
         )
@@ -487,14 +489,15 @@ def _plan_result_schema(
         "run_coder": {"type": "boolean"},
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
+        "capacity": dict(
+            _TALE_CAPACITY_SCHEMA if tier == "tale" else PLAN_GATE_CAPACITY_SCHEMA
+        ),
         "epic_launch_owner": {"const": "host"},
         "wait_agents": {"type": "array", "items": {"type": "string"}},
         "wait_beads": {"type": "array", "items": {"type": "string"}},
         "wait_hoods": {"type": "array", "items": {"type": "string"}},
         "wait_turn_agents": {"type": "array", "items": {"type": "string"}},
     }
-    if is_multi_phase_tier(tier):
-        approve_properties["capacity"] = dict(PLAN_GATE_CAPACITY_SCHEMA)
     required = ["action", "commit_plan", "run_coder"]
     if decision_properties and option_id in {
         PLAN_APPROVE_OPTION_ID,

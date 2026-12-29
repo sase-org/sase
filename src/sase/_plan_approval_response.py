@@ -110,8 +110,8 @@ def execute_neutral_plan_approval_response(
         input_data["wait"] = wait
     if tier in ("epic", "legend") and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = epic_launch_mode
-        if capacity is not None:
-            input_data["capacity"] = capacity
+    if "approve" in selected_option_ids and capacity is not None:
+        input_data["capacity"] = capacity
 
     from sase.notification_gates.executor import execute_gate_selection
     from sase.notification_gates.paths import RESPONSE_FILENAME

@@ -41,6 +41,7 @@ class PlanApprovalResult:
         default=None,
         compare=False,
     )
+    capacity: int | None = None
 
 
 def add_create_time_frontmatter(
@@ -298,6 +299,7 @@ def plan_approval_result_from_gate_response(
         wait_beads = _nonempty_string_tuple(response_data.get("wait_beads"))
         wait_hoods = _nonempty_string_tuple(response_data.get("wait_hoods"))
         wait_turn_agents = _nonempty_string_tuple(response_data.get("wait_turn_agents"))
+        raw_capacity = response_data.get("capacity")
         return PlanApprovalResult(
             action=action,
             plan_file=str(reviewed_plan),
@@ -309,6 +311,7 @@ def plan_approval_result_from_gate_response(
             wait_beads=wait_beads,
             wait_hoods=wait_hoods,
             wait_turn_agents=wait_turn_agents,
+            capacity=raw_capacity if type(raw_capacity) is int else None,
             auto_approved=auto_resolved,
             epic_launch_owner=epic_launch_owner,
             saved_plan_path=saved_plan_path,

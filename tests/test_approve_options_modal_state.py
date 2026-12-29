@@ -1,5 +1,8 @@
 """Choice and prompt-state tests for the custom approval modal."""
 
+from typing import Literal
+
+import pytest
 from textual.widgets import Static
 
 from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
@@ -317,20 +320,17 @@ async def test_title_and_footer_use_custom_label() -> None:
         assert "Tale Options" not in title_text
 
 
-async def test_capacity_defaults_to_na_for_tale_and_default_for_epic() -> None:
+async def test_capacity_defaults_to_queue_budget_for_all_choices() -> None:
     async with ApproveOptionsApp().run_test() as pilot:
         modal = ApproveOptionsModal(choice="tale")
         pilot.app.push_screen(modal)
         await pilot.pause()
 
         display = modal.query_one("#approval-capacity-display", Static)
-        assert "n/a (epic only)" in str(display.render())
-        assert display.has_class("disabled")
-
-        await pilot.press("e")
-        await pilot.pause()
-        assert "Default" in str(display.render())
-        assert not display.has_class("disabled")
+        for key in ("t", "a", "e", "l"):
+            await pilot.press(key)
+            assert "Default" in str(display.render())
+            assert not display.has_class("disabled")
 
 
 async def test_capacity_one_displays_run_alone_and_is_submitted_for_epic() -> None:
@@ -359,10 +359,14 @@ async def test_capacity_one_displays_run_alone_and_is_submitted_for_epic() -> No
         assert result.capacity == 1
 
 
-async def test_c_key_sets_capacity_on_epic() -> None:
+@pytest.mark.parametrize("choice", ["approve", "tale", "epic", "legend"])
+async def test_c_key_sets_and_submits_capacity(
+    choice: Literal["approve", "tale", "epic", "legend"],
+) -> None:
+    results: list[ApproveOptionsResult | ApproveOptionsEditPrompt | None] = []
     async with ApproveOptionsApp().run_test() as pilot:
-        modal = ApproveOptionsModal(choice="epic")
-        pilot.app.push_screen(modal)
+        modal = ApproveOptionsModal(choice=choice)
+        pilot.app.push_screen(modal, callback=results.append)
         await pilot.pause()
 
         await pilot.press("c")
@@ -381,7 +385,12 @@ async def test_c_key_sets_capacity_on_epic() -> None:
 
         display = modal.query_one("#approval-capacity-display", Static)
         assert "3" in str(display.render())
-        assert modal._capacity == 3
+        await pilot.press("enter")
+        await pilot.pause()
+        [result] = results
+        assert isinstance(result, ApproveOptionsResult)
+        assert result.choice == choice
+        assert result.capacity == 3
 
 
 async def test_capacity_editor_blank_clears_value() -> None:
@@ -446,7 +455,7 @@ async def test_capacity_editor_cancel_keeps_previous_value() -> None:
         assert "3" in str(display.render())
 
 
-async def test_switching_to_tale_does_not_submit_stale_capacity() -> None:
+async def test_switching_to_tale_preserves_and_submits_capacity() -> None:
     result: ApproveOptionsResult | ApproveOptionsEditPrompt | None = None
 
     async with ApproveOptionsApp().run_test() as pilot:
@@ -461,38 +470,22 @@ async def test_switching_to_tale_does_not_submit_stale_capacity() -> None:
         pilot.app.push_screen(modal, callback=on_dismiss)
         await pilot.pause()
 
-        await pilot.press("t")
-        await pilot.pause()
+        display = modal.query_one("#approval-capacity-display", Static)
+        for key in ("a", "l", "t"):
+            await pilot.press(key)
+            assert "3" in str(display.render())
         await pilot.press("enter")
         await pilot.pause()
 
         assert isinstance(result, ApproveOptionsResult)
         assert result.choice == "tale"
-        assert result.capacity is None
-        assert modal._capacity == 3
+        assert result.capacity == 3
 
 
-async def test_c_key_is_disabled_for_tale_actions() -> None:
-    async with ApproveOptionsApp().run_test() as pilot:
-        modal = ApproveOptionsModal(choice="tale", capacity=3)
-        pilot.app.push_screen(modal)
-        await pilot.pause()
-
-        await pilot.press("c")
-        await pilot.pause()
-
-        assert not isinstance(pilot.app.screen, _CapacityInputModal)
-        assert modal._capacity == 3
-        display = modal.query_one("#approval-capacity-display", Static)
-        assert "n/a (epic only)" in str(display.render())
-
-        await pilot.press("e")
-        await pilot.pause()
-        assert "3" in str(display.render())
-        assert not display.has_class("disabled")
-
-
-async def test_p_key_preserves_capacity_in_edit_prompt() -> None:
+@pytest.mark.parametrize("choice", ["tale", "epic"])
+async def test_p_key_preserves_capacity_in_edit_prompt(
+    choice: Literal["tale", "epic"],
+) -> None:
     result: ApproveOptionsResult | ApproveOptionsEditPrompt | None = None
 
     async with ApproveOptionsApp().run_test() as pilot:
@@ -504,7 +497,7 @@ async def test_p_key_preserves_capacity_in_edit_prompt() -> None:
             result = r
 
         modal = ApproveOptionsModal(
-            choice="epic",
+            choice=choice,
             coder_prompt="existing prompt",
             wait_spec="sase-a.1",
             capacity=1,
@@ -516,6 +509,6 @@ async def test_p_key_preserves_capacity_in_edit_prompt() -> None:
         await pilot.pause()
 
         assert isinstance(result, ApproveOptionsEditPrompt)
-        assert result.choice == "epic"
+        assert result.choice == choice
         assert result.capacity == 1
         assert result.wait_spec == "sase-a.1"

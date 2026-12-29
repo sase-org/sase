@@ -89,7 +89,7 @@ def test_wait_spec_is_emitted_for_coder_and_epic_and_dropped_for_commit() -> Non
     assert "wait_hoods" not in empty
 
 
-def test_capacity_is_emitted_for_epic_and_dropped_otherwise() -> None:
+def test_capacity_is_emitted_only_for_coder_or_bead_work() -> None:
     epic, _ = plan_response_json_for_selection(("approve",), tier="epic", capacity=1)
     assert epic["capacity"] == 1
 
@@ -97,7 +97,15 @@ def test_capacity_is_emitted_for_epic_and_dropped_otherwise() -> None:
     assert "capacity" not in omitted
 
     tale, _ = plan_response_json_for_selection(("approve",), tier="tale", capacity=3)
-    assert "capacity" not in tale
+    assert tale["capacity"] == 3
+
+    both, _ = plan_response_json_for_selection(
+        ("approve", "commit"), tier="tale", capacity=1
+    )
+    assert both["capacity"] == 1
+
+    commit, _ = plan_response_json_for_selection(("commit",), tier="tale", capacity=3)
+    assert "capacity" not in commit
 
     reject, _ = plan_response_json_for_selection(("reject",), tier="epic", capacity=3)
     assert "capacity" not in reject

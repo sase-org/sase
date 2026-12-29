@@ -19,6 +19,10 @@ from sase.ace.tui.actions.agents._notification_modals import (
     handle_plan_approval,
     submit_neutral_plan_response,
 )
+from sase.ace.tui.actions.agents._notification_plan_response import (
+    build_plan_approval_response,
+)
+from sase.ace.tui.modals.approve_options_modal import ApproveOptionsModal
 from sase.ace.tui.modals.gate_input_panel import GateInputPanel
 from sase.ace.tui.modals.notification_modal_gate import _plan_decisions_block
 from sase.ace.tui.modals.plan_approval_modal import (
@@ -27,12 +31,15 @@ from sase.ace.tui.modals.plan_approval_modal import (
 )
 from sase.ace.tui.modals.plan_approval_results import plan_approval_result_for_choice
 from sase.ace.tui.widgets.vim_text_area import VimTextArea
+from sase.llm_provider._plan_utils import plan_approval_result_from_gate_response
 from sase.notification_gates import paths
 from sase.notification_gates.service import create_gate
-from sase.notifications import pending_actions
+from sase.notifications import Notification, pending_actions
 from sase.notifications.store import load_notifications
 from sase.ops.names import GATE_ANSWER
 from sase.plan_gate import build_plan_approval_gate_spec
+from tests._axe_run_agent_exec_plan_followup_prompt_helpers import run_plan_approval
+from tests._axe_run_agent_exec_plan_helpers import patched_plan_deps
 from tests._plan_gate_fixtures import (  # noqa: F401
     plan_host_archive_stub,
 )
@@ -375,6 +382,65 @@ def test_neutral_plan_submission_executes_actual_modal_choice(
     assert app.refresh_count == 1
 
 
+async def _custom_tale_with_capacity(notification: Notification) -> PlanApprovalResult:
+    loaded = _load_neutral_plan_modal_data(notification)
+    modal = PlanApprovalModal(
+        loaded.plan_file,
+        default_choice=loaded.default_choice,
+        gate=loaded.gate,
+        plan_content=loaded.plan_content,
+        decision_definitions=list(loaded.decision_definitions),
+        review_revision=loaded.review_revision,
+    )
+    results: list[PlanApprovalResult | None] = []
+    async with _PlanModalApp().run_test(size=(120, 40)) as pilot:
+        await pilot.app.push_screen(modal, callback=results.append)
+        await pilot.press("c")
+        await wait_for(pilot, lambda: isinstance(pilot.app.screen, ApproveOptionsModal))
+        await pilot.press("c", "1", "enter", "enter")
+        await wait_for(pilot, lambda: bool(results))
+
+    [result] = results
+    assert result is not None and result.choice == "tale"
+    assert result.capacity == 1
+    return result
+
+
+@pytest.mark.parametrize("with_decisions", [False, True])
+async def test_custom_tale_capacity_reaches_durable_gate_answer(
+    gate_home: Path, with_decisions: bool
+) -> None:
+    plan = gate_home / "custom-tale.md"
+    content = VALID_TALE_PLAN
+    if with_decisions:
+        content = (
+            content.replace(
+                "size: small\n",
+                "size: small\ndecisions:\n  extras:\n    ask: Include extras?\n    default: false\n",
+            )
+            + "\n> [!decision] extras Include extras.\n"
+        )
+    plan.write_text(content, encoding="utf-8")
+    gate = create_gate(build_plan_approval_gate_spec(plan, "custom-tale"))
+    [notification] = load_notifications()
+    result = await _custom_tale_with_capacity(notification)
+    app = _DurablePlanApp()
+    assert submit_neutral_plan_response(app, notification, None, result)
+    [(_, kwargs)] = app.submitted
+    request = kwargs["request"]
+    assert request["option_ids"] == ["approve", "commit"]
+    if with_decisions:
+        assert request["input_data"] is None
+        assert request["option_inputs"] == {
+            "approve": {"capacity": 1, "decision_extras": False},
+            "commit": {"capacity": 1, "decision_extras": False},
+        }
+    else:
+        assert request["input_data"] == {"capacity": 1}
+        assert request["option_inputs"] is None
+    assert not gate.response_path.exists()
+
+
 def test_neutral_plan_submission_uses_durable_gate_answer(
     gate_home: Path,
 ) -> None:
@@ -386,6 +452,7 @@ def test_neutral_plan_submission_uses_durable_gate_answer(
         "tale",
         coder_prompt="ship it",
         wait_spec="sase-zr.6",
+        capacity=3,
     )
     app = _DurablePlanApp()
 
@@ -413,6 +480,7 @@ def test_neutral_plan_submission_uses_durable_gate_answer(
     assert request["input_data"] == {
         "coder_prompt": "ship it",
         "wait": "sase-zr.6",
+        "capacity": 3,
     }
     assert not gate.response_path.exists()
 
@@ -493,6 +561,36 @@ def test_neutral_plan_submission_forwards_modal_wait_spec(
     assert approve_result["result"]["wait_agents"] == ["sase-s7.2"]
     assert approve_result["result"]["wait_beads"] == ["sase-64.3"]
     assert approve_result["result"]["wait_hoods"] == ["sase-11l"]
+
+
+async def test_tracked_tale_capacity_reaches_saved_response_and_coder(
+    gate_home: Path, stub_host_plan_archive: Path
+) -> None:
+    plan = gate_home / "tracked-tale.md"
+    plan.write_text(VALID_TALE_PLAN, encoding="utf-8")
+    gate = create_gate(build_plan_approval_gate_spec(plan, "tracked-tale"))
+    [notification] = load_notifications()
+    result = await _custom_tale_with_capacity(notification)
+    app = _TrackedPlanApp()
+    assert submit_neutral_plan_response(app, notification, None, result)
+    assert getattr(app.completion, "success", False)
+    response = json.loads(gate.response_path.read_text(encoding="utf-8"))
+    assert response["input"]["capacity"] == 1
+    assert response["option_results"][0]["result"]["capacity"] == 1
+    approval = plan_approval_result_from_gate_response(gate.bundle_path, response)
+    assert approval is not None and approval.run_coder
+    with patched_plan_deps():
+        _, state, _ = run_plan_approval(gate_home, approval=approval)
+    assert "%queue(capacity=1)" in state.current_prompt
+
+
+def test_legacy_plan_response_capacity_requires_a_launch() -> None:
+    coder = plan_approval_result_for_choice("approve", capacity=2)
+    assert build_plan_approval_response(coder)["capacity"] == 2
+    commit = PlanApprovalResult(
+        action="approve", commit_plan=True, run_coder=False, capacity=2
+    )
+    assert "capacity" not in build_plan_approval_response(commit)
 
 
 def test_neutral_plan_submission_forwards_modal_capacity(

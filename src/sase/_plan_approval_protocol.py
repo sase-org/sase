@@ -333,9 +333,12 @@ def _add_optional_capacity_field(
     response: dict[str, Any],
     capacity: int | None,
 ) -> None:
-    if capacity is None or response.get("action") not in {"epic", "legend"}:
-        return
-    response["capacity"] = capacity
+    action = response.get("action")
+    if capacity is not None and (
+        action in {"epic", "legend"}
+        or (action == "approve" and response.get("run_coder"))
+    ):
+        response["capacity"] = capacity
 
 
 def persisted_plan_action(response_json: dict[str, Any]) -> str | None:

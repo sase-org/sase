@@ -204,6 +204,15 @@ def build_coder_successor_request(
                 turn_target_agents=wait_turn_agents,
             ),
         )
+    capacity = getattr(plan_result, "capacity", None)
+    if capacity is not None:
+        from sase.core.runner_slots import inheritable_queue_weight
+        from sase.macro.directive_edit import set_prompt_queue_capacity
+
+        weight, _ = inheritable_queue_weight(seeded_meta)
+        successor_prompt = set_prompt_queue_capacity(
+            successor_prompt, capacity, inherited_weight=weight
+        )
     return SuccessorRequest(
         base_meta=followup_base_meta,
         prompt=successor_prompt,

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from sase.notification_gates.adapter_plan import (
     apply_plan_side_effects,
     legend_child_epic_expansion_hold,
+    preflight_tale_capacity,
     prepare_plan_terminal_response,
     validate_plan_edited_resource,
 )
@@ -103,20 +104,27 @@ class GateAdapter:
         except PlanApprovalActionError as exc:
             raise GateError(exc.code, exc.target, str(exc)) from exc
 
+        approve_input: Mapping[str, Any] = {}
+        for option_id in selected_option_ids:
+            if option_id not in {"approve", "commit"}:
+                continue
+            data = (
+                option_inputs.get(option_id)
+                if option_inputs is not None
+                else input_data
+            )
+            if isinstance(data, Mapping):
+                preflight_tale_capacity(option_id, data)
+                if option_id == "approve":
+                    approve_input = data
+
         if "approve" not in selected_option_ids or bundle_path is None:
             return
         plan_file = bundle_path / "plan.md"
         if not plan_file.is_file():
             return
-        effective_input: Mapping[str, Any] | None = None
-        if isinstance(option_inputs, Mapping):
-            approve_input = option_inputs.get("approve")
-            if isinstance(approve_input, Mapping):
-                effective_input = approve_input
-        if effective_input is None and isinstance(input_data, Mapping):
-            effective_input = input_data
-        raw_model = effective_input.get("coder_model") if effective_input else None
-        raw_prompt = effective_input.get("coder_prompt") if effective_input else None
+        raw_model = approve_input.get("coder_model")
+        raw_prompt = approve_input.get("coder_prompt")
         coder_model = raw_model if isinstance(raw_model, str) else None
         coder_prompt = raw_prompt if isinstance(raw_prompt, str) else None
 

@@ -2705,8 +2705,7 @@ ApproveOptionsModal {
     margin-top: 1;
 }
 
-.approve-options-model-label.disabled,
-.approve-options-capacity-label.disabled {
+.approve-options-model-label.disabled {
     color: $text-disabled;
 }
 
@@ -2727,10 +2726,6 @@ ApproveOptionsModal {
 #approval-capacity-display {
     margin-bottom: 1;
     color: $text-muted;
-}
-
-#approval-capacity-display.disabled {
-    color: $text-disabled;
 }
 
 #approve-options-footer {

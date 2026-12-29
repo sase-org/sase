@@ -1,4 +1,4 @@
-"""Epic gate capacity through launch argv, rendering, expansion, and admission."""
+"""Plan gate capacity through launch, prompt expansion, and admission."""
 
 from __future__ import annotations
 
@@ -14,18 +14,21 @@ from sase.bead.work import (
     render_multi_prompt,
 )
 from sase.bead.work_plan import _PhaseAssignment as PhaseAssignment
+from sase.llm_provider._plan_utils import plan_approval_result_from_gate_response
 from sase.notification_gates.executor import execute_gate_selection
 from sase.notification_gates.service import create_gate
 from sase.plan_gate import build_plan_approval_gate_spec, translate_plan_gate_response
 from sase.macro.directives import extract_prompt_directives
 from sase.macro.processor import process_macro_references
 from sase.macro.workflow_models import Workflow
+from tests._axe_run_agent_exec_plan_followup_prompt_helpers import run_plan_approval
+from tests._axe_run_agent_exec_plan_helpers import patched_plan_deps
 from tests._plan_gate_fixtures import (
     plan_gate_home,  # noqa: F401 (registers the gate_home fixture)
     write_plan,
 )
 from tests._runner_slot_fixtures import artifact, record
-from tests.plan_validation_helpers import VALID_EPIC_PLAN
+from tests.plan_validation_helpers import VALID_EPIC_PLAN, VALID_TALE_PLAN
 
 
 def _capacity_from_argv(argv: list[str]) -> int | None:
@@ -122,6 +125,45 @@ def _gate_capacity(
     assert prepare.call_count == 1
     capacity = translated["capacity"] if "capacity" in translated else None
     return capacity, argv, prepare.call_args.kwargs.get("capacity")
+
+
+def test_tale_gate_capacity_reaches_weighted_admission(gate_home: Path) -> None:
+    plan = write_plan(gate_home, "tale.md", VALID_TALE_PLAN)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "tale-capacity-path"))
+    execution = execute_gate_selection(
+        gate.bundle_path, ["approve"], {"capacity": 1, "coder_prompt": "%q(9, w=1.25)"}
+    )
+    approval = plan_approval_result_from_gate_response(
+        gate.bundle_path, execution.response
+    )
+    assert approval is not None
+    with patched_plan_deps():
+        _, state, _ = run_plan_approval(gate_home, approval=approval)
+    coder = _expanded_directives(state.current_prompt)
+    assert coder.wait_runners == 2
+    assert coder.queue_weight == 1.25
+    assert coder.queue_weight_explicit
+
+    for load, expected in [(0.75, ("started", False)), (1.0, (None, True))]:
+        occupied = artifact(
+            gate_home,
+            f"occupied-{load}",
+            100,
+            queue_weight=load,
+            queue_weight_explicit=True,
+        )
+        assert (
+            _try_admit(
+                gate_home,
+                [occupied],
+                name=f"coder-{load}",
+                capacity=coder.wait_runners,
+                queue_weight=coder.queue_weight,
+                queue_weight_explicit=coder.queue_weight_explicit,
+                global_limit=10,
+            )
+            == expected
+        )
 
 
 def test_epic_gate_capacity_reaches_weighted_admission(

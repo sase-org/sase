@@ -39,8 +39,8 @@ def authored_tier_from_payload(
     return "epic" if kind == "epic_plan" else "tale"
 
 
-#: Optional epic-approve capacity. Same nonnegative integer domain as
-#: ``%queue(capacity=N)`` / ``validate_queue_capacity``.
+#: Shared approval capacity bounds. Tales require a positive budget for
+#: the coder's authored ``%queue(capacity=N)`` directive.
 PLAN_GATE_CAPACITY_SCHEMA: dict[str, object] = {
     "type": "integer",
     "minimum": 0,

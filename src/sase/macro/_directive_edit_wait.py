@@ -1,8 +1,9 @@
-"""Wait and auto-mode prompt directive edits."""
+"""Wait, queue, and auto-mode prompt directive edits."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 from typing import Literal
 
 from ._directive_collect import collect_queue_directive_occurrences
@@ -138,6 +139,29 @@ def set_prompt_queue(
     )
 
 
+def set_prompt_queue_capacity(
+    prompt: str, capacity: int, *, inherited_weight: float | None = None
+) -> str:
+    """Replace the budget, retaining authored priority and weight.
+
+    Inherited weight sets a floor for admission but must remain implicit.
+    """
+    priority, weight = _existing_queue_priority_and_weight(prompt)
+    effective_weight = weight if weight is not None else inherited_weight
+    if effective_weight is None:
+        effective_weight = 1.0
+    try:
+        return set_prompt_queue(
+            prompt,
+            capacity=max(capacity, ceil(effective_weight)),
+            priority=priority,
+            weight=weight,
+        )
+    except ValueError as exc:
+        # A finite weight may still exceed the largest representable budget.
+        raise DirectiveError(str(exc)) from exc
+
+
 def _format_wait_directive(
     wait_spec: PromptWaitDirective | None,
 ) -> str | None:
@@ -224,10 +248,16 @@ def _existing_queue_capacity(prompt: str) -> tuple[int | None, float | None]:
 
 
 def _existing_queue_weight(prompt: str) -> float | None:
+    return _existing_queue_priority_and_weight(prompt)[1]
+
+
+def _existing_queue_priority_and_weight(
+    prompt: str,
+) -> tuple[int | None, float | None]:
     protected, _restore = protect_ignored_regions(prompt)
     occurrences = collect_queue_directive_occurrences(protected)
     if not occurrences:
-        return None
+        return None, None
 
     from .queue_directive import collect_queue_fields
 
@@ -242,6 +272,10 @@ def _existing_queue_weight(prompt: str) -> float | None:
         raise DirectiveError(message)
     fields = payload.get("fields")
     if not isinstance(fields, dict):
-        return None
-    value = fields.get("weight")
-    return float(value) if value is not None else None
+        return None, None
+    priority = fields.get("priority")
+    weight = fields.get("weight")
+    return (
+        int(priority) if priority is not None else None,
+        float(weight) if weight is not None else None,
+    )

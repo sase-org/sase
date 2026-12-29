@@ -119,10 +119,8 @@ def _canonical_capacity(capacity: int | None) -> int | None:
     return validate_queue_capacity(capacity)
 
 
-def _format_capacity_display(capacity: int | None, *, epic: bool) -> str:
+def _format_capacity_display(capacity: int | None) -> str:
     """Render the compact Capacity row for the custom approval modal."""
-    if not epic:
-        return "n/a (epic only)"
     if capacity is None:
         return "Default"
     if capacity == 1:
@@ -251,17 +249,17 @@ class _WaitSpecInputModal(ModalScreen[_WaitSpecInputResult | None]):
 
 @dataclass(frozen=True)
 class _CapacityInputResult:
-    """Result from the epic capacity editor."""
+    """Result from the approval capacity editor."""
 
     capacity: int | None
 
 
 class _CapacityInput(SingleLineVimTextArea):
-    """Single-line vim editor for an optional epic capacity budget."""
+    """Single-line vim editor for an optional capacity budget."""
 
 
 class _CapacityInputModal(ModalScreen[_CapacityInputResult | None]):
-    """Modal for entering an optional epic capacity budget."""
+    """Modal for entering an optional capacity budget."""
 
     BINDINGS = [
         ("escape", "cancel", "Cancel"),
@@ -279,8 +277,8 @@ class _CapacityInputModal(ModalScreen[_CapacityInputResult | None]):
                 id="approve-capacity-title",
             )
             yield Static(
-                "Per-launch runner-capacity budget. "
-                "Blank uses default queue behavior; 1 runs alone.",
+                "Leave blank for queue defaults. "
+                "Enter 1 to run a default-weight agent alone.",
                 id="approve-capacity-hint",
             )
             yield _CapacityInput(
@@ -395,7 +393,7 @@ class ApproveOptionsModal(
                 classes="approve-options-capacity-label",
             )
             yield Static(
-                self._capacity_display_label(),
+                _format_capacity_display(self._capacity),
                 id="approval-capacity-display",
             )
 
@@ -416,7 +414,6 @@ class ApproveOptionsModal(
 
     def on_mount(self) -> None:
         self._refresh_choice_rows()
-        self._refresh_capacity_display()
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:
         """Render one selectable action row."""
@@ -444,7 +441,6 @@ class ApproveOptionsModal(
         # The unset default differs by role, so the displayed default must
         # track the selected action.
         self._update_model_display()
-        self._refresh_capacity_display()
 
     def on_key(self, event: events.Key) -> None:
         """Handle key events within the modal.
@@ -589,41 +585,16 @@ class ApproveOptionsModal(
             on_wait_dismiss,
         )
 
-    def _submitted_capacity(self) -> int | None:
-        """Epic/legend-only: never submit a stale threshold after switching to tale."""
-        if self._choice not in {"epic", "legend"}:
-            return None
-        return self._capacity
-
-    def _capacity_display_label(self) -> str:
-        return _format_capacity_display(
-            self._capacity,
-            epic=self._choice in {"epic", "legend"},
-        )
-
-    def _refresh_capacity_display(self) -> None:
-        display = self.query_one("#approval-capacity-display", Static)
-        display.update(self._capacity_display_label())
-        disabled = self._choice not in {"epic", "legend"}
-        display.set_class(disabled, "disabled")
-        self.query_one(".approve-options-capacity-label", Static).set_class(
-            disabled, "disabled"
-        )
-
     def action_edit_capacity(self) -> None:
-        """Open the epic capacity editor, or explain why it is unavailable."""
-        if self._choice not in {"epic", "legend"}:
-            self.notify(
-                "Capacity applies only to Epic or Legend approval",
-                severity="warning",
-            )
-            return
+        """Open the capacity editor for the selected approval."""
 
         def on_capacity_dismiss(result: _CapacityInputResult | None) -> None:
             if result is None:
                 return
             self._capacity = result.capacity
-            self._refresh_capacity_display()
+            self.query_one("#approval-capacity-display", Static).update(
+                _format_capacity_display(self._capacity)
+            )
 
         self.app.push_screen(
             _CapacityInputModal(self._capacity),
@@ -638,7 +609,7 @@ class ApproveOptionsModal(
                 coder_prompt=self._coder_prompt,
                 coder_model=self._coder_model,
                 wait_spec=self._wait_spec,
-                capacity=self._submitted_capacity(),
+                capacity=self._capacity,
             )
         )
 
@@ -650,7 +621,7 @@ class ApproveOptionsModal(
                 coder_prompt=coder_prompt,
                 coder_model=self._coder_model,
                 wait_spec=self._wait_spec,
-                capacity=self._submitted_capacity(),
+                capacity=self._capacity,
             )
         )
 

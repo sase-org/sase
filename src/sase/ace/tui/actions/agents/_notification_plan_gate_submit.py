@@ -316,8 +316,8 @@ def _plan_gate_submission_payload(
         input_data["wait"] = result.wait_spec
     if is_multi_phase_tier(tier) and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = "launch"
-        if result.capacity is not None:
-            input_data["capacity"] = result.capacity
+    if "approve" in selected_option_ids and result.capacity is not None:
+        input_data["capacity"] = result.capacity
 
     per_option_inputs: dict[str, object] | None = None
     if result.option_inputs and any(result.option_inputs.values()):

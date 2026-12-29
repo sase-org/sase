@@ -75,9 +75,11 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
     assert tale_approve["label"] == "Launch coder agent"
     assert tale_approve["icon"] == "🚀"
     wait_names = {"type": "array", "items": {"type": "string"}}
+    tale_capacity = {"type": "integer", "minimum": 1, "maximum": 4294967295}
     tale_coder_input = {
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
+        "capacity": tale_capacity,
         "wait": {"type": "string"},
     }
     assert tale_approve["input_schema"] == {
@@ -125,11 +127,11 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
         },
         "additionalProperties": False,
     }
-    assert "capacity" not in tale_approve["input_schema"]["properties"]
-    assert "capacity" not in tale_approve["result_schema"]["properties"]
-    assert "capacity" not in tale_request["options"][1]["input_schema"]["properties"]
-    assert "capacity" not in tale_request["options"][2]["input_schema"]["properties"]
-    assert "capacity" not in tale_request["options"][3]["input_schema"]["properties"]
+    for option in tale_request["options"][:2]:
+        assert option["result_schema"]["properties"]["capacity"] == tale_capacity
+    for option in tale_request["options"][2:]:
+        assert "capacity" not in option["input_schema"]["properties"]
+        assert "capacity" not in option["result_schema"]["properties"]
     assert tale_request["options"][1]["id"] == "commit"
     assert tale_request["options"][1]["label"] == (
         "Commit plan file to the plans sidecar"

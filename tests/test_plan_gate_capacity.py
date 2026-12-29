@@ -1,4 +1,4 @@
-"""Accept ``capacity`` on epic plan-gate approval options."""
+"""Accept ``capacity`` on plan-gate approval options."""
 
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from unittest.mock import patch
 import pytest
 
 from sase.bead.epic_launch import build_epic_launch_argv
+from sase.llm_provider._plan_utils import plan_approval_result_from_gate_response
 from sase.main.gate_handler import handle_gate_command
 from sase.main.parser_gate import register_gate_parser
+from sase.notification_gates.decision import read_current_receipt
 from sase.notification_gates.executor import execute_gate_selection
 from sase.notification_gates.models import GateError
 from sase.notification_gates.service import create_gate
@@ -29,8 +31,11 @@ from sase.plan_gate import (
     execute_plan_gate_command,
     translate_plan_gate_response,
 )
+from tests._axe_run_agent_exec_plan_followup_prompt_helpers import run_plan_approval
+from tests._axe_run_agent_exec_plan_helpers import patched_plan_deps
 from tests._plan_gate_fixtures import (
     plan_gate_home,  # noqa: F401 (registers the gate_home fixture)
+    plan_host_archive_stub,  # noqa: F401 (registers stub_host_plan_archive)
     write_plan,
 )
 from tests.plan_validation_helpers import VALID_EPIC_PLAN, VALID_TALE_PLAN
@@ -188,8 +193,9 @@ def test_epic_gate_selection_translates_capacity_into_runner_protocol(
     assert primary["capacity"] == 3
 
 
-def test_tale_gate_selection_rejects_capacity_as_unknown_input(
-    gate_home: Path,
+@pytest.mark.parametrize("selected", [["approve"], ["approve", "commit"], ["commit"]])
+def test_tale_capacity_follows_coder_selection(
+    gate_home: Path, stub_host_plan_archive: Path, selected: list[str]
 ) -> None:
     gate = create_gate(
         build_plan_approval_gate_spec(
@@ -198,10 +204,75 @@ def test_tale_gate_selection_rejects_capacity_as_unknown_input(
         )
     )
 
-    with pytest.raises(GateError) as exc_info:
-        execute_gate_selection(gate.bundle_path, ["approve"], {"capacity": 3})
+    execution = execute_gate_selection(gate.bundle_path, selected, {"capacity": 3})
+    response = execution.response
+    translated = translate_plan_gate_response(gate.bundle_path, response)
+    if "approve" in selected:
+        assert translated["capacity"] == 3
+        assert response["option_results"][0]["result"]["capacity"] == 3
+    else:
+        assert "capacity" not in translated
+        assert "capacity" not in response["option_results"][0]["result"]
 
-    assert exc_info.value.code == "schema_validation_failed"
+
+def test_tale_gate_answer_stamps_capacity_on_coder_prompt(
+    gate_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = write_plan(gate_home, "coder-capacity.md", VALID_TALE_PLAN)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "coder-capacity"))
+    code = _run_gate(
+        "answer",
+        "-i",
+        "coder-capacity",
+        "-k",
+        "plan",
+        "-o",
+        "approve",
+        "-s",
+        "capacity=1",
+    )
+    assert code == 0, capsys.readouterr().err
+    response = json.loads(gate.response_path.read_text(encoding="utf-8"))
+    approval = plan_approval_result_from_gate_response(gate.bundle_path, response)
+    assert approval is not None and approval.capacity == 1
+    with patched_plan_deps():
+        _, state, _ = run_plan_approval(gate_home, approval=approval)
+    assert state.current_prompt.startswith("%queue(capacity=1)\n")
+    assert state.current_prompt.count("%q") == 1
+
+
+@pytest.mark.parametrize(
+    ("shared", "per_option", "target"),
+    [
+        ({"capacity": 0}, None, "capacity"),
+        ({"capacity": 1.0}, None, "capacity"),
+        (None, {"approve": {"capacity": 1}, "commit": {"capacity": 1.0}}, "capacity"),
+        ({"capacity": 1, "coder_prompt": "%q(p=1, p=2)"}, None, "coder_prompt"),
+        (
+            None,
+            {"approve": {"capacity": 1, "coder_prompt": "%q(p=1) %q(p=2)"}},
+            "coder_prompt",
+        ),
+    ],
+)
+def test_invalid_tale_capacity_edit_leaves_gate_pending(
+    gate_home: Path,
+    shared: dict[str, object] | None,
+    per_option: dict[str, object] | None,
+    target: str,
+) -> None:
+    plan = write_plan(gate_home, "bad-tale-capacity.md", VALID_TALE_PLAN)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "bad-tale-capacity"))
+    with (
+        patch("sase.plan_approval_actions._archive_plan_for_approval") as archive,
+        pytest.raises(GateError) as exc_info,
+    ):
+        execute_gate_selection(
+            gate.bundle_path, ["approve", "commit"], shared, option_inputs=per_option
+        )
+    assert exc_info.value.target == target
+    archive.assert_not_called()
+    assert read_current_receipt(gate.bundle_path) is None
     assert not gate.response_path.exists()
 
 
@@ -400,7 +471,7 @@ def test_legacy_approval_emits_capacity_field(gate_home: Path) -> None:
     assert result.response_json["action"] == "epic"
 
 
-def test_plan_response_json_drops_capacity_on_non_epic() -> None:
+def test_plan_response_json_drops_capacity_on_commit_only() -> None:
     result, _message = plan_response_json(
         "commit",
         feedback=None,
@@ -450,18 +521,22 @@ def test_gate_answer_set_coerces_capacity_integer(
     assert response["option_results"][0]["result"]["capacity"] == 3
 
 
+@pytest.mark.parametrize(
+    ("content", "kind"), [(VALID_EPIC_PLAN, "epic_plan"), (VALID_TALE_PLAN, "plan")]
+)
 def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
     gate_home: Path,
     capsys: pytest.CaptureFixture[str],
+    content: str,
+    kind: str,
 ) -> None:
     spec = build_plan_approval_gate_spec(
-        write_plan(gate_home, "pre-upgrade.md", VALID_EPIC_PLAN),
+        write_plan(gate_home, "pre-upgrade.md", content),
         "pre-upgrade-capacity",
     )
     for option in spec["options"]:
-        properties = option.get("input_schema", {}).get("properties")
-        if isinstance(properties, dict):
-            properties.pop("capacity", None)
+        for schema in ("input_schema", "result_schema"):
+            option[schema]["properties"].pop("capacity", None)
     gate = create_gate(spec)
 
     code = _run_gate(
@@ -469,7 +544,7 @@ def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
         "-i",
         "pre-upgrade-capacity",
         "-k",
-        "epic_plan",
+        kind,
         "-o",
         "approve",
         "-s",
@@ -479,4 +554,5 @@ def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
     err = capsys.readouterr().err
     assert code == 1
     assert "no selected option accepts that input" in err
+    assert read_current_receipt(gate.bundle_path) is None
     assert not gate.response_path.exists()

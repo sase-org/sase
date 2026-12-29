@@ -81,7 +81,7 @@ def execute_plan_gate_command(option_id: str) -> int:
         wait_spec = parse_wait_spec(wait_text) if wait_text is not None else None
         _reject_turn_waits_on_pre_upgrade_bundle(envelope, option_id, wait_spec)
         capacity = None
-        if protocol_choice in ("epic", "legend") and "capacity" in raw_input:
+        if option_id in {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID}:
             capacity = plan_gate_optional_capacity(raw_input.get("capacity"))
         result, _message = plan_response_json(
             protocol_choice,

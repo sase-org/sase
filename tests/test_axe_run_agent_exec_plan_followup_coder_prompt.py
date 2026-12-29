@@ -178,6 +178,9 @@ decided_via: telegram
 def _approve_coder_prompt(
     tmp_path,
     *,
+    capacity: int | None = None,
+    coder_prompt: str | None = None,
+    session_weight: float | None = None,
     wait_agents: tuple[str, ...] = (),
     wait_beads: tuple[str, ...] = (),
     wait_hoods: tuple[str, ...] = (),
@@ -187,16 +190,16 @@ def _approve_coder_prompt(
     approval = PlanApprovalResult(
         action="approve",
         plan_file=plan_file,
+        capacity=capacity,
+        coder_prompt=coder_prompt,
         wait_agents=wait_agents,
         wait_beads=wait_beads,
         wait_hoods=wait_hoods,
     )
-    _, state, _ = run_plan_approval(
-        tmp_path,
-        approval=approval,
-        agent_model="opus",
-        agent_llm_provider="claude",
-    )
+    ctx = make_ctx(tmp_path, agent_model="opus")
+    if session_weight is not None:
+        ctx.agent_meta["queue_weight"] = session_weight
+    _, state, _ = run_plan_approval(tmp_path, approval=approval, ctx=ctx)
     return state.current_prompt
 
 
@@ -206,6 +209,36 @@ def _assert_coder_prompt_refs(prompt: str) -> None:
     assert directives.model == "small"
     assert "#gh:sase" in prompt
     assert "@plan.md" in prompt
+
+
+class TestPlanFollowupCoderCapacity:
+    def test_blank_capacity_leaves_prompt_unchanged(self, tmp_path) -> None:
+        prompt = _approve_coder_prompt(tmp_path, coder_prompt="%q:3  ship it")
+        assert prompt == (
+            "%model:@small\n#gh:sase @plan.md\n\n"
+            "The above plan has been reviewed and approved. Implement it now."
+            "\n\nAdditional instructions:\n%q:3  ship it\n"
+        )
+
+    def test_capacity_sets_one_budget_alongside_wait_and_priority(
+        self, tmp_path
+    ) -> None:
+        prompt = _approve_coder_prompt(
+            tmp_path,
+            capacity=3,
+            coder_prompt="%q(p=20) ship it",
+            wait_agents=("builder",),
+        )
+        assert prompt.startswith("%queue(capacity=3, priority=20)\n%wait(builder)\n")
+        assert prompt.count("%q") == 1
+        assert "ship it" in prompt
+        _assert_coder_prompt_refs(prompt)
+
+    def test_capacity_fits_implicit_session_weight(self, tmp_path) -> None:
+        prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=2)
+        assert prompt.startswith("%queue(capacity=2)\n")
+        assert prompt.count("%q") == 1
+        _assert_coder_prompt_refs(prompt)
 
 
 class TestPlanFollowupCoderWait:

@@ -39,14 +39,10 @@ def build_plan_approval_response(
         response_data["coder_model"] = result.coder_model
     if action in {"epic", "legend"} and epic_launch_owner is not None:
         response_data["epic_launch_owner"] = epic_launch_owner
-    _add_optional_wait_fields(
-        response_data,
-        wait_spec,
-        action=action,
-        run_coder=run_coder,
-    )
-    if action in {"epic", "legend"} and result.capacity is not None:
-        response_data["capacity"] = result.capacity
+    if action in {"epic", "legend"} or (action == "approve" and run_coder):
+        _add_optional_wait_fields(response_data, wait_spec)
+        if result.capacity is not None:
+            response_data["capacity"] = result.capacity
     return response_data
 
 
@@ -65,13 +61,8 @@ def plan_approval_wait_directive(
 def _add_optional_wait_fields(
     response_data: dict[str, object],
     wait_spec: PromptWaitDirective | None,
-    *,
-    action: str,
-    run_coder: bool,
 ) -> None:
     if wait_spec is None:
-        return
-    if action not in {"epic", "legend"} and not (action == "approve" and run_coder):
         return
     if wait_spec.agents:
         response_data["wait_agents"] = list(wait_spec.agents)

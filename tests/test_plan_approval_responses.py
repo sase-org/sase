@@ -196,7 +196,7 @@ def test_handle_plan_approval_approve_with_options(
         str(plan),
         "test-options-session",
         "approve",
-        input_data={"coder_prompt": "  #review+  "},
+        input_data={"coder_prompt": "  #review+  ", "capacity": 3},
     )
 
     assert result is not None
@@ -204,6 +204,7 @@ def test_handle_plan_approval_approve_with_options(
     assert result.commit_plan is False
     assert result.run_coder is True
     assert result.coder_prompt == "#review+"
+    assert result.capacity == 3
     assert result.wait_agents == ()
     assert result.wait_beads == ()
     assert result.wait_hoods == ()
@@ -226,6 +227,15 @@ def _approve_with_translated(
 
     with patch("sase.plan_gate.translate_plan_gate_response", side_effect=translate):
         return _approve(str(plan), "wait-fields-session", "approve")
+
+
+@pytest.mark.parametrize("capacity", [True, 1.0, "1"])
+def test_plan_approval_ignores_non_integer_capacity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capacity: object
+) -> None:
+    result = _approve_with_translated(tmp_path, monkeypatch, {"capacity": capacity})
+    assert result is not None
+    assert result.capacity is None
 
 
 def test_handle_plan_approval_parses_wait_input_into_result_fields(

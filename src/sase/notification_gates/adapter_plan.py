@@ -13,6 +13,32 @@ if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin
 
 
+def preflight_tale_capacity(option_id: str, data: Mapping[str, Any]) -> None:
+    """Reject invalid queue edits while the reviewer can still change them."""
+    if "capacity" not in data:
+        return
+    from sase._plan_gate_shared import (
+        plan_gate_optional_capacity,
+        plan_gate_optional_text,
+    )
+
+    # JSON Schema considers 1.0 an integer, but the queue parser does not.
+    try:
+        capacity = plan_gate_optional_capacity(data["capacity"])
+    except ValueError as exc:
+        raise GateError("invalid_request", "capacity", str(exc)) from exc
+
+    prompt = plan_gate_optional_text(data.get("coder_prompt"))
+    if option_id == "approve" and capacity is not None and prompt:
+        from sase.macro.directive_edit import set_prompt_queue_capacity
+        from sase.macro.directives import DirectiveError
+
+        try:
+            set_prompt_queue_capacity(prompt, capacity)
+        except DirectiveError as exc:
+            raise GateError("invalid_request", "coder_prompt", str(exc)) from exc
+
+
 def apply_plan_side_effects(
     *,
     kind: str,

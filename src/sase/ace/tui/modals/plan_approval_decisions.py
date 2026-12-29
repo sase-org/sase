@@ -231,9 +231,7 @@ class PlanApprovalDecisionsMixin:
                 coder_prompt=result.coder_prompt,
                 coder_model=result.coder_model,
                 wait_spec=result.wait_spec,
-                capacity=(
-                    result.capacity if result.choice in {"epic", "legend"} else None
-                ),
+                capacity=result.capacity,
             )
             self.dismiss(approval_result)  # type: ignore[attr-defined]
 

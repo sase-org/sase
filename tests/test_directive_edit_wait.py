@@ -8,14 +8,17 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from sase.macro.directive_edit import (
     PromptWaitDirective,
     set_prompt_auto_mode,
     set_prompt_queue,
+    set_prompt_queue_capacity,
     set_prompt_wait,
     set_prompt_wait_and_queue,
 )
-from sase.macro.directives import extract_prompt_directives
+from sase.macro.directives import DirectiveError, extract_prompt_directives
 
 __all__ = [
     "test_set_prompt_auto_mode_canonical_forms",
@@ -194,6 +197,39 @@ def test_set_prompt_wait_preserves_existing_queue() -> None:
     )
 
     assert rewritten == "%wait(dep)\n%queue(capacity=2, priority=3)\nDo work"
+
+
+@pytest.mark.parametrize("existing", ["", "%q:7\n", "%queue(capacity=1.5x)\n"])
+def test_set_prompt_queue_capacity_replaces_only_live_budget(existing: str) -> None:
+    body = (
+        "Do work\n```\n%q:9\n```\n%macros_enabled:false\n%q(p=5)\n%macros_enabled:true"
+    )
+    assert (
+        set_prompt_queue_capacity(existing + body, 3) == f"%queue(capacity=3)\n{body}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("authored", "expected"),
+    [
+        ("%q:4 %q(p=20, w=1.25)", "capacity=2, priority=20, weight=1.25"),
+        ("%q(p=0, w=0)", "capacity=1, priority=0, weight=0"),
+        ("%q(p=0)", "capacity=3, priority=0"),
+    ],
+)
+def test_set_prompt_queue_capacity_respects_authored_fields(
+    authored: str, expected: str
+) -> None:
+    rewritten = set_prompt_queue_capacity(f"{authored}\nDo work", 1, inherited_weight=3)
+    assert rewritten == f"%queue({expected})\nDo work"
+
+
+@pytest.mark.parametrize(
+    "invalid", ["%q(p=1) %queue(priority=2)", "%q(w=-1)", "%q:0", "%q(w=4294967296)"]
+)
+def test_set_prompt_queue_capacity_rejects_invalid_queue(invalid: str) -> None:
+    with pytest.raises(DirectiveError):
+        set_prompt_queue_capacity(invalid, 1)
 
 
 def test_set_prompt_queue_preserves_existing_wait() -> None:
