@@ -409,6 +409,55 @@ def test_run_exits_without_spawning_when_lifetime_lock_is_held(
     assert "already running (pid 12345)" in capsys.readouterr().out
 
 
+@patch("sase.axe.orchestrator.acquire_axe_lifetime_lock", return_value=None)
+def test_run_does_not_start_capacity_publisher_when_lock_is_held(
+    mock_acquire: MagicMock,
+    temp_state_dir: Path,
+    axe_config: AxeConfig,
+) -> None:
+    """Capacity publishing starts only after owning the lifecycle lock."""
+    orch = Orchestrator(axe_config)
+    with patch("sase.axe.orchestrator.MachineCapacityPublisher") as publisher_cls:
+        assert orch.run() is True
+
+    mock_acquire.assert_called_once()
+    publisher_cls.assert_not_called()
+
+
+def test_run_starts_and_stops_capacity_publisher_around_main_loop(
+    temp_state_dir: Path,
+    axe_config: AxeConfig,
+) -> None:
+    """Orchestrator starts the publisher after locking and stops it on exit."""
+    axe_config.lumberjacks = {}
+    orch = Orchestrator(axe_config)
+    events: list[str] = []
+
+    class FakePublisher:
+        def start(self) -> None:
+            events.append("start")
+
+        def stop(self) -> None:
+            events.append("stop")
+
+    def interrupt_sleep(_seconds: float) -> None:
+        events.append("loop")
+        raise KeyboardInterrupt
+
+    with (
+        patch("sase.axe.orchestrator.init_telemetry"),
+        patch("sase.axe.orchestrator.reap_stale_log_rotation_temps"),
+        patch(
+            "sase.axe.orchestrator.MachineCapacityPublisher",
+            return_value=FakePublisher(),
+        ),
+        patch("sase.axe.orchestrator.time.sleep", side_effect=interrupt_sleep),
+    ):
+        assert orch.run() is True
+
+    assert events == ["start", "loop", "stop"]
+
+
 def test_run_writes_pid_and_releases_lifetime_lock(
     temp_state_dir: Path,
     axe_config: AxeConfig,

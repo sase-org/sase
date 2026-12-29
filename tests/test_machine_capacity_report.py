@@ -198,6 +198,44 @@ def test_token_change_inside_rate_limit_window_serves_stale(
     assert calls == ["a"]
 
 
+def test_custom_rescan_interval_allows_earlier_rescan_without_changing_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tokens = ["a"]
+    monkeypatch.setattr(
+        "sase.core.runner_slots._machine_capacity.runner_slot_state_token",
+        lambda: tokens[0],
+    )
+    calls: list[str] = []
+
+    def collect() -> list[AgentArtifactRecordWire]:
+        calls.append(tokens[0])
+        if tokens[0] == "a":
+            return _screenshot_records()
+        return [*_screenshot_records(), _record("/worker-d", run_started=True)]
+
+    machine_capacity_report(now=1_000.0, collect=collect, is_live=_always_live)
+    tokens[0] = "b"
+    still_limited = machine_capacity_report(
+        now=1_029.0,
+        rescan_interval_seconds=30.0,
+        collect=collect,
+        is_live=_always_live,
+    )
+    rescanned = machine_capacity_report(
+        now=1_030.0,
+        rescan_interval_seconds=30.0,
+        collect=collect,
+        is_live=_always_live,
+    )
+
+    assert still_limited.scan_current is False
+    assert still_limited.occupied_capacity == 5.0
+    assert rescanned.scan_current is True
+    assert rescanned.occupied_capacity == 6.0
+    assert calls == ["a", "b"]
+
+
 def test_force_rescan_ignores_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     tokens = ["a"]
     monkeypatch.setattr(

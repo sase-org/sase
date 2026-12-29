@@ -43,6 +43,7 @@ def test_load_mobile_gateway_config_normalizes_values(tmp_path: Path) -> None:
                 "port": "7630",
                 "state_dir": str(tmp_path / "state"),
                 "allow_non_loopback": True,
+                "capacity_logins": [" owner@example.com ", "", "viewer@example.com"],
                 "command": "sase_gateway --extra",
                 "agent_bridge_command": "sase",
                 "helper_bridge_command": "sase-helper",
@@ -62,6 +63,7 @@ def test_load_mobile_gateway_config_normalizes_values(tmp_path: Path) -> None:
             port=7630,
             state_dir=tmp_path / "state",
             allow_non_loopback=True,
+            capacity_logins=("owner@example.com", "viewer@example.com"),
             command=("sase_gateway", "--extra"),
             agent_bridge_command=("sase",),
             helper_bridge_command=("sase-helper",),
@@ -198,3 +200,59 @@ def test_prepare_service_launch_uses_direct_gateway_argv() -> None:
         "sase",
     ]
     assert "gateway start" not in " ".join(launch.argv)
+
+
+def test_prepare_launch_forwards_capacity_logins_and_omits_when_empty() -> None:
+    empty_launch = _prepare_mobile_gateway_launch(
+        make_args(),
+        config=_MobileGatewayConfig(command=("sase_gateway",), capacity_logins=()),
+    )
+    assert "--capacity-login" not in empty_launch.argv
+
+    launch = _prepare_mobile_gateway_launch(
+        make_args(),
+        config=_MobileGatewayConfig(
+            command=("sase_gateway",),
+            capacity_logins=("owner@example.com", "viewer@example.com"),
+        ),
+    )
+    assert launch.argv == [
+        "sase_gateway",
+        "--bind",
+        "127.0.0.1:7629",
+        "--capacity-login",
+        "owner@example.com",
+        "--capacity-login",
+        "viewer@example.com",
+    ]
+
+
+def test_prepare_service_launch_forwards_capacity_logins() -> None:
+    with (
+        patch(
+            "sase.integrations.mobile_gateway.load_merged_config",
+            return_value={
+                "mobile_gateway": {
+                    "command": "sase_gateway",
+                    "capacity_logins": ["owner@example.com"],
+                }
+            },
+        ),
+        patch(
+            "sase.integrations.mobile_gateway._sase_command",
+            return_value=("sase",),
+        ),
+    ):
+        launch = mobile_gateway.prepare_mobile_gateway_service_launch()
+
+    assert launch.argv == [
+        "sase_gateway",
+        "--bind",
+        "127.0.0.1:7629",
+        "--agent-bridge-command",
+        "sase",
+        "--helper-bridge-command",
+        "sase",
+        "--capacity-login",
+        "owner@example.com",
+    ]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -16,6 +15,7 @@ from ._capacity_view import (
     CapacityRiderRow,
     CapacityVerdict,
     MachineCapacityView,
+    default_agent_room,
 )
 
 
@@ -291,13 +291,13 @@ def _verdict(
                 else "The next launch will queue until a unit frees up."
             ),
         )
-    if free < 1:
+    room = default_agent_room(free)
+    if room == 0:
         return CapacityVerdict(
             tone="tight",
             title=(f"{_fmt(free)} unit free — a default-weight agent would queue"),
             detail=queue_summary,
         )
-    room = math.floor(free)
     agent_noun = "default-weight agent" if room == 1 else "default-weight agents"
     if queued:
         head = _queue_head(queued)

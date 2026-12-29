@@ -59,6 +59,12 @@ from ._signal import (
 )
 
 if TYPE_CHECKING:
+    from ._capacity_file import (
+        MACHINE_CAPACITY_SCHEMA_VERSION as MACHINE_CAPACITY_SCHEMA_VERSION,
+        machine_capacity_file_path as machine_capacity_file_path,
+        machine_capacity_file_payload as machine_capacity_file_payload,
+        write_machine_capacity_file as write_machine_capacity_file,
+    )
     from ._capacity_gauge import (
         capacity_gauge_cells as capacity_gauge_cells,
     )
@@ -76,6 +82,7 @@ if TYPE_CHECKING:
         CapacityVerdict as CapacityVerdict,
         MachineCapacityView as MachineCapacityView,
         capacity_view as capacity_view,
+        default_agent_room as default_agent_room,
         format_capacity_duration as format_capacity_duration,
     )
     from ._machine_capacity import (
@@ -108,18 +115,23 @@ _LAZY_EXPORTS = {
     "CapacityTone": "sase.core.runner_slots._capacity_view",
     "CapacityVerdict": "sase.core.runner_slots._capacity_view",
     "DISPLAY_RESCAN_INTERVAL_SECONDS": "sase.core.runner_slots._machine_capacity",
+    "MACHINE_CAPACITY_SCHEMA_VERSION": "sase.core.runner_slots._capacity_file",
     "MachineCapacityView": "sase.core.runner_slots._capacity_view",
     "capacity_gauge_cells": "sase.core.runner_slots._capacity_gauge",
     "capacity_view": "sase.core.runner_slots._capacity_view",
+    "default_agent_room": "sase.core.runner_slots._capacity_view",
     "format_capacity_duration": "sase.core.runner_slots._capacity_view",
     "MachineCapacityRecordInputs": "sase.core.runner_slots._machine_capacity",
     "MachineCapacityReport": "sase.core.runner_slots._machine_capacity",
     "RUNNER_SLOT_SCAN_OPTIONS": "sase.core.runner_slots._scan",
     "collect_runner_slot_records": "sase.core.runner_slots._scan",
+    "machine_capacity_file_path": "sase.core.runner_slots._capacity_file",
+    "machine_capacity_file_payload": "sase.core.runner_slots._capacity_file",
     "machine_capacity_report": "sase.core.runner_slots._machine_capacity",
     "machine_capacity_report_from_records": "sase.core.runner_slots._machine_capacity",
     "machine_capacity_report_to_json_dict": "sase.core.runner_slots._machine_capacity",
     "record_liveness_probe": "sase.core.runner_slots._scan",
+    "write_machine_capacity_file": "sase.core.runner_slots._capacity_file",
 }
 
 
@@ -154,6 +166,7 @@ __all__ = [
     "DEFAULT_WAIT_PRIORITY",
     "DISPLAY_RESCAN_INTERVAL_SECONDS",
     "HOLD_ARMER_WAIT_PRIORITY",
+    "MACHINE_CAPACITY_SCHEMA_VERSION",
     "MONITOR_INHERITED_QUEUE_WEIGHT_EXPLICIT_KEY",
     "MONITOR_INHERITED_QUEUE_WEIGHT_KEY",
     "MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY",
@@ -177,6 +190,8 @@ __all__ = [
     "is_runner_slot_user_agent_record",
     "live_runner_slot_waiters",
     "load_or_refresh_runner_slot_scan",
+    "machine_capacity_file_path",
+    "machine_capacity_file_payload",
     "machine_capacity_report",
     "machine_capacity_report_from_records",
     "machine_capacity_report_to_json_dict",
@@ -190,6 +205,7 @@ __all__ = [
     "capacity_gauge_cells",
     "capacity_session_keys_for_core",
     "capacity_view",
+    "default_agent_room",
     "format_capacity_duration",
     "runner_slot_candidate_record",
     "runner_slot_agent_session_key",
@@ -198,4 +214,5 @@ __all__ = [
     "runner_slot_state_token",
     "runner_slot_waiter_sort_key",
     "running_agent_slot_count",
+    "write_machine_capacity_file",
 ]

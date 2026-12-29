@@ -4244,6 +4244,16 @@
           "description": "Allow explicit non-loopback gateway binds.",
           "default": false
         },
+        "capacity_logins": {
+          "type": "array",
+          "description": "Tailscale logins allowed to read GET /api/v1/capacity on a loopback gateway without a device token.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Tailscale login name (for example, owner@example.com)."
+          },
+          "default": []
+        },
         "command": {
           "type": "string",
           "description": "Gateway command override, parsed without a shell. Empty string uses PATH/sibling-repo discovery.",

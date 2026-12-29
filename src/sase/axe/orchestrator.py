@@ -35,6 +35,7 @@ from sase.supervision import (
 )
 
 from . import state as axe_state
+from .capacity_publisher import MachineCapacityPublisher
 from .chop_swap_guard import ROUTINE_CLEAN_RESTART_EXIT_CODE
 from .config import AxeConfig
 from .lifecycle_journal import append_lifecycle_event
@@ -445,25 +446,28 @@ class Orchestrator:
             # Long-lived orchestrator metrics flush to the local store in batches.
             init_telemetry(start_flusher=True, source="orchestrator")
 
-            # Spawn all lumberjacks
-            for name in self.config.lumberjacks:
-                try:
-                    proc = self._spawn_lumberjack(name)
-                    self._record_lumberjack_started(
-                        name,
-                        proc,
-                        now=time.monotonic(),
-                    )
-                except (FileNotFoundError, OSError) as e:
-                    AXE_ERRORS.labels(error_type="spawn").inc()
-                    self._schedule_lumberjack_restart(
-                        name,
-                        now=time.monotonic(),
-                        exit_code=None,
-                        spawn_error=e,
-                    )
+            capacity_publisher = MachineCapacityPublisher()
+            capacity_publisher.start()
 
             try:
+                # Spawn all lumberjacks
+                for name in self.config.lumberjacks:
+                    try:
+                        proc = self._spawn_lumberjack(name)
+                        self._record_lumberjack_started(
+                            name,
+                            proc,
+                            now=time.monotonic(),
+                        )
+                    except (FileNotFoundError, OSError) as e:
+                        AXE_ERRORS.labels(error_type="spawn").inc()
+                        self._schedule_lumberjack_restart(
+                            name,
+                            now=time.monotonic(),
+                            exit_code=None,
+                            spawn_error=e,
+                        )
+
                 while self._running:
                     # Update active lumberjack gauge
                     active = sum(1 for p in self._children.values() if p.poll() is None)
@@ -480,6 +484,7 @@ class Orchestrator:
             except KeyboardInterrupt:
                 self._running = False
             finally:
+                capacity_publisher.stop()
                 self._terminate_children()
                 # Wait for all children to exit (with escalation to SIGKILL)
                 wait_with_escalation(self._children, term_timeout=10, kill_timeout=5)

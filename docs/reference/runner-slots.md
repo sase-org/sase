@@ -216,6 +216,32 @@ nothing for the stated reason:
 When the snapshot is invalid, `sase agent load` prints the blocked verdict and the shown
 occupied units are a known subtotal, never free capacity.
 
+## Published machine capacity
+
+While the scheduler (`sase axe`) holds its lifecycle lock, a background publisher thread
+writes `<sase_home>/machine_capacity.json` (mode `0600`, replaced atomically) about two
+seconds after startup and every 15 seconds thereafter, even when nothing changed, so the
+file's timestamp proves the publisher is still running. Each tick reuses
+`machine_capacity_report()` with a 30-second display rescan interval (the CLI default
+stays 120 seconds) and projects the same `capacity_view()` verdict that
+`sase agent load` renders:
+
+- `schema_version`: currently `1`.
+- `computed_at`: Unix epoch timestamp (seconds) when the report was computed.
+- `state` and `summary`: the verdict tone (`ok`, `tight`, `full`, `over`, `blocked`, or
+  `unknown`) and title.
+- `used`, `limit`, and `queued`: occupied capacity units, effective limit, and live
+  capacity waiter count.
+- `free` and `room`: free units (negative when `over`) and whole default-weight agents
+  that fit (never below `0`, with small float tolerance shared with the verdict). Both
+  are `null` for `blocked` and `unknown`.
+- `warnings`: list of `{"code", "message"}` advisory entries (currently empty).
+
+Ticks are skipped while an editable code-swap writer is live. Errors on a tick are
+caught without affecting supervisor state, logging the first failure of a streak and the
+subsequent recovery. On scheduler exit, the file stays in place so readers can judge
+freshness from `computed_at`.
+
 ## Held agents
 
 An active [agent hold](macros/directive-launch.md#hold-directive) keeps every agent it

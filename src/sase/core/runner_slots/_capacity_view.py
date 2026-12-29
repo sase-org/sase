@@ -8,11 +8,13 @@ them with Rich; the capacity inspector modal renders the same sections.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
 CAPACITY_REPORT_STALE_AFTER_SECONDS = 25.0
 CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS = 14 * 24 * 3600
+_DEFAULT_AGENT_ROOM_ABS_TOL = 1e-9
 
 CapacityTone = Literal["ok", "tight", "full", "over", "blocked", "unknown"]
 CapacityGaugeKind = Literal["used", "over", "free", "unknown", "gap", "limit", "beyond"]
@@ -183,6 +185,17 @@ class MachineCapacityView:
     monitoring_nodes: int | None = None
 
 
+def default_agent_room(free: float) -> int:
+    """Return whole default-weight agents that fit in *free* units.
+
+    Applies a small float tolerance so sums like ``2.9999999999`` count as
+    ``3`` instead of ``2``. Never returns a negative number.
+    """
+    if not math.isfinite(free) or free <= _DEFAULT_AGENT_ROOM_ABS_TOL:
+        return 0
+    return max(0, math.floor(free + _DEFAULT_AGENT_ROOM_ABS_TOL))
+
+
 def format_capacity_duration(seconds: float | None) -> str:
     """Format a relative age at minute granularity after the first minute."""
     if seconds is None:
@@ -240,5 +253,6 @@ __all__ = [
     "CapacityVerdict",
     "MachineCapacityView",
     "capacity_view",
+    "default_agent_room",
     "format_capacity_duration",
 ]

@@ -141,19 +141,22 @@ def machine_capacity_report(
     *,
     now: float | None = None,
     force_rescan: bool = False,
+    rescan_interval_seconds: float = DISPLAY_RESCAN_INTERVAL_SECONDS,
     is_live: RecordLiveness | None = None,
     collect: Callable[[], list[AgentArtifactRecordWire]] | None = None,
 ) -> MachineCapacityReport:
     """Build this machine's capacity report without taking the admission lock.
 
-    Display-initiated cache rescans are rate-limited to one per 120 s with at
-    most one in flight. Matching the live token reuses the cached records at
-    any age. *force_rescan* is the CLI ``-r`` path.
+    Display-initiated cache rescans are rate-limited to
+    *rescan_interval_seconds* (default 120 s) with at most one in flight.
+    Matching the live token reuses the cached records at any age.
+    *force_rescan* is the CLI ``-r`` path.
     """
     timestamp = time.time() if now is None else now
     records, scanned_at, scan_token, scan_current = _display_scan_records(
         now=timestamp,
         force_rescan=force_rescan,
+        rescan_interval_seconds=rescan_interval_seconds,
         collect=collect_runner_slot_records if collect is None else collect,
     )
     from sase.config.core import get_configured_max_running_agents
@@ -224,6 +227,7 @@ def _display_scan_records(
     *,
     now: float,
     force_rescan: bool,
+    rescan_interval_seconds: float = DISPLAY_RESCAN_INTERVAL_SECONDS,
     collect: Callable[[], list[AgentArtifactRecordWire]],
 ) -> tuple[list[AgentArtifactRecordWire], float, str, bool]:
     live_token = runner_slot_state_token()
@@ -236,7 +240,9 @@ def _display_scan_records(
         if not acquired:
             return _stale_scan(cached)
         try:
-            if _display_rescan_rate_limited(now):
+            if _display_rescan_rate_limited(
+                now, rescan_interval_seconds=rescan_interval_seconds
+            ):
                 return _stale_scan(cached)
             return _run_display_rescan(collect, live_token=live_token, now=now)
         finally:
@@ -246,10 +252,15 @@ def _display_scan_records(
         return _run_display_rescan(collect, live_token=live_token, now=now)
 
 
-def _display_rescan_rate_limited(now: float) -> bool:
+def _display_rescan_rate_limited(
+    now: float,
+    *,
+    rescan_interval_seconds: float = DISPLAY_RESCAN_INTERVAL_SECONDS,
+) -> bool:
     return (
-        _last_display_rescan_at is not None
-        and now - _last_display_rescan_at < DISPLAY_RESCAN_INTERVAL_SECONDS
+        rescan_interval_seconds > 0.0
+        and _last_display_rescan_at is not None
+        and now - _last_display_rescan_at < rescan_interval_seconds
     )
 
 

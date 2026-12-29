@@ -118,6 +118,7 @@ mobile_gateway:
   port: 7629
   state_dir: ""
   allow_non_loopback: false
+  capacity_logins: []
   command: ""
   agent_bridge_command: ""
   helper_bridge_command: ""

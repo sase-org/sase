@@ -120,6 +120,7 @@ mobile_gateway:
   port: 7629
   state_dir: ""
   allow_non_loopback: false
+  capacity_logins: []
   command: ""
   agent_bridge_command: ""
   helper_bridge_command: ""
@@ -132,6 +133,12 @@ mobile_gateway:
   push_retry_limit: 1
   startup_timeout_seconds: 10
 ```
+
+Each entry in `mobile_gateway.capacity_logins` (for example `["owner@example.com"]`) is
+passed to `sase_gateway` as `--capacity-login LOGIN`, allowing that Tailscale login to
+read `GET /api/v1/capacity` on a loopback gateway without a paired device token. When
+the list is empty, no `--capacity-login` flag is added so older gateways continue to
+start. See [integrations configuration](../config/integrations.md#mobile_gateway).
 
 ## Push Hints
 
@@ -309,7 +316,9 @@ curl -sS http://127.0.0.1:7629/api/v1/session \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Only `GET /api/v1/health` and `POST /api/v1/session/pair/finish` are unauthenticated.
+Only `GET /api/v1/health` and `POST /api/v1/session/pair/finish` are unauthenticated;
+`GET /api/v1/capacity` also accepts a Tailscale login listed in
+`mobile_gateway.capacity_logins` on a loopback gateway.
 `POST /api/v1/session/pair/start` is gone. All other routes require this bearer token.
 
 ## Storage And Revocation

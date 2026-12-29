@@ -289,3 +289,18 @@ def test_config_schema_rejects_service_proc_oneshot_mode_and_unknown_fields() ->
         validator.validate(
             {"service": {"procs": {"tunnel": {"command": "x", "bogus": True}}}}
         )
+
+
+def test_config_schema_validates_mobile_gateway_capacity_logins() -> None:
+    validator = Draft7Validator(schema())
+
+    validator.validate({"mobile_gateway": {"capacity_logins": []}})
+    validator.validate({"mobile_gateway": {"capacity_logins": ["owner@example.com"]}})
+
+    for invalid in (
+        {"mobile_gateway": {"capacity_logins": "owner@example.com"}},
+        {"mobile_gateway": {"capacity_logins": [""]}},
+        {"mobile_gateway": {"capacity_logins": [123]}},
+    ):
+        with pytest.raises(ValidationError):
+            validator.validate(invalid)

@@ -185,6 +185,36 @@ def test_verdict_ok_plural_and_singular() -> None:
     assert mixed is not None
     assert mixed.title == "1.5 units free — room for 1 more default-weight agent"
 
+    near_three = _set(
+        _report_from_records(
+            _screenshot_records(), now=_NOW, configured=8, override=None
+        ),
+        occupied_capacity=5.0000000001,
+        effective_limit=8.0,
+        over_limit=False,
+    )
+    near_three_verdict = capacity_view(near_three).verdict
+    assert near_three_verdict is not None
+    assert near_three_verdict.tone == "ok"
+    assert near_three_verdict.title == (
+        "3 units free — room for 3 more default-weight agents"
+    )
+
+    near_one = _set(
+        _report_from_records(
+            _screenshot_records(), now=_NOW, configured=8, override=None
+        ),
+        occupied_capacity=7.0000000001,
+        effective_limit=8.0,
+        over_limit=False,
+    )
+    near_one_verdict = capacity_view(near_one).verdict
+    assert near_one_verdict is not None
+    assert near_one_verdict.tone == "ok"
+    assert near_one_verdict.title == (
+        "1 unit free — room for 1 more default-weight agent"
+    )
+
 
 def test_verdict_ok_with_queue_despite_free_room() -> None:
     view = _view(

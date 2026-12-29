@@ -435,6 +435,7 @@ mobile_gateway:
   port: 7629
   state_dir: ""
   allow_non_loopback: false
+  capacity_logins: []
   command: ""
   push_provider: "disabled"
   fcm_project_id: ""

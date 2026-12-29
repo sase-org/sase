@@ -357,6 +357,7 @@ def _mobile_gateway_configured(config: MobileGatewayConfig) -> bool:
             config.bind_address != DEFAULT_BIND_ADDRESS,
             config.port != DEFAULT_PORT,
             config.allow_non_loopback,
+            config.capacity_logins,
             config.push_timeout_seconds != 5.0,
             config.push_retry_limit != 1,
             config.startup_timeout_seconds != DEFAULT_STARTUP_TIMEOUT_SECONDS,

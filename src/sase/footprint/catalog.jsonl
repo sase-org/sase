@@ -1,4 +1,4 @@
-{"count": 3895, "rev": "ae631e502919", "schema": "sase.footprint.catalog/1"}
+{"count": 3896, "rev": "82a3354f93eb", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3039,6 +3039,7 @@
 {"area": "config.memory", "id": "config:memory.sase_template", "kind": "config", "label": "Sase template", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.mobile_gateway", "id": "config:mobile_gateway.allow_non_loopback", "kind": "config", "label": "Allow non loopback", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.mobile_gateway", "id": "config:mobile_gateway.bind_address", "kind": "config", "label": "Bind address", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.mobile_gateway", "id": "config:mobile_gateway.capacity_logins", "kind": "config", "label": "Capacity logins", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.mobile_gateway", "id": "config:mobile_gateway.command", "kind": "config", "label": "Command", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.mobile_gateway", "id": "config:mobile_gateway.fcm_credential_env", "kind": "config", "label": "Fcm credential env", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.mobile_gateway", "id": "config:mobile_gateway.fcm_dry_run", "kind": "config", "label": "Fcm dry run", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

@@ -35,6 +35,7 @@ class _MobileGatewayConfig:
     port: int = DEFAULT_PORT
     state_dir: Path | None = None
     allow_non_loopback: bool = False
+    capacity_logins: tuple[str, ...] = ()
     command: tuple[str, ...] = ()
     agent_bridge_command: tuple[str, ...] = ()
     helper_bridge_command: tuple[str, ...] = ()
@@ -76,6 +77,7 @@ def _load_mobile_gateway_config() -> _MobileGatewayConfig:
         port=_port_value(raw.get("port"), DEFAULT_PORT),
         state_dir=_optional_path(raw.get("state_dir")),
         allow_non_loopback=bool(raw.get("allow_non_loopback", False)),
+        capacity_logins=_string_list_value(raw.get("capacity_logins")),
         command=_command_value(raw.get("command")),
         agent_bridge_command=_command_value(raw.get("agent_bridge_command")),
         helper_bridge_command=_command_value(raw.get("helper_bridge_command")),
@@ -111,6 +113,10 @@ def _prepare_mobile_gateway_launch(
     state_dir = _optional_path(getattr(args, "state_dir", None)) or config.state_dir
     allow_non_loopback = config.allow_non_loopback or bool(
         getattr(args, "allow_non_loopback", False)
+    )
+    capacity_logins = (
+        _string_list_value(getattr(args, "capacity_logins", None))
+        or config.capacity_logins
     )
     command = _command_value(getattr(args, "gateway_command", None)) or config.command
     agent_bridge_command = (
@@ -178,6 +184,8 @@ def _prepare_mobile_gateway_launch(
         argv.extend(["--push-retry-limit", str(push_retry_limit)])
     if allow_non_loopback:
         argv.append("--allow-non-loopback")
+    for login in capacity_logins:
+        argv.extend(["--capacity-login", login])
 
     return _MobileGatewayLaunch(
         argv=argv,
@@ -514,6 +522,14 @@ def _string_value(value: Any, default: str) -> str:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return default
+
+
+def _string_list_value(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(
+        item.strip() for item in value if isinstance(item, str) and item.strip()
+    )
 
 
 def _optional_path(value: Any) -> Path | None:
