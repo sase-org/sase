@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
@@ -46,6 +47,11 @@ _RESERVED_PIPE_NAME_TOKENS = frozenset(
 )
 _OUTSIDE_AGENT_MESSAGE = "`sase pipe` is only available inside a sase agent"
 _BORDER_STYLE = "#5FAFFF"
+_LITERAL_PROMPT_ADVICE = (
+    "The successor reads the prompt as literal text, so tags, macros, and "
+    "directives in it do nothing. Route with --model, --name, and --fresh, write "
+    "the instructions out directly, or put the token in backticks to mention it."
+)
 
 
 class _PipeCommandError(ValueError):
@@ -291,8 +297,8 @@ def handle_pipe_command(
     """Hand this agent's turn to the next agent-session member.
 
     1. Guard: only inside a sase agent, and only one hand-off per turn
-    2. Reject an empty prompt, side-by-side project tags, a reserved ``--name``,
-       or a chain past the bound
+    2. Reject an empty prompt, one that opens with launch syntax, a reserved
+       ``--name``, or a chain past the bound
     3. Preview the name a ``--name`` successor is expected to get
     4. Reserve the handoff slot and stage the pipe handoff before returning
        successfully.
@@ -339,6 +345,30 @@ def handle_pipe_command(
             )
 
 
+def _refuse_opening_launch_syntax(prompt: str) -> None:
+    """Fail if *prompt* opens as if ``sase pipe`` could route or expand it.
+
+    The successor gets the text literally, so the author almost certainly meant
+    something else. Launch syntax later in the text is only a mention.
+    """
+    from sase.macro.opening_syntax import opening_launch_token
+    from sase.project_tags import leading_project_tag_cluster
+
+    if leading_project_tag_cluster(prompt) is not None:
+        _fail(
+            "side-by-side project tags cannot be piped; the next session member is "
+            f"one agent in this workspace. {_LITERAL_PROMPT_ADVICE}"
+        )
+    token = opening_launch_token(prompt)
+    if token is not None:
+        first_line = token.splitlines()[0]
+        token = first_line if token == first_line else f"{first_line}…"
+        _fail(
+            f"the prompt opens with launch syntax: {escape(token)}\n"
+            f"{_LITERAL_PROMPT_ADVICE}"
+        )
+
+
 def _handle_pipe_after_guard(
     prompt: str,
     *,
@@ -353,13 +383,7 @@ def _handle_pipe_after_guard(
     """Validate, stage, and print after the one-handoff reservation."""
     if not prompt.strip():
         _fail("prompt must not be empty")
-    from sase.project_tags import find_project_tag_clusters
-
-    if find_project_tag_clusters(prompt):
-        _fail(
-            "side-by-side project tags cannot be piped; the next session member is "
-            "one agent. Choose a single project."
-        )
+    _refuse_opening_launch_syntax(prompt)
 
     name_token: str | None = None
     if name is not None and name.strip():

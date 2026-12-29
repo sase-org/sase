@@ -347,19 +347,23 @@ that only mentions a tag is fine: prose such as `do it like +bob-cli does`, or a
 with a `+import` line, reaches the agent unchanged.
 
 A cluster cannot be used with `%id(..., session=...)`, as a follow-up to an existing
-agent session, or in `sase pipe`, because a session continues one agent.
+agent session, because a session continues one agent. `sase pipe` refuses a prompt that
+opens with any project tag; later tags in its text are literal.
 
 Tags resolve against the launching machine's projects. `sase run`, sase's TUI, and
-agent-requested launches (whose LaunchApproval preview reports tag errors) all validate
-and expand tags the same way. `sase bead work` is the exception: it writes `+<project>`
-prefixes itself and expands them without this validation, so, like a typed `#` ref, it
-re-enables a disabled project. A prompt forwarded through
-[remote dispatch](directive-syntax.md#remote-dispatch) is sent verbatim and resolves on the remote host. A
-launch rejected by tag validation is kept in prompt history as a cancelled prompt, so
-you can recover and fix it. When sase's TUI already has its project catalog cached, it
-checks tags before the prompt editor closes: the error appears as a toast and the prompt
-stays in place for editing. Before showing that error it rereads your config, so a tag
-you just added works at once.
+agent-requested launches (whose LaunchApproval preview reports tag errors) all expand
+tags the same way and apply the checks above. A launch that an agent requests has one
+more: a tag or `#` workspace ref may follow only whitespace, directives, and macro
+references in its segment or branch. After other text it is refused, because `Review how
++bob-cli does it` would run in bob-cli. A person can still launch that prompt. `sase
+bead work` is the exception: it writes `+<project>` prefixes itself and expands them
+without this validation, so, like a typed `#` ref, it re-enables a disabled project. A
+prompt forwarded through [remote dispatch](directive-syntax.md#remote-dispatch) is sent
+verbatim and resolves on the remote host. A launch rejected by tag validation is kept in
+prompt history as a cancelled prompt, so you can recover and fix it. When sase's TUI
+already has its project catalog cached, it checks tags before the prompt editor closes:
+the error appears as a toast and the prompt stays in place for editing. Before showing
+that error it rereads your config, so a tag you just added works at once.
 
 **Completion.** sase's TUI and the macro LSP share one `+` project/Patch completion
 helper. Typing `+query` wherever a tag may start opens a picker of enabled launchable

@@ -31950,7 +31950,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "d1adeb04059f9d7e",
+        "description_digest": "bec2f894970227cf",
         "hidden": false,
         "mutex_groups": [],
         "name": "pipe",

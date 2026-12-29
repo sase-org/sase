@@ -22,6 +22,8 @@ from sase.llm_provider.config import (
     format_model_directive_value,
     normalize_model_alias_reference,
 )
+from sase.macro._disabled_regions import wrap_disabled_region
+from sase.macro._fenced_blocks import fenced_block_details
 
 
 def build_pipe_successor_prompt(
@@ -31,15 +33,36 @@ def build_pipe_successor_prompt(
     fresh: bool,
     model_prefix: str = "",
 ) -> str:
-    """Assemble the successor prompt: model, optional fork, then piped text."""
+    """Assemble the successor prompt: model, optional fork, then piped text.
+
+    Only the host's own lines are live. The piped text sits in a disabled macro
+    region, so the successor reads it exactly as it was written.
+    """
     parts: list[str] = []
     if model_prefix:
         prefix = model_prefix if model_prefix.endswith("\n") else f"{model_prefix}\n"
         parts.append(prefix)
     if not fresh and parent_name:
         parts.append(f"#fork:{parent_name}\n")
-    parts.append(piped_prompt)
+    parts.append(wrap_disabled_region(_close_unfinished_fence(piped_prompt)))
     return "".join(parts)
+
+
+def _close_unfinished_fence(text: str) -> str:
+    """Close a Markdown fence that *text* leaves open.
+
+    An open fence runs to the end of the prompt. It would swallow the marker
+    that closes the disabled region, leaving the text above the fence live.
+    """
+    unfinished = next(
+        (block for block in fenced_block_details(text) if block.closing_fence is None),
+        None,
+    )
+    if unfinished is None:
+        return text
+    start, end = unfinished.opening_fence
+    newline = "" if text.endswith("\n") else "\n"
+    return f"{text}{newline}{text[start:end]}"
 
 
 def resolve_pipe_model(model_spec: str) -> FollowupModel:

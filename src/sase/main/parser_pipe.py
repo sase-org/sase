@@ -31,7 +31,10 @@ def register_pipe_parser(subparsers: argparse._SubParsersAction) -> None:
     pipe_parser.add_argument(
         "prompt",
         metavar="PROMPT",
-        help="Full successor prompt; %% directives and # references stay live",
+        help=(
+            "Full successor prompt, delivered as literal text: project tags, "
+            "macros, %% directives, and @paths in it are not expanded"
+        ),
     )
     pipe_parser.add_argument(
         "-f",

@@ -30,8 +30,8 @@ Options:
 
 Arguments:
 
-| Argument | Description                                                    |
-| -------- | -------------------------------------------------------------- |
-| `prompt` | Full successor prompt; % directives and # references stay live |
+| Argument | Description                                                                                                             |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `prompt` | Full successor prompt, delivered as literal text: project tags, macros, % directives, and @paths in it are not expanded |
 
 Related: [CLI command groups](index.md).

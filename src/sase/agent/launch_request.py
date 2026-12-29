@@ -40,6 +40,9 @@ from sase.agent.launch_request_planning import (
     resolve_typed_launch_selected_project as _resolve_typed_launch_selected_project,
     typed_launch_project_display_name as _typed_launch_project_display_name,
 )
+from sase.agent.launch_request_targets import (
+    reject_workspace_refs_after_prose as _reject_workspace_refs_after_prose,
+)
 from sase.agent.launch_admission import stop_launch_admission
 from sase.agent.launch_request_response import (
     cancel_launch_approval_request,
@@ -112,6 +115,8 @@ def create_launch_approval_request(
         normalized["prompt"] = prompt
     max_slots = int(normalized["max_slots"])
     slot_plan = _build_preview_plan(prompt)
+    if running_agent_context_requires_launch_approval():
+        _reject_workspace_refs_after_prose(prompt)
     slot_count = len(slot_plan.slots)
     if slot_count > max_slots:
         raise LaunchRequestError(

@@ -669,8 +669,7 @@ table fields, diagnostics, and embedded output are delivered as literal text. On
 routing prefix remains live: `#fork:`, `%model:`, `%effort:`, a `%queue(...)` line that
 carries the monitor's recorded queue weight (plus any recorded priority or capacity),
 and the starter's VCS workspace reference. Successors inherit autonomy structurally from
-the starter member's live record; an explicit `%auto` in agent-authored follow-up text
-can only narrow, and a widening request keeps the inherited record. When
+the starter member's live record, so `%auto` in `--next` does nothing. When
 `--next-output tail` is used, retained output is also fenced and labeled as untrusted
 program output. The command and cwd fields are fenced too, so directive-shaped strings
 inside a shell command or path remain literal even if the disabled region is ever

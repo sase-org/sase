@@ -138,9 +138,14 @@ without reserving it; the host makes the final choice when it starts the success
 built-in suffixes `plan`, `code`, `epic`, `commit`, `mon`, `gate`, and `esc` are refused
 as names. An escalation successor whose `--esc` name is taken is numbered the same way
 (`--esc_2`, role `esc`). Every host-composed successor inherits autonomy structurally
-from its predecessor's live record; an explicit `%auto` in agent-authored follow-up text
-can only narrow. See
+from its predecessor's live record. See
 [Monitors: Pipe vs. monitor](../automation/monitor-operations.md#pipe-vs-monitor).
+
+The successor reads the piped prompt as literal text, and so does an escalation
+successor. Project tags, macros, directives, `$(...)`, Jinja, and `@path` in it do
+nothing, so `%auto` there cannot change autonomy. Route with `--model`, `--name`, and
+`--fresh`. The command refuses a prompt that opens with a project tag, a known macro, or
+a known directive.
 
 SASE resolves `parent` to the newest visible matching agent or session member in the
 current project. If the parent is still running, the new member appears immediately as

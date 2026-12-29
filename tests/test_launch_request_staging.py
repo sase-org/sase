@@ -34,6 +34,7 @@ from sase.main.launch_handler import handle_launch_command
 from sase.main.query_handler._launch import launch_query
 from sase.notification_gates.paths import bundle_paths
 from tests._legacy_handoff_markers import write_legacy_handoff_marker
+from tests._project_fanout_helpers import patch_fanout_catalog
 from tests.monitor._fixtures import make_starter_agent, write_project_file
 
 
@@ -137,6 +138,47 @@ def test_human_origin_launch_request_still_publishes(
     assert result.notification_id
     assert result.preview_path.is_file()
     assert result.response_dir.exists()
+
+
+@pytest.mark.parametrize("ref", ["+bob-cli", "#gh:my_pr"])
+def test_only_agents_are_refused_a_workspace_ref_in_prose(
+    gate_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ref: str,
+) -> None:
+    del gate_home
+    patch_fanout_catalog(monkeypatch)
+    prompt = f"Review how {ref} does it"
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    monkeypatch.chdir(tmp_path)
+    creator_dir = _prepare_creator(monkeypatch, "launch-prose")
+    payload = {"schema_version": 1, "prompt": prompt, "reason": "Need a helper"}
+
+    with pytest.raises(LaunchRequestError, match="comes after other text"):
+        create_launch_approval_request(payload)
+    assert read_staged_handoff(creator_dir) is None
+    assert not (Path(creator_dir) / STAGING_RESERVATION_FILENAME).exists()
+
+    monkeypatch.delenv("SASE_AGENT")
+    result = create_launch_approval_request(payload)
+    assert isinstance(result, LaunchRequestCreationResult)
+    assert result.preview_path.is_file()
+
+
+def test_agent_request_with_a_leading_target_and_a_quoted_mention_stages(
+    gate_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del gate_home
+    patch_fanout_catalog(monkeypatch)
+    result, _creator_dir = _stage_launch(
+        monkeypatch,
+        tmp_path,
+        prompt="%i(reviewer)\n+sase\nReview how `+bob-cli` does it",
+    )
+    assert "does it" in result.request["launch_request"]["prompt"]
 
 
 def test_invalid_auto_is_rejected_before_publication(

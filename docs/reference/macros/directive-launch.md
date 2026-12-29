@@ -35,8 +35,9 @@ the generated project names:
 ```
 
 A session continues one agent, so a project-tag cluster cannot be used with
-`%id(<suffix>, session=<parent>)`, sent as a follow-up to an existing agent session, or
-passed to [`sase pipe`](../cli/pipe.md). Choose one project instead. `session=` also
+`%id(<suffix>, session=<parent>)` or sent as a follow-up to an existing agent session.
+Choose one project instead. [`sase pipe`](../cli/pipe.md) refuses a prompt that opens
+with any project tag, because its text is literal. `session=` also
 rejects any other group that starts several agents, such as `%{a | b}`.
 
 Agent-name templates contain exactly one marker: either the bare `@` marker or a keyed
@@ -508,8 +509,9 @@ runner refreshes, because built-in profile policies refresh from core when read.
 
 Host-composed successors — coders, replanners, pipe/handoff, monitor and gate
 follow-ups, and the coder after a manual plan approval — inherit the live record
-structurally, and an explicit `%auto` in agent-authored follow-up text can only narrow
-it.
+structurally. Text an agent writes for a pipe, monitor, or ordinary gate follow-up is
+literal, so `%auto` in it does nothing. In a gate follow-up that sets
+`raw_prompt: true`, an explicit `%auto` can only narrow the record.
 
 Bare `%auto` (`%auto+` and `%auto:true` normalize to it) approves and archives tale
 plans — the same path as pressing Enter — approves and launches epic plans, and waits

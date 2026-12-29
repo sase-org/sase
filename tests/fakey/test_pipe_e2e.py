@@ -22,12 +22,16 @@ from sase.axe import runner_signals
 from sase.agent.staged_handoff import (
     STAGED_HANDOFF_FILENAME,
     read_adoption_receipt,
+    write_staged_handoff,
 )
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.paths import sase_home
+from sase.macro._disabled_regions import wrap_disabled_region
+from sase.macro.workflow_executor_steps_embedded import EmbeddedWorkflowMixin
 from sase.main.pipe_handler import handle_pipe_command
 
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
+from tests._project_fanout_helpers import patch_fanout_catalog
 from tests.fakey.harness import (
     FakeyBarrier,
     FakeyRetryHarness,
@@ -210,8 +214,7 @@ def test_default_pipe_creates_agent_session_member_with_fork_and_shared_workspac
     assert successor_meta["workspace_num"] == parent_meta["workspace_num"] == 1
     assert successor_meta["llm_provider"] == "fakey"
     assert successor_meta["model"] == "fakey-large"
-    assert prompt.startswith("#fork:fakey-e2e\n")
-    assert prompt.endswith("continue the work")
+    assert prompt == f"#fork:fakey-e2e\n{wrap_disabled_region('continue the work')}"
 
     rows = _load_ace_rows()
     names = {row.agent_name or row.cl_name for row in rows}
@@ -221,6 +224,110 @@ def test_default_pipe_creates_agent_session_member_with_fork_and_shared_workspac
     assert len(agent_session_rows) >= 2
     workspaces = {row.workspace_dir for row in agent_session_rows if row.workspace_dir}
     assert workspaces == {str(harness.workspace)}
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Add an explicit +bob_cli for a bob_cli alias.",
+        "Add an explicit +bob_cli for a bob_cli alias.\n\nKeep +bob_cli in the docs.",
+    ],
+    ids=["one-mention", "two-mentions"],
+)
+def test_piped_project_mentions_reach_the_model_as_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompt: str
+) -> None:
+    """Regression: a mention became a workspace ref, which ran or failed setup."""
+    harness = FakeyRetryHarness(tmp_path, monkeypatch, expose_to_agent_loader=True)
+    patch_fanout_catalog(monkeypatch)
+    workflows_run: list[object] = []
+    run_steps = EmbeddedWorkflowMixin._execute_embedded_workflow_steps
+
+    def _record(self: Any, *args: Any, **kwargs: Any) -> bool:
+        workflows_run.append(kwargs.get("embedded_workflow_name"))
+        if kwargs.get("embedded_workflow_name") in {"git", "gh"}:
+            return False  # Never set up a real workspace.
+        return run_steps(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        EmbeddedWorkflowMixin, "_execute_embedded_workflow_steps", _record
+    )
+    parent_hang = harness.barrier("parent")
+    handle = _run_until_hang(
+        harness,
+        parent_hang,
+        monkeypatch,
+        [
+            _hanging_success("parent waiting to pipe", parent_hang),
+            successful_attempt("successor finished"),
+        ],
+    )
+    try:
+        assert _pipe(monkeypatch, harness.artifacts, prompt) == 0
+        parent_hang.open()
+        result = handle.finish(timeout=_SUCCESSOR_RUN_FINISH_TIMEOUT)
+    finally:
+        parent_hang.open()
+        runner_signals.reset_killed()
+
+    assert result.success is True
+    assert not {"git", "gh"} & set(workflows_run)
+    received = harness.invocation_records()[-1]["prompt"]
+    assert prompt in received
+    assert "macros_enabled" not in received
+    chat = _resolve_chat_path(str(_read_meta(harness.artifacts)["chat_path"]))
+    transcript = chat.read_text(encoding="utf-8")
+    assert prompt in transcript
+    assert "macros_enabled" not in transcript
+
+
+def test_escalation_reason_with_a_project_mention_starts_its_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agent.escalation_voluntary import stage_voluntary_handoff
+
+    harness = FakeyRetryHarness(tmp_path, monkeypatch, expose_to_agent_loader=True)
+    patch_fanout_catalog(monkeypatch)
+    monkeypatch.setattr(
+        "sase.agent.escalation_voluntary.escalation_decision",
+        lambda _request: {
+            "verdict": "escalate",
+            "from_rung": "@medium",
+            "to_rung": "@xlarge",
+            "concrete": "fakey/fakey-small",
+            "provider_switched": False,
+            "policy_digest": "v1",
+        },
+    )
+    parent_hang = harness.barrier("parent")
+    handle = _run_until_hang(
+        harness,
+        parent_hang,
+        monkeypatch,
+        [
+            _hanging_success("parent waiting to escalate", parent_hang),
+            successful_attempt("successor finished"),
+        ],
+    )
+    monkeypatch.setenv("SASE_AGENT", "1")
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(harness.artifacts))
+    reason = "The +bob_cli alias and the +bob_cli docs disagree."
+    try:
+        decision = stage_voluntary_handoff(
+            artifacts_dir=str(harness.artifacts), reason=reason
+        )
+        assert decision.outcome == "escalate" and decision.record is not None
+        write_staged_handoff(decision.record, artifacts_dir=str(harness.artifacts))
+        parent_hang.open()
+        result = handle.finish(timeout=_SUCCESSOR_RUN_FINISH_TIMEOUT)
+    finally:
+        parent_hang.open()
+        runner_signals.reset_killed()
+
+    assert result.success is True
+    successor = _read_meta(_wait_for_named_agent(harness, "fakey-e2e--esc"))
+    assert successor["model"] == "fakey-small"
+    assert reason in harness.invocation_records()[-1]["prompt"]
 
 
 def test_numbered_clan_member_pipes_to_its_own_successor(
@@ -394,8 +501,7 @@ def test_fresh_named_model_pipe_skips_fork_and_records_model(
     assert successor_meta["model"] == "fakey-small"
     assert successor_meta["pipe_reason"] == "different model and clean context"
     assert "#fork:" not in prompt
-    assert prompt.startswith("%model:fakey-small\n")
-    assert prompt.endswith("review the result")
+    assert prompt == f"%model:fakey-small\n{wrap_disabled_region('review the result')}"
 
     rows = _load_ace_rows()
     review = next(row for row in rows if row.agent_name == "fakey-e2e--review")

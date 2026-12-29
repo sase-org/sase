@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from sase.macro._disabled_regions import wrap_disabled_region
 from tests._staged_handoff_adoption import handle_pipe_marker
 from tests._axe_run_agent_exec_plan_helpers import make_ctx, make_state
 
@@ -196,8 +197,9 @@ def test_staged_pipe_two_hops_reserve_unique_artifacts(
     assert "agent_family" not in first_meta
     assert first_meta["workspace_dir"] == str(tmp_path)
     assert first_meta["workspace_num"] == 1
-    assert first_prompt.startswith("#fork:test_agent\n")
-    assert first_prompt.endswith("first handoff")
+    assert first_prompt == (
+        f"#fork:test_agent\n{wrap_disabled_region('first handoff')}"
+    )
 
     assert second_meta["name"] == "test_agent--2"
     assert second_meta["piped_from"] == "test_agent--1"
@@ -206,5 +208,6 @@ def test_staged_pipe_two_hops_reserve_unique_artifacts(
     assert "agent_family" not in second_meta
     assert second_meta["workspace_dir"] == str(tmp_path)
     assert second_meta["workspace_num"] == 1
-    assert second_prompt.startswith("#fork:test_agent--1\n")
-    assert second_prompt.endswith("second handoff")
+    assert second_prompt == (
+        f"#fork:test_agent--1\n{wrap_disabled_region('second handoff')}"
+    )

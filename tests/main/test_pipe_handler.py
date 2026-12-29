@@ -113,9 +113,74 @@ def test_pipe_rejects_side_by_side_project_tags(
     assert _run_pipe(monkeypatch, tmp_path, prompt) == 1
     err = " ".join(capsys.readouterr().err.split())
     assert "side-by-side project tags cannot be piped" in err
-    assert "Choose a single project" in err
+    assert "literal text" in err
+    assert "Choose a single project" not in err
     assert not (tmp_path / STAGED_HANDOFF_FILENAME).exists()
     assert not (tmp_path / STAGING_RESERVATION_FILENAME).exists()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "token"),
+    [
+        ("+sase do x", "+sase"),
+        ("\n  +sase do x", "+sase"),
+        ("+ssae do x", "+ssae"),
+        ("#plan do x", "#plan"),
+        ("#plan: do x\nand y", "#plan"),
+        ("#fork:other do x", "#fork:other"),
+        ("#git:home do x", "#git:home"),
+        ("%model:opus do x", "%model:opus"),
+        ("%i(x, session=y)\ndo x", "%i(x, session=y)"),
+        ("%auto\ndo x", "%auto"),
+        ("%{a | b} do x", "%{a | b}"),
+    ],
+)
+def test_pipe_refuses_a_prompt_that_opens_with_launch_syntax(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    prompt: str,
+    token: str,
+) -> None:
+    _write_meta(tmp_path)
+
+    assert _run_pipe(monkeypatch, tmp_path, prompt) == 1
+    err = " ".join(capsys.readouterr().err.split())
+    assert f"opens with launch syntax: {token} The successor" in err
+    assert "--model, --name, and --fresh" in err
+    assert "backticks" in err
+    assert not (tmp_path / STAGED_HANDOFF_FILENAME).exists()
+    assert not (tmp_path / STAGING_RESERVATION_FILENAME).exists()
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "# Heading\n\ndo x",
+        "#412 is still open",
+        "#not_a_macro_name do x",
+        "+1 to the last review",
+        "100% of the tests pass",
+        "%d is the format",
+        "`+sase` needs a fix",
+        "`#plan` needs a fix",
+        "```\n+sase\n```",
+        "Review how +sase and +bob-cli use #plan and %auto",
+        "do x\n---\n+a +b y",
+    ],
+)
+def test_pipe_stages_text_that_only_looks_like_launch_syntax(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    prompt: str,
+) -> None:
+    _write_meta(tmp_path)
+
+    assert _run_pipe(monkeypatch, tmp_path, prompt, json_output=True) == 0
+    record = json.loads((tmp_path / STAGED_HANDOFF_FILENAME).read_text())
+    assert record["payload"]["prompt"] == prompt
+    assert json.loads(capsys.readouterr().out)["prompt"] == prompt
 
 
 @pytest.mark.parametrize(
