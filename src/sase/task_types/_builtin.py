@@ -297,6 +297,12 @@ def _run_spec() -> dict[str, Any]:
                 label="Verdict",
                 pattern="^(fixed|missed|interrupted|already_true)$",
             ),
+            _field(
+                "missed_items",
+                role=_DATA_ONLY,
+                label="Still false",
+                help="One item per line, if the run fixed the others",
+            ),
         ],
     }
 

@@ -151,7 +151,12 @@ _DEFERRED_MODULES = (
     # Light finalizer siblings are on first paint; execution must not follow them.
     "sase.finalizers.controller",
     # Only a job run needs these; they pull in the bead read and mutation facades.
+    "sase.axe.standing_agents",
+    "sase.axe.standing_check",
     "sase.axe.standing_launch",
+    "sase.axe.standing_observe",
+    "sase.axe.standing_open_run",
+    "sase.axe.standing_settle",
     "sase.axe.standing_store",
     # Only a running scheduler publishes capacity, and the queue breakdown loads
     # once somebody queues with a budget.

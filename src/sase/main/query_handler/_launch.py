@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_swap_retry import (
     defer_launch_for_code_swap,
     reexec_after_code_swap,

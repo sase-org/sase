@@ -12,6 +12,7 @@ from .chop_lifecycle import finalize_launched_chop_runs
 from .config import ChopConfig
 from .maintenance import clear_stale_maintenance, read_maintenance
 from .routine_cadence import persists_cadence, write_last_tick_at
+from .standing_open_run import has_open_runs
 from .state import write_chop_timestamps
 from .tick_context import routine_reads_tick_patches
 from ._lumberjack_shared import LumberjackBase, LumberjackChopResult
@@ -138,6 +139,16 @@ class LumberjackTickMixin(LumberjackBase):
             thread_name_prefix=f"routine-{self.name}",
         ) as executor:
             futures = {}
+            due = {chop.name for chop in eligible_chops}
+            for chop in self.config.chops:
+                # A job settles its runs on every tick, however rarely it is due.
+                if (
+                    chop.enabled
+                    and chop.name not in due | recovery_held_jobs
+                    and has_open_runs(self.name, chop.name)
+                    and not self._stop_signal.stop_requested()
+                ):
+                    executor.submit(self._tend_standing_runs, chop, context_file)
             for chop in eligible_chops:
                 if self._stop_signal.stop_requested() or not self._running:
                     break

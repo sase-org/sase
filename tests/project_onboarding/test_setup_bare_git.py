@@ -207,11 +207,8 @@ def test_launch_resolves_real_bare_checkout(source: Path) -> None:
     from sase.ace.tui.actions.agent_workflow._ref_resolution import (
         resolve_ref_from_prompt,
     )
-    from sase.agent.launch_configured import (
-        launch_project_scope,
-        preflight_projects,
-        prompt_projects,
-    )
+    from sase.agent.launch_configured import preflight_projects, prompt_projects
+    from sase.agent.launch_project_scope import launch_project_scope
 
     _seed(source)
     project = load_configured_projects()[0]

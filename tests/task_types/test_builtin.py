@@ -32,7 +32,7 @@ _EXPECTED_FIELDS = {
     "feature": ("proposal", "why_out_of_scope"),
     "flake": ("node_id", "repro_cmd", "evidence"),
     "memory": ("path", "proposed_change"),
-    "run": ("item", "evidence", "verdict"),
+    "run": ("item", "evidence", "verdict", "missed_items"),
     "standing": ("paused_at", "paused_reason", "resumed_at"),
 }
 

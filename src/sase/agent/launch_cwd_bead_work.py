@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_cwd_common import internal_agent_name_bypass_for_launch
 from sase.agent.launch_executor_types import LaunchNameReservationEvidence
 from sase.agent.launch_types import AgentLaunchResult

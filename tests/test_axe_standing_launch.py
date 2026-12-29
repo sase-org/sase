@@ -249,7 +249,7 @@ def test_two_ticks_at_once_start_one_run(standing: StandingWorld) -> None:
     inner = []
     standing.during_launch = lambda _name: inner.append(standing.tick())
     assert standing.tick().status == "launched"
-    with standing_launch._only_start(PROJECT, "file-size") as is_only:
+    with standing_store.only_start(PROJECT, "file-size") as is_only:
         assert is_only
         other = replace(standing.chop, name="other")
         standing.chop = other

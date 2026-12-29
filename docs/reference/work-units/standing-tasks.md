@@ -1,8 +1,8 @@
 ---
 title: Standing tasks
 description:
-  List, create, pause and resume standing tasks, read local scheduler results and
-  inspect a task's run history from the command line or the TUI.
+  List, create, pause and resume standing tasks, see how a run starts and how it is
+  judged, and inspect a task's run history.
 ---
 
 # Standing tasks
@@ -90,6 +90,60 @@ result.write(context=invocation.context)
 `load_job_invocation`. `context.set_aside` lists the items that no run may work on for
 now. Skip those and propose the next one. A job that reports no `findings` counts as one
 finding for the whole project whenever it proposes a launch.
+
+## How a run ends
+
+A run lasts until its last agent has ended. That includes the later turns of an agent
+after a monitor or a gate, and an agent that comes back after a restart of the machine.
+Then SASE checks the statement again, on the next tick of the routine:
+
+1. It waits until the project's main checkout contains every commit the run landed. An
+   older checkout would still show the old problem.
+2. It evaluates the job's trigger. If the trigger doesn't fire, the statement is true.
+3. Otherwise it runs the job script as a dry run and reads its findings.
+
+Only the items the run worked on count. The verdict closes the run:
+
+| Verdict        | Meaning                                                                |
+| -------------- | ---------------------------------------------------------------------- |
+| `fixed`        | The items are no longer found                                          |
+| `missed`       | An item is still found, whether the agent reported success or failure  |
+| `interrupted`  | An item is still found, but an agent vanished, was killed or never ran |
+| `already_true` | No agent ran, and the items are gone anyway                            |
+
+The run's return holds the evidence from before and after, such as `739 → 712 lines`,
+and the landed commits. A run that fixed only some of its items lists the rest as still
+false.
+
+A check that fails or can't tell settles nothing. SASE tries again on every tick, and no
+other run starts until then. A job that reports no findings is judged for the whole
+project.
+
+A documentation refresh advances its own checkpoint once its agents succeed, and the
+trigger looks only at that checkpoint. So `fixed` proves that its agents finished. It
+doesn't prove that the docs are right.
+
+### When SASE stops trying
+
+- **Two misses on one item** set it aside for seven days, or until you resume the task.
+  The other items go on.
+- **Three misses in a row** pause the task.
+- **An interruption** isn't a miss. The item gets one free retry. A second interruption
+  in a row on the same item counts as a miss.
+
+SASE sends one notification when an item is set aside and when the task pauses. It also
+sends one when no agent of a run has started after six hours, with what the run waits
+for, and one when a run ended six hours ago and could not be checked. Each names the
+bead and the command to run next.
+
+### Compare before you switch
+
+With `runs.observe: true` the job launches as if there were no standing task, and needs
+no bead. SASE records one line per scheduled tick with what the task would have done and
+why, and one per ended launch with the verdict it would have given. The records are in
+`standing_observe.jsonl` in the job's state directory. They also serve as the run
+history for the next decision, so the daily limit, set-aside items and pauses show up in
+them. Observing sends no notifications.
 
 ## Pause, resume and close
 

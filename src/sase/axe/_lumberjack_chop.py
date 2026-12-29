@@ -10,6 +10,7 @@ from .chop_runner import (
     run_configured_chop_once,
 )
 from .config import ChopConfig
+from .standing_open_run import has_open_runs
 from .state import append_error, get_timestamp, read_chop_run_log_tail
 from ._lumberjack_shared import LumberjackBase, LumberjackChopResult
 
@@ -37,6 +38,7 @@ class LumberjackChopMixin(LumberjackBase):
                 skip_reason="shutdown",
             )
         started = time.monotonic()
+        self._tend_standing_runs(chop, context_file)
         outcome = run_configured_chop_once(
             lumberjack_name=self.name,
             chop=chop,
@@ -47,9 +49,43 @@ class LumberjackChopMixin(LumberjackBase):
             source="scheduled",
             pause_requested_fn=self._stop_signal.as_pause_fn(),
         )
+        self._observe_standing_tick(chop, outcome)
         result = self._outcome_to_result(chop, outcome)
         result.duration_seconds = time.monotonic() - started
         return result
+
+    def _tend_standing_runs(self, chop: ChopConfig, context_file: str) -> None:
+        """Settle what the job's standing task has open. Never fails the tick."""
+        if not has_open_runs(self.name, chop.name):
+            return
+        from .standing_settle import tend_open_runs
+
+        try:
+            tend_open_runs(
+                self.name,
+                chop,
+                self.axe_config,
+                context_file=context_file,
+                timeout=chop.timeout or self.config.chop_timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - the next tick tries again.
+            self._log(
+                f"The runs of {chop.name} could not be looked after: {exc}",
+                style="yellow",
+            )
+
+    def _observe_standing_tick(self, chop: ChopConfig, outcome: ChopRunOutcome) -> None:
+        """Record what the job's standing task would have done, if it observes."""
+        if chop.standing is None or not chop.runs.observe:
+            return
+        from .standing_observe import observe_tick
+
+        try:
+            observe_tick(self.name, chop, outcome)
+        except Exception as exc:  # noqa: BLE001 - the launch itself is done.
+            self._log(
+                f"The tick of {chop.name} could not be recorded: {exc}", style="yellow"
+            )
 
     def _outcome_to_result(
         self, chop: ChopConfig, outcome: ChopRunOutcome

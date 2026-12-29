@@ -377,6 +377,16 @@
             "data"
           ],
           "pattern": "^(fixed|missed|interrupted|already_true)$"
+        },
+        {
+          "name": "missed_items",
+          "label": "Still false",
+          "type": "string",
+          "required": false,
+          "role": [
+            "data"
+          ],
+          "help": "One item per line, if the run fixed the others"
         }
       ],
       "triage": {
@@ -384,7 +394,7 @@
       },
       "source": "builtin",
       "package": "sase",
-      "digest": "56342b0a48b843e98c69eb73468337944320f923e92f13dd482d57ebe474f33f"
+      "digest": "5b62dad233fb549ff2bde9b91b2f73e2d3ba9f5d391d534cbc3e2145a8ec5263"
     },
     {
       "task_type": "standing",

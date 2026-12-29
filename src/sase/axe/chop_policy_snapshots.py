@@ -137,6 +137,14 @@ def git_snapshot(
     )
 
 
+def project_checkout(project: str) -> Path | None:
+    """Return the main checkout of *project*, which job checks read."""
+    record = _resolve_chop_git_project(project)
+    if record is None or not record.workspace_dir:
+        return None
+    return Path(record.workspace_dir).expanduser()
+
+
 def _resolve_fs_watch_path(raw: str) -> Path:
     """Resolve one fs trigger watch path against the SASE state root.
 
@@ -335,5 +343,6 @@ __all__ = [
     "fs_snapshot",
     "git_snapshot",
     "patch_snapshots",
+    "project_checkout",
     "run_git",
 ]

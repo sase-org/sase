@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_admission_engine import (
     AdmissionEngine,
     AdmissionProgress,

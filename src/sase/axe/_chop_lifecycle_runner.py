@@ -7,7 +7,7 @@ from typing import Literal
 
 from sase.core.time import get_timezone
 
-from ._chop_lifecycle_completion import agent_completion
+from ._chop_lifecycle_completion import agent_completion, record_artifacts_dir
 from ._chop_lifecycle_matching import duration_ms, match_records_to_launches
 from ._chop_lifecycle_types import AgentCompletion
 from ._chop_lifecycle_typed_admission import typed_admission_reconciliation
@@ -36,6 +36,8 @@ def finalize_launched_chop_runs(
     Missing linkage and dead agents without completion artifacts fail closed so
     a run cannot remain in ``launched`` forever.
     """
+    # Only a job run needs these, and the TUI loads this module at startup.
+    from .standing_open_run import open_run
     from ._chop_lifecycle_keys import (
         log_unmatched_records,
         release_failed_launch_keys,
@@ -102,6 +104,23 @@ def finalize_launched_chop_runs(
 
             if any(not completion.terminal for completion in completions):
                 continue
+            run = open_run(lumberjack_name, chop_name, run_id)
+            if run is not None and not run.observe:
+                # An agent of a recorded run can go on in later turns.
+                from .standing_agents import look_at_agents
+
+                agents = look_at_agents(run.project, run_id, run.started_at)
+                if agents.working:
+                    continue
+                if agents.endings and not linkage_failures:
+                    completions = [
+                        agents.endings.get(
+                            str(record_artifacts_dir(matched.record)), completion
+                        )
+                        for matched, completion in zip(
+                            matched_records, completions, strict=True
+                        )
+                    ]
 
             log_unmatched_records(
                 lumberjack_name=lumberjack_name,

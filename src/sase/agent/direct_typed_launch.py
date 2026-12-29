@@ -17,7 +17,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from sase.history.prompt_store import PromptOrigin
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_admission_store import UNITS_DIRNAME, admission_dir, read_json
 from sase.agent.launch_request_planning import (
     expand_prompt_for_typed_launch,

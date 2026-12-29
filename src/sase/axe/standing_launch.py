@@ -6,14 +6,13 @@ launch until it is clear whether an agent started. So after a crash the next
 tick finds the same run by its job run ID and finishes the same launch, and a
 launch that starts nobody ends its run.
 
-Once a launch has its batch, batch recovery owns what is left to start.
+Once a launch has its batch, batch recovery owns what is left to start. Once it
+has an agent, :mod:`sase.axe.standing_settle` owns the run.
 """
 
 from __future__ import annotations
 
-import fcntl
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +30,8 @@ from .chop_runner_script_result_keys import release_unlaunched_once_per_keys
 from .chop_runner_script_result_launch import launch_accepted_script_chop_proposals
 from .chop_runner_types import ChopRunOutcome
 from .config import ChopConfig
+from .standing_check import findings_of, proposed_items
+from .standing_open_run import OpenRun, adopt_open_runs, job_run_ref
 from .standing_store import (
     StandingRefusal,
     StandingStore,
@@ -38,6 +39,7 @@ from .standing_store import (
     decide_start,
     find_standing_task,
     leased_standing_store,
+    only_start,
     publish_store,
     recent_runs,
     standing_project,
@@ -62,6 +64,9 @@ class _StandingLaunch:
 
     plans: tuple[PlannedChopProposal, ...]
     preflight: ChopPreflight
+    findings: list[dict[str, Any]]
+    """What the run works on."""
+
     beads_dir: str = ""
     """The leased store that may hold the run before it is published."""
 
@@ -85,6 +90,19 @@ class _StandingLaunch:
 
     def forget(self) -> None:
         self.path.unlink(missing_ok=True)
+
+    def hand_over(self) -> None:
+        """Leave the run, which has an agent now, to whoever settles it."""
+        OpenRun(
+            routine=self.routine,
+            job=self.job,
+            run_id=self.run_id,
+            started_at=self.started_at,
+            project=self.project,
+            key=self.key,
+            findings=self.findings,
+        ).save()
+        self.forget()
 
     def say(self, message: str) -> None:
         state.append_chop_run_output(
@@ -139,7 +157,7 @@ def launch_standing_run(
         return nothing("runs.review is each, and no plugin here can review a run")
     try:
         project = standing_project(chop.target)
-        with _only_start(project, chop.standing) as is_only:
+        with only_start(project, chop.standing) as is_only:
             if not is_only:
                 return nothing(_BUSY, again=True)
             holder = f"standing:{lumberjack_name}/{chop.name}"
@@ -193,7 +211,7 @@ def continue_standing_launch(
             chop_verbose=launchers.chop_verbose,
         )
 
-    with _only_start(launch.project, launch.key) as is_only:
+    with only_start(launch.project, launch.key) as is_only:
         if not is_only:
             return waiting(_BUSY)
         launch = _read_launch(lumberjack_name, chop.name)
@@ -206,7 +224,7 @@ def continue_standing_launch(
             return waiting("its last run still has agents to start")
         try:
             if progress == "started":
-                launch.forget()
+                launch.hand_over()
                 return None
             if launch.ended or _has_batch(launch):
                 _settle(launch, launch.ended or "its launch ended")
@@ -258,32 +276,28 @@ def _prepare(
             f"Create it with sase standing new {label} -P {project}"
         )
     store.repair_hold(task)
-    reported = structured_result.get("findings")
-    # A job without findings has one: whatever it proposes to do.
-    findings: list[dict[str, Any]] = (
-        [dict(finding) for finding in reported]
-        if isinstance(reported, list)
-        else [
-            {
-                "item": project,
-                "evidence": str(structured_result.get("summary") or "").strip()
-                or f"{label} proposed {len(accepted)} launch(es)",
-            }
-        ]
+    adopt_open_runs(
+        lumberjack_name,
+        chop.name,
+        project=project,
+        key=chop.standing,
+        runs=store.open_runs(task),
     )
-    named = [item.item for item in accepted if item.item is not None]
+    findings = findings_of(structured_result, project=project, proposed=len(accepted))
     decision = decide_start(
         task,
         recent_runs(store.beads_dir, task, chop.runs),
         project=project,
         policy=chop.runs,
         findings=findings,
-        proposed_items=named if named and isinstance(reported, list) else None,
+        proposed_items=proposed_items(
+            structured_result, [item.item for item in accepted]
+        ),
     )
     if not decision["may_start"]:
         return f"{task.id}: {decision['reason']}"
     items = list(decision["items"])
-    if isinstance(reported, list):
+    if isinstance(structured_result.get("findings"), list):
         accepted = _keep_items(accepted, frozenset(items))
     if not accepted:
         return f"{task.id}: no launch was proposed for {', '.join(items)}"
@@ -302,7 +316,7 @@ def _prepare(
         key=chop.standing,
         request={
             "standing_id": task.id,
-            "external_ref": f"job-run:{label}/{run_id}",
+            "external_ref": f"{job_run_ref(lumberjack_name, chop.name)}{run_id}",
             "title": _title(worked_on),
             "size": "small",
             "item": "\n".join(items),
@@ -311,6 +325,7 @@ def _prepare(
         },
         plans=tuple(plans),
         preflight=preflight,
+        findings=worked_on,
         beads_dir=str(store.beads_dir),
     )
     launch.save()
@@ -385,7 +400,7 @@ def _run_launch(
     )
     progress = _progress(launch)
     if progress == "started":
-        launch.forget()
+        launch.hand_over()
     elif progress == "none":
         reason = str(outcome.error or outcome.reason or "its launch ended")
         replace(launch, ended=reason).save()
@@ -578,24 +593,6 @@ def _progress_of_batch(launch: _StandingLaunch) -> _Progress | None:
     if batch_needs_resume(batch) or batch_has_unsettled_cancelled_dispatch(batch):
         return "pending"
     return "none"
-
-
-@contextmanager
-def _only_start(project: str, key: str) -> Iterator[bool]:
-    """Yield whether this is the only start for the standing task on this host.
-
-    Two starts lease two clones, and neither sees the other's run before it is
-    published. The lock ends with the process, so a crash never leaves it.
-    """
-    path = state.axe_state_dir() / "standing" / f"{project}--{key}.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
 
 
 __all__ = ["AgentLaunchers", "continue_standing_launch", "launch_standing_run"]

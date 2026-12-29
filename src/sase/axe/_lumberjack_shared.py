@@ -107,6 +107,8 @@ class LumberjackBase:
     ) -> LumberjackChopResult:
         raise NotImplementedError
 
+    def _tend_standing_runs(self, chop: ChopConfig, context_file: str) -> None: ...
+
     def _outcome_to_result(
         self, chop: ChopConfig, outcome: ChopRunOutcome
     ) -> LumberjackChopResult:

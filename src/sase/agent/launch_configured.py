@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+
+from sase.agent.launch_project_scope import current_submission
 
 if TYPE_CHECKING:
     from sase.core.agent_launch_wire import LaunchPlanWire
@@ -16,38 +16,10 @@ if TYPE_CHECKING:
     from sase.workspace_provider._hookspec import ResolvedRef
 
 
-@dataclass
-class _Submission:
-    """Keep the original bindings across CLI rewrites and recursive fan-out."""
-
-    catalog: ProjectTagCatalog | None = None
-    tags: dict[str, list[str]] = field(default_factory=dict)
-    resolved: dict[str, ResolvedRef] = field(default_factory=dict)
-    reviewed: object = None
-
-
-_submission: ContextVar[_Submission | None] = ContextVar(
-    "launch_projects", default=None
-)
-
-
-@contextmanager
-def launch_project_scope() -> Iterator[None]:
-    """Share verified primary checkouts only within this synchronous submission."""
-    if _submission.get() is not None:
-        yield
-        return
-    token = _submission.set(_Submission())
-    try:
-        yield
-    finally:
-        _submission.reset(token)
-
-
 def launch_catalog() -> ProjectTagCatalog:
     from sase.project_tags.catalog import load_project_tag_catalog
 
-    state = _submission.get()
+    state = current_submission()
     if state is None:
         return load_project_tag_catalog()
     if state.catalog is None:
@@ -85,7 +57,7 @@ def remember_launch_targets(prompt: str) -> None:
                         project = configured_ref(workflow, ref, catalog)
                         if project and project.error:
                             raise ProjectTagError(project.error)
-    state = _submission.get()
+    state = current_submission()
     if state is None or "+" not in prompt:
         return
     for tag in scan_project_tags_with_catalog(spell_out_tag_branches(prompt), catalog):
@@ -245,7 +217,7 @@ def review_projects(request: dict[str, Any], prompts: Iterable[str]) -> None:
     request["configured_projects"] = _bindings(projects)
     if remote:
         request["remote_configured_projects"] = _bindings(remote)
-    state = _submission.get()
+    state = current_submission()
     if state:
         request["configured_tags"] = {
             p.project_key: state.tags[p.project_key]
@@ -261,7 +233,7 @@ def check_reviewed_projects(data: Mapping[str, Any]) -> None:
     """Reject a changed or removed target before any reviewed work runs."""
     from sase.project_tags import ProjectTagError
 
-    state = _submission.get()
+    state = current_submission()
     assert state is not None
     reviewed = data.get("configured_projects")
     if reviewed is None:
@@ -290,7 +262,7 @@ def _check_project(project: ConfiguredProject) -> ConfiguredProject:
 
     if project.error or not project.parsed:
         raise ProjectTagError(project.error or f"Invalid project +{project.name}")
-    state = _submission.get()
+    state = current_submission()
     tags = state.tags.get(project.project_key, []) if state else []
     expected = AutomaticAdd(
         project.name, project.project_key, project.parsed, project.name
@@ -315,7 +287,7 @@ def preflight_projects(rows: Iterable[ConfiguredProject]) -> None:
     """Check all targets, then set up and resolve each primary before any spawn."""
     from sase.project_tags import ProjectTagError
 
-    state = _submission.get()
+    state = current_submission()
     projects = _distinct_projects(rows)
     if state and state.reviewed is not None and state.reviewed != _bindings(projects):
         raise ProjectTagError("Launch projects changed. Request a new review.")
@@ -364,7 +336,7 @@ def resolve_configured_ref(project: ConfiguredProject) -> ResolvedRef:
     from sase.project_tags import ProjectTagError
     from sase.workspace_provider import resolve_ref
 
-    state = _submission.get()
+    state = current_submission()
     key = project.project_key
     if state and key in state.resolved:
         return state.resolved[key]

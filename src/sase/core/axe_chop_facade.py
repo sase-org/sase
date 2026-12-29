@@ -100,6 +100,13 @@ def decide_standing_start(request: Mapping[str, Any]) -> dict[str, Any]:
     return dict(binding({"schema_version": CHOP_ENGINE_SCHEMA_VERSION, **request}))
 
 
+def decide_standing_verdict(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Judge a run that ended by a fresh check, and say whether to pause its task."""
+
+    binding = require_rust_binding("decide_standing_verdict")
+    return dict(binding({"schema_version": CHOP_ENGINE_SCHEMA_VERSION, **request}))
+
+
 def apply_chop_checkpoint_update(
     request: Mapping[str, Any],
 ) -> dict[str, Any]:

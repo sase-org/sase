@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -10,21 +11,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead.model import Issue, Status
+from sase.bead.runs import is_run_on
 from sase.core import bead_mutation_facade, bead_read_facade
-from sase.core.axe_chop_facade import decide_standing_start
+from sase.core.axe_chop_facade import decide_standing_start, decide_standing_verdict
 from sase.core.time import local_timezone_name, parse_local
 
+from . import state
 from ._config_types import StandingRunsConfig
 
 if TYPE_CHECKING:
     from sase.bead.background_store import WritableBeadStore
+
+    from .standing_agents import RunEnd
 
 _ACTIVE = (Status.OPEN, Status.CLAIMED, Status.IN_PROGRESS, Status.SNOOZED)
 _VERDICTS = frozenset({"fixed", "missed", "interrupted", "already_true"})
 
 #: Covers the seven days an item stays set aside, at up to forty runs a day.
 HISTORY_RUNS = 500
-_HISTORY_DAYS = 12
+HISTORY_DAYS = 12
 
 
 class StandingStoreError(Exception):
@@ -61,7 +66,7 @@ def recent_runs(
     beads_dir: Path, task: Issue, policy: StandingRunsConfig
 ) -> list[Issue]:
     """Return enough of *task*'s runs, newest first, for :func:`decide_start`."""
-    limit = max(HISTORY_RUNS, _HISTORY_DAYS * policy.per_day)
+    limit = max(HISTORY_RUNS, HISTORY_DAYS * policy.per_day)
     return bead_read_facade.run_page(beads_dir, task.id, limit=limit)[1]
 
 
@@ -75,19 +80,89 @@ def decide_start(
     proposed_items: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Ask the core whether a run may start on *task*, and for which items."""
+    return start_decision(
+        [_history_entry(run, project) for run in runs],
+        policy=policy,
+        findings=findings,
+        proposed_items=proposed_items,
+        closed=task.status is Status.CLOSED,
+        **_pause_facts(task),
+    )
+
+
+def start_decision(
+    history: Sequence[Mapping[str, Any]],
+    *,
+    policy: StandingRunsConfig,
+    findings: Sequence[Mapping[str, Any]] | None,
+    proposed_items: Sequence[str] | None = None,
+    **task_facts: Any,
+) -> dict[str, Any]:
+    """Ask the core whether a run may start after *history*."""
     return decide_standing_start(
         {
             "now": datetime.now(UTC).isoformat(),
             "timezone": local_timezone_name() or "UTC",
-            "recent_runs": [_history_entry(run, project) for run in runs],
+            "recent_runs": history,
             "findings": findings,
             "proposed_items": proposed_items,
             "per_day": policy.per_day,
-            "paused": bool(task.task_type_fields.get("paused_at", "").strip()),
-            "resumed_at": _timestamp(task.task_type_fields.get("resumed_at")),
-            "closed": task.status is Status.CLOSED,
+            "paused": False,
+            **task_facts,
         }
     )
+
+
+def decide_verdict(
+    task: Issue,
+    runs: Iterable[Issue],
+    *,
+    project: str,
+    items: Sequence[str],
+    end: RunEnd,
+    findings: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Ask the core how the run on *items* went. *runs* are the ones before it."""
+    return verdict_decision(
+        [_history_entry(run, project) for run in runs],
+        items=items,
+        end=end,
+        findings=findings,
+        **_pause_facts(task),
+    )
+
+
+def verdict_decision(
+    history: Sequence[Mapping[str, Any]],
+    *,
+    items: Sequence[str],
+    end: RunEnd,
+    findings: Sequence[Mapping[str, Any]],
+    **task_facts: Any,
+) -> dict[str, Any]:
+    """Ask the core how a run on *items* went, given the fresh *findings*."""
+    if end == "unstarted":
+        # Nobody worked on it. Only its own items say whether anybody has to.
+        findings = [finding for finding in findings if finding["item"] in items]
+        end = "interrupted" if findings else "unstarted"
+    return decide_standing_verdict(
+        {
+            "now": datetime.now(UTC).isoformat(),
+            "recent_runs": history,
+            "findings": findings,
+            "items": items,
+            "end": end,
+            "paused": False,
+            **task_facts,
+        }
+    )
+
+
+def _pause_facts(task: Issue) -> dict[str, Any]:
+    return {
+        "paused": bool(task.task_type_fields.get("paused_at", "").strip()),
+        "resumed_at": _timestamp(task.task_type_fields.get("resumed_at")),
+    }
 
 
 def set_aside_items(
@@ -136,7 +211,7 @@ class StandingStore:
         run = self._write(
             lambda: bead_mutation_facade.start_standing_run(self.beads_dir, request)
         )
-        self._publish()
+        self.publish()
         if run.status is Status.CLOSED:
             return run
         return self.hold_run(ref)
@@ -146,17 +221,15 @@ class StandingStore:
         run = self._write(
             lambda: bead_mutation_facade.hold_standing_run(self.beads_dir, external_ref)
         )
-        self._publish()
+        self.publish()
         return run
 
     def repair_hold(self, task: Issue) -> None:
         """Restore the dependency that a crash kept from an open run."""
         held = {dependency.depends_on_id for dependency in task.dependencies}
-        for run in self._open_runs():
+        for run in self.open_runs(task):
             if (
-                run.works_on is not None
-                and run.works_on.bead_id == task.id
-                and run.id not in held
+                run.id not in held
                 and task.status is not Status.CLOSED
                 and not task.task_type_fields.get("paused_at", "").strip()
             ):
@@ -175,20 +248,30 @@ class StandingStore:
         )
         if run is None:
             return
-        self._write(
+        self.settle(
+            run,
+            {
+                "verdict": "interrupted",
+                "summary": f"No agent started: {reason}",
+                "verify": f"Read the last run of {job} with sase axe job runs.",
+                "no_evidence": "No agent started, so nothing was changed.",
+                "recorded_by": job,
+            },
+        )
+
+    def settle(self, run: Issue, request: Mapping[str, Any]) -> Issue:
+        """Close *run* with the verdict in *request*. Safe to repeat."""
+        settled = self._write(
             lambda: bead_mutation_facade.settle_standing_run(
-                self.beads_dir,
-                run.id,
-                {
-                    "verdict": "interrupted",
-                    "summary": f"No agent started: {reason}",
-                    "verify": f"Read the last run of {job} with sase axe job runs.",
-                    "no_evidence": "No agent started, so nothing was changed.",
-                    "recorded_by": job,
-                },
+                self.beads_dir, run.id, request
             )
         )
-        self._publish()
+        self.publish()
+        return settled
+
+    def open_runs(self, task: Issue) -> list[Issue]:
+        """Return the runs on *task* that started and have not ended."""
+        return [run for run in self._open_runs() if is_run_on(run, task.id)]
 
     def _open_runs(self) -> list[Issue]:
         return bead_read_facade.list_issue_page(
@@ -224,7 +307,8 @@ class StandingStore:
             operation_context=self._store.context,
         )
 
-    def _publish(self) -> None:
+    def publish(self) -> None:
+        """Push what this store has and its remote does not."""
         from sase.bead.background_store import schedule_beads_sidecar_convergence
 
         publish_store(self.beads_dir)
@@ -257,6 +341,24 @@ def leased_standing_store(project: str, *, holder: str) -> Iterator[StandingStor
         raise StandingStoreError(f"the bead store of {project} failed: {exc}") from exc
 
 
+@contextmanager
+def only_start(project: str, key: str) -> Iterator[bool]:
+    """Yield whether this is the only start or settlement of the task on this host.
+
+    Two starts lease two clones, and neither sees the other's run before it is
+    published. The lock ends with the process, so a crash never leaves it.
+    """
+    path = state.axe_state_dir() / "standing" / f"{project}--{key}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
 def publish_store(beads_dir: Path) -> None:
     """Push what is committed in *beads_dir*, or raise :class:`StandingStoreError`."""
     from sase.bead.sync import (
@@ -285,14 +387,20 @@ def _history_entry(run: Issue, project: str) -> dict[str, Any]:
     verdict = run.task_type_fields.get("verdict", "")
     if verdict not in _VERDICTS:
         return {"state": "canceled", "started_at": started_at}
-    items = run.task_type_fields.get("item", "").splitlines()
+    missed = _lines(run, "missed_items")
     return {
         "state": "settled",
         "started_at": started_at,
         "ended_at": _timestamp(run.closed_at),
         "verdict": verdict,
-        "items": list(dict.fromkeys(filter(str.strip, items))) or [project],
+        "items": _lines(run, "item") or [project],
+        **({"missed_items": missed} if missed else {}),
     }
+
+
+def _lines(run: Issue, field: str) -> list[str]:
+    lines = run.task_type_fields.get(field, "").split("\n")
+    return list(dict.fromkeys(filter(str.strip, lines)))
 
 
 def _timestamp(value: str | None) -> str | None:
@@ -301,15 +409,20 @@ def _timestamp(value: str | None) -> str | None:
 
 
 __all__ = [
+    "HISTORY_DAYS",
     "HISTORY_RUNS",
     "StandingRefusal",
     "StandingStore",
     "StandingStoreError",
     "decide_start",
+    "decide_verdict",
     "find_standing_task",
     "leased_standing_store",
+    "only_start",
     "publish_store",
     "recent_runs",
     "set_aside_items",
     "standing_project",
+    "start_decision",
+    "verdict_decision",
 ]

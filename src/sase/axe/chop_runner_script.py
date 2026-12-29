@@ -8,11 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from sase.ace.hooks.processes import is_process_running
-from sase.bead.changes.origin import bead_event_origin_env
 from sase.core.time import get_timezone
 
-from .chop_agents import build_chop_launch_env
-from .chop_env import add_job_env_aliases, chop_target_env, resolve_chop_env
 from .chop_lifecycle import finalize_launched_chop_runs
 from .chop_policy import (
     ChopPreflight,
@@ -282,9 +279,19 @@ def run_script_chop_once(
             traceback=NO_PYTHON_TRACEBACK,
         )
 
+    result_path = chop_run_result_path(lumberjack_name, chop.name, run_id)
+    from .chop_script_env import script_job_env
+
     try:
-        env = resolve_chop_env(chop.env)
-        env.update(chop_target_env(chop.target_key, chop.target))
+        env = script_job_env(
+            lumberjack_name,
+            chop,
+            run_id=run_id,
+            result_path=result_path,
+            source=source,
+            dry_run=dry_run,
+            verbose=chop_verbose or axe_config.verbose_lumberjack_diagnostics,
+        )
     except Exception as exc:
         outcome = record_preflight_outcome(
             lumberjack_name=lumberjack_name,
@@ -307,17 +314,6 @@ def run_script_chop_once(
             run_id=run_id,
         )
         return outcome
-    env.update(
-        build_chop_launch_env(
-            lumberjack_name=lumberjack_name,
-            chop_name=chop.name,
-            prompt=None,
-            run_id=run_id,
-        )
-    )
-    if chop_verbose or axe_config.verbose_lumberjack_diagnostics:
-        env["SASE_CHOP_VERBOSE"] = "1"
-    add_job_env_aliases(env)
 
     start_entry = ChopRunEntry(
         run_id=run_id,
@@ -366,13 +362,7 @@ def run_script_chop_once(
         )
 
     log_path = chop_run_log_path(lumberjack_name, chop.name, run_id)
-    result_path = chop_run_result_path(lumberjack_name, chop.name, run_id)
     run_context_path = chop_run_context_path(lumberjack_name, chop.name, run_id)
-    env["SASE_CHOP_RESULT_FILE"] = str(result_path)
-    env["SASE_CHOP_SOURCE"] = source
-    env["SASE_CHOP_DRY_RUN"] = "1" if dry_run else "0"
-    env.update(bead_event_origin_env("host"))
-    add_job_env_aliases(env)
     try:
         set_aside: list[str] | None = None
         if chop.standing is not None and not chop.runs.observe:

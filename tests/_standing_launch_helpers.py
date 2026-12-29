@@ -51,6 +51,8 @@ class StandingWorld:
     chop: ChopConfig
     launched: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     during_launch: Callable[[str], None] = lambda _name: None
+    start_agent: Callable[[str, dict[str, str]], dict[str, Any]] | None = None
+    """Starts an agent for a launch and returns what the launcher knows of it."""
 
     @property
     def beads_dir(self) -> Path:
@@ -163,6 +165,8 @@ class StandingWorld:
             cl_name=PROJECT,
             artifacts_dir=str(self.tmp_path / "artifacts" / name),
         )
+        if self.start_agent is not None:
+            result.__dict__.update(self.start_agent(name, extra_env))
         if on_agent_launch_recorded is not None:
             record = SimpleNamespace(
                 slot=SimpleNamespace(slot_index=0), request=request, result=result

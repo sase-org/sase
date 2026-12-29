@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_cwd_common import LaunchHistoryRecorder
 from sase.agent.launch_cwd_fanout import (
     launch_alt_branch_if_applicable,

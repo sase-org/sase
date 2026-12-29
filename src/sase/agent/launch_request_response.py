@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.agent.launch_configured import launch_project_scope
+from sase.agent.launch_project_scope import launch_project_scope
 from sase.agent.launch_preview import LAUNCH_REQUEST_FILE
 from sase.agent.launch_request_types import (
     DIRECT_TYPED_LAUNCH_KIND,
