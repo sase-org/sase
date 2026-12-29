@@ -19,7 +19,7 @@ internal workflows, or integrations without changing the core package.
 
 ## Plugin Groups
 
-Sase defines thirteen entry point groups:
+Sase defines fourteen entry point groups:
 
 | Entry Point Group      | Entry Point Value | Purpose                                                                        | Example Plugin                  |
 | ---------------------- | ----------------- | ------------------------------------------------------------------------------ | ------------------------------- |
@@ -27,6 +27,7 @@ Sase defines thirteen entry point groups:
 | `sase_dispatch`        | Provider class    | Remote dispatch machine-access providers                                       | built-in or third-party         |
 | `sase_file_hooks`      | Provider class    | Reusable declarative file-hook templates                                       | third-party integration         |
 | `sase_finalizers`      | Provider class    | Turn-finalizer providers (metadata-only inventory)                             | third-party finalizer packages  |
+| `sase_standing_review` | Provider class    | Tasks for the runs of a standing task that a person reviews                    | `sase-bob` (`bob`)              |
 | `sase_task_types`      | Hook class        | Declarative task-type specs for typed task beads                               | `sase-github` (`github`)        |
 | `sase_vcs`             | Provider class    | VCS provider plugins (git, hg, etc.)                                           | `sase-github`                   |
 | `sase_workspace`       | Provider class    | Workspace provider plugins (ref resolution, submit)                            | `sase-github`                   |

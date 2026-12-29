@@ -38,6 +38,9 @@ class OpenRun:
     """What the run works on, and the evidence from before."""
 
     observe: bool = False
+    review: bool = False
+    """A person reviews it, and its bead belongs to the review plugin."""
+
     seen_started: bool = False
     """An agent got past its waits, so the run is not stuck in the queue."""
 

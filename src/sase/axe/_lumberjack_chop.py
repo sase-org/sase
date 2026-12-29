@@ -38,7 +38,7 @@ class LumberjackChopMixin(LumberjackBase):
                 skip_reason="shutdown",
             )
         started = time.monotonic()
-        self._tend_standing_runs(chop, context_file)
+        self._tend_standing_runs(chop, context_file, due=True)
         outcome = run_configured_chop_once(
             lumberjack_name=self.name,
             chop=chop,
@@ -54,7 +54,9 @@ class LumberjackChopMixin(LumberjackBase):
         result.duration_seconds = time.monotonic() - started
         return result
 
-    def _tend_standing_runs(self, chop: ChopConfig, context_file: str) -> None:
+    def _tend_standing_runs(
+        self, chop: ChopConfig, context_file: str, *, due: bool = False
+    ) -> None:
         """Settle what the job's standing task has open. Never fails the tick."""
         if not has_open_runs(self.name, chop.name):
             return
@@ -67,6 +69,7 @@ class LumberjackChopMixin(LumberjackBase):
                 self.axe_config,
                 context_file=context_file,
                 timeout=chop.timeout or self.config.chop_timeout,
+                due=due,
             )
         except Exception as exc:  # noqa: BLE001 - the next tick tries again.
             self._log(

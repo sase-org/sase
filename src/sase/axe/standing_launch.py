@@ -14,12 +14,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from sase.agent.launch_bead import launch_bead_env
 from sase.bead.model import Issue, Status
+from sase.standing_review import StandingReviewError, review_plugins
 
 from . import state
 from .chop_policy import ChopPreflight
@@ -28,10 +29,12 @@ from .chop_proposals import plan_chop_proposals, proposal_previews
 from .chop_runner_script_lifecycle import finalize_script_chop_run
 from .chop_runner_script_result_keys import release_unlaunched_once_per_keys
 from .chop_runner_script_result_launch import launch_accepted_script_chop_proposals
+from .chop_runner_trace import NO_PYTHON_TRACEBACK
 from .chop_runner_types import ChopRunOutcome
 from .config import ChopConfig
 from .standing_check import findings_of, proposed_items
 from .standing_open_run import OpenRun, adopt_open_runs, job_run_ref
+from .standing_reviewed import ask_for_review, reviewed_runs, unjudged_bead
 from .standing_store import (
     StandingRefusal,
     StandingStore,
@@ -111,6 +114,28 @@ class _StandingLaunch:
 
 
 @dataclass(frozen=True)
+class _Work:
+    """What one run may work on now."""
+
+    task: Issue
+    runs: list[Issue]
+    accepted: list[PreparedChopProposal]
+    findings: list[dict[str, Any]]
+
+    @property
+    def title(self) -> str:
+        first = str(self.findings[0].get("title") or self.findings[0]["item"])
+        more = len(self.findings) - 1
+        return f"{first} and {more} more" if more else first
+
+    @property
+    def evidence(self) -> str:
+        if len(self.findings) == 1:
+            return str(self.findings[0]["evidence"])
+        return "\n".join(f"{row['item']}: {row['evidence']}" for row in self.findings)
+
+
+@dataclass(frozen=True)
 class AgentLaunchers:
     """How the runner starts agents, and when it must stop doing so."""
 
@@ -134,12 +159,15 @@ def launch_standing_run(
 ) -> ChopRunOutcome:
     """Launch *accepted_proposals* as one run, if the standing task allows it.
 
-    Otherwise launches nothing, and the job run says why.
+    Otherwise launches nothing, and the job run says why. It launches nothing
+    either when a person reviews each run: then a plugin makes a task for it.
     """
     assert chop.standing is not None
     accepted = list(accepted_proposals)
 
-    def nothing(reason: str, *, again: bool = False) -> ChopRunOutcome:
+    def nothing(
+        reason: str, *, again: bool = False, failed: bool = False
+    ) -> ChopRunOutcome:
         return _launch_nothing(
             lumberjack_name,
             chop.name,
@@ -150,39 +178,75 @@ def launch_standing_run(
             proposals=accepted,
             preflight=preflight,
             again=again,
+            failed=failed,
             chop_verbose=launchers.chop_verbose,
         )
 
-    if chop.runs.review == "each":
-        return nothing("runs.review is each, and no plugin here can review a run")
     try:
+        plugins = review_plugins() if chop.runs.review == "each" else None
         project = standing_project(chop.target)
         with only_start(project, chop.standing) as is_only:
             if not is_only:
                 return nothing(_BUSY, again=True)
             holder = f"standing:{lumberjack_name}/{chop.name}"
             with leased_standing_store(project, holder=holder) as store:
-                found = _prepare(
+                work = _find_work(
                     store,
                     lumberjack_name=lumberjack_name,
                     chop=chop,
                     project=project,
-                    run_id=run_id,
-                    started_at=started_at,
-                    result_path=result_path,
-                    preflight=preflight,
                     structured_result=structured_result,
                     accepted=accepted,
                 )
-                if isinstance(found, str):
-                    return nothing(found)
-                launch = found
-                kept = {plan.proposal.index for plan in launch.plans}
-                set_aside = [item for item in accepted if item.index not in kept]
-                if set_aside:
-                    _release_keys(launch, set_aside, after="its item was set aside")
-                recorded = _record(store, launch)
-            return _run_launch(launch, recorded, chop, structured_result, launchers)
+                if isinstance(work, str):
+                    return nothing(work)
+                if plugins is None:
+                    found = _prepare(
+                        store,
+                        work,
+                        lumberjack_name=lumberjack_name,
+                        chop=chop,
+                        project=project,
+                        run_id=run_id,
+                        started_at=started_at,
+                        result_path=result_path,
+                        preflight=preflight,
+                    )
+                    if isinstance(found, str):
+                        return nothing(found)
+                    launch = found
+                    kept = {plan.proposal.index for plan in launch.plans}
+                    set_aside = [item for item in accepted if item.index not in kept]
+                    if set_aside:
+                        _release_keys(launch, set_aside, after="its item was set aside")
+                    recorded = _record(store, launch)
+            if plugins is None:
+                return _run_launch(launch, recorded, chop, structured_result, launchers)
+            for earlier in reviewed_runs(lumberjack_name, chop.name):
+                if unjudged := unjudged_bead(earlier, work.task, work.runs):
+                    return nothing(f"{work.task.id}: {unjudged.id} has no verdict yet")
+            asked = OpenRun(
+                routine=lumberjack_name,
+                job=chop.name,
+                run_id=run_id,
+                started_at=datetime.now(UTC).isoformat(),
+                project=project,
+                key=chop.standing,
+                findings=work.findings,
+                review=True,
+            )
+            return nothing(
+                ask_for_review(
+                    plugins,
+                    asked,
+                    work.task,
+                    title=work.title,
+                    evidence=work.evidence,
+                    proposals=work.accepted,
+                )
+            )
+    except StandingReviewError as exc:
+        return nothing(str(exc), failed=True)
     except (StandingRefusal, StandingStoreError) as exc:
         return nothing(f"cannot tell whether a run may start: {exc}", again=True)
 
@@ -253,20 +317,16 @@ def continue_standing_launch(
 _BUSY = "another start for this standing task is under way"
 
 
-def _prepare(
+def _find_work(
     store: StandingStore,
     *,
     lumberjack_name: str,
     chop: ChopConfig,
     project: str,
-    run_id: str,
-    started_at: datetime,
-    result_path: Path,
-    preflight: ChopPreflight,
     structured_result: Mapping[str, Any],
     accepted: Sequence[PreparedChopProposal],
-) -> _StandingLaunch | str:
-    """Return the launch that may start now, or why none may."""
+) -> _Work | str:
+    """Return what a run may work on now, or why none may start."""
     label = f"{lumberjack_name}/{chop.name}"
     assert chop.standing is not None
     task = find_standing_task(store.beads_dir, chop.standing)
@@ -284,9 +344,10 @@ def _prepare(
         runs=store.open_runs(task),
     )
     findings = findings_of(structured_result, project=project, proposed=len(accepted))
+    runs = recent_runs(store.beads_dir, task, chop.runs)
     decision = decide_start(
         task,
-        recent_runs(store.beads_dir, task, chop.runs),
+        runs,
         project=project,
         policy=chop.runs,
         findings=findings,
@@ -301,11 +362,29 @@ def _prepare(
         accepted = _keep_items(accepted, frozenset(items))
     if not accepted:
         return f"{task.id}: no launch was proposed for {', '.join(items)}"
+    worked_on = [finding for finding in findings if finding["item"] in items]
+    return _Work(task, runs, list(accepted), worked_on)
+
+
+def _prepare(
+    store: StandingStore,
+    work: _Work,
+    *,
+    lumberjack_name: str,
+    chop: ChopConfig,
+    project: str,
+    run_id: str,
+    started_at: datetime,
+    result_path: Path,
+    preflight: ChopPreflight,
+) -> _StandingLaunch | str:
+    """Return the launch for *work*, on file, or why there is none."""
+    assert chop.standing is not None
+    task = work.task
     try:
-        plans = plan_chop_proposals(accepted)
+        plans = plan_chop_proposals(work.accepted)
     except Exception as exc:  # noqa: BLE001 - planning failures end this launch.
         return f"{task.id}: the launch could not be planned: {exc}"
-    worked_on = [finding for finding in findings if finding["item"] in items]
     launch = _StandingLaunch(
         routine=lumberjack_name,
         job=chop.name,
@@ -317,15 +396,15 @@ def _prepare(
         request={
             "standing_id": task.id,
             "external_ref": f"{job_run_ref(lumberjack_name, chop.name)}{run_id}",
-            "title": _title(worked_on),
+            "title": work.title,
             "size": "small",
-            "item": "\n".join(items),
-            "evidence": _evidence(worked_on),
-            "creation_reason": f"{label} found that {task.id} is not true",
+            "item": "\n".join(str(finding["item"]) for finding in work.findings),
+            "evidence": work.evidence,
+            "creation_reason": f"{lumberjack_name}/{chop.name} found that {task.id} is not true",
         },
         plans=tuple(plans),
         preflight=preflight,
-        findings=worked_on,
+        findings=work.findings,
         beads_dir=str(store.beads_dir),
     )
     launch.save()
@@ -432,9 +511,10 @@ def _launch_nothing(
     proposals: Sequence[PreparedChopProposal],
     preflight: ChopPreflight,
     again: bool = False,
+    failed: bool = False,
     chop_verbose: bool,
 ) -> ChopRunOutcome:
-    """Record *reason* as the result of the job run.
+    """Record *reason* as the result of the job run, or as its error if *failed*.
 
     With *again* the next tick tries again instead of waiting for the cadence.
     A launch that is still on file keeps its keys and its checkpoint.
@@ -451,13 +531,20 @@ def _launch_nothing(
             after="no run started",
         )
     previews = proposal_previews(list(proposals), launch_plans=[])
+    status: Literal["action_failed", "skipped"] = (
+        "action_failed" if failed else "skipped"
+    )
+    error = RuntimeError(reason) if failed else None
+    traceback = NO_PYTHON_TRACEBACK if failed else None
     finalize_script_chop_run(
         lumberjack_name=routine,
         chop_name=job,
         run_id=run_id,
         started_at=started_at,
-        status="skipped",
+        status=status,
         exit_code=0,
+        error=error,
+        tb=traceback,
         result_file=f"{run_id}.result.json",
         structured_result=structured_result,
         proposals=previews,
@@ -471,14 +558,16 @@ def _launch_nothing(
     return ChopRunOutcome(
         lumberjack_name=routine,
         chop_name=job,
-        status="skipped",
+        status=status,
         run_id=run_id,
         exit_code=0,
+        error=error,
+        traceback=traceback,
         result=structured_result,
         proposals=tuple(previews),
         reason=reason,
         advances_cadence=not again,
-        skip_reason="inhibited",
+        skip_reason=None if failed else "inhibited",
         chop_verbose=chop_verbose,
     )
 
@@ -511,17 +600,6 @@ def _keep_items(
         if proposal.proposal_id is not None:
             dropped[proposal.proposal_id] = wait_on
     return kept
-
-
-def _title(findings: Sequence[Mapping[str, Any]]) -> str:
-    first = str(findings[0].get("title") or findings[0]["item"])
-    return first if len(findings) == 1 else f"{first} and {len(findings) - 1} more"
-
-
-def _evidence(findings: Sequence[Mapping[str, Any]]) -> str:
-    if len(findings) == 1:
-        return str(findings[0]["evidence"])
-    return "\n".join(f"{item['item']}: {item['evidence']}" for item in findings)
 
 
 # --- The file of an unfinished launch --------------------------------------------

@@ -1,0 +1,177 @@
+"""Runs that a person reviews, with ``runs.review: each``.
+
+A review plugin makes the task and starts the agent, and its bead is the run.
+That bead closes the plugin's way and has no place for a verdict. So the verdict
+stays in a file on the machine that runs the job, and
+:mod:`sase.axe.standing_store` adds it to the history that the core decides on.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pluggy
+
+from sase.bead.model import Issue, Resolution, Status
+from sase.core.time import parse_local
+from sase.standing_review import StandingReviewError, request_review
+
+from . import state
+from .chop_proposal_models import PreparedChopProposal
+from .standing_open_run import OpenRun, open_runs
+
+#: Far more verdicts than one decision looks back on.
+_MAX_VERDICTS = 500
+
+
+def ask_for_review(
+    plugins: pluggy.PluginManager,
+    asked: OpenRun,
+    task: Issue,
+    *,
+    title: str,
+    evidence: str,
+    proposals: Sequence[PreparedChopProposal],
+) -> str:
+    """Get the reviewed task for *asked*, and return what the job run says.
+
+    A task that exists already keeps the findings it was made for. Without a
+    file for it here, nobody knows them, and its run counts as neither hit nor
+    miss.
+    """
+    recipe = _recipe(proposals)
+    earlier = reviewed_runs(asked.routine, asked.job)
+    if not earlier:
+        # First the file, so that a crash never leaves a task without one.
+        asked.save()
+    try:
+        answer = request_review(
+            plugins,
+            standing_id=task.id,
+            title=title,
+            evidence=evidence,
+            recipe=recipe,
+        )
+    except StandingReviewError:
+        if not earlier:
+            asked.forget()
+        raise
+    if not answer.created:
+        if not earlier:
+            asked.forget()
+        return f"{task.id}: the last run is still in review: {answer.task}"
+    asked.save()
+    for run in earlier:
+        run.forget()
+    return f"{task.id}: asked for a run that you review: {answer.task}"
+
+
+def _recipe(proposals: Sequence[PreparedChopProposal]) -> str:
+    """Return the prompt of the only proposal, with the model that it asks for."""
+    if len(proposals) != 1:
+        raise StandingReviewError(
+            f"a reviewed run has one agent, and the job proposed {len(proposals)}"
+        )
+    [proposal] = proposals
+    lines = [
+        *([f"%model:{proposal.model}"] if proposal.model else []),
+        *([f"%effort:{proposal.effort}"] if proposal.effort else []),
+        proposal.prompt.strip(),
+    ]
+    return "\n".join(lines)
+
+
+def reviewed_runs(routine: str, job: str) -> list[OpenRun]:
+    return [run for run in open_runs(routine, job) if run.review]
+
+
+def _finished_bead(run: OpenRun, history: Sequence[Issue]) -> Issue | None:
+    """Return the plugin's bead that ended *run* as done, if nothing works on it.
+
+    A person can send the work back, and then the newest bead counts. Beads that
+    were canceled or replaced say nothing about the statement.
+    """
+    since = datetime.fromisoformat(run.started_at).replace(microsecond=0)
+    for bead in history:
+        if bead.task_type == "run":
+            continue
+        if bead.status is not Status.CLOSED:
+            return None
+        if closed_at(bead) >= since and bead.resolution is Resolution.DONE:
+            return bead
+    return None
+
+
+def unjudged_bead(run: OpenRun, task: Issue, history: Sequence[Issue]) -> Issue | None:
+    """Return the finished bead of *run* that still has to get its verdict.
+
+    Misses from before a person resumed *task* don't count, so then none is due.
+    """
+    bead = _finished_bead(run, history)
+    if bead is None or verdict_key(bead) in read_verdicts(run.project, run.key):
+        return None
+    resumed_at = parse_local(task.task_type_fields.get("resumed_at") or "")
+    if resumed_at is not None and closed_at(bead) < resumed_at.astimezone(UTC):
+        return None
+    return bead
+
+
+def closed_at(bead: Issue) -> datetime:
+    """Return when the closed *bead* ended. Beads keep whole seconds."""
+    moment = parse_local(bead.closed_at or "")
+    if moment is None:
+        return datetime.min.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
+
+
+# --- The verdicts ------------------------------------------------------------------
+
+
+def verdict_key(bead: Issue) -> str:
+    """Name one end of *bead*. A bead that was reopened ends more than once."""
+    return f"{bead.id}@{bead.closed_at}"
+
+
+def read_verdicts(project: str, key: str) -> dict[str, dict[str, str]]:
+    """Return the fields that a settled run would have, by :func:`verdict_key`."""
+    raw = state.read_json(_verdicts_path(project, key))
+    return raw if isinstance(raw, dict) else {}
+
+
+def save_verdict(run: OpenRun, bead: Issue, decision: Mapping[str, Any]) -> None:
+    """Keep the core's *decision* on *bead*, in the fields of a settled run."""
+    verdicts = read_verdicts(run.project, run.key)
+    verdicts[verdict_key(bead)] = {
+        "item": "\n".join(run.items),
+        "verdict": str(decision["verdict"]),
+        "missed_items": "\n".join(decision["missed_items"]),
+    }
+    newest = dict(list(verdicts.items())[-_MAX_VERDICTS:])
+    state.atomic_write_json(_verdicts_path(run.project, run.key), newest)
+
+
+def decided(run: OpenRun, bead: Issue, decision: Mapping[str, Any]) -> OpenRun:
+    """Return *run* with the decision on *bead*, saved before anybody hears of it."""
+    run = replace(run, decision={**decision, "bead": verdict_key(bead)})
+    run.save()
+    return run
+
+
+def _verdicts_path(project: str, key: str) -> Path:
+    return state.axe_state_dir() / "standing" / f"{project}--{key}.verdicts.json"
+
+
+__all__ = [
+    "ask_for_review",
+    "closed_at",
+    "decided",
+    "read_verdicts",
+    "reviewed_runs",
+    "save_verdict",
+    "unjudged_bead",
+    "verdict_key",
+]

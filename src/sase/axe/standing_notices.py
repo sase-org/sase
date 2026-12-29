@@ -58,6 +58,17 @@ def tell_unsettled(run: Issue, waited: str, reason: str) -> None:
     )
 
 
+def tell_unjudged(task: Issue, run: Issue, waited: str, reason: str) -> None:
+    """Say that a reviewed run ended, but that nothing could tell how it went."""
+    _tell_once(
+        f"unsettled:{run.id}",
+        f"Run {run.id} ended {waited} ago and could not be checked: {run.title}",
+        f"Why: {reason}",
+        "No other run starts until then. SASE keeps trying. To go on without its "
+        f"verdict: sase standing resume {task.id}",
+    )
+
+
 def _tell_once(what: str, *notes: str) -> None:
     key = f"standing:{what}"
     if any(
@@ -77,4 +88,10 @@ def _tell_once(what: str, *notes: str) -> None:
     )
 
 
-__all__ = ["tell_paused", "tell_queued", "tell_set_aside", "tell_unsettled"]
+__all__ = [
+    "tell_paused",
+    "tell_queued",
+    "tell_set_aside",
+    "tell_unjudged",
+    "tell_unsettled",
+]

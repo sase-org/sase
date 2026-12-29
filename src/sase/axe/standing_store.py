@@ -18,6 +18,7 @@ from sase.core.time import local_timezone_name, parse_local
 
 from . import state
 from ._config_types import StandingRunsConfig
+from .standing_reviewed import read_verdicts, verdict_key
 
 if TYPE_CHECKING:
     from sase.bead.background_store import WritableBeadStore
@@ -81,7 +82,7 @@ def decide_start(
 ) -> dict[str, Any]:
     """Ask the core whether a run may start on *task*, and for which items."""
     return start_decision(
-        [_history_entry(run, project) for run in runs],
+        _history(task, runs, project),
         policy=policy,
         findings=findings,
         proposed_items=proposed_items,
@@ -124,7 +125,7 @@ def decide_verdict(
 ) -> dict[str, Any]:
     """Ask the core how the run on *items* went. *runs* are the ones before it."""
     return verdict_decision(
-        [_history_entry(run, project) for run in runs],
+        _history(task, runs, project),
         items=items,
         end=end,
         findings=findings,
@@ -269,6 +270,16 @@ class StandingStore:
         self.publish()
         return settled
 
+    def pause(self, task: Issue, reason: str) -> None:
+        """Pause *task* and publish that. Safe to repeat."""
+        now = datetime.now(UTC).isoformat()
+        self._write(
+            lambda: bead_mutation_facade.set_standing_pause(
+                self.beads_dir, task.id, reason, now=now
+            )
+        )
+        self.publish()
+
     def open_runs(self, task: Issue) -> list[Issue]:
         """Return the runs on *task* that started and have not ended."""
         return [run for run in self._open_runs() if is_run_on(run, task.id)]
@@ -377,29 +388,43 @@ def publish_store(beads_dir: Path) -> None:
         raise StandingStoreError(f"the bead store could not be published: {why}")
 
 
-def _history_entry(run: Issue, project: str) -> dict[str, Any]:
+def _history(task: Issue, runs: Iterable[Issue], project: str) -> list[dict[str, Any]]:
+    """Describe *runs* to the core, with the verdicts that only this machine has."""
+    key = task.external_ref.removeprefix("standing:")
+    verdicts = read_verdicts(project, key)
+    return [
+        _history_entry(
+            run, project, verdicts.get(verdict_key(run), run.task_type_fields)
+        )
+        for run in runs
+    ]
+
+
+def _history_entry(
+    run: Issue, project: str, fields: Mapping[str, str]
+) -> dict[str, Any]:
     """Describe one run to the core. *project* stands in for a missing item."""
     started_at = _timestamp(run.created_at)
     if run.status is Status.READY:
         return {"state": "ready"}
     if run.status is not Status.CLOSED:
         return {"state": "open", "started_at": started_at}
-    verdict = run.task_type_fields.get("verdict", "")
+    verdict = fields.get("verdict", "")
     if verdict not in _VERDICTS:
         return {"state": "canceled", "started_at": started_at}
-    missed = _lines(run, "missed_items")
+    missed = _lines(fields, "missed_items")
     return {
         "state": "settled",
         "started_at": started_at,
         "ended_at": _timestamp(run.closed_at),
         "verdict": verdict,
-        "items": _lines(run, "item") or [project],
+        "items": _lines(fields, "item") or [project],
         **({"missed_items": missed} if missed else {}),
     }
 
 
-def _lines(run: Issue, field: str) -> list[str]:
-    lines = run.task_type_fields.get(field, "").split("\n")
+def _lines(fields: Mapping[str, str], field: str) -> list[str]:
+    lines = fields.get(field, "").split("\n")
     return list(dict.fromkeys(filter(str.strip, lines)))
 
 

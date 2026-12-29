@@ -25,6 +25,7 @@ ENTRY_POINT_GROUPS: tuple[str, ...] = (
     "sase_macros",
     "sase_pager_history",
     "sase_plugin_manifest",
+    "sase_standing_review",
     "sase_task_types",
     "sase_vcs",
     "sase_workspace",

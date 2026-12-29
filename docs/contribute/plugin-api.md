@@ -21,10 +21,10 @@ supplies the contributed entry-point groups displayed by `sase plugin show`.
 
 There are two discovery paths:
 
-1. **Provider classes**: `sase_artifact_refs`, `sase_file_hooks`, `sase_task_types`,
-   `sase_vcs`, `sase_workspace`, and `sase_llm` entry points resolve to classes. The
-   relevant registry loads the class, instantiates it, and registers the instance with a
-   pluggy `PluginManager`.
+1. **Provider classes**: `sase_artifact_refs`, `sase_file_hooks`,
+   `sase_standing_review`, `sase_task_types`, `sase_vcs`, `sase_workspace`, and
+   `sase_llm` entry points resolve to classes. The relevant registry loads the class,
+   instantiates it, and registers the instance with a pluggy `PluginManager`.
 2. **Package resources**: `sase_macros`, `sase_config`, and `sase_plugin_manifest` entry
    points resolve to modules. The shared helper in `src/sase/main/plugin_discovery.py`
    sorts config and macro entry points by name, loads the modules, and skips module load
@@ -374,6 +374,45 @@ class GitHubTaskTypes:
 
 See [Task Types](../reference/work-units/beads.md#task-types) for the create grammar and
 degraded render.
+
+### Standing Review Plugins
+
+A job with
+[`runs.review: each`](../reference/work-units/standing-tasks.md#review-every-run) asks
+the `sase_standing_review` group for a task in which a person reviews the run. The hook
+is `standing_review_run()` in `src/sase/standing_review.py`:
+
+```toml
+# pyproject.toml
+[project.entry-points."sase_standing_review"]
+my_tasks = "my_sase_plugin.review:Review"
+```
+
+```python
+from sase.standing_review import hookimpl
+
+
+class Review:
+    @hookimpl
+    def standing_review_run(
+        self, standing_id: str, title: str, evidence: str, recipe: str
+    ) -> dict[str, object]:
+        task, created = find_or_create_task(standing_id, title, evidence, recipe)
+        return {"task": task, "created": created}
+```
+
+- `standing_id` is the standing task's bead. `title` names what is false, `evidence` is
+  data from the check, and `recipe` is the agent's prompt.
+- Look for an unfinished task for `standing_id` first and return it with
+  `created: False`. A task counts as unfinished until the person is done with its
+  review. SASE asks again on every due check.
+- Create the run's bead with `works_on` naming `standing_id` and `close: never`. SASE
+  core refuses it while the standing task is paused or closed or another run is open.
+- Close that bead as `done` when the work is delivered. SASE then checks again.
+- Raise an exception that says what is wrong when no task can be made. The job reports
+  it and launches nothing. Return `None` to leave the run to another plugin.
+
+The hook runs inside the scheduler, not inside an agent.
 
 ### Job Script Packages
 

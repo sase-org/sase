@@ -66,9 +66,33 @@ Otherwise SASE records the run, publishes it, and only then launches. One run co
 every agent of that launch. After a crash, the job's next tick finds the same run and
 finishes the same launch. If no agent could start, the run ends as `interrupted`.
 
-`review: each` needs a review plugin. Without one the job launches nothing. A scheduled
-job that launches agents without `standing` still works, but its output and
+A scheduled job that launches agents without `standing` still works, but its output and
 `sase axe job doctor` warn that a later version will refuse it.
+
+### Review every run
+
+With `review: each` the job launches no agents itself. It asks an installed
+[review plugin](../../contribute/plugin-api.md#standing-review-plugins) for a task in
+which you review the run. The plugin starts the agent, and its bead is the run.
+
+- The job must propose exactly one launch. Its prompt, `model` and `effort` become the
+  task's recipe. The plugin decides about names, tribes and runner limits.
+- Until you finish the review, the next check finds the same task and starts nothing
+  else. The other limits stay the same: a paused or closed task, the daily limit and
+  items that are set aside.
+- The plugin closes the bead. The job's next due check then judges the run as `fixed` or
+  `missed`. If the work was canceled or replaced, it counts as neither.
+- The bead can't hold that verdict, so it stays with the scheduler's state on the
+  machine that runs the job. Two misses on an item and three misses in a row have the
+  same effect as for other runs.
+- No other run starts before that verdict. If it is still missing after six hours, SASE
+  sends one notification with the reason. Resuming the task goes on without it.
+- If no plugin can make or find the task, the job reports an error and launches nothing.
+  It never starts an unreviewed run instead.
+
+A check can still fail right after a good fix, for example when only the next nightly
+job can prove it. Such a check should report `check_error` until it can tell, or the fix
+counts as a miss.
 
 ### Report findings
 

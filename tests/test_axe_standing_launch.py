@@ -415,5 +415,6 @@ def test_a_reviewed_run_never_falls_back_to_an_unreviewed_one(
 ) -> None:
     task = standing.task()
     standing.chop = replace(standing.chop, runs=StandingRunsConfig(review="each"))
-    assert "no plugin" in str(standing.tick().reason)
+    outcome = standing.tick()
+    assert outcome.status == "action_failed" and "no plugin" in str(outcome.error)
     assert standing.launched == [] and standing.runs(task) == []
