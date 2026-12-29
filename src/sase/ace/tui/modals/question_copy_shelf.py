@@ -1,4 +1,4 @@
-"""Copy shelf widget for declared snippets on the question pane."""
+"""Copy shelf widget for declared snippets on the question and gate panes."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from textual.widgets._toggle_button import ToggleButton
 from sase.core.question_copy_facade import QuestionCopyItem
 
 from .question_pane_cues import (
+    KEYCAP_STYLE,
     SHELF_DIRECT_KEYS,
     TEAL,
     build_shelf_progress,
@@ -28,7 +29,6 @@ from .question_pane_cues import (
 )
 
 _FLASH_S = 0.8
-_KEYCAP_STYLE = f"bold #1a1a1a on {TEAL}"
 
 
 class _QuestionCopyCard(Horizontal, can_focus=False):
@@ -43,6 +43,7 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
         copied: bool,
         label_width: int,
         show_label: bool,
+        direct: bool = SHELF_DIRECT_KEYS,
         classes: str | None = None,
     ) -> None:
         extra = ["question-copy-card"]
@@ -59,6 +60,7 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
         self._copied = copied
         self._label_width = label_width
         self._show_label = show_label
+        self._direct = direct
         self._flash_timer: Any = None
 
     def compose(self) -> ComposeResult:
@@ -129,7 +131,7 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
         self.remove_class("-flash")
 
     def _pill_content(self) -> Content:
-        inner = shelf_pill_text(self._key, SHELF_DIRECT_KEYS)
+        inner = shelf_pill_text(self._key, self._direct)
         left = ToggleButton.BUTTON_LEFT
         right = ToggleButton.BUTTON_RIGHT
         if self._copied:
@@ -138,7 +140,7 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
             )
         return Content.assemble(
             (left, TEAL),
-            (inner, _KEYCAP_STYLE),
+            (inner, KEYCAP_STYLE),
             (right, TEAL),
         )
 
@@ -147,7 +149,7 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
         if not text:
             return Content("")
         if self._copied:
-            return Content.styled(text, "$text-muted")
+            return Content.styled(text, "$foreground-muted")
         return Content.styled(text, "bold $text")
 
     def _value_content(self) -> Content:
@@ -163,7 +165,12 @@ class _QuestionCopyCard(Horizontal, can_focus=False):
 
 
 class QuestionCopyShelf(VerticalScroll, can_focus=False):
-    """Scrollable shelf of every declared snippet for the current question."""
+    """Scrollable shelf of every declared snippet for the current form.
+
+    With *direct* keys a card's digit copies it at once, as on a question.
+    Otherwise pills print the whole ``y`` chord. *show_keys* hides the pills
+    when no key reaches a card and only a click copies it.
+    """
 
     class SnippetClicked(Message):
         """A mouse click asked to copy one shelf card."""
@@ -218,6 +225,10 @@ class QuestionCopyShelf(VerticalScroll, can_focus=False):
         height: auto;
     }
 
+    QuestionCopyShelf.-no-pills .question-copy-pill {
+        display: none;
+    }
+
     .question-copy-label {
         height: auto;
         text-wrap: wrap;
@@ -261,9 +272,18 @@ class QuestionCopyShelf(VerticalScroll, can_focus=False):
     }
     """
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        direct: bool = SHELF_DIRECT_KEYS,
+        show_keys: bool = True,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
         self.display = False
+        self._direct = direct
+        self._show_keys = show_keys
+        self.set_class(not show_keys, "-no-pills")
         self._signature: tuple[tuple[str, str, str | None], ...] | None = None
         self._keyed_items: tuple[tuple[str, QuestionCopyItem], ...] = ()
         self._copied: frozenset[str] = frozenset()
@@ -328,7 +348,7 @@ class QuestionCopyShelf(VerticalScroll, can_focus=False):
         if not self.display:
             return
         self.border_title = build_shelf_title(
-            self._content_width(), direct=SHELF_DIRECT_KEYS
+            self._content_width(), direct=self._direct
         )
         copied_count = sum(
             1 for _, item in self._keyed_items if item.text in self._copied
@@ -341,7 +361,9 @@ class QuestionCopyShelf(VerticalScroll, can_focus=False):
         if not self.display:
             return
         keys = tuple(key for key, _ in self._keyed_items)
-        pill_width = shelf_pill_width(keys, direct=SHELF_DIRECT_KEYS)
+        pill_width = (
+            shelf_pill_width(keys, direct=self._direct) if self._show_keys else 0
+        )
         label_width = shelf_label_column_width(
             tuple(item.label for _, item in self._keyed_items)
         )
@@ -380,6 +402,7 @@ class QuestionCopyShelf(VerticalScroll, can_focus=False):
                 copied=item.text in self._copied,
                 label_width=label_width,
                 show_label=show_label,
+                direct=self._direct,
                 classes="-zebra-a" if index % 2 == 0 else "-zebra-b",
             )
             for index, (key, item) in enumerate(self._keyed_items)

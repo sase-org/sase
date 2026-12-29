@@ -1,17 +1,28 @@
-"""Shared fixtures for the gate copy panel tests and image."""
+"""Shared fixtures for the gate notes and copy tests and images."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any
 
-from sase.ace.tui.modals.custom_gate_modal import CustomGateModalData
+import pytest
+from textual.pilot import Pilot
+
+from sase.ace.testing import wait_for
+from sase.ace.tui.keymaps import GateModalKeymaps
+from sase.ace.tui.modals.custom_gate_modal import (
+    CustomGateModal,
+    CustomGateModalData,
+    CustomGateModalResult,
+)
 from sase.ace.tui.modals.gate_copy_items import join_gate_notes
 from sase.core.question_copy_facade import (
     QuestionCopyCandidate,
     QuestionCopyItem,
     detect_question_copy_candidates,
 )
+
+from sase.notification_gates.presentation import GateChip
 
 from ._custom_gate_modal_helpers import data, option
 
@@ -41,6 +52,96 @@ MAC_GATE_SNIPPETS = (
     QuestionCopyItem("claude auth status", "Check sign-in"),
     QuestionCopyItem(MAC_GATE_COMMAND, "Start the agent"),
 )
+
+
+_RELEASE_REPO = "https://github.com/sase-org/sase"
+RELEASE_REHEARSAL_URL = f"{_RELEASE_REPO}/actions/runs/52368636033"
+RELEASE_PUBLISHER_URL = "https://pypi.org/manage/project/sase/settings/publishing/"
+RELEASE_COMMIT = "777a4833fd7f0c1e5b2d94a86e3fb07c1d52a9e4"
+
+#: A release gate as agents wrote them before the skill taught any layout: six
+#: paragraphs with their values buried in the prose.
+RELEASE_PROSE_NOTES = (
+    "Approving tags v0.20.0, publishes sase 0.20.0 to PyPI, and cannot be undone. "
+    "PyPI never accepts the same version twice, so a bad build needs a new version.",
+    f"Candidate: branch `release/v0.20.0-2` at commit {RELEASE_COMMIT}. It contains "
+    "every change that landed before the branch was cut, plus the changelog.",
+    "Commits left out: two documentation fixes that landed after the cut. They ship "
+    "with the next release and change nothing that users install.",
+    f"Green rehearsal: {RELEASE_REHEARSAL_URL} built the wheel and the sdist, checked "
+    "their identity, and installed both on Ubuntu and macOS without publishing.",
+    "Before approving, confirm that the trusted publisher is still configured at "
+    f"{RELEASE_PUBLISHER_URL} because the upload fails without it.",
+    "Retries: approval also covers rerunning failed jobs at the same tag, so a flaky "
+    "test needs no second approval.",
+)
+
+#: The same decision written with the conventions the skill teaches now.
+RELEASE_STRUCTURED_NOTES = (
+    "Approving tags v0.20.0, publishes sase 0.20.0 to PyPI, and cannot be undone.",
+    "Branch: release/v0.20.0-2\n"
+    "Commit: 777a4833fd7f\n"
+    f"Rehearsal: {RELEASE_REHEARSAL_URL}",
+    "Checks that passed:\n"
+    "- Identity, build, and verify-only publish\n"
+    "- Install on Ubuntu and macOS, from both the wheel and the sdist",
+    "Retries: approval also covers rerunning failed jobs at the same tag, so a flaky "
+    "test needs no second approval.",
+)
+
+RELEASE_SNIPPETS = (
+    QuestionCopyItem(RELEASE_PUBLISHER_URL, "PyPI trusted publisher"),
+    QuestionCopyItem(RELEASE_REHEARSAL_URL, "Green rehearsal run"),
+)
+
+
+def record_clipboard(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Collect clipboard writes instead of touching the host clipboard."""
+    copied: list[str] = []
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.clipboard._delivery.copy_to_system_clipboard",
+        lambda content: copied.append(content) is None or True,
+    )
+    return copied
+
+
+async def open_gate(
+    pilot: Pilot[None],
+    gate: CustomGateModalData,
+    results: list[CustomGateModalResult | None] | None = None,
+    *,
+    gate_keymaps: GateModalKeymaps | None = None,
+    copy_bundle_key: str | None = None,
+) -> CustomGateModal:
+    """Open *gate* and wait until its first decision has focus."""
+    modal = CustomGateModal(
+        gate, gate_keymaps=gate_keymaps, copy_bundle_key=copy_bundle_key
+    )
+    answers = [] if results is None else results
+    pilot.app.push_screen(modal, answers.append)
+    await wait_for(pilot, lambda: pilot.app.focused is not None)
+    return modal
+
+
+def release_gate_data(notes: tuple[str, ...], **overrides: Any) -> CustomGateModalData:
+    """Return the release gate with *notes* and both of its declared links."""
+    return with_found_values(
+        data(
+            options=(
+                option("publish", label="Tag and publish", icon="🚀"),
+                option("hold", label="Hold the release", icon="✋"),
+            ),
+            branches=(("publish",), ("hold",)),
+            notes=notes,
+            icon="🚀",
+            sender="Release publish",
+            gate_title="Tag v0.20.0 and publish sase 0.20.0 to PyPI?",
+            chip=GateChip("📦", "sase 0.20.0", "#5FD75F"),
+            origin_agent="sase-264.1.3",
+            **overrides,
+        ),
+        RELEASE_SNIPPETS,
+    )
 
 
 def with_found_values(

@@ -17,6 +17,7 @@ from sase.ace.tui.util.pump_tasks import spawn_pump_free_task
 from sase.notification_gates.models import GateError, GateInputField, validate_color
 from sase.notification_gates.paths import resolve_notification_bundle
 from sase.notification_gates.presentation import gate_chip_from_action_data
+from sase.notification_gates.registry import adapter_for_action
 from sase.notification_gates.summary import (
     GateSummary,
     GateSummaryBranch,
@@ -28,6 +29,7 @@ from sase.notifications import Notification, format_relative_until
 from sase.plan_tier_presentation import plan_tier_presentation
 
 from .gate_input_panel_model import option_input_count_label
+from .gate_notes import GateNotes, NoteBlock, NoteRange, NoteRole, parse_gate_notes
 from .gate_primary_footer import primary_action_badge_for_label
 from .notification_modal_constants import notification_action_badge
 from .notification_modal_plus_ones import plus_one_evidence_renderables
@@ -45,6 +47,16 @@ from .notification_modal_tags import notification_display_tags, shorten_notifica
 
 _TERMINAL_STATUSES = frozenset({"answered", "cancelled", "timed_out"})
 _STATUS_ROW_RIGHT_MAX_CELLS = 40
+_NOTE_STYLES: dict[NoteRole, str] = {
+    "label": f"bold {PANE_ACCENT}",
+    "marker": f"bold {PANE_ACCENT}",
+    "strong": "bold",
+    "delimiter": PANE_MUTED,
+    "hash": PANE_MUTED,
+    "code": PANE_KEY,
+    "backtick": PANE_MUTED,
+    "fence": PANE_MUTED,
+}
 _GateSummaryCacheEntry = tuple[tuple[int, ...], GateSummary]
 
 
@@ -77,7 +89,11 @@ class NotificationGateMixin:
         if loading:
             renderables.append(Text("loading decision…", style=f"{PANE_MUTED} italic"))
         renderables.append(Text(""))
-        renderables.extend(_context_group(notification))
+        renderables.extend(
+            _context_group(
+                notification, formatted=_opens_custom_gate_modal(notification)
+            )
+        )
         renderables.extend(_decision_group(summary))
         attachments = _attachments_group(self, summary)
         if attachments:
@@ -238,9 +254,51 @@ def _chip_row(notification: Notification) -> Table | None:
     return table
 
 
-def _context_group(notification: Notification) -> list[RenderableType]:
+def _opens_custom_gate_modal(notification: Notification) -> bool:
+    """Return whether Enter reviews this row in the shared custom-gate modal.
+
+    Sudo requests declare the generic form too, but they have their own modal.
+    """
+    adapter = adapter_for_action(notification.action)
+    return adapter is not None and adapter.generic_form and adapter.kind != "sudo"
+
+
+def _formatted_notes(notes: list[str]) -> list[RenderableType]:
+    """Lay the notes out as the custom-gate modal does, minus the copy marks."""
+    parsed = parse_gate_notes(notes)
     parts: list[RenderableType] = []
-    if notification.notes:
+    for block in parsed.blocks:
+        parts.extend(Text("") for _ in range(block.gap))
+        parts.append(_note_block(parsed, block))
+    return parts
+
+
+def _note_block(notes: GateNotes, block: NoteBlock) -> RenderableType:
+    if block.rows[0].head is None:
+        return Group(*(_note_text(notes, row.body) for row in block.rows))
+    table = Table.grid(expand=True, padding=(0, 1, 0, 0))
+    table.add_column(no_wrap=True)
+    table.add_column(ratio=1, overflow="fold")
+    for row in block.rows:
+        head = Text("") if row.head is None else _note_text(notes, row.head)
+        table.add_row(head, _note_text(notes, row.body))
+    return table
+
+
+def _note_text(notes: GateNotes, cell: NoteRange) -> Text:
+    text = Text(notes.source(cell))
+    for start, end, role in notes.shown_spans(cell, text.plain):
+        text.stylize(_NOTE_STYLES.get(role, ""), start, end)
+    return text
+
+
+def _context_group(
+    notification: Notification, *, formatted: bool = False
+) -> list[RenderableType]:
+    parts: list[RenderableType] = []
+    if formatted and any(note.strip() for note in notification.notes):
+        parts.extend(_formatted_notes(notification.notes))
+    elif notification.notes:
         parts.append(Text("\n".join(notification.notes)))
     else:
         parts.append(Text("No context was provided.", style=f"{PANE_MUTED} italic"))

@@ -468,7 +468,7 @@ async def test_custom_gate_task_triage_png_snapshot(
         await wait_for_visual_idle(page)
 
         assert_page_svg_contains(page, "Task Triage")
-        assert_page_svg_contains(page, "Filed by")
+        assert_page_svg_contains(page, "filed by")
         assert_page_svg_contains(page, "@claude_coder")
         assert_page_svg_contains(page, "task.md")
         assert_page_svg_contains(page, "Launch")

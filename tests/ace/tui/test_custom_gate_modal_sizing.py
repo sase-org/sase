@@ -70,21 +70,21 @@ def _modal(
     )
 
 
-async def test_compact_width_scales_and_caps_at_120() -> None:
+async def test_compact_width_scales_and_caps_at_132() -> None:
     modal = _modal()
     async with StyledGateTestApp().run_test(size=(264, 78)) as pilot:
         pilot.app.push_screen(modal)
         await _wait_for_mounted_modal(pilot, modal, 264, 78)
 
         shell = modal.query_one("#custom-gate-container")
-        await wait_for(pilot, lambda: shell.region.width == 120)
-        assert shell.region.width == 120
+        await wait_for(pilot, lambda: shell.region.width == 132)
+        assert shell.region.width == 132
 
         for width, height, expected in (
-            (160, 50, 120),
-            (120, 40, 90),
-            (100, 30, 75),
-            (80, 24, 60),
+            (160, 50, 132),
+            (120, 40, 108),
+            (100, 30, 90),
+            (80, 24, 72),
         ):
             await _resize_and_wait(pilot, width, height)
 

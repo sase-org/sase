@@ -25,8 +25,8 @@ from sase.core.question_copy_facade import QuestionCopyItem
 _UNCOPIED_CHIP = "bold $text on #00D7AF 20%"
 _COPIED_CHIP = "$text-success on $success-muted"
 _INLINE_CODE = "$text on $foreground 8%"
-_BACKTICK = "$text-disabled"
-_FENCE = "$text-disabled"
+_BACKTICK = "$foreground-disabled"
+_FENCE = "$foreground-disabled"
 
 
 def _style_at(content: Content, index: int) -> str:

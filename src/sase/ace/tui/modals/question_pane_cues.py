@@ -1,4 +1,4 @@
-"""Discoverability cues for copyable items on the question pane.
+"""Discoverability cues for copyable items on the question and gate panes.
 
 ``user_question_modal.py`` is near the ``toobig`` limit, so the pane-cue
 presentation helpers live here as pure functions that are unit-tested
@@ -7,11 +7,18 @@ without a TUI. The copying mixin applies them to the live modal.
 The Copy shelf lists every declared snippet with the same keys the ``y``
 panel uses. Prose chips, key pills, and the shelf title share the house
 copy accent (``#00D7AF``). Copied state uses theme success colors.
+
+The gate notes (``gate_notes.py``) share the fence, code, and literal-match
+helpers, so both panes agree on what is code and what is a copyable value.
+Muted text uses ``$foreground-muted`` and ``$foreground-disabled``: inside a
+``Content`` span the ``$text-*`` tokens render at full contrast.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from typing import Literal
 
 from textual.content import Content
 
@@ -22,11 +29,16 @@ from .question_copy_items import SNIPPET_KEY_POOL
 TEAL = "#00D7AF"
 SHELF_DIRECT_KEYS = True
 
-_UNCOPIED_CHIP_STYLE = f"bold $text on {TEAL} 20%"
-_COPIED_CHIP_STYLE = "$text-success on $success-muted"
-_INLINE_CODE_STYLE = "$text on $foreground 8%"
-_BACKTICK_STYLE = "$text-disabled"
-_FENCE_STYLE = "$text-disabled"
+KEYCAP_STYLE = f"bold #1a1a1a on {TEAL}"
+UNCOPIED_CHIP_STYLE = f"bold $text on {TEAL} 20%"
+COPIED_CHIP_STYLE = "$text-success on $success-muted"
+
+CodeRole = Literal["fence", "backtick", "code"]
+CODE_STYLES: dict[CodeRole, str] = {
+    "fence": "$foreground-disabled",
+    "backtick": "$foreground-disabled",
+    "code": "$text on $foreground 8%",
+}
 
 _SHELF_TITLE_HINT_MIN_WIDTH = 48
 _SHELF_CHECK_WIDTH = 2
@@ -45,7 +57,7 @@ def _overlaps(start: int, end: int, ranges: tuple[tuple[int, int], ...]) -> bool
     )
 
 
-def _fence_regions(
+def fence_regions(
     text: str,
 ) -> tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]:
     """Return ``(fence_line_spans, fence_block_spans)`` for closed fences."""
@@ -77,46 +89,61 @@ def _fence_regions(
     return tuple(fence_lines), tuple(blocks)
 
 
-def _code_spans(text: str) -> list[tuple[int, int, str]]:
-    """Return presentation spans for fences and single-backtick inline code."""
-    fence_lines, blocks = _fence_regions(text)
-    spans: list[tuple[int, int, str]] = [
-        (start, end, _FENCE_STYLE) for start, end in fence_lines
+def code_spans(text: str) -> list[tuple[int, int, CodeRole]]:
+    """Return role spans for closed fences and single-backtick inline code."""
+    fence_lines, blocks = fence_regions(text)
+    spans: list[tuple[int, int, CodeRole]] = [
+        (start, end, "fence") for start, end in fence_lines
     ]
     for match in _INLINE_CODE_RE.finditer(text):
         if _overlaps(match.start(), match.end(), blocks):
             continue
-        spans.append((match.start(), match.start() + 1, _BACKTICK_STYLE))
-        spans.append((match.start() + 1, match.end() - 1, _INLINE_CODE_STYLE))
-        spans.append((match.end() - 1, match.end(), _BACKTICK_STYLE))
+        spans.append((match.start(), match.start() + 1, "backtick"))
+        spans.append((match.start() + 1, match.end() - 1, "code"))
+        spans.append((match.end() - 1, match.end(), "backtick"))
     return spans
 
 
-def _chip_spans(
+def literal_spans(
     text: str,
-    items: tuple[QuestionCopyItem, ...],
-    copied_texts: frozenset[str] | set[str],
+    needles: Iterable[str],
+    *,
+    covered: bytearray | None = None,
+    whole_words: bool = False,
 ) -> list[tuple[int, int, str]]:
-    """Return longest-first declared-snippet spans that never overlap."""
-    covered = bytearray(len(text))
+    """Return ``(start, end, needle)`` for every free literal occurrence.
+
+    Longer needles are placed first and a taken range is never marked again,
+    so overlapping values resolve to the longest one. Pass the same *covered*
+    buffer to a later call to rank its needles below the earlier ones.
+    *whole_words* skips an occurrence that starts or ends inside a word.
+    """
+    taken = bytearray(len(text)) if covered is None else covered
     spans: list[tuple[int, int, str]] = []
-    for item in sorted(items, key=lambda entry: len(entry.text), reverse=True):
-        needle = item.text
+    for needle in sorted(needles, key=len, reverse=True):
         if not needle:
             continue
-        style = _COPIED_CHIP_STYLE if needle in copied_texts else _UNCOPIED_CHIP_STYLE
         start = 0
         while True:
             idx = text.find(needle, start)
             if idx < 0:
                 break
-            end = idx + len(needle)
-            if not any(covered[idx:end]):
-                spans.append((idx, end, style))
-                for pos in range(idx, end):
-                    covered[pos] = 1
             start = idx + 1
+            end = idx + len(needle)
+            if any(taken[idx:end]):
+                continue
+            if whole_words and (_splits_word(text, idx) or _splits_word(text, end)):
+                continue
+            spans.append((idx, end, needle))
+            taken[idx:end] = b"\x01" * len(needle)
     return spans
+
+
+def _splits_word(text: str, index: int) -> bool:
+    """Return whether *index* falls between two characters of one word."""
+    if not 0 < index < len(text):
+        return False
+    return all(char.isalnum() or char == "_" for char in text[index - 1 : index + 1])
 
 
 def build_question_prose_text(
@@ -134,11 +161,10 @@ def build_question_prose_text(
     content = Content(question_text)
     if not question_text:
         return content
-    for start, end, style in _code_spans(question_text):
-        content = content.stylize(style, start, end)
-    if not items:
-        return content
-    for start, end, style in _chip_spans(question_text, items, copied_texts):
+    for start, end, role in code_spans(question_text):
+        content = content.stylize(CODE_STYLES[role], start, end)
+    for start, end, value in literal_spans(question_text, (i.text for i in items)):
+        style = COPIED_CHIP_STYLE if value in copied_texts else UNCOPIED_CHIP_STYLE
         content = content.stylize(style, start, end)
     return content
 
@@ -240,11 +266,19 @@ def shelf_value_display(text: str) -> tuple[str, str | None]:
 
 
 __all__ = [
+    "CODE_STYLES",
+    "COPIED_CHIP_STYLE",
+    "KEYCAP_STYLE",
     "SHELF_DIRECT_KEYS",
     "TEAL",
+    "UNCOPIED_CHIP_STYLE",
+    "CodeRole",
     "build_question_prose_text",
     "build_shelf_progress",
     "build_shelf_title",
+    "code_spans",
+    "fence_regions",
+    "literal_spans",
     "pane_keys_for_items",
     "shelf_is_stacked",
     "shelf_label_column_width",

@@ -84,12 +84,14 @@ def data(
     gate_title: str | None = None,
     chip: GateChip | None = None,
     password_warning: bool = False,
+    icon: str = "🛡️",
+    sender: str = "review-agent",
 ) -> CustomGateModalData:
     return CustomGateModalData(
         request_id="custom-ace",
         title=title,
-        sender="review-agent",
-        icon="🛡️",
+        sender=sender,
+        icon=icon,
         notes=notes or ("Review guarded work.",),
         attachments=(),
         preview_name=preview_name,

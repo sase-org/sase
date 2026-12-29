@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from rich.markup import escape
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingsMap
@@ -42,10 +41,8 @@ from .gate_branch_controls import (
     GateBranchData,
     gate_declares_inputs,
 )
-from .gate_copy_items import join_gate_notes
 from .gate_copying import GATE_COPY_BINDING, GateCopyingMixin
 from .gate_primary_footer import primary_action_badge
-from .question_pane_cues import build_question_prose_text
 
 
 _CUSTOM_GATE_STATIC_BINDINGS = [
@@ -65,6 +62,7 @@ _GATE_ACTION_TAKEN_BINDINGS = [
 ]
 _DEFAULT_GATE_KEYMAPS = GateModalKeymaps(**load_builtin_gate_defaults())
 _COMPACT_SCROLL_MIN_ROWS = 6
+_HEADLINE_STYLE = "bold cyan"
 
 
 @dataclass(frozen=True)
@@ -194,12 +192,6 @@ class CustomGateModal(
             )
 
     def _compose_actions(self) -> ComposeResult:
-        if self._data.origin_agent:
-            yield Static(
-                self._origin_text(self._data.origin_agent),
-                id="custom-gate-origin",
-                classes="gate-review-origin",
-            )
         if self._data.password_warning:
             yield Static(
                 self._password_warning_text(),
@@ -207,11 +199,7 @@ class CustomGateModal(
                 classes="gate-review-password-warning",
             )
         yield Static("Context", classes="gate-review-section-title")
-        yield Static(
-            self._notes(),
-            id="custom-gate-notes",
-            classes=None if self._gate_copy_cue() is None else "-has-copy-cue",
-        )
+        yield from self._compose_gate_notes()
         yield from self._compose_gate_copy_cue()
         if self._data.attachments:
             yield Static("Attachments", classes="gate-review-section-title")
@@ -235,6 +223,7 @@ class CustomGateModal(
 
     def on_mount(self) -> None:
         self._sync_submission_block()
+        self._show_gate_copy_shelf()
         self.focus_gate_control(1, scroll_visible=False)
         self.call_after_refresh(self._fit_compact_review_scroll)
 
@@ -370,35 +359,40 @@ class CustomGateModal(
             animate=False
         )
 
-    def _title(self) -> str:
+    def _title(self) -> Content:
+        """Return the headline, then a line that says what and whose gate it is.
+
+        The request id is left to the debug view.
+        """
         headline = self._data.gate_title or self._data.title
-        return (
-            f"[bold cyan]{escape(self._data.icon)} "
-            f"{escape(headline)}[/bold cyan]  "
-            f"{_chip_markup(self._data.chip)}"
-            f"[dim]{escape(self._data.title)}[/dim]  "
-            f"[bold]{escape(self._data.sender)}[/bold]  "
-            f"[dim]{escape(self._data.request_id)}[/dim]"
-        )
+        title = Content.styled(f"{self._data.icon} {headline}", _HEADLINE_STYLE)
+        details = self._title_details(headline)
+        if not details:
+            return title
+        separator = Content.styled("  ·  ", "$foreground-disabled")
+        return Content.assemble(title, "\n", separator.join(details))
 
-    def _origin_text(self, origin_agent: str) -> Text:
-        from sase.core.agent_identity_facade import present_agent_name
-
-        try:
-            presented = present_agent_name(origin_agent)
-        except Exception:
-            presented = origin_agent
-        text = Text()
-        text.append("Filed by ", style="dim")
-        text.append(f"@{presented}", style="bold #87D7FF")
-        return text
-
-    def _notes(self) -> Text | Content:
-        if not self._data.notes:
-            return Text("No notes were provided.", style="dim italic")
-        return build_question_prose_text(
-            join_gate_notes(self._data.notes), (), frozenset()
-        )
+    def _title_details(self, headline: str) -> list[Content]:
+        data = self._data
+        details: list[Content] = []
+        if data.chip is not None:
+            details.append(
+                Content.styled(
+                    f"{data.chip.glyph} {data.chip.label}", _chip_style(data.chip.color)
+                )
+            )
+        if data.title and data.title != headline:
+            details.append(Content.styled(data.title, "$foreground-muted"))
+        if data.sender:
+            details.append(Content.styled(data.sender, "bold"))
+        if data.origin_agent:
+            details.append(
+                Content.assemble(
+                    ("filed by ", "$foreground-muted"),
+                    (f"@{_presented_agent(data.origin_agent)}", "bold $text-primary"),
+                )
+            )
+        return details
 
     def _password_warning_text(self) -> Text:
         text = Text()
@@ -449,12 +443,14 @@ def _chip_style(color: str | None) -> str:
     return f"bold {validated}"
 
 
-def _chip_markup(chip: GateChip | None) -> str:
-    """Return the title-segment markup for a chip, or ``""`` when absent."""
-    if chip is None:
-        return ""
-    style = _chip_style(chip.color)
-    return f"[{style}]{escape(chip.glyph)} {escape(chip.label)}[/]  "
+def _presented_agent(origin_agent: str) -> str:
+    """Return the name a reader knows the agent by, or the recorded one."""
+    from sase.core.agent_identity_facade import present_agent_name
+
+    try:
+        return present_agent_name(origin_agent)
+    except Exception:
+        return origin_agent
 
 
 __all__ = [

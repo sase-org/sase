@@ -95,9 +95,12 @@ the true total, one line per cause, and the coverage interval. Missing files deg
 gracefully. User-agent failures can use the same action for their own attached error
 reports.
 
-The custom-gate modal shows the sender and notes or verified preview, one icon-led
-button per terminal choice, and checkboxes for that choice's independently selectable
-add-on commands. The Decision column holds those controls only; an option that declares
+The custom-gate modal is headed by the decision, then the gate's chip, kind, sender, and
+the agent that filed it. The request ID is in the debug view (`d`). Below come the notes,
+[laid out from a few text conventions](#gate-notes), beside the verified preview when
+there is one. The Decision column holds one icon-led button per terminal choice and
+checkboxes for that choice's independently selectable add-on commands. It holds those
+controls only; an option that declares
 typed input wears a dim `✎ n inputs` badge and collects those values in the dedicated
 input panel instead (see [Remapping Gate Modal Keys](global-controls.md#remapping-gate-modal-keys)).
 Required feedback also opens that panel, whose submit stays blocked until non-empty text
@@ -211,6 +214,24 @@ declared snippet without opening the panel.
 global note, or while the app's `%` copy mode is active types or forwards `y` instead
 of opening the panel.
 
+### Gate notes
+
+A gate's notes are plain strings. The custom-gate modal and the inbox pane show every
+character as written and use a few conventions for layout. Telegram, mobile, and the CLI
+show the same text without it.
+
+| Write this                                         | The TUI shows                                          |
+| -------------------------------------------------- | ------------------------------------------------------ |
+| Separate notes                                     | Paragraphs with a blank row between them               |
+| `Safety: …` at the start of a note                 | A highlighted label of up to 48 characters             |
+| Two or more `Label: value` lines in one note       | Aligned columns; labels are at most 24 characters      |
+| `- item`, `* item`, `• item`, `1. step`, `1) step` | A hanging indent; bullets in adjacent notes stay close |
+| `` `code` `` and closed fences                     | Code, with dim backticks and fence lines               |
+| `**strong**` on one line                           | Bold text with dim asterisks                           |
+
+Long commit hashes are dim. Other Markdown and markup stays literal, so `<branch>` and
+`[x]` are never dropped. `/sase_gate` teaches agents to write notes this way.
+
 ### Gate copy panel
 
 Inside the custom-gate modal, `y` opens a copy panel for that gate. The same modal
@@ -228,10 +249,20 @@ same rules as `FOUND IN TEXT` on a question. The author of the gate does not hav
 anything for them to appear, and a declared value is not repeated. Values are not looked
 for in the preview document.
 
-When there is a value to copy, one line under **Context** says so, such as
-`Copy · 2 snippets · 3 found · y`. Click it to open the panel. With no value the line is
-hidden, and `y` still opens the panel for the notes. Backtick text in the notes is
-styled as inline code; the characters shown do not change.
+The gate marks these values before the panel opens. The characters shown never change:
+
+| Cue                           | Meaning                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| Teal chip                     | A declared snippet occurs in the notes                             |
+| Underlined, with a faint tint | A value found in the notes                                         |
+| Green chip                    | That value has been copied                                         |
+| `Copy · 2 snippets · 3 found · y` | What the panel offers. Click it to open the panel              |
+| Snippet list                  | Every declared snippet with its panel keys, such as `y1`. Click one to copy it |
+
+A value is not marked inside a longer word or where it overlaps another marked value, but
+it keeps its row in the panel. With no value the `Copy` line is hidden, and `y` still opens
+the panel for the notes. The snippet list appears only when the author declared snippets.
+Clicking a snippet leaves the highlighted decision and scroll position alone.
 
 | Key inside the panel                | Copies                                                      |
 | ----------------------------------- | ----------------------------------------------------------- |
@@ -251,12 +282,13 @@ so press `y` first, every time.
 `p` copies the current text after an accepted edit. It is disabled, with the reason in
 its row, when the preview was cut at 128 KiB, could not be read, or contains invalid
 UTF-8, so a partial document is never copied as if it were whole. Snippets and found
-values gain a `✓` once copied, for the life of the TUI process.
+values gain a `✓` in the panel once copied, for the life of the TUI process. The notes
+and the snippet list show the same progress, also after the gate is reopened.
 
 A gate action that asks for `y` is given another key, which its button and the footer
 show. If [`ace.keymaps.gate`](global-controls.md#remapping-gate-modal-keys) binds `y` to
-a gate control, that binding wins: the `y` hints disappear and the line under Context
-still opens the panel with a click. While the app's `%` copy mode is active, `y` goes to
+a gate control, that binding wins: the `y` hints disappear, and the `Copy` line and the
+snippet list still work with a click. While the app's `%` copy mode is active, `y` goes to
 the app.
 
 ### Copy keys on other gates

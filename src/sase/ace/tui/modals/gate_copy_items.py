@@ -35,7 +35,7 @@ from .question_copy_items import (
     truncate_preview_text,
     unknown_copy_key_message,
 )
-from .question_pane_cues import TEAL
+from .question_pane_cues import KEYCAP_STYLE, UNCOPIED_CHIP_STYLE
 
 GATE_COPY_KEY = "y"
 NOTES_KEY = "t"
@@ -78,15 +78,17 @@ def build_gate_copy_cue(
 ) -> Content | None:
     """Return the cue under Context, such as ``Copy · 2 snippets · 3 found · y``.
 
-    ``None`` means the gate has no value to offer, so it shows no cue.
+    ``None`` means the gate has no value to offer, so it shows no cue. "Copy"
+    wears the same chip as a declared value and the key wears the shelf's
+    keycap, because plain teal text disappears on a light surface.
     """
     counts = _value_counts(snippets, unavailable, found)
     if not counts:
         return None
-    parts: list[str | tuple[str, str]] = [("Copy", f"bold {TEAL}")]
-    parts.extend((f" · {count}", "$text-muted") for count in counts)
+    parts: list[str | tuple[str, str]] = [("Copy", UNCOPIED_CHIP_STYLE)]
+    parts.extend((f" · {count}", "$foreground-muted") for count in counts)
     if key is not None:
-        parts.extend([(" · ", "$text-muted"), (key, f"bold {TEAL}")])
+        parts.extend([(" · ", "$foreground-muted"), (key, KEYCAP_STYLE)])
     return Content.assemble(*parts)
 
 

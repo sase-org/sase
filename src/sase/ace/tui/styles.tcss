@@ -2036,11 +2036,6 @@ PlanApprovalModal .plan-decision-card:focus {
     margin-top: 1;
 }
 
-.gate-review-origin {
-    height: auto;
-    margin-bottom: 1;
-}
-
 CustomGateModal #custom-gate-notes,
 CustomGateModal #custom-gate-attachments,
 SudoRequestModal #sudo-request-context {
@@ -2048,10 +2043,59 @@ SudoRequestModal #sudo-request-context {
     margin-bottom: 1;
 }
 
-/* The copy cue belongs to the notes above it, so it takes over their margin. */
+/* Notes: every cell wraps, and prose stops at a readable measure. The gap
+   above a row is set per block in gate_notes_view.py. */
+GateNotesView .gate-notes-row,
+GateNotesView Static {
+    height: auto;
+    text-wrap: wrap;
+    text-overflow: fold;
+}
+
+GateNotesView .gate-notes-text,
+GateNotesView .gate-notes-item {
+    max-width: 104;
+}
+
+GateNotesView .gate-notes-head {
+    max-width: 100%;
+    padding-right: 1;
+}
+
+GateNotesView .gate-notes-body {
+    width: 1fr;
+}
+
+GateNotesView .gate-notes-empty {
+    color: $text-muted;
+    text-style: italic;
+}
+
+/* In a narrow rail a fact's value goes below its label. */
+GateNotesView.-stacked .gate-notes-fact {
+    layout: vertical;
+}
+
+GateNotesView.-stacked .gate-notes-fact > .gate-notes-body {
+    padding-left: 2;
+}
+
+/* The copy cue belongs to the notes above it, so it takes over their margin.
+   With snippets it is the heading of their list instead. */
 CustomGateModal #custom-gate-copy-cue {
     width: auto;
-    height: 1;
+    max-width: 100%;
+    height: auto;
+    margin-bottom: 1;
+}
+
+CustomGateModal #custom-gate-copy-cue.-has-shelf {
+    margin: 1 0 0 0;
+}
+
+CustomGateModal #custom-gate-copy-shelf {
+    overflow-y: hidden;
+    scrollbar-gutter: auto;
     margin-bottom: 1;
 }
 
@@ -2425,7 +2469,7 @@ GateRetryModal #gate-retry-buttons Button {
 }
 
 .gate-review-shell--compact {
-    width: 75%;
+    width: 90%;
     min-width: 60;
     max-width: 96%;
     height: auto;
@@ -2433,7 +2477,7 @@ GateRetryModal #gate-retry-buttons Button {
 }
 
 CustomGateModal.-gate-review-wide .gate-review-shell--compact {
-    max-width: 120; /* compact_width_cap = cap_120 */
+    max-width: 132;
 }
 
 .gate-review-shell--compact > .gate-review-actions--compact {

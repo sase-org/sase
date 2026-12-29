@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
@@ -26,6 +25,7 @@ from sase.ace.tui.modals.gate_copy_modal import GateCopyModal
 from sase.ace.tui.modals.gate_copying import _GateCopyCue
 from sase.ace.tui.modals.gate_input_panel import GateInputPanel
 from sase.ace.tui.widgets.vim_text_area import VimTextArea
+from sase.core.question_copy_facade import QuestionCopyItem
 from sase.notification_gates.model_operations import GateOperation
 from sase.notification_gates.models import GateGroup
 
@@ -41,38 +41,20 @@ from ._gate_copy_helpers import (
     MAC_GATE_NOTES,
     MAC_GATE_SNIPPETS,
     mac_gate_data,
+    open_gate,
+    record_clipboard,
     with_found_values,
 )
 
 _CUE = "#custom-gate-copy-cue"
 _NOTES_TEXT = "\n".join(MAC_GATE_NOTES)
+#: Longer than the eight lines a card shows, so a click must copy the rest too.
+_LONG_SNIPPET = QuestionCopyItem("\n".join(f"step {n}\targ" for n in range(12)))
 
 
 @pytest.fixture(name="clipboard")
-def clipboard_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Collect clipboard writes instead of touching the host clipboard."""
-    copied: list[str] = []
-    monkeypatch.setattr(
-        "sase.ace.tui.actions.clipboard._delivery.copy_to_system_clipboard",
-        lambda content: copied.append(content) is None or True,
-    )
-    yield copied
-
-
-async def _open(
-    pilot: Pilot[None],
-    gate: CustomGateModalData,
-    results: list[CustomGateModalResult | None],
-    *,
-    gate_keymaps: GateModalKeymaps | None = None,
-    copy_bundle_key: str | None = None,
-) -> CustomGateModal:
-    modal = CustomGateModal(
-        gate, gate_keymaps=gate_keymaps, copy_bundle_key=copy_bundle_key
-    )
-    pilot.app.push_screen(modal, results.append)
-    await wait_for(pilot, lambda: pilot.app.focused is not None)
-    return modal
+def clipboard_fixture(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    return record_clipboard(monkeypatch)
 
 
 def _panel(app: App[None]) -> GateCopyModal:
@@ -93,7 +75,7 @@ async def test_y_3_copies_the_screenshot_command_byte_for_byte(
 ) -> None:
     results: list[CustomGateModalResult | None] = []
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), results)
+        modal = await open_gate(pilot, mac_gate_data(), results)
         await _open_panel(pilot)
         await pilot.press("3")
         await wait_for(pilot, lambda: bool(clipboard))
@@ -114,7 +96,7 @@ async def test_copy_key_pairs_copy_and_never_submit(
 ) -> None:
     results: list[CustomGateModalResult | None] = []
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), results)
+        modal = await open_gate(pilot, mac_gate_data(), results)
         if queued:
             # Both keys reach the app before it handles either one, the way
             # SSH and tmux can deliver a quick pair.
@@ -135,7 +117,7 @@ async def test_copy_key_pairs_copy_and_never_submit(
 async def test_bare_digit_still_submits(clipboard: list[str]) -> None:
     results: list[CustomGateModalResult | None] = []
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        await _open(pilot, mac_gate_data(), results)
+        await open_gate(pilot, mac_gate_data(), results)
         await pilot.press("1")
         await wait_for(pilot, lambda: bool(results))
 
@@ -143,7 +125,7 @@ async def test_bare_digit_still_submits(clipboard: list[str]) -> None:
     assert clipboard == []
 
 
-@pytest.mark.parametrize("how", ["key", "click"])
+@pytest.mark.parametrize("how", ["key", "cue", "card"])
 async def test_copying_keeps_decision_toggle_note_and_scroll(
     clipboard: list[str], how: str
 ) -> None:
@@ -158,10 +140,12 @@ async def test_copying_keeps_decision_toggle_note_and_scroll(
             branches=(("approve", "audit"), ("reject",)),
             groups=(GateGroup(("approve", "audit"), "Approve", "✅"),),
             notes=("Run `make deploy` first.", *(f"line {n}" for n in range(30))),
-        )
+        ),
+        (_LONG_SNIPPET,) if how == "card" else (),
     )
+    expected = _LONG_SNIPPET.text if how == "card" else "make deploy"
     async with StyledGateTestApp().run_test(size=(100, 24)) as pilot:
-        modal = await _open(pilot, gate, results)
+        modal = await open_gate(pilot, gate, results)
         controls = modal.query_one(GateBranchControls)
         controls.toggle_option(0, 1)
         modal.query_one("#gate-option-0-0", Button).focus()
@@ -178,24 +162,29 @@ async def test_copying_keeps_decision_toggle_note_and_scroll(
         modal.query_one("#gate-singleton-1", Button).focus(scroll_visible=False)
         await pilot.pause()
         scroll = modal.query_one("#custom-gate-review-scroll", VerticalScroll)
-        # Bring the cue into view, but leave the pane at a non-default offset.
-        cue = modal.query_one(_CUE, _GateCopyCue)
-        scroll.scroll_to_widget(cue, animate=False)
+        # Bring the target into view, but leave the pane at a non-default offset.
+        target = ".question-copy-pill" if how == "card" else _CUE
+        scroll.scroll_to_widget(modal.query_one(target), animate=False)
         await pilot.pause()
         offset = scroll.scroll_y
         assert offset > 0
 
-        if how == "click":
-            await pilot.click(_CUE)
-            await wait_for(pilot, lambda: isinstance(pilot.app.screen, GateCopyModal))
-            await pilot.pause()
+        if how == "card":
+            await pilot.click(".question-copy-value", offset=(2, 0))
         else:
-            await _open_panel(pilot)
-        await pilot.press("1")
+            if how == "cue":
+                await pilot.click(_CUE)
+                await wait_for(
+                    pilot, lambda: isinstance(pilot.app.screen, GateCopyModal)
+                )
+                await pilot.pause()
+            else:
+                await _open_panel(pilot)
+            await pilot.press("1")
         await wait_for(pilot, lambda: bool(clipboard))
         await pilot.pause()
 
-        assert clipboard == ["make deploy"]
+        assert clipboard == [expected]
         assert pilot.app.screen is modal
         assert modal.query_one("#gate-singleton-1", Button).has_focus
         assert scroll.scroll_y == offset
@@ -210,7 +199,7 @@ async def test_copying_keeps_decision_toggle_note_and_scroll(
 async def test_escape_closes_only_the_panel(clipboard: list[str]) -> None:
     results: list[CustomGateModalResult | None] = []
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), results)
+        modal = await open_gate(pilot, mac_gate_data(), results)
         await _open_panel(pilot)
         await pilot.press("escape")
         await wait_for(pilot, lambda: pilot.app.screen is modal)
@@ -220,7 +209,7 @@ async def test_escape_closes_only_the_panel(clipboard: list[str]) -> None:
 
 async def test_cue_is_one_line_outside_the_control_ring() -> None:
     async with StyledGateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), [])
+        modal = await open_gate(pilot, mac_gate_data(), [])
         cue = modal.query_one(_CUE, _GateCopyCue)
         assert cue.render().plain == "Copy · 5 found · y"  # type: ignore[union-attr]
         assert cue.size.height == 1
@@ -233,20 +222,12 @@ async def test_nothing_found_hides_the_cue_but_y_still_copies_notes(
 ) -> None:
     gate = with_found_values(data(options=(option("go"),), branches=(("go",),)))
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, gate, [])
+        modal = await open_gate(pilot, gate, [])
         assert not modal.query(_GateCopyCue)
         await _open_panel(pilot)
         await pilot.press("t")
         await wait_for(pilot, lambda: bool(clipboard))
         assert clipboard == ["Review guarded work."]
-
-
-async def test_backtick_styling_keeps_every_displayed_character() -> None:
-    async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), [])
-        rendered = modal.query_one("#custom-gate-notes", Static).render()
-        assert rendered.plain == _NOTES_TEXT  # type: ignore[union-attr]
-        assert rendered.spans  # type: ignore[union-attr]
 
 
 def _y_action() -> GateActionsData:
@@ -269,7 +250,7 @@ def _y_action() -> GateActionsData:
 async def test_action_that_asked_for_y_moves_and_shows_its_new_key() -> None:
     gate = replace(mac_gate_data(), actions=_y_action())
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, gate, [])
+        modal = await open_gate(pilot, gate, [])
         button = modal.query_one("#gate-action-0", Button)
         assert str(button.label) == "a Show diff"
         assert "a Show diff" in modal._footer_text().plain
@@ -282,7 +263,7 @@ async def test_reviewer_keymap_that_uses_y_keeps_its_meaning(
 ) -> None:
     results: list[CustomGateModalResult | None] = []
     async with StyledGateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(
+        modal = await open_gate(
             pilot,
             mac_gate_data(),
             results,
@@ -354,14 +335,14 @@ async def test_check_marks_survive_reopening_the_same_gate(
     clipboard: list[str],
 ) -> None:
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(), [], copy_bundle_key="/gate/a")
+        modal = await open_gate(pilot, mac_gate_data(), [], copy_bundle_key="/gate/a")
         await _open_panel(pilot)
         await pilot.press("2")
         await wait_for(pilot, lambda: modal._copied_texts() == {"claude auth login"})
         await pilot.press("q")
         await wait_for(pilot, lambda: pilot.app.screen is not modal)
 
-        await _open(pilot, mac_gate_data(), [], copy_bundle_key="/gate/a")
+        await open_gate(pilot, mac_gate_data(), [], copy_bundle_key="/gate/a")
         panel = await _open_panel(pilot)
         markers = [row.marker for row in panel.context.rows]
         assert markers == [None, "✓", None, None, None, None]
@@ -378,7 +359,7 @@ async def test_p_copies_the_edited_document_and_clears_an_old_block(
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
         app = pilot.app
         assert isinstance(app, GateTestApp)
-        modal = await _open(pilot, gate, [])
+        modal = await open_gate(pilot, gate, [])
         panel = await _open_panel(pilot)
         await pilot.press("p")
         await pilot.pause()
@@ -401,7 +382,7 @@ async def test_declared_snippets_are_pasted_in_order_with_y_enter(
     results: list[CustomGateModalResult | None] = []
     gate = mac_gate_data(MAC_GATE_SNIPPETS)
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, gate, results)
+        modal = await open_gate(pilot, gate, results)
         cue = modal.query_one(_CUE, _GateCopyCue)
         assert (
             cue.render().plain  # type: ignore[union-attr]
@@ -430,7 +411,7 @@ async def test_a_copies_every_declared_snippet_and_checks_them_all(
     results: list[CustomGateModalResult | None] = []
     texts = [item.text for item in MAC_GATE_SNIPPETS]
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, mac_gate_data(MAC_GATE_SNIPPETS), results)
+        modal = await open_gate(pilot, mac_gate_data(MAC_GATE_SNIPPETS), results)
         await _open_panel(pilot)
         await pilot.press("a")
         await wait_for(pilot, lambda: modal._copied_texts() == set(texts))
@@ -439,14 +420,14 @@ async def test_a_copies_every_declared_snippet_and_checks_them_all(
         assert results == []
 
 
-async def test_only_malformed_snippets_still_show_a_cue_and_open(
+async def test_only_malformed_snippets_still_show_a_cue_andopen_gate(
     clipboard: list[str],
 ) -> None:
     gate = replace(
         data(options=(option("go"),), branches=(("go",),)), copy_unavailable=1
     )
     async with GateTestApp().run_test(size=(120, 40)) as pilot:
-        modal = await _open(pilot, gate, [])
+        modal = await open_gate(pilot, gate, [])
         cue = modal.query_one(_CUE, _GateCopyCue)
         assert cue.render().plain == "Copy · 1 unavailable · y"  # type: ignore[union-attr]
         await _open_panel(pilot)

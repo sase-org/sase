@@ -15,7 +15,13 @@ from sase.ace.tui.modals.gate_action_controls import GateActionsData
 from sase.ace.tui.modals.gate_branch_controls import GateBranchData
 from sase.notification_gates.model_operations import GateOperation
 from sase.notification_gates.models import GateGroup, GateOption
-from tests.ace.tui._gate_copy_helpers import MAC_GATE_SNIPPETS, mac_gate_data
+from tests.ace.tui._gate_copy_helpers import (
+    MAC_GATE_SNIPPETS,
+    RELEASE_PROSE_NOTES,
+    RELEASE_STRUCTURED_NOTES,
+    mac_gate_data,
+    release_gate_data,
+)
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
     patch_startup_loaders,
@@ -188,6 +194,7 @@ async def _snapshot_modal(
     snapshot_name: str,
     title: str,
     size: tuple[int, int] = (120, 40),
+    theme: str | None = None,
 ) -> None:
     patch_startup_loaders(monkeypatch, agents=[])
     async with AcePage(
@@ -195,6 +202,8 @@ async def _snapshot_modal(
         size=size,
         patches=patches(),
     ) as page:
+        if theme is not None:
+            page.app.theme = theme
         await wait_for_startup(page)
         await page.press(page.artifacts_digit("patches"))
         await page.expect_state("artifacts_subtab", "patches")
@@ -504,4 +513,41 @@ async def test_custom_gate_copy_cue_png_snapshot(
         data=mac_gate_data(),
         snapshot_name="custom_gate_copy_cue_120x40",
         title="ACE compact custom gate with copy cue and inline code",
+    )
+
+
+@pytest.mark.parametrize(
+    ("shade", "theme"), [("dark", None), ("light", "textual-light")]
+)
+async def test_custom_gate_release_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    shade: str,
+    theme: str | None,
+) -> None:
+    await _snapshot_modal(
+        ace_png_visual,
+        monkeypatch,
+        data=release_gate_data(RELEASE_PROSE_NOTES),
+        snapshot_name=f"custom_gate_release_{shade}_200x60",
+        title=f"ACE release gate with six prose notes and two snippets ({shade})",
+        size=(200, 60),
+        theme=theme,
+    )
+
+
+async def test_custom_gate_release_rail_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _snapshot_modal(
+        ace_png_visual,
+        monkeypatch,
+        data=release_gate_data(
+            RELEASE_STRUCTURED_NOTES,
+            preview_name="release.md",
+            preview_text="# sase 0.20.0\n\n- Wheel: verified\n- Sdist: verified\n",
+        ),
+        snapshot_name="custom_gate_release_rail_120x40",
+        title="ACE release gate beside a preview, with stacked facts",
     )

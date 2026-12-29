@@ -352,6 +352,87 @@ def test_chipless_gate_omits_chip_row_entirely() -> None:
     assert "≈ flake" not in _render_plain(content)
 
 
+_STRUCTURED_NOTES = [
+    "Approving restarts the service.",
+    "Unit: example\nRegion: us-east-1",
+    "Steps:\n- " + "wrap " * 30 + "\n- see `status` <now>",
+]
+
+
+def _context_lines(notification: Notification) -> list[str]:
+    """Return the pane's rows from its first note through its last one."""
+    _title, content = _render_loaded(_modal_for([notification]), notification)
+    lines = [line.rstrip() for line in _render_plain(content).splitlines()]
+    first = lines.index("Approving restarts the service.")
+    last = max(i for i, line in enumerate(lines) if "`status` <now>" in line)
+    return lines[first : last + 1]
+
+
+@pytest.mark.parametrize("action", ["CustomGate", "TaskTriage", "BeadSnooze"])
+def test_gates_reviewed_in_the_custom_modal_get_formatted_notes(action: str) -> None:
+    notification = _direct_gate_notification(
+        action_data={"request_id": "does-not-exist"}, notes=_STRUCTURED_NOTES
+    )
+    notification.action = action
+
+    lines = _context_lines(notification)
+    assert lines[:6] == [
+        "Approving restarts the service.",
+        "",
+        "Unit:   example",
+        "Region: us-east-1",
+        "",
+        "Steps:",
+    ]
+    assert lines[6].startswith("- wrap wrap")
+    # A wrapped item hangs under its text, not under its marker.
+    assert lines[7].startswith("  wrap")
+    assert lines[-1] == "- see `status` <now>"
+
+
+@pytest.mark.parametrize("action", ["SudoRequest", "HITL", "LaunchApproval"])
+def test_other_gates_keep_their_plain_notes(action: str) -> None:
+    notification = _direct_gate_notification(
+        action_data={"request_id": "does-not-exist"}, notes=_STRUCTURED_NOTES
+    )
+    notification.action = action
+
+    assert _context_lines(notification)[:4] == [
+        "Approving restarts the service.",
+        "Unit: example",
+        "Region: us-east-1",
+        "Steps:",
+    ]
+
+
+def test_non_gate_summary_keeps_its_plain_notes() -> None:
+    notification = Notification(
+        id="pane-plain-structured",
+        timestamp="2026-08-07T09:00:00-04:00",
+        sender="test",
+        notes=["A: 1\nLonger: 2", "next"],
+    )
+    _title, content = _modal_for([notification])._render_summary_pane(notification)
+
+    assert "A: 1\nLonger: 2\nnext\n" in "\n".join(
+        line.rstrip() for line in _render_plain(content).splitlines()
+    )
+
+
+def test_formatted_notes_keep_tags_and_the_empty_context_line() -> None:
+    notification = _direct_gate_notification(
+        action_data={"request_id": "does-not-exist"}, notes=["Risk: low\nCost: none"]
+    )
+    notification.tags = ["release"]
+    _title, content = _render_loaded(_modal_for([notification]), notification)
+    text = _render_plain(content)
+    assert text.index("Cost: none") < text.index("#release")
+
+    notification.notes = []
+    _title, content = _render_loaded(_modal_for([notification]), notification)
+    assert "No context was provided." in _render_plain(content)
+
+
 def test_chip_row_tolerates_junk_color_and_markup_glyph() -> None:
     notification = _direct_gate_notification(
         action_data={
