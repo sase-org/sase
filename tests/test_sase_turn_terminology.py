@@ -213,7 +213,7 @@ _SRC_STALE_PHRASE_ALLOWLIST = {
     ("src/sase/procs/models/operations.py", "proc-shell"),
     ("src/sase/procs/models/proc.py", "proc-shell"),
     ("src/sase/procs/settlement.py", "proc-shell"),
-    ("src/sase/procs/submission.py", "proc-shell"),
+    ("src/sase/procs/_submission_reconcile.py", "proc-shell"),
     # Legacy plan prompt path reader.
     ("src/sase/plan_gate_turn/followup.py", "plan-shell"),
     # Legacy ``gate.shell.reclaim_grace_seconds`` key reader.

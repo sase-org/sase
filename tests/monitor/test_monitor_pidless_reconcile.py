@@ -11,7 +11,7 @@ import pytest
 
 import sase.monitor.reconcile as reconcile_module
 import sase.monitor.store as store_module
-import sase.procs.submission as submission_module
+import sase.procs._submission_reconcile as proc_reconcile_module
 from sase.monitor.models import MonitorRecord
 from sase.monitor.reconcile import should_reconcile_dead_supervisor
 from sase.monitor.settlement import LOST_FOLLOWUP_ERROR
@@ -336,7 +336,7 @@ def test_a_start_reserved_before_a_restart_settles_its_monitor_as_lost(
         {"artifacts_dir": artifacts_dir, "followup": {"kind": "monitor"}},
     )
     booted = reserved_at + timedelta(minutes=5 if restarted else -5)
-    monkeypatch.setattr(submission_module, "current_boot_time_utc", lambda: booted)
+    monkeypatch.setattr(proc_reconcile_module, "current_boot_time_utc", lambda: booted)
 
     [listed] = list_monitors(project="proj")
 

@@ -339,7 +339,7 @@ def test_start_hook_failure_leaves_a_supervisor_settlement_in_progress_alone(
         raise ProcSubmitError("claim refused")
 
     monkeypatch.setattr(submission, "terminate_supervisor", _terminate)
-    monkeypatch.setattr(submission, "_wait_for_terminal", lambda *_a, **_k: None)
+    monkeypatch.setattr(submission, "wait_for_terminal", lambda *_a, **_k: None)
     monkeypatch.setattr(submission, "get_proc", _get_proc)
     monkeypatch.setattr(
         submission,

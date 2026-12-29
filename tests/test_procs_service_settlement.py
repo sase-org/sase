@@ -186,7 +186,9 @@ def test_wait_for_proc_recovers_after_an_early_settlement_reconcile(
         probes += 1
         return probes == 1
 
-    monkeypatch.setattr("sase.procs.submission.supervisor_is_alive", stale_alive_once)
+    monkeypatch.setattr(
+        "sase.procs._submission_reconcile.supervisor_is_alive", stale_alive_once
+    )
     assert reconcile_running_procs() == []
     if settling.pid is not None:
         _wait_for_process_exit(settling.pid)
@@ -270,7 +272,7 @@ def test_two_recovery_observers_publish_one_successful_result(
     monkeypatch.delenv("SASE_PROC_SUPERVISOR_CRASH_AFTER", raising=False)
     signaled: list[int] = []
     monkeypatch.setattr(
-        "sase.procs.submission._signal_leftover_group",
+        "sase.procs._submission_reconcile._signal_leftover_group",
         lambda pgid: signaled.append(pgid),
     )
 
@@ -307,7 +309,7 @@ def test_known_outcome_survives_reboot_fallback(
     _wait_for_settlement_supervisor_exit(proc.proc_id)
     monkeypatch.delenv("SASE_PROC_SUPERVISOR_CRASH_AFTER", raising=False)
     monkeypatch.setattr(
-        "sase.procs.submission.supervisor_from_previous_boot",
+        "sase.procs._submission_reconcile.supervisor_from_previous_boot",
         lambda _supervisor_id: True,
     )
 
@@ -432,7 +434,7 @@ def test_unobserved_pre_reboot_command_stays_unknown(
     os.kill(running.pid, signal.SIGKILL)
     _wait_for_process_exit(running.pid)
     monkeypatch.setattr(
-        "sase.procs.submission.supervisor_from_previous_boot",
+        "sase.procs._submission_reconcile.supervisor_from_previous_boot",
         lambda _supervisor_id: True,
     )
 

@@ -18,7 +18,7 @@ import pytest
 from sase.ace.hooks.processes import is_process_running
 from sase.core.cut_off import CUT_OFF_GRACE_SECONDS
 from sase.procs import get_proc, kill_proc, reconcile_running_procs, submit_proc
-from sase.procs import runtime, submission, supervisor
+from sase.procs import _submission_reconcile, runtime, supervisor
 from sase.procs.models import Proc
 from sase.procs.runtime import cut_off_age_seconds, read_termination_intent
 
@@ -64,7 +64,9 @@ def _signal_supervisor(row: Proc, signum: int = signal.SIGTERM) -> None:
 
 
 def _pretend_next_boot(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(submission, "supervisor_from_previous_boot", lambda _id: True)
+    monkeypatch.setattr(
+        _submission_reconcile, "supervisor_from_previous_boot", lambda _id: True
+    )
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
@@ -98,7 +100,7 @@ def test_unasked_signal_without_a_restart_ends_as_lost_after_the_grace(
     assert _row(row.proc_id).status == "running"
 
     monkeypatch.setattr(
-        submission, "cut_off_age_seconds", lambda _id: CUT_OFF_GRACE_SECONDS
+        _submission_reconcile, "cut_off_age_seconds", lambda _id: CUT_OFF_GRACE_SECONDS
     )
     reconcile_running_procs()
     lost = _row(row.proc_id)

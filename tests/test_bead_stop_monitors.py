@@ -205,7 +205,7 @@ def test_a_child_that_cannot_be_ended_keeps_the_workspace(
 def test_a_supervisor_that_hangs_is_replaced_by_recovery(
     make_monitor: MakeMonitor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("sase.procs.submission._STOP_WAIT_SECONDS", 0.5)
+    monkeypatch.setattr("sase.procs._submission_stop._STOP_WAIT_SECONDS", 0.5)
     monitor = make_monitor(python_command(_LAST_WRITE))
     monitor.lane.wait_file("leader.pid")
     supervisor = monitor.lane.record.pid

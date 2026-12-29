@@ -322,7 +322,7 @@ def _unsaved(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr("sase.procs.submission.request_proc_stop", fail)
+    monkeypatch.setattr("sase.procs._submission_shared.request_proc_stop", fail)
 
 
 def test_failed_start_records_the_stop_of_its_supervisor(tmp_path: Path) -> None:

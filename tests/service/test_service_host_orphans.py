@@ -28,7 +28,7 @@ from sase.procs import (
     read_procs,
     reserve_proc,
 )
-from sase.procs import submission
+from sase.procs import _submission_reconcile
 from sase.procs.runner import reconcile_running_procs
 from sase.procs.service_meta import (
     SERVICE_HOST_ORIGIN,
@@ -426,7 +426,9 @@ def test_outside_reconciliation_settles_without_a_signal(
     proc_id = leftovers.row("gateway")
     leftovers.claim(proc_id, _reaped_pid())
     signalled: list[int] = []
-    monkeypatch.setattr(submission, "_signal_leftover_group", signalled.append)
+    monkeypatch.setattr(
+        _submission_reconcile, "_signal_leftover_group", signalled.append
+    )
 
     assert [row.proc_id for row in reconcile_running_procs()] == [proc_id]
 

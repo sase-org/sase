@@ -14,7 +14,7 @@ from sase.ace.hooks.processes import is_process_running
 from sase.monitor.models import MonitorRecord
 from sase.monitor.start import StartMonitorRequest, start_monitor
 from sase.notifications.store import load_notifications
-from sase.procs import get_proc, reconcile_running_procs, submission
+from sase.procs import _submission_reconcile, get_proc, reconcile_running_procs
 from sase.procs.models import ProcUpdate
 from sase.procs.store import update_proc
 from tests.monitor._fixtures import (
@@ -63,7 +63,9 @@ def cut_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MonitorRecord:
     while is_process_running(record.pid):
         assert time.monotonic() < deadline
         time.sleep(0.02)  # sase-test-wait: polls a real supervisor
-    monkeypatch.setattr(submission, "supervisor_from_previous_boot", lambda _id: True)
+    monkeypatch.setattr(
+        _submission_reconcile, "supervisor_from_previous_boot", lambda _id: True
+    )
     return record
 
 

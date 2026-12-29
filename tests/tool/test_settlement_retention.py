@@ -306,7 +306,7 @@ def test_handoff_end_to_end_publishes_one_notification(
 def test_supervisor_sigterm_is_a_stop_only_if_someone_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asked_for: bool
 ) -> None:
-    monkeypatch.setattr("sase.procs.submission.CUT_OFF_GRACE_SECONDS", 0.0)
+    monkeypatch.setattr("sase.procs._submission_reconcile.CUT_OFF_GRACE_SECONDS", 0.0)
     run_id, proc_id = _submit_worker(tmp_path, ("--", "sleep", "30"))
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and get_run(run_id)["state"] != "running":

@@ -44,7 +44,7 @@ def _other(count: int, why: str) -> _Sender:
 
 
 _KILL_REQUEST = "agent/_user_kill_request.py::request_user_kill"
-_PROC_STOP = "procs/submission.py::stop_named_proc"
+_PROC_STOP = "procs/_submission_stop.py::stop_named_proc"
 
 _HELPER = "its own helper process"
 _ENGINE = "signals for its caller, which is listed itself"
@@ -143,11 +143,11 @@ _SENDERS: dict[str, _Sender] = {
         1, "nothing itself: it calls the TUI's ordinary kill action"
     ),
     # --- Watched commands ---------------------------------------------------------
-    _PROC_STOP: _records(2, _PROC_STOP, "_save_stop_request", "every proc stop"),
+    _PROC_STOP: _records(2, _PROC_STOP, "save_stop_request", "every proc stop"),
     "procs/submission.py::_stop_failed_start": _records(
         1,
         "procs/submission.py::_stop_failed_start",
-        "_save_stop_request",
+        "save_stop_request",
         "the supervisor of a start that failed",
     ),
     "procs/runner.py::_legacy_kill_proc": _records(
@@ -174,7 +174,7 @@ _SENDERS: dict[str, _Sender] = {
     "procs/legacy_supervisor.py::_signal_group": _other(1, _COMMAND),
     "monitor/supervise_proc.py::_signal_group": _other(1, _COMMAND),
     "monitor_interrupt.py::_signal_group": _other(1, _COMMAND),
-    "procs/submission.py::_signal_leftover_group": _other(2, _LEFTOVER),
+    "procs/_submission_reconcile.py::_signal_leftover_group": _other(2, _LEFTOVER),
     "monitor/reconcile.py::_signal_process_group": _other(1, _LEFTOVER),
     # --- Tool runs ----------------------------------------------------------------
     "tool/control_stop.py::_signal_inline_wrapper": _other(

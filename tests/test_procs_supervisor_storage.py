@@ -10,7 +10,13 @@ from typing import Any
 
 import pytest
 
-from sase.procs import settlement, submission, supervisor, supervisor_storage
+from sase.procs import (
+    _submission_reconcile,
+    settlement,
+    submission,
+    supervisor,
+    supervisor_storage,
+)
 from sase.procs.models import Proc
 from sase.procs.runtime import (
     proc_go_path,
@@ -283,7 +289,7 @@ def test_reconcile_includes_bounded_last_supervisor_error(
     claimed = supervisor._claim_supervisor(recorded_proc, "test-owner")
     if log is not None:
         (proc_runtime_dir(claimed.proc_id) / SUPERVISOR_LOG_NAME).write_bytes(log)
-    finished = submission._reconcile_named_proc(claimed)
+    finished = _submission_reconcile.reconcile_named_proc(claimed)
     message = submission.SUPERVISOR_LOSS_MESSAGE
     if expected is not None:
         message += f"; last supervisor error: {expected}"
@@ -304,5 +310,5 @@ def test_unreadable_supervisor_log_keeps_generic_loss(
         return original_open(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", unreadable)
-    finished = submission._reconcile_named_proc(claimed)
+    finished = _submission_reconcile.reconcile_named_proc(claimed)
     assert finished.message == submission.SUPERVISOR_LOSS_MESSAGE
