@@ -735,10 +735,10 @@ else:
 PY
 ```
 
-#### MacBook baseline (sase-26s.1)
+#### MacBook baseline and result (sase-26s.1)
 
-Captured with the recipe above on **2026-12-28, 16:36:18–17:06:18 EST** (`1800.1 s`
-awake, `1800.2 s` wall — no system sleep; `mach_timebase_info = 125/3`).
+**Before** was captured with the recipe above on **2026-12-28, 16:36:18–17:06:18 EST**
+(`1800.1 s` awake, `1800.2 s` wall — no system sleep; `mach_timebase_info = 125/3`).
 
 - **Host:** Apple M1, 8 GiB RAM, macOS 26.5 (build `25F71`), on battery power (37% → 22%
   discharging).
@@ -753,46 +753,75 @@ awake, `1800.2 s` wall — no system sleep; `mach_timebase_info = 125/3`).
 - **Epic target (`sase-26s.1`):** at most **60%** of one core sustained SASE CPU (the
   `< 40%` idle-host budget stays the longer-term goal), at most **25** job starts/min
   across routines, and physical memory footprint compared before vs. after.
-  `mac-rollout` (`sase-26s.1.7`) adds the **After** column to the tables below.
 
-| Metric                       | Before                                                 | Target               |
-| ---------------------------- | ------------------------------------------------------ | -------------------- |
-| SASE total CPU (% of 1 core) | **99.39%** (`23.73%` own + `75.66%` children)          | <= 60%               |
-| SASE job starts/min          | **31.60** (`84%` no-op)                                | <= 25                |
-| SASE physical footprint      | **1970.2 MiB** (`1.92 GiB`, 19 live processes)         | compare before/after |
-| `tmux` CPU (outside SASE)    | **21.52%** (`1.10%` own + `20.42%` children; 12.2 MiB) | —                    |
+**After** was captured with the same recipe on the same Mac on **2026-12-28 23:43:23 to
+2026-12-29 00:13:23 EST** (`1800.2 s` awake, `1800.2 s` wall, no system sleep).
 
-Per-process breakdown (sorted by descending total CPU before):
+- **Commits:** `sase` `721310ed64`, `sase-core` `5fecd1333b`, with every `sase-26s.1`
+  code change and Mac setting live. SASE had been restarted 13 minutes earlier.
+- **Workload:** `sase tui` open and idle (PID `48138`); no agents ran
+  (`AGENTS_SEEN=none`). The Mac was on AC power; the baseline ran on battery.
+- **Stability:** `STABLE=True`, the same 19 SASE processes plus `tmux`. One job error:
+  `escalation_chop` hit its 40 s timeout once at 23:46:59.
+- **Not quite like for like:** the selected agent row was `sase-26y`. Its MEMORY lane
+  rechecks the git history of every note that agent read, so the idle TUI kept starting
+  `git`. The baseline did not record its selected row.
 
-| Process                     | Own % (before) | Child % (before) | Total % (before) | Footprint MiB (before) | Spawns/min (before) | No-op % (before) |
-| --------------------------- | -------------: | ---------------: | ---------------: | ---------------------: | ------------------: | ---------------: |
-| `routine:waits`             |           0.73 |            18.42 |            19.15 |                   64.3 |                7.77 |              65% |
-| `tui`                       |          13.38 |             4.43 |            17.82 |                  888.7 |                   — |                — |
-| `routine:bob_dispatch`      |           0.19 |            14.52 |            14.71 |                   62.9 |                0.87 |              96% |
-| `routine:hooks`             |           1.65 |             8.40 |            10.05 |                   65.7 |               14.37 |             100% |
-| `routine:checks`            |           0.16 |             7.96 |             8.12 |                   62.0 |                1.20 |              50% |
-| `routine:bob_dispatch_lane` |           0.77 |             4.73 |             5.49 |                   64.9 |                0.07 |             100% |
-| `routine:sidecar_sync`      |           0.22 |             5.11 |             5.34 |                   61.9 |                1.87 |              86% |
-| `routine:comments`          |           0.16 |             3.83 |             3.99 |                   61.8 |                0.93 |             100% |
-| `service_host`              |           1.77 |             1.24 |             3.00 |                   65.3 |                   — |                — |
-| `routine:usage`             |           0.18 |             2.02 |             2.20 |                   61.7 |                0.97 |              59% |
-| `telegram_receiver`         |           2.05 |             0.00 |             2.05 |                   79.4 |                   — |                — |
-| `routine:external_mirror`   |           0.14 |             1.58 |             1.73 |                   61.8 |                0.67 |             100% |
-| `routine:agent_waits`       |           0.75 |             0.80 |             1.54 |                   63.9 |                0.70 |             100% |
-| `routine:telegram`          |           0.37 |             1.00 |             1.37 |                   61.6 |                1.00 |               0% |
-| `routine:launch_admission`  |           0.70 |             0.39 |             1.10 |                   63.8 |                1.00 |             100% |
-| `routine:housekeeping`      |           0.13 |             0.91 |             1.04 |                   61.4 |                0.00 |              n/a |
-| `routine:publication`       |           0.25 |             0.31 |             0.57 |                   61.5 |                0.20 |               0% |
-| `scheduler`                 |           0.12 |             0.00 |             0.12 |                   46.4 |                   — |                — |
-| `gateway`                   |           0.00 |             0.00 |             0.00 |                   11.3 |                   — |                — |
-| **SASE total (19 live)**    |      **23.73** |        **75.66** |        **99.39** |  **1970.2 (1.92 GiB)** |           **31.60** |          **84%** |
-| `tmux` (outside SASE)       |           1.10 |            20.42 |            21.52 |                   12.2 |                   — |                — |
+| Metric                       | Before                                                 | After                                                | Target               | Result                |
+| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------- | -------------------- | --------------------- |
+| SASE total CPU (% of 1 core) | **99.39%** (`23.73%` own + `75.66%` children)          | **71.80%** (`23.11%` own + `48.69%` children)        | <= 60%               | missed by 11.8 points |
+| SASE job starts/min          | **31.60** (`84%` no-op)                                | **19.66** (`81%` no-op)                              | <= 25                | met                   |
+| SASE physical footprint      | **1970.2 MiB** (`1.92 GiB`, 19 live processes)         | **2005.1 MiB** (`1.96 GiB`, 19 live processes)       | compare before/after | +34.9 MiB (+1.8%)     |
+| `tmux` CPU (outside SASE)    | **21.52%** (`1.10%` own + `20.42%` children; 12.2 MiB) | **3.69%** (`0.19%` own + `3.50%` children; 12.9 MiB) | —                    | —                     |
 
-`routine:housekeeping` runs on a 60-minute cadence and did not trigger a new job inside
-this 30-minute window (`0.00` spawns/min). Across the 19 SASE processes, physical memory
-splits roughly evenly between `tui` (`888.7 MiB`) and the 14 routine processes
-(`879.2 MiB` combined, `61.4–65.7 MiB` each), with the remaining four service processes
-using `202.4 MiB`.
+SASE's idle CPU fell by 27.6 points, or 28%, but it is still above the 60% target.
+`tmux`, which is outside SASE's total, fell by another 17.8 points. Memory did not
+improve.
+
+Per-process breakdown (before → after, sorted by descending total CPU before):
+
+| Process                     |             Own % |           Child % |           Total % |       Footprint MiB |        Starts/min |       No-op % |
+| --------------------------- | ----------------: | ----------------: | ----------------: | ------------------: | ----------------: | ------------: |
+| `routine:waits`             |       0.73 → 0.74 |      18.42 → 6.93 |      19.15 → 7.67 |         64.3 → 66.4 |       7.77 → 6.60 |     65% → 80% |
+| `tui`                       |     13.38 → 12.35 |       4.43 → 9.05 |     17.82 → 21.40 |       888.7 → 929.1 |                 — |             — |
+| `routine:bob_dispatch`      |       0.19 → 0.24 |     14.52 → 12.20 |     14.71 → 12.44 |         62.9 → 64.8 |              0.87 |    96% → 100% |
+| `routine:hooks`             |       1.65 → 1.55 |       8.40 → 2.49 |      10.05 → 4.04 |         65.7 → 68.8 |      14.37 → 4.83 |          100% |
+| `routine:checks`            |       0.16 → 0.18 |       7.96 → 5.94 |       8.12 → 6.12 |         62.0 → 61.7 |       1.20 → 0.83 |     50% → 40% |
+| `routine:bob_dispatch_lane` |       0.77 → 0.88 |       4.73 → 0.00 |       5.49 → 0.88 |         64.9 → 57.3 |       0.07 → 0.00 |    100% → n/a |
+| `routine:sidecar_sync`      |       0.22 → 0.25 |       5.11 → 5.51 |       5.34 → 5.76 |         61.9 → 62.2 |       1.87 → 1.80 |     86% → 74% |
+| `routine:comments`          |       0.16 → 0.20 |       3.83 → 0.54 |       3.99 → 0.74 |         61.8 → 61.7 |       0.93 → 0.97 |          100% |
+| `service_host`              |       1.77 → 1.72 |       1.24 → 0.00 |       3.00 → 1.72 |         65.3 → 64.1 |                 — |             — |
+| `routine:usage`             |       0.18 → 0.15 |       2.02 → 1.36 |       2.20 → 1.52 |         61.7 → 61.3 |       0.97 → 0.20 |      59% → 0% |
+| `telegram_receiver`         |       2.05 → 2.07 |              0.00 |       2.05 → 2.07 |                79.4 |                 — |             — |
+| `routine:external_mirror`   |       0.14 → 0.18 |       1.58 → 2.10 |       1.73 → 2.27 |         61.8 → 61.4 |              0.67 |          100% |
+| `routine:agent_waits`       |       0.75 → 0.85 |       0.80 → 0.77 |       1.54 → 1.62 |         63.9 → 64.1 |       0.70 → 0.73 |          100% |
+| `routine:telegram`          |       0.37 → 0.44 |       1.00 → 1.07 |       1.37 → 1.51 |         61.6 → 63.6 |       1.00 → 0.97 |            0% |
+| `routine:launch_admission`  |       0.70 → 0.76 |       0.39 → 0.46 |       1.10 → 1.22 |         63.8 → 64.0 |              1.00 |          100% |
+| `routine:housekeeping`      |       0.13 → 0.14 |       0.91 → 0.00 |       1.04 → 0.14 |         61.4 → 55.6 |              0.00 |           n/a |
+| `routine:publication`       |       0.25 → 0.29 |       0.31 → 0.28 |              0.57 |         61.5 → 61.9 |              0.20 |            0% |
+| `scheduler`                 |              0.12 |              0.00 |              0.12 |         46.4 → 46.7 |                 — |             — |
+| `gateway`                   |              0.00 |              0.00 |              0.00 |                11.3 |                 — |             — |
+| **SASE total (19 live)**    | **23.73 → 23.11** | **75.66 → 48.69** | **99.39 → 71.80** | **1970.2 → 2005.1** | **31.60 → 19.66** | **84% → 81%** |
+| `tmux` (outside SASE)       |       1.10 → 0.19 |      20.42 → 3.50 |      21.52 → 3.69 |         12.2 → 12.9 |                 — |             — |
+
+`routine:housekeeping` runs on a 60-minute cadence and started no job inside either
+window. In both windows memory splits roughly evenly between `tui` and the 14 routine
+processes (`879.2` → `874.8 MiB` combined), with the other four service processes using
+about `202 MiB`.
+
+**Largest remaining costs:**
+
+- **`tui` (21.40%)** is now the largest. Its own CPU fell slightly, but its children
+  doubled from 4.43% to 9.05%, which fits the MEMORY lane's `git` calls. Removing all of
+  the TUI's child CPU would still leave SASE at 62.8%, so this alone does not reach the
+  target.
+- **`routine:bob_dispatch` (12.44%)** is almost all `dispatch_tick`, which starts about
+  once a minute, runs for about 7 s, and found nothing to do every time.
+- **`routine:waits` (7.67%)** makes a third of all job starts, and 80% of them do
+  nothing.
+- **`routine:checks` (6.12%)** runs `bead_task_triage`, its slowest job, at about 17 s a
+  run on average.
+- **`routine:sidecar_sync` (5.76%)** did not improve; 74% of its runs do nothing.
 
 ## Service-host CPU diet (tailnet-1e.6)
 
