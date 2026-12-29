@@ -142,6 +142,11 @@ def render_launch_preview_markdown(request: Mapping[str, Any]) -> str:
         " · ".join(summary),
         "",
     ]
+    setups = request.get("project_setups")
+    if setups:
+        lines.extend(["## Project setup before launch", ""])
+        lines.extend(f"- {setup}" for setup in setups)
+        lines.append("")
     typed_plan = request.get("typed_plan")
     if isinstance(typed_plan, Mapping):
         digest = str(

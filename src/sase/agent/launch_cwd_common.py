@@ -118,22 +118,32 @@ def plan_single_agent_name(
 def resolve_known_project_vcs_launch_ref(
     prompt: str,
 ) -> _KnownProjectVcsLaunchRef | None:
-    """Resolve a generic VCS ref that points at a known project checkout."""
+    """Locate a registered or configured project without enabling or cloning it."""
     from pathlib import Path
 
-    from sase.agent.launch_projects import (
-        enable_known_project_for_launch_ref,
-        extract_known_project_vcs_launch_ref,
-    )
+    from sase.agent.launch_projects import extract_known_project_vcs_launch_ref
     from sase.macro._parsing import resolve_known_project_ref
     from sase.macro.loader import get_known_project_workspaces
 
+    from sase.ace.patch.project_spec_path import preferred_project_spec_path
+    from sase.agent.launch_configured import prompt_projects
+
+    configured = next(prompt_projects([prompt]), None)
+    if configured and configured.parsed and not configured.error:
+        key = configured.project_key
+        return _KnownProjectVcsLaunchRef(
+            workflow_type=configured.parsed.workflow_type,
+            ref=key,
+            workspace_dir=configured.parsed.checkout_dir,
+            project_file=preferred_project_spec_path(
+                str(sase_projects_dir() / key), key
+            ),
+        )
     known_ref = extract_known_project_vcs_launch_ref(prompt)
     if known_ref is None:
         return None
 
     workflow_type, ref = known_ref
-    enable_known_project_for_launch_ref(ref)
     known_projects = get_known_project_workspaces()
     project_name = resolve_known_project_ref(ref, known_projects)
     if project_name is None:
@@ -141,8 +151,6 @@ def resolve_known_project_vcs_launch_ref(
     workspace_dir = known_projects.get(project_name)
     if workspace_dir is None:
         return None
-
-    from sase.ace.patch.project_spec_path import preferred_project_spec_path
 
     project_dir = sase_projects_dir() / project_name
     project_file = Path(preferred_project_spec_path(str(project_dir), project_name))

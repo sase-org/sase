@@ -54,6 +54,14 @@ def enable_known_project_for_launch_ref(ref: str) -> ProjectRecordWire | None:
     if not is_disabled_project_lifecycle_state(record.state):
         return record
 
+    from sase.agent.launch_configured import configured_ref
+    from sase.project_tags import ProjectTagError
+
+    if project := configured_ref(None, record.project_name):
+        raise ProjectTagError(
+            f"+{project.name} is disabled. Run `sase project enable {project.name}`."
+        )
+
     from sase.main.project_handler import set_project_state_locked
 
     try:

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_preview import LAUNCH_REQUEST_FILE
 from sase.agent.launch_request_types import (
     DIRECT_TYPED_LAUNCH_KIND,
@@ -154,6 +155,7 @@ def cancel_launch_approval_request(
         raise LaunchRequestError(exc.code, exc.target, str(exc)) from exc
 
 
+@launch_project_scope()
 def dispatch_approved_launch_request(
     response_dir: Path,
 ) -> ApprovedLaunchDispatchResult:
@@ -210,8 +212,12 @@ def dispatch_approved_launch_request(
         from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
         from sase.agent.partial_launch import roll_back_partial_launch
 
+        from sase.agent.launch_configured import check_reviewed_projects
+        from sase.project_tags import ProjectTagError
+
         launch_units = _reviewed_launch_units(data)
         try:
+            check_reviewed_projects(data)
             with _expanding_as_agent(prompt_authored_by_agent):
                 results = launcher_mod.launch_agents_from_cwd(
                     prompt,
@@ -219,6 +225,10 @@ def dispatch_approved_launch_request(
                     launch_units=launch_units,
                     origin="generated",
                 )
+        except ProjectTagError as exc:
+            raise LaunchRequestError(
+                "invalid_request", "dispatch.prompt", str(exc)
+            ) from exc
         except MultiPromptPartialLaunchError as exc:
             # The approver was told this launch is all-or-nothing.
             raise LaunchRequestError(

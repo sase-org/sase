@@ -130,6 +130,28 @@ dash means the schema has no finite allowed-value list.
 
 ## `projects`
 
+Declare existing repositories in your user `sase.yml` or a machine overlay.
+
+```yaml
+projects:
+  notes: git:notes
+  fleet: { repo: gh:example/fleet, aliases: [gateway] }
+```
+
+Run `sase run '+gateway check the logs'` to work in `fleet`. On the first launch here,
+SASE clones the existing repository, registers it and adds its aliases. Later launches
+use the local checkout. A disabled project stays disabled, even when named by a provider
+ref. Use `sase project enable fleet` to enable it.
+
+The receiving machine prepares every project before starting any agent. A failure stops
+the batch and keeps successful registrations for a retry. Previews show the intended
+setup without cloning. Automatic setup never creates a repository or pushes changes. If
+a required SASE marker is missing, review the repository and run
+`sase project add fleet --setup` once.
+
+Use [`sase project list -s not-set-up`](../cli/project.md#sase-project-list) to see what
+this machine still needs.
+
 | Config key                                                       | Type             | Default | Allowed values | Description                                                                                                                                                                                                                                      |
 | ---------------------------------------------------------------- | ---------------- | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | <a id="projects"></a>`projects`                                  | object           | not set | —              | Projects available across machines, keyed by the name after `+`. Only your user `sase.yml` and selected overlays can declare projects. Run `sase project list -s not-set-up` to find missing projects and `sase project add NAME` to set one up. |

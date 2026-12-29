@@ -55,12 +55,13 @@ def launch_multi_prompt_branch(
     enable_known_project_vcs_refs_for_launch_prompt(normalized_query)
 
     # Determine cl_name from VCS refs (lightweight pattern check).
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import get_ref_patterns
 
     mp_cl_name = project_name
     mp_vcs_ref: tuple[str, str] | None = None
     for wf_name, pattern in get_ref_patterns().items():
-        match = pattern.search(normalized_query)
+        match = live_ref_match(pattern, normalized_query)
         if match is not None:
             ref_value = match.group(1) or match.group(2)
             if ref_value:
@@ -251,6 +252,7 @@ def launch_alt_branch_if_applicable(
     from sase.agent.launch_projects import (
         enable_known_project_vcs_refs_for_launch_prompt,
     )
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import get_ref_patterns
 
     enable_known_project_vcs_refs_for_launch_prompt(
@@ -259,7 +261,7 @@ def launch_alt_branch_if_applicable(
     alt_cl_name = project_name
     alt_vcs_ref: tuple[str, str] | None = None
     for wf_name, pattern in get_ref_patterns().items():
-        match = pattern.search(query)
+        match = live_ref_match(pattern, query)
         if match is not None:
             ref_value = match.group(1) or match.group(2)
             if ref_value:

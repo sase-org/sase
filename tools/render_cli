@@ -484,6 +484,9 @@ def render_group_page(
         lines.append("")
     lines.append(f"Reference for `sase {group}`. Run `sase {group} --help` for the exact output on this checkout.")
     lines.append("")
+    if group == "project":
+        lines.append("See [configured projects](../config/repositories.md#projects) for first-launch setup across machines.")
+        lines.append("")
     _render_node(parser, f"sase {group}", 2, lines)
     lines.append(f"Related: [CLI command groups](index.md).")
     lines.append("")

@@ -97,10 +97,8 @@ def test_missing_catalog_cli_and_refresh(
         "gh",
     )
     assert fleet.accent is None and fleet.accent_index is None
-    with pytest.raises(ProjectTagError, match="sase project add fleet"):
-        validate_project_tags_for_launch("+network work")
-    with pytest.raises(ProjectTagError, match="configured but not set up"):
-        expand_project_tags("+fleet work")
+    validate_project_tags_for_launch("+network work")
+    assert expand_project_tags("+fleet work") == "#gh:gh_org__code work"
     assert cli._handle_list(args("list", "-j")) == 0
     assert json.loads(capsys.readouterr().out) == []
     assert cli._handle_list(args("list", "-s", "all", "-j")) == 0
@@ -108,7 +106,7 @@ def test_missing_catalog_cli_and_refresh(
     assert cli._handle_list(args("list")) == 0
     footer = capsys.readouterr().out
     assert "Not set up here yet: +fleet" in footer
-    assert "sase project add NAME" in footer and "first launch" not in footer.lower()
+    assert "sase project add NAME" in footer and "first launch" in footer.lower()
     assert cli._handle_list(args("list", "-s", "not-set-up", "-j")) == 0
     assert json.loads(capsys.readouterr().out) == [
         {"tag": "+fleet", "repo": "gh:org/code"}
@@ -155,8 +153,8 @@ def test_conflict_invalid_and_skipped_aliases(
     assert len(check.details) == 3 and len(check.next_steps) == 3
     assert "skipped aliases" in " ".join(check.details)
     assert expand_project_tags("+here work") == "#git:here work"
-    with pytest.raises(ProjectTagError, match="add good"):
-        validate_project_tags_for_launch("+free work")
+    validate_project_tags_for_launch("+free work")
+    assert expand_project_tags("+free work") == "#git:good work"
     config.write_text("projects: [bad\n")
     assert expand_project_tags("+taken work") == "#git:here work"
     with pytest.raises(ValueError):

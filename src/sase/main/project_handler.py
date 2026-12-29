@@ -140,7 +140,9 @@ def _handle_list(args: argparse.Namespace) -> int:
                 print(
                     "\nNot set up here yet: " + " ".join(f"+{p.name}" for p in missing)
                 )
-                print("Run `sase project add NAME` to set one up.")
+                print(
+                    "The first launch sets a project up, or run `sase project add NAME`."
+                )
     return 0
 
 

@@ -201,3 +201,24 @@ def test_failed_bare_registration_can_retry_without_recloning(source: Path) -> N
     with patch.object(bare_git_init, "_clone_existing_bare") as clone:
         assert setup_configured_project(project) == "tools"
         clone.assert_not_called()
+
+
+def test_launch_resolves_real_bare_checkout(source: Path) -> None:
+    from sase.ace.tui.actions.agent_workflow._ref_resolution import (
+        resolve_ref_from_prompt,
+    )
+    from sase.agent.launch_configured import (
+        launch_project_scope,
+        preflight_projects,
+        prompt_projects,
+    )
+
+    _seed(source)
+    project = load_configured_projects()[0]
+    assert project.parsed
+    with launch_project_scope():
+        preflight_projects(prompt_projects(["+net work"]))
+        result = resolve_ref_from_prompt("#git:fleet work", "git", skip_workspace=True)
+    assert result
+    assert result[1:4] == (project.project_key, project.parsed.checkout_dir, 0)
+    assert (Path(result[2]) / ".git").exists()

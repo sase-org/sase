@@ -254,6 +254,19 @@ def _dispatch_remote_agent_unit(
         maybe_dispatch_launch,
     )
 
+    from sase.agent.launch_configured import configured_ref, prompt_projects
+
+    # The target may have allocated a different directory key.
+    configured = (
+        next(prompt_projects([agent.workspace_reference]), None)
+        if agent.workspace_reference
+        else configured_ref(None, payload["project"])
+    )
+    if configured:
+        if agent.workspace_reference:
+            prompt = prompt.replace(agent.workspace_reference, f"+{configured.name}", 1)
+        else:
+            prompt = f"+{configured.name} {prompt}"
     work_dir = _remote_dispatch_workdir(agent, source_cwd)
     original_cwd = Path.cwd()
     try:
@@ -373,6 +386,16 @@ def resolve_proc_unit_project(
 ) -> str | None:
     """Return the project a ``%proc`` unit runs in."""
     project = proc.selected_project or selected_project
+    if project:
+        from sase.agent.launch_configured import configured_ref, prompt_projects
+
+        configured = (
+            next(prompt_projects([project]), None)
+            if project.startswith("#")
+            else configured_ref(None, project)
+        )
+        if configured:
+            return configured.project_key
     if project and "/" in project:
         # The planner copies an ``owner/repo`` ref as typed.
         from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
@@ -412,7 +435,7 @@ def _remote_dispatch_workdir(
         from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
 
         known = resolve_known_project_vcs_launch_ref(agent.workspace_reference)
-        if known is not None:
+        if known is not None and Path(known.workspace_dir).is_dir():
             return Path(known.workspace_dir)
     if source_cwd:
         path = Path(source_cwd)

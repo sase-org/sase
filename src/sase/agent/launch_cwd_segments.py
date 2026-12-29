@@ -31,14 +31,10 @@ def expand_launch_segments(
     segment_extra_env: Sequence[dict[str, str] | None] | None = None,
 ) -> _ExpandedLaunchSegments:
     """Expand ACE units or ``---`` segments plus macro swarms into slots."""
-    from sase.agent.launch_projects import (
-        enable_known_project_vcs_refs_for_launch_prompt,
-    )
     from sase.agent.multi_prompt import parse_multi_prompt
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
 
     multi = parse_multi_prompt(query)
-    enable_known_project_vcs_refs_for_launch_prompt("\n---\n".join(multi.segments))
     expanded_segment_extra_env: list[dict[str, str] | None] | None = None
     expanded_segment_template_groups: list[str | None] = []
     expanded_segment_swarm_macros: list[tuple[str, ...]] = []

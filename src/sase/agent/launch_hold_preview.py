@@ -68,7 +68,10 @@ def _typed_prompt_holds(
     from sase.project_tags import ProjectTagError
 
     try:
-        expanded = expand_prompt_for_typed_launch(prompt)
+        from sase.macro.read_only import read_only_expansion
+
+        with read_only_expansion():
+            expanded = expand_prompt_for_typed_launch(prompt)
         selected_project = resolve_typed_launch_selected_project(expanded)
         typed_plan = prepare_typed_launch_plan(
             expanded, selected_project=selected_project

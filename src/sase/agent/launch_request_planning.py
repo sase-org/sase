@@ -89,6 +89,9 @@ def build_preview_plan(prompt: str) -> LaunchSlotPlan:
     from sase.project_tags import ProjectTagError
 
     try:
+        from sase.agent.launch_configured import remember_launch_targets
+
+        remember_launch_targets(prompt)
         return plan_launch_slots(prompt, approval=True)
     except ProjectTagError as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
@@ -163,9 +166,10 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     expanded_segments = [record.prompt for record in expanded_records]
     expanded: list[str] = []
     for segment in expanded_segments:
-        if "#" in segment and prompt_may_reference_macro(segment):
+        if "#" in segment and prompt_may_reference_macro(segment, multi.local_macros):
             segment = process_macro_references(
                 segment,
+                extra_macros=multi.local_macros or None,
                 defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
             )
         reject_project_tag_clusters_after_macro_expansion(segment)
@@ -186,18 +190,9 @@ def resolve_typed_launch_selected_project(expanded_prompt: str) -> str | None:
     context. Implicit ``home`` never overrides that ref, and this helper does
     not invent workspace 0.
     """
-    from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
-    from sase.main.utils import ensure_project_file_and_get_workspace_num
+    from sase.agent.launch_slots import selected_project_for_prompt
 
-    known = resolve_known_project_vcs_launch_ref(expanded_prompt)
-    if known is not None:
-        return known.ref
-    project_file, _workspace_num, project_name = (
-        ensure_project_file_and_get_workspace_num(create_missing=False)
-    )
-    if project_file is None or not project_name or project_name == "home":
-        return None
-    return project_name
+    return selected_project_for_prompt(expanded_prompt)
 
 
 def typed_launch_project_display_name(selected_project: str | None) -> str | None:
@@ -206,6 +201,11 @@ def typed_launch_project_display_name(selected_project: str | None) -> str | Non
         return None
     from sase.project_display_names import project_display_name_for
 
+    from sase.agent.launch_configured import launch_catalog
+
+    for target in launch_catalog().targets:
+        if target.key == selected_project and target.state == "not_set_up":
+            return target.name
     return project_display_name_for(selected_project)
 
 

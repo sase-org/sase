@@ -343,11 +343,14 @@ def _release_terminal_proc_hold(proc_id: str) -> None:
 
 
 def _proc_hold_project(payload: ProcUnitWire, context: Mapping[str, Any]) -> str:
-    if payload.selected_project:
-        return payload.selected_project
+    from sase.agent.launch_admission_runtime import resolve_proc_unit_project
+
     selected = context.get("selected_project")
-    if isinstance(selected, str) and selected:
-        return selected
+    project = resolve_proc_unit_project(
+        payload, selected if isinstance(selected, str) else None
+    )
+    if project:
+        return project
     try:
         from sase.bead.project_name import infer_project_name_from_cwd
 

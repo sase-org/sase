@@ -39,6 +39,7 @@ def launch_single_agent(
     from sase.ace.tui.actions.agent_workflow._ref_resolution import (
         resolve_ref_from_prompt,
     )
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import get_workflow_names
     from sase.macro.directives import has_deferred_start_directive
 
@@ -81,7 +82,7 @@ def launch_single_agent(
         from sase.workspace_provider import get_ref_patterns
 
         for wf_name, pattern in get_ref_patterns().items():
-            match = pattern.search(query)
+            match = live_ref_match(pattern, query)
             if match is not None:
                 ref_value = match.group(1) or match.group(2)
                 if ref_value:

@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_guard import launch_units_payload
 from sase.agent.launch_preview import (
     build_launch_preview_request,
@@ -83,6 +84,7 @@ def create_launch_approval_request_from_prompt(
     )
 
 
+@launch_project_scope()
 def create_launch_approval_request(
     payload: Mapping[str, Any],
     *,
@@ -159,6 +161,13 @@ def create_launch_approval_request(
         # `$(command)` still has to run, so such a prompt expands at launch.
         request["launch_units"] = launch_units_payload(slot_plan.units)
 
+    from sase.agent.launch_configured import review_projects
+    from sase.project_tags import ProjectTagError
+
+    try:
+        review_projects(request, (slot.prompt for slot in slot_plan.slots))
+    except ProjectTagError as exc:
+        raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
     gate_spec = _launch_gate_spec(
         request,
         preview=render_launch_preview_markdown(request),
@@ -362,9 +371,8 @@ def _typed_plan_payload(prompt: str, *, slot_count: int) -> dict[str, Any] | Non
             if not fans_out:
                 _prepare_typed_launch_plan(expanded)
             return None
-    expanded = _expand_prompt_for_typed_launch(prompt)
-    selected_project = _resolve_typed_launch_selected_project(expanded)
-    return _prepare_typed_launch_plan(expanded, selected_project=selected_project)
+        selected_project = _resolve_typed_launch_selected_project(expanded)
+        return _prepare_typed_launch_plan(expanded, selected_project=selected_project)
 
 
 def running_agent_context_requires_launch_approval() -> bool:

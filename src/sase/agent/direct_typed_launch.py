@@ -17,6 +17,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from sase.history.prompt_store import PromptOrigin
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_admission_store import UNITS_DIRNAME, admission_dir, read_json
 from sase.agent.launch_request_planning import (
     expand_prompt_for_typed_launch,
@@ -168,6 +169,7 @@ def write_typed_launch_bundle(
     )
 
 
+@launch_project_scope()
 def dispatch_direct_typed_launch(
     prompt: str,
     *,
@@ -195,6 +197,9 @@ def dispatch_direct_typed_launch(
 
     launch_submitted_at = capture_launch_submitted_at()
     try:
+        from sase.agent.launch_configured import remember_launch_targets
+
+        remember_launch_targets(prompt)
         expanded_prompt = expand_prompt_for_typed_launch(prompt)
     except (DirectiveError, ProjectTagError) as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc

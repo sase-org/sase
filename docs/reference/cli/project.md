@@ -11,6 +11,8 @@ Inspect and mutate project lifecycle state
 
 Reference for `sase project`. Run `sase project --help` for the exact output on this checkout.
 
+See [configured projects](../config/repositories.md#projects) for first-launch setup across machines.
+
 ```text
 usage: sase project [-h]
                     {add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest} ...

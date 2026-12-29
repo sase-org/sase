@@ -127,9 +127,11 @@ def _has_vcs_ref(text: str) -> bool:
         return False
     from sase.workspace_provider import get_ref_patterns
 
+    from ._parsing_vcs_refs import live_ref_match
+
     normalized = normalize_vcs_underscore_refs(text)
     return any(
-        pattern.search(normalized) is not None
+        live_ref_match(pattern, normalized) is not None
         for pattern in get_ref_patterns().values()
     )
 

@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_swap_retry import (
     defer_launch_for_code_swap,
     reexec_after_code_swap,
@@ -97,6 +98,7 @@ def _launch_query_with_handed_off_lock(query: str) -> None:
     sys.exit(1)
 
 
+@launch_project_scope()
 def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
     """Launch *query*; the caller already ruled out an overlapping code swap.
 
@@ -231,7 +233,8 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
     # Project tags resolve against this machine's projects: remote-dispatch
     # already returned above with the prompt forwarded verbatim, so validate
     # and expand here, before force-reuse, typed dispatch, MRU, and spawn.
-    if "+" in query:
+    if "+" in query or "#" in query:
+        from sase.agent.launch_configured import remember_launch_targets
         from sase.history.prompt import record_failed_launch_prompt
         from sase.ops.commands.run import emit_run_launch_result
         from sase.project_tags import (
@@ -241,7 +244,15 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         )
 
         try:
-            validate_project_tags_for_launch(query)
+            remember_launch_targets(query)
+            if "+" in query:
+                validate_project_tags_for_launch(query)
+                try:
+                    query = expand_project_tags(query)
+                except ProjectTagError:
+                    raise
+                except Exception:  # noqa: BLE001 - tags stay literal when catalog is cold.
+                    pass
         except ProjectTagError as exc:
             message = str(exc)
             record_failed_launch_prompt(
@@ -251,19 +262,6 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
             print(f"Error: {message}", file=sys.stderr)
             emit_run_launch_result(success=False, message=message)
             sys.exit(1)
-        try:
-            query = expand_project_tags(query)
-        except ProjectTagError as exc:
-            message = str(exc)
-            record_failed_launch_prompt(
-                history_text if history_text is not None else query,
-                origin=resolved_origin,
-            )
-            print(f"Error: {message}", file=sys.stderr)
-            emit_run_launch_result(success=False, message=message)
-            sys.exit(1)
-        except Exception:  # noqa: BLE001 - tags stay literal when catalog is cold.
-            pass
 
     # The payload text gets the same project-tag expansion the query gets;
     # best-effort, so a cold catalog keeps the literal text.

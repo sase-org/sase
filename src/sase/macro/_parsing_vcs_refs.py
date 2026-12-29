@@ -18,6 +18,21 @@ _VCS_UNDERSCORE_NORMALIZER: re.Pattern[str] | None = None
 _LAUNCH_MACRO_AT_REF_RE: re.Pattern[str] | None = None
 
 
+def live_ref_match(pattern: re.Pattern[str], prompt: str) -> re.Match[str] | None:
+    """Find the first provider match outside launch-inert literal zones."""
+    from sase.macro._literal_zones import literal_zone_ranges
+
+    zones = literal_zone_ranges(prompt)
+    return next(
+        (
+            m
+            for m in pattern.finditer(prompt)
+            if not any(start <= m.start() < end for start, end in zones)
+        ),
+        None,
+    )
+
+
 def _workspace_workflow_names() -> set[str]:
     """Return registered workspace workflows plus supported core fallbacks."""
     from sase.workspace_provider import get_workflow_names
@@ -254,7 +269,12 @@ def iter_known_project_vcs_refs(
     refs: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     normalized = normalize_vcs_underscore_refs(prompt)
+    from sase.macro._literal_zones import literal_zone_ranges
+
+    zones = literal_zone_ranges(normalized)
     for match in _GENERIC_PROJECT_VCS_REF_PATTERN.finditer(normalized):
+        if any(start <= match.start() < end for start, end in zones):
+            continue
         workflow_type = match.group("workflow")
         if workflow_type not in workflow_names:
             continue

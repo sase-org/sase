@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_admission_engine import (
     AdmissionEngine,
     AdmissionProgress,
@@ -73,6 +74,7 @@ from sase.core.atomic_json import write_json_marker_atomic
 from sase.agent.launch_request_types import LaunchRequestError
 
 
+@launch_project_scope()
 def dispatch_typed_launch_request(
     response_dir: Path,
     data: Mapping[str, Any],
@@ -92,7 +94,19 @@ def dispatch_typed_launch_request(
     progress. Inner lock order is ``runner_slots.lock`` then the hold store.
     """
 
+    from sase.agent.launch_configured import (
+        check_reviewed_projects,
+        preflight_projects,
+        typed_projects,
+    )
+    from sase.project_tags import ProjectTagError
+
     plan = typed_plan_from_request(data)
+    try:
+        check_reviewed_projects(data)
+        preflight_projects(typed_projects(plan))
+    except ProjectTagError as exc:
+        raise LaunchRequestError("invalid_request", "typed_plan", str(exc)) from exc
     request_id = str(data.get("request_id") or "")
     root = admission_dir(response_dir)
     lock_path = root / LOCK_FILENAME

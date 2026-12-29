@@ -495,7 +495,10 @@ def _bundle_launch_armer(
 def _unit_project(plan: LaunchPlanWire, unit: LaunchUnitWire) -> str:
     payload = unit.payload
     if isinstance(payload, ProcUnitWire):
-        return _proc_unit_project(payload, plan.selected_project)
+        from sase.agent.launch_admission_runtime import resolve_proc_unit_project
+
+        project = resolve_proc_unit_project(payload, plan.selected_project)
+        return project or _infer_project_from_cwd()
     if isinstance(payload, AgentUnitWire):
         from sase.agent.launch_admission_runtime import resolve_agent_unit_project
 
@@ -504,14 +507,6 @@ def _unit_project(plan: LaunchPlanWire, unit: LaunchUnitWire) -> str:
             return project
     if plan.selected_project:
         return plan.selected_project
-    return _infer_project_from_cwd()
-
-
-def _proc_unit_project(payload: ProcUnitWire, selected_project: str | None) -> str:
-    if payload.selected_project:
-        return payload.selected_project
-    if selected_project:
-        return selected_project
     return _infer_project_from_cwd()
 
 

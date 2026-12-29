@@ -28,6 +28,7 @@ def resolve_ref_from_prompt(
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
     from sase.project_tags import primary_project_tag_text
     from sase.running_field import get_first_available_axe_workspace
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import (
         get_ref_patterns,
         get_workspace_directory,
@@ -41,7 +42,7 @@ def resolve_ref_from_prompt(
     if pattern is None:
         return None
 
-    match = pattern.search(prompt)
+    match = live_ref_match(pattern, prompt)
     if match is None:
         return None
 
@@ -49,8 +50,16 @@ def resolve_ref_from_prompt(
     if not ref:
         return None
 
+    from sase.agent.launch_configured import configured_ref, resolve_configured_ref
+    from sase.project_tags import ProjectTagError
+
+    project = configured_ref(workflow_type, ref)
     try:
-        resolved = resolve_ref(ref, workflow_type)
+        resolved = (
+            resolve_configured_ref(project)
+            if project
+            else resolve_ref(ref, workflow_type)
+        )
         if skip_workspace:
             workspace_num = 0
             workspace_dir = resolved.primary_workspace_dir
@@ -62,9 +71,11 @@ def resolve_ref_from_prompt(
                 resolved.project_name,
                 resolved.primary_workspace_dir,
             )
-    except ProjectProviderMismatchError:
+    except (ProjectTagError, ProjectProviderMismatchError):
         raise
-    except (ValueError, RuntimeError):
+    except (ValueError, RuntimeError) as exc:
+        if project:
+            raise ProjectTagError(f"Could not resolve +{project.name}: {exc}") from exc
         if workflow_type == "git" and ref == "home":
             raise
         return None
@@ -74,5 +85,5 @@ def resolve_ref_from_prompt(
         resolved.project_name,
         workspace_dir,
         workspace_num,
-        resolved.canonical_ref or ref,
+        resolved.canonical_ref or (project.project_key if project else ref),
     )

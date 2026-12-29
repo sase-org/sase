@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_cwd_common import LaunchHistoryRecorder
 from sase.agent.launch_cwd_fanout import (
     launch_alt_branch_if_applicable,
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from sase.history.prompt_store import PromptOrigin
 
 
+@launch_project_scope()
 def launch_agents_from_cwd_impl(
     query: str,
     extra_env: dict[str, str] | None = None,
@@ -155,6 +157,9 @@ def launch_agents_from_cwd_impl(
         except Exception:  # noqa: BLE001 - cold catalog fails open here.
             pass
     try:
+        from sase.agent.launch_configured import remember_launch_targets
+
+        remember_launch_targets(query)
         query = canonicalize_project_aliases_in_prompt(query)
     except Exception:
         # An alias-map conflict here escapes before the validation/spawn
@@ -247,6 +252,17 @@ def launch_agents_from_cwd_impl(
 
     if not expanded_segments:
         return []
+
+    from sase.agent.launch_workspace_prompts import prepare_launch_workspaces
+    from sase.project_tags import ProjectTagError
+
+    try:
+        expanded_segments = prepare_launch_workspaces(
+            expanded_segments, expanded.local_macros
+        )
+    except ProjectTagError:
+        recorder.record_failed()
+        raise
 
     if len(expanded_segments) > 1:
         return launch_multi_prompt_branch(

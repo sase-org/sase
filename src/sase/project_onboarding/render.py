@@ -481,7 +481,8 @@ def print_apply_event(event: dict[str, Any], *, file: Any = None) -> None:
         )
         elapsed = event.get("elapsed_ms")
         if isinstance(elapsed, int):
-            line.append(f"  {elapsed} ms", style="dim")
+            duration = f"{elapsed / 1000:.1f} s" if elapsed >= 1000 else f"{elapsed} ms"
+            line.append(f"  {duration}", style="dim")
         message = _clean(str(event.get("message") or ""))
         if message:
             line.append(f"  {message}")

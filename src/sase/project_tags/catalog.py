@@ -5,10 +5,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_wire import effective_project_name
+
+if TYPE_CHECKING:
+    from sase.project_onboarding.configured import ConfiguredProject
+
 
 _TAG_NAME_RE = re.compile(r"[A-Za-z](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?")
 
@@ -59,6 +63,8 @@ class ProjectTagCatalog:
     accent_palette: tuple[str, ...] = ()
     signature: object = None
     errors: dict[str, str] = field(default_factory=dict, hash=False)
+
+    configured: tuple[ConfiguredProject, ...] = ()
 
     def wire_targets(self) -> list[dict[str, object]]:
         """Return core ``ProjectTagTargetWire`` dicts in catalog order."""
@@ -282,6 +288,7 @@ def _build_catalog(projects_dir: Path) -> ProjectTagCatalog:
         targets.append(_synthetic_home_target())
     targets.sort(key=lambda target: target.name.casefold())
     return ProjectTagCatalog(
+        configured=tuple(projects),
         errors=errors,
         targets=tuple(targets),
         accent_palette=tuple(PROJECT_ACCENTS),

@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.agent.launch_configured import launch_project_scope
 from sase.agent.launch_cwd_common import internal_agent_name_bypass_for_launch
 from sase.agent.launch_executor_types import LaunchNameReservationEvidence
 from sase.agent.launch_types import AgentLaunchResult
@@ -37,6 +38,7 @@ def _canonicalize_bead_work_ref(ref: str) -> str:
         return ref
 
 
+@launch_project_scope()
 def launch_planned_bead_work_agents(
     *,
     segments: Sequence[str],
@@ -97,11 +99,16 @@ def launch_planned_bead_work_agents(
     from sase.agent.multi_prompt_references import extract_static_name_directive
     from sase.history.prompt import add_or_update_prompt
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import get_ref_patterns
     from sase.macro._parsing import normalize_default_vcs_workflow_segment
     from sase.macro.directives import plan_prompt_fanout_variants
 
     try:
+        from sase.agent.launch_configured import remember_launch_targets
+
+        for segment in segments:
+            remember_launch_targets(segment)
         normalized_segments = [
             normalize_default_vcs_workflow_segment(
                 canonicalize_project_aliases_in_prompt(segment)
@@ -150,12 +157,19 @@ def launch_planned_bead_work_agents(
     project_file = preferred_project_spec_path(str(project_dir), project_name)
 
     normalized_query = "\n---\n".join(normalized_segments)
-    enable_known_project_vcs_refs_for_launch_prompt(normalized_query)
+    from sase.agent.launch_configured import preflight_projects, prompt_projects
+
+    try:
+        preflight_projects(prompt_projects(normalized_segments))
+        enable_known_project_vcs_refs_for_launch_prompt(normalized_query)
+    except RuntimeError:
+        record_failed_launch_prompt(normalized_query)
+        raise
 
     cl_name = project_name
     vcs_ref: tuple[str, str] | None = None
     for wf_name, pattern in get_ref_patterns().items():
-        match = pattern.search(normalized_query)
+        match = live_ref_match(pattern, normalized_query)
         if match is not None:
             ref_value = match.group(1) or match.group(2)
             if ref_value:

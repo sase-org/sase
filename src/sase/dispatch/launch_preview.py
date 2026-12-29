@@ -43,6 +43,12 @@ def preview_dispatch_launch(
     config = load_dispatch_config()
     machine = _target_machine(config.machine_by_alias(), scan.target)
     tab_warning = _tab_dispatch_preflight(query, machine)
+    if not payload.get("project"):
+        from sase.agent.launch_configured import prompt_projects
+
+        project = next(prompt_projects([scan.prompt]), None)
+        if project and not project.error:
+            payload = {**payload, "project": project.project_key}
     context = _portable_project_context(payload, machine)
     intent = _launch_intent(scan, payload, context)
     operation_key = _operation_key(payload, scan, intent)

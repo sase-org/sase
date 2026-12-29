@@ -205,10 +205,12 @@ def _expand_units(
     from sase.agent.multi_prompt import parse_multi_prompt
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
 
+    from sase.agent.launch_workspace_prompts import expand_workspace_macros
+
     multi = parse_multi_prompt(canonicalize_project_aliases_in_prompt(prompt))
     units = tuple(
         LaunchUnitInput(
-            prompt=record.prompt,
+            prompt=expand_workspace_macros(record.prompt, multi.local_macros),
             template_group=record.template_group,
             swarm_macros=record.swarm_macros,
         )
@@ -281,7 +283,7 @@ def _typed_slots(expanded: str) -> tuple[str, list[_LaunchSlot]]:
 
     plan = launch_plan_from_dict(
         prepare_typed_launch_plan(
-            expanded, selected_project=_selected_project(expanded)
+            expanded, selected_project=selected_project_for_prompt(expanded)
         )
     )
     segments = split_segments_protecting_fences(expanded)
@@ -308,7 +310,7 @@ def _unit_agents(unit: AgentUnitWire) -> list[LaunchFanoutSlotWire]:
     return [slot.fanout for slot in slots]
 
 
-def _selected_project(expanded: str) -> str | None:
+def selected_project_for_prompt(expanded: str) -> str | None:
     """Return the project typed units default to, without enabling it."""
     from sase.main.utils import ensure_project_file_and_get_workspace_num
 
@@ -316,6 +318,12 @@ def _selected_project(expanded: str) -> str | None:
     project = locator.project(locator.workspace_ref(expanded, is_proc=True))
     if project is not None and project.key != "home":
         return project.key
+    # Generic refs can name a known workspace even without the provider plugin.
+    from sase.agent.launch_cwd_common import resolve_known_project_vcs_launch_ref
+
+    known = resolve_known_project_vcs_launch_ref(expanded)
+    if known is not None:
+        return known.ref
     project_file, _workspace_num, project_name = (
         ensure_project_file_and_get_workspace_num(create_missing=False)
     )
@@ -366,7 +374,18 @@ class _Locator:
         from sase.macro._directive_alt_project import project_for_vcs_tag
 
         catalog = self._load_catalog() if ref is not None else None
-        return None if catalog is None else project_for_vcs_tag(ref, catalog)
+        if catalog is None:
+            return None
+        if ref and catalog.configured:
+            from sase.agent.launch_configured import configured_ref
+            from sase.agent.multi_prompt_vcs import extract_vcs_ref
+
+            target = extract_vcs_ref(ref)
+            if target and (row := configured_ref(*target, catalog)):
+                return next(
+                    (t for t in catalog.targets if t.key == row.project_key), None
+                )
+        return project_for_vcs_tag(ref, catalog)
 
     def _expand_tags(self, prompt: str) -> str:
         from sase.project_tags import expand_project_tags_with_catalog

@@ -20,11 +20,12 @@ def extract_vcs_ref(prompt: str) -> tuple[str, str] | None:
     """Return the first VCS ref present in *prompt*, if any."""
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
     from sase.project_tags import primary_project_tag_text
+    from sase.macro._parsing_vcs_refs import live_ref_match
     from sase.workspace_provider import get_ref_patterns
 
     prompt = canonicalize_project_aliases_in_prompt(primary_project_tag_text(prompt))
     for wf_name, pattern in get_ref_patterns().items():
-        match = pattern.search(prompt)
+        match = live_ref_match(pattern, prompt)
         if match is None:
             continue
         ref_value = match.group(1) or match.group(2)

@@ -244,7 +244,7 @@ listing.
 
 Known-project discovery defaults to enabled ProjectSpecs. Disabled and sibling records
 are omitted from broad project-local macro catalogs and completion menus. An explicitly
-typed known-project `#` VCS ref is a launch-time exception: launch preparation writes
+typed `#` VCS ref can enable an unconfigured project. Launch preparation writes
 `PROJECT_STATE: enabled` before claiming the workspace. This is a persistent state
 change, so use `sase project enable <project>` first when you prefer to make the
 transition separately. A `+<project>` tag for a disabled project is rejected instead of
@@ -280,6 +280,11 @@ sase run '%{+sase | +bob-cli} audit the README'   # one agent per project
 sase run '+sase +bob-cli audit the README'          # same agents, in tag order
 ```
 
+A tag can also name a [configured project](../config/repositories.md#projects)
+that is **not set up** on this machine. Its first launch sets it up before any
+agent starts. An alias or matching provider ref does the same. A disabled
+configured project blocks launch through all three spellings.
+
 Two or more project tags separated only by whitespace at the start of a prompt
 segment form a cluster. The full prompt runs once per project, in tag order. A cluster
 may follow frontmatter and leading `%` directives, and each `---` segment is checked
@@ -296,7 +301,7 @@ disabled macro regions, and the leading YAML frontmatter block are ignored.
 
 **Resolution.** A tag name matches a project's `PROJECT_NAME`, its directory key, or any
 of its `PROJECT_ALIASES`. An exact match wins first, then a case-insensitive one, so
-`+SASE` works too. The catalog covers enabled and disabled projects plus the
+`+SASE` works too. The catalog covers configured, enabled and disabled projects plus the
 system-managed `home` project (`+home` expands to `#git:home`); sibling records are
 excluded. A project whose `PROJECT_NAME` does not fit the tag syntax, such as one that
 starts with a digit, gets no `+<name>` spelling in completion or display. A typed tag
@@ -311,7 +316,7 @@ aborts the whole launch:
 | Tag situation                                       | Result                                                                                                                     |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Resolves to an enabled project (or `home`)          | Expands to `#<workflow>:<directory-key>`.                                                                                  |
-| Resolves to a disabled project                      | Error: `` `+beta` is disabled — `sase project enable beta` ``. Unlike a typed `#` ref, a tag does not re-enable a project. |
+| Resolves to a disabled project                      | Error: `` `+beta` is disabled — `sase project enable beta` ``. Tags never re-enable a project. |
 | Resolves to a project with no detected VCS provider | Error naming the unclaimed workspace.                                                                                      |
 | Matches more than one project                       | Error listing the candidates; run `sase doctor` to find the collision.                                                     |
 | Unknown, and _anchored_ (first word on its line)    | Error such as `Unknown project tag +ssae (line 1). Did you mean +sase, +home, or +bob-cli? Known: +bob-cli +home +sase`.   |
