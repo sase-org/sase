@@ -101,9 +101,12 @@ scripts, or `sase-*` distribution names.
 
 The default human output is a compact runtime panel plus a package table with role,
 effective version, and code directory. Development checkouts use PEP 440 local versions
-such as `0.1.2+4.g26c39e004` or `0.1.2+0.g26c39e004.dirty`. Editable installs prefer
-source metadata over stale installed distribution metadata, while `--verbose` and
-`--json` expose both values for auditability.
+such as `0.1.2+4.g26c39e004` or `0.1.2+0.g26c39e004.dirty`. For Git-derived labels, a
+local `v<version>` tag for the committed root `pyproject.toml` version takes precedence
+over the nearest merged tag when it is newer (or when no merged tag exists) and the
+checkout has commits outside that release. Editable installs prefer source metadata over
+stale installed distribution metadata, while `--verbose` and `--json` expose both values
+for auditability.
 
 <a id="cli-options-34"></a> Moved to [sase version](diagnostics.md#sase-version).
 

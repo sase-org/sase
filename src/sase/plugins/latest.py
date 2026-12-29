@@ -19,7 +19,7 @@ from sase.plugins.latest_cache import (
     write_cache,
 )
 from sase.plugins.pypi_source import fetch_latest_version
-from sase.version._utils import normalize_distribution_name
+from sase.version._utils import is_newer, normalize_distribution_name
 from sase.version.inventory import (
     VersionPackageRecord,
     collect_runtime_version_inventory,
@@ -110,26 +110,6 @@ def _installed_source(
 
 
 installed_source = _installed_source
-
-
-def is_newer(latest: str | None, installed: str | None) -> bool:
-    """Return whether *latest* is newer than *installed* using PEP 440 rules.
-
-    ``packaging`` is imported lazily so that a stale editable tool environment
-    that predates the dependency can still import this module and run the
-    read-only catalog commands. When ``packaging`` is unavailable we degrade to
-    ``False`` rather than claiming an update without a valid PEP 440 comparison.
-    """
-    if not latest or not installed:
-        return False
-    try:
-        from packaging.version import InvalidVersion, Version
-    except ImportError:
-        return False
-    try:
-        return Version(latest) > Version(installed)
-    except InvalidVersion:
-        return False
 
 
 def _runtime_version_records() -> Sequence[VersionPackageRecord]:

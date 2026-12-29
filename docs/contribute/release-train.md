@@ -57,7 +57,8 @@ gh workflow enable release-steward.yml
    tag.
 5. **Copy back.** `copy-back` applies the six version files to a `master` checkout and
    moves `last-release-sha` in `release-please-config.json` to the frozen base. Commit
-   that as an ordinary commit.
+   that as an ordinary commit. Once a dev checkout has both the copy-back commit and the
+   new tag, its dev version label moves to the new release.
 6. **Prove it.** `proof` checks PyPI, the digests, the provenance, the release run and a
    fresh install, then writes one evidence file. A rehearsal, a tag or a draft release
    is not proof.

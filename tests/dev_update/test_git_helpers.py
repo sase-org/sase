@@ -37,6 +37,8 @@ def test_probe_git_metadata_at_ref_uses_requested_ref(
             "origin/main",
         ):
             return "v0.5.0"
+        if args == ("show", "origin/main:pyproject.toml"):
+            return '[project]\nname = "sase"\nversion = "0.5.0"\n'
         if args == ("rev-list", "--count", "v0.5.0..origin/main"):
             return "4"
         raise AssertionError(args)
@@ -53,6 +55,89 @@ def test_probe_git_metadata_at_ref_uses_requested_ref(
     assert result.metadata.distance == 4
     assert result.metadata.dirty is False
     assert (Path("/repo"), ("status", "--porcelain")) not in calls
+    assert calls.count((Path("/repo"), ("show", "origin/main:pyproject.toml"))) == 1
+    assert [args for _root, args in calls if args[0] == "rev-list"] == [
+        ("rev-list", "--count", "v0.5.0..origin/main")
+    ]
+
+
+def test_probe_git_metadata_at_ref_falls_back_on_candidate_count_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[Path, tuple[str, ...]]] = []
+
+    def fake_run_git(root: Path, *args: str, **_kwargs: object) -> str:
+        calls.append((root, args))
+        if args == ("rev-parse", "--show-toplevel"):
+            return "/repo"
+        if args == ("rev-parse", "origin/main"):
+            return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        if args == ("rev-parse", "--short=9", "origin/main"):
+            return "bbbbbbbbb"
+        if args == (
+            "describe",
+            "--tags",
+            "--match",
+            "v[0-9]*",
+            "--abbrev=0",
+            "origin/main",
+        ):
+            return "v0.5.0"
+        if args == ("show", "origin/main:pyproject.toml"):
+            return '[project]\nname = "sase"\nversion = "0.6.0"\n'
+        if args == ("rev-list", "--count", "refs/tags/v0.6.0..origin/main", "--"):
+            raise subprocess.TimeoutExpired(["git", *args], timeout=1.0)
+        if args == ("rev-list", "--count", "v0.5.0..origin/main"):
+            return "4"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(_git, "run_git", fake_run_git)
+
+    result = _git.probe_git_metadata_at_ref(Path("/repo/pkg"), "origin/main")
+
+    assert result.warning is None
+    assert result.metadata is not None
+    assert result.metadata.tag == "v0.5.0"
+    assert result.metadata.distance == 4
+    assert (
+        Path("/repo"),
+        ("rev-list", "--count", "refs/tags/v0.6.0..origin/main", "--"),
+    ) in calls
+
+
+def test_probe_git_metadata_at_ref_keeps_unknown_distance_when_merged_count_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run_git(root: Path, *args: str, **_kwargs: object) -> str:
+        if args == ("rev-parse", "--show-toplevel"):
+            return "/repo"
+        if args == ("rev-parse", "origin/main"):
+            return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        if args == ("rev-parse", "--short=9", "origin/main"):
+            return "bbbbbbbbb"
+        if args == (
+            "describe",
+            "--tags",
+            "--match",
+            "v[0-9]*",
+            "--abbrev=0",
+            "origin/main",
+        ):
+            return "v0.5.0"
+        if args == ("show", "origin/main:pyproject.toml"):
+            return '[project]\nname = "sase"\nversion = "0.5.0"\n'
+        if args == ("rev-list", "--count", "v0.5.0..origin/main"):
+            raise subprocess.CalledProcessError(1, ["git", *args])
+        raise AssertionError(args)
+
+    monkeypatch.setattr(_git, "run_git", fake_run_git)
+
+    result = _git.probe_git_metadata_at_ref(Path("/repo/pkg"), "origin/main")
+
+    assert result.warning is None
+    assert result.metadata is not None
+    assert result.metadata.tag == "v0.5.0"
+    assert result.metadata.distance is None
 
 
 def test_classify_git_upstream_resolves_branch_and_counts(

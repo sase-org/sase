@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sase.git_lock_retry import run_with_git_lock_retry
-from sase.workspace_provider.utils import non_interactive_git_env
 from sase.version._models import GitProbe, GitProbeResult, GitVersionMetadata
+from sase.version._sources import python_source_version_from_toml
+from sase.version._utils import is_newer, version_from_tag
+from sase.workspace_provider.utils import non_interactive_git_env
 
 _GIT_TIMEOUT_SECONDS = 1.0
 _GIT_MUTATE_TIMEOUT_SECONDS = 120.0
@@ -77,26 +79,7 @@ def probe_git_metadata_at_ref(source_root: Path, ref: str = "HEAD") -> GitProbeR
             f"git metadata unavailable for {source_root}: {exc.stderr.strip() or exc}",
         )
 
-    tag: str | None = None
-    distance: int | None = None
-    try:
-        tag = run_git(
-            git_root,
-            "describe",
-            "--tags",
-            "--match",
-            "v[0-9]*",
-            "--abbrev=0",
-            ref,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        tag = None
-
-    if tag:
-        try:
-            distance = int(run_git(git_root, "rev-list", "--count", f"{tag}..{ref}"))
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
-            distance = None
+    tag, distance = _resolve_release_tag(git_root, ref)
 
     return GitProbeResult(
         GitVersionMetadata(
@@ -108,6 +91,82 @@ def probe_git_metadata_at_ref(source_root: Path, ref: str = "HEAD") -> GitProbeR
             dirty=dirty,
         )
     )
+
+
+def _resolve_release_tag(git_root: Path, ref: str) -> tuple[str | None, int | None]:
+    # ``git describe`` only sees tags in ``ref``'s ancestry. Frozen-commit
+    # releases tag an unmerged ``release/vX.Y.Z`` branch and copy only the
+    # version bump back to master, so also check a newer local tag for the
+    # version committed in ``pyproject.toml`` at ``ref``.
+    merged_tag: str | None = None
+    try:
+        merged_tag = (
+            run_git(
+                git_root,
+                "describe",
+                "--tags",
+                "--match",
+                "v[0-9]*",
+                "--abbrev=0",
+                ref,
+            )
+            or None
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        merged_tag = None
+
+    candidate_tag = _declared_release_tag(git_root, ref)
+    candidate_version = version_from_tag(candidate_tag)
+    merged_version = version_from_tag(merged_tag)
+    if (
+        candidate_tag is not None
+        and candidate_version is not None
+        and (merged_version is None or is_newer(candidate_version, merged_version))
+    ):
+        candidate_distance = _commit_distance(
+            git_root,
+            f"refs/tags/{candidate_tag}",
+            ref,
+            end_of_options=True,
+        )
+        if candidate_distance is not None and candidate_distance > 0:
+            return candidate_tag, candidate_distance
+
+    if merged_tag is None:
+        return None, None
+    return merged_tag, _commit_distance(git_root, merged_tag, ref)
+
+
+def _declared_release_tag(git_root: Path, ref: str) -> str | None:
+    try:
+        pyproject_text = run_git(git_root, "show", f"{ref}:pyproject.toml")
+    except (
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+        UnicodeDecodeError,
+    ):
+        return None
+    version = python_source_version_from_toml(pyproject_text)
+    if version is None:
+        return None
+    tag = f"v{version}"
+    return tag if version_from_tag(tag) is not None else None
+
+
+def _commit_distance(
+    git_root: Path,
+    base_ref: str,
+    ref: str,
+    *,
+    end_of_options: bool = False,
+) -> int | None:
+    args = ["rev-list", "--count", f"{base_ref}..{ref}"]
+    if end_of_options:
+        args.append("--")
+    try:
+        return int(run_git(git_root, *args))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+        return None
 
 
 def classify_git_upstream(source_root: Path) -> GitUpstreamStatus:

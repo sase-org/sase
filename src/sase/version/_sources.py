@@ -192,7 +192,18 @@ def source_version(
 
 
 def python_source_version(source_root: Path) -> str | None:
-    data = read_toml(source_root / "pyproject.toml")
+    return _python_project_version(read_toml(source_root / "pyproject.toml"))
+
+
+def python_source_version_from_toml(text: str) -> str | None:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+    return _python_project_version(data)
+
+
+def _python_project_version(data: dict[str, Any]) -> str | None:
     project = data.get("project")
     if not isinstance(project, dict):
         return None
