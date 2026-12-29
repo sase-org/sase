@@ -58,7 +58,7 @@ def agents_bindings(km: KeymapRegistry) -> Sections:
                     "All unread notifications (Enter opens, prunes, or expires; d debugs)",
                 ),
                 (d(a.dismiss_toasts), "Dismiss toasts"),
-                (d(a.stop_axe_and_quit), "Quit / restart menu"),
+                (d(a.stop_axe_and_quit), "Quit / restart / reboot menu"),
                 (d(a.agents_refresh), refresh_help_label()),
                 (d(a.quit), "Quit"),
                 (d(a.open_command_palette), "Open command palette"),

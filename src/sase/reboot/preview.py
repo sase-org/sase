@@ -73,6 +73,27 @@ def display_rows(turns: Iterable[JudgedTurn]) -> tuple[PreviewRow, ...]:
     return tuple(rows)
 
 
+def preview_exceptions(
+    preview: RebootPreview,
+) -> Iterable[tuple[str, list[PreviewRow]]]:
+    """Names and reasons to call out in both views, including disabled recovery."""
+    groups = [
+        ("unchanged", "Unchanged"),
+        ("stay_stopped", "Stays stopped"),
+        ("needs_user", "Needs you afterwards"),
+    ]
+    for group, title in groups:
+        affected = [row for row in preview.rows if row.group == group]
+        if group == "needs_user" and not preview.recover_agents:
+            affected.extend(
+                PreviewRow(row.name, group, "automatic recovery is off")
+                for row in preview.rows
+                if row.group in {"pause", "keep_place", "hand_over"}
+            )
+        if affected:
+            yield title, affected
+
+
 def preview_lines(preview: RebootPreview) -> list[str]:
     """Render only the display fields, including every exception by name."""
     lines = [f"Restart preview for {preview.host}"]
@@ -105,22 +126,9 @@ def preview_lines(preview: RebootPreview) -> list[str]:
                 "Watched commands may be interrupted. Follow-up agents get an unknown result. "
                 "SASE never commits on an unknown result."
             )
-        groups = [
-            ("unchanged", "Unchanged"),
-            ("stay_stopped", "Stays stopped"),
-            ("needs_user", "Needs you afterwards"),
-        ]
-        for group, title in groups:
-            affected = [row for row in preview.rows if row.group == group]
-            if group == "needs_user" and not preview.recover_agents:
-                affected.extend(
-                    PreviewRow(row.name, group, "automatic recovery is off")
-                    for row in preview.rows
-                    if row.group in {"pause", "keep_place", "hand_over"}
-                )
-            if affected:
-                lines.append(f"{title} ({len(affected)})")
-                lines.extend(f"  {row.name} — {row.text}" for row in affected)
+        for title, affected in preview_exceptions(preview):
+            lines.append(f"{title} ({len(affected)})")
+            lines.extend(f"  {row.name} — {row.text}" for row in affected)
     if preview.problems:
         lines.append("Cannot restart")
         lines.extend(f"  {problem}" for problem in preview.problems)

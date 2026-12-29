@@ -20,6 +20,7 @@ from sase.reboot.operation_models import (
     Choice,
     Question,
     RebootResult,
+    RebootUI,
     Stage,
     Step,
 )
@@ -160,9 +161,9 @@ class World:
         self.log.append("helper")
         return self.helper
 
-    def run(self, **options: Any) -> RebootResult:
+    def run(self, ui: RebootUI | None = None, **options: Any) -> RebootResult:
         return run_reboot(
-            self,
+            ui or self,
             store=self.machine.store,
             deps=_RebootDeps(
                 start_helper=self.helpers,

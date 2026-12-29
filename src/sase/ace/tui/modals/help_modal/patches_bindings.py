@@ -328,7 +328,7 @@ def cls_bindings(
                 (d(a.show_help), "Show this help"),
                 (d(a.show_notifications), "Notifications (d debugs row)"),
                 (d(a.dismiss_toasts), "Dismiss toasts"),
-                (d(a.stop_axe_and_quit), "Quit / restart menu"),
+                (d(a.stop_axe_and_quit), "Quit / restart / reboot menu"),
                 (d(a.refresh), refresh_help_label()),
                 (d(a.artifacts_copy_reference), "Copy @patch: reference"),
                 (d(a.quit), "Quit"),

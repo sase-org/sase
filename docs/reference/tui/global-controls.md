@@ -63,20 +63,22 @@ CLIs alike.
 
 ### Quit / Restart Menu
 
-Pressing `Q` opens the **quit / restart menu**. When this TUI instance has in-process
-work, the menu warns inline (`N TUI tasks will be interrupted`) and it offers three
-actions:
+Press `Q` to open the **quit / restart menu**. The menu warns you about in-process
+TUI tasks that would be interrupted. Choose one of four actions.
 
 - `1` / `s` — quit sase's TUI and stop the `scheduler` service proc (best effort: the
   TUI still quits if the stop fails); the service host and its other service procs keep
   running
 - `2` / `r` — restart the TUI, leaving the service host running
 - `3` / `a` — restart the TUI and restart the service host
+- `4` / `b` — preview a [machine reboot](../automation/reboot-recovery.md#from-the-tui).
+  You can also choose **Reboot** in the command palette on any tab.
 
 Press `esc` (or `q`) to cancel and return to the TUI.
 
-Durable procs, `!` background commands, monitor turns, and service procs survive
-quitting and restarting; the menu says nothing about them because they keep running.
+Durable procs, `!` background commands, monitor turns, and service procs survive a
+plain TUI quit or TUI-only restart. A machine reboot can interrupt them. Check the
+preview before confirming.
 
 A plain `q` quits sase's TUI directly when nothing would be interrupted. Otherwise `q`
 shows a y/n confirmation (default No) listing the in-process TUI work that would be

@@ -14,6 +14,7 @@ from ..tab_order import SERVICES_TAB
 if TYPE_CHECKING:
     from ...patch import Patch
     from ..modals import QuitOption
+    from ..modals.reboot_modal import RebootModal
     from ..quit_impact import TuiExitImpact
 
 # Type alias for tab names
@@ -41,11 +42,23 @@ class AxeQuitMixin:
     _bgcmd_slots: list[Any]
     _axe_bgcmd_details: dict[int, Any]
 
+    active_reboot: RebootModal | None = None
+
+    def action_reboot(self) -> None:
+        """Open the read-only machine preview without a quit confirmation."""
+        from ..modals.reboot_modal import RebootModal
+
+        if self.active_reboot is None:
+            self.push_screen(RebootModal())  # type: ignore[attr-defined]
+
     def action_stop_axe_and_quit(self) -> None:
         """Open the quit / restart options panel."""
         from ..modals import QuitOptionsModal
         from ..quit_impact import TuiExitImpact, collect_tui_exit_impact
 
+        if self.active_reboot is not None:
+            self.active_reboot.cancel_reboot()
+            return
         if getattr(self, "_quit_options_open", False):
             return
         if getattr(self, "_quit_confirm_open", False):
@@ -58,6 +71,9 @@ class AxeQuitMixin:
             if choice is None:
                 return
             if getattr(self, "_quit_confirm_open", False):
+                return
+            if choice == "reboot":
+                self.action_reboot()
                 return
             if choice == "restart_tui":
                 self._confirm_restart_tui_if_needed()

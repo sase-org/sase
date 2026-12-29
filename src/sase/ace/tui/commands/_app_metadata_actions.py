@@ -230,7 +230,7 @@ ACTION_COMMAND_META: tuple[AppCommandMeta, ...] = (
         AGENTS_AXE,
         ("cleanup", "dismiss all", "clear output"),
     ),
-    ("stop_axe_and_quit", "Quit / restart menu", "Services", ALL_TABS, ()),
+    ("stop_axe_and_quit", "Quit / restart / reboot menu", "Services", ALL_TABS, ()),
     ("start_custom_agent", "Run custom agent", "Agents", ALL_TABS, ("+",)),
     (
         "start_agent_from_patch",

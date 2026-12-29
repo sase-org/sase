@@ -507,6 +507,11 @@ def test_a_new_host_replaces_the_procs_of_two_dead_hosts(
     errors: list[AssertionError] = []
     seen: dict[str, Any] = {}
 
+    def ready() -> bool:
+        # The child can bind before the host registers it. _launch records
+        # the restart count last, after adding the child to the host.
+        return new_ready.exists() and {"web", "receiver"} <= host._restart_counts.keys()
+
     def look() -> None:
         seen["restarts"] = dict(host._restart_counts)
         seen["pending"] = dict(host._pending)
@@ -518,7 +523,7 @@ def test_a_new_host_replaces_the_procs_of_two_dead_hosts(
     with _preserved_host_globals():
         driver = threading.Thread(
             target=_stop_run_host_when_armed,
-            args=(host, errors, new_ready.exists),
+            args=(host, errors, ready),
             kwargs={
                 "pre_host_term": signal.getsignal(signal.SIGTERM),
                 "after_ready": look,

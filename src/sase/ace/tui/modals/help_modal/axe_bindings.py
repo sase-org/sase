@@ -161,7 +161,7 @@ def axe_bindings(km: KeymapRegistry) -> Sections:
             [
                 (d(a.kill_agent), "Start / stop service (or kill command)"),
                 (d(a.open_agent_cleanup_panel), "Clear output"),
-                (d(a.stop_axe_and_quit), "Quit / restart menu"),
+                (d(a.stop_axe_and_quit), "Quit / restart / reboot menu"),
             ],
         ),
     ]

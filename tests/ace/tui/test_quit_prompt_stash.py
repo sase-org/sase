@@ -269,3 +269,24 @@ async def test_stop_axe_and_quit_stash_failure_keeps_scheduler_running(
         severity == "error" and "Failed to stash prompt draft" in message
         for message, severity in app.notices
     )
+
+
+async def test_reboot_stashes_the_same_draft_off_thread(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import threading
+
+    path = tmp_path / "stash.jsonl"
+    _point_store_at(monkeypatch, path)
+    app = _QuitStashApp(_FakeBar([StashedPromptPane("draft", pane_index=0)]))
+    append = app._append_prompt_stash_entry
+
+    def checked(entry: Any) -> Any:
+        assert threading.current_thread() is not threading.main_thread()
+        return append(entry)
+
+    monkeypatch.setattr(app, "_append_prompt_stash_entry", checked)
+    await app.stash_reboot_draft()
+    (entry,) = _entries(path)
+    assert entry.source == "quit" and entry.text == "draft"
+    assert not app.did_quit

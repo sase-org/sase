@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import math
 import os
 import select
 import signal
@@ -26,7 +25,13 @@ from sase.reboot.operation_models import (
     RebootResult,
     Stage,
     Step,
-    Topic,
+)
+from sase.reboot.presentation import (
+    GROUP_LABELS,
+    format_question_body,
+    format_remaining,
+    question_choice_map,
+    question_labels,
 )
 from sase.reboot.preview import preview_lines
 from sase.reboot.preview_models import PreviewRow, RebootPreview
@@ -42,18 +47,6 @@ _PROMPT_POLL_SECONDS = 0.05
 _ESCAPE_SEQ_TIMEOUT = 0.05
 _ESCAPE_DRAIN_TIMEOUT = 0.01
 _WAIT_REPEAT_SECONDS = 30.0
-
-_GROUP_LABELS = {
-    "pause": "working",
-    "finish_first": "finishing",
-    "keep_place": "waiting",
-    "hand_over": "command handover",
-    "approval": "approval",
-    "unchanged": "unchanged",
-    "stay_stopped": "stays stopped",
-    "needs_user": "needs you afterwards",
-    "unsaved": "not saved",
-}
 
 
 class _PromptAbort(Enum):
@@ -219,9 +212,9 @@ class TerminalRebootUI:
         if self.canceled() or ended():
             return Choice.CANCEL
 
-        self._write_prompt(_format_question_body(question))
-        prompt = _question_prompt(question)
-        valid = _question_choice_map(question)
+        self._write_prompt(format_question_body(question))
+        prompt = "Choice (" + " / ".join(question_labels(question)) + "): "
+        valid = question_choice_map(question)
         was_cbreak = self._in_cbreak
         if not was_cbreak:
             self._set_cbreak()
@@ -279,7 +272,7 @@ class TerminalRebootUI:
             case Stage.CHANGED:
                 self._console.print("Local work changed since preview:", style="yellow")
                 for row in step.rows:
-                    label = _GROUP_LABELS.get(row.group, row.group)
+                    label = GROUP_LABELS.get(row.group, row.group)
                     self._console.print(f"  {row.name} ({label}) — {row.text}")
             case Stage.PAUSING:
                 names = _format_names(step.rows)
@@ -339,7 +332,7 @@ class TerminalRebootUI:
         if not parts:
             parts.append("active local work")
 
-        remaining = _format_remaining(step.seconds)
+        remaining = format_remaining(step.seconds)
         suffix = ""
         if self.interactive and not self._wait_hint_shown:
             self._wait_hint_shown = True
@@ -695,69 +688,6 @@ def _is_standalone_escape(fd: int) -> bool:
 
 def _format_names(rows: tuple[PreviewRow, ...] | list[PreviewRow]) -> str:
     return ", ".join(row.name for row in rows)
-
-
-def _format_remaining(seconds: float | None) -> str:
-    if seconds is None or not math.isfinite(seconds) or seconds <= 0:
-        return "0s"
-    whole = math.ceil(seconds)
-    hours, rem = divmod(whole, 3600)
-    minutes, secs = divmod(rem, 60)
-    if hours:
-        return f"{hours}h {minutes}m" if minutes else f"{hours}h"
-    if minutes:
-        return f"{minutes}m {secs}s" if secs else f"{minutes}m"
-    return f"{secs}s"
-
-
-def _format_question_body(question: Question) -> str:
-    count = len(question.rows)
-    headers = {
-        Topic.FINISHERS: f"Still finishing ({count}):",
-        Topic.RISKS: f"New work that needs you afterwards ({count}):",
-        Topic.FAILURES: f"Stopped, but work could not be saved ({count}):",
-        Topic.CHURN: f"Working agents still active after pausing ({count}):",
-    }
-    lines = [headers[question.topic]]
-    lines.extend(f"  {row.name} — {row.text}" for row in question.rows)
-    return "\n".join(lines) + "\n"
-
-
-def _question_prompt(question: Question) -> str:
-    labels: dict[tuple[Topic, Choice], str] = {
-        (Topic.FINISHERS, Choice.RETRY): "[r] wait longer",
-        (Topic.FINISHERS, Choice.PROCEED): "[p] proceed and review afterwards",
-        (Topic.FINISHERS, Choice.CANCEL): "[C] cancel",
-        (Topic.RISKS, Choice.PROCEED): "[p] proceed anyway",
-        (Topic.RISKS, Choice.CANCEL): "[C] cancel",
-        (Topic.FAILURES, Choice.RETRY): "[r] retry save",
-        (
-            Topic.FAILURES,
-            Choice.PROCEED,
-        ): "[p] proceed and review held workspaces afterwards",
-        (Topic.FAILURES, Choice.CANCEL): "[C] cancel",
-        (Topic.CHURN, Choice.RETRY): "[r] try again",
-        (Topic.CHURN, Choice.CANCEL): "[C] cancel",
-    }
-    parts = [labels[(question.topic, choice)] for choice in question.choices]
-    return "Choice (" + " / ".join(parts) + "): "
-
-
-def _question_choice_map(question: Question) -> dict[str, Choice]:
-    mapping: dict[str, Choice] = {}
-    if Choice.RETRY in question.choices:
-        mapping["r"] = Choice.RETRY
-        mapping["retry"] = Choice.RETRY
-        if question.topic is Topic.FINISHERS:
-            mapping["w"] = Choice.RETRY
-            mapping["wait"] = Choice.RETRY
-    if Choice.PROCEED in question.choices:
-        mapping["p"] = Choice.PROCEED
-        mapping["proceed"] = Choice.PROCEED
-    if Choice.CANCEL in question.choices:
-        mapping["c"] = Choice.CANCEL
-        mapping["cancel"] = Choice.CANCEL
-    return mapping
 
 
 def _invalid_choice_hint(question: Question) -> str:

@@ -129,7 +129,7 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | `Unbound` | Check Dispatch Launch Outcome | `ace.keymaps.app.check_dispatch_launch_outcome` |
 | `f` | Patch Filters | `ace.keymaps.app.patches_filters` |
 | `X` | Agent Cleanup | `ace.keymaps.app.open_agent_cleanup_panel` |
-| `Q` | Quit / Restart | `ace.keymaps.app.stop_axe_and_quit` |
+| `Q` | Quit / Restart / Reboot | `ace.keymaps.app.stop_axe_and_quit` |
 | `+` | Run Agent | `ace.keymaps.app.start_custom_agent` |
 | `Space` | Run Agent (Last VCS Macro) | `ace.keymaps.app.start_agent_from_patch` |
 | `Ctrl+G` | Edit Last VCS Macro | `ace.keymaps.app.start_last_vcs_macro_in_editor` |

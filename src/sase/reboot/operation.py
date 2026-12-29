@@ -121,13 +121,16 @@ def run_reboot(
     ui: RebootUI,
     *,
     yes: bool = False,
+    agreed_preview: RebootPreview | None = None,
     wait_seconds: float = 0.0,
     store: RebootStore | None = None,
     deps: _RebootDeps | None = None,
 ) -> RebootResult:
     """Preview the restart, and carry it out if that is confirmed.
 
-    *yes* agrees to the preview and nothing else. Agents that work get
+    *yes* agrees to the preview and nothing else. A caller that already showed
+    and confirmed *agreed_preview* supplies it instead, so new work is judged
+    against exactly what the person saw. Agents that work get
     *wait_seconds* to finish by themselves before they are paused. If the machine
     does restart, this process normally ends with it and nothing is returned.
     """
@@ -136,11 +139,17 @@ def run_reboot(
     store = store or RebootStore()
     deps = deps or _RebootDeps()
     try:
-        preview = deps.preview(store)
-        ui.show(preview)
+        preview = agreed_preview
+        if preview is None:
+            preview = deps.preview(store)
+            ui.show(preview)
         if preview.problems:
             return _refused(preview.problems)
-        if not yes and not (ui.interactive and ui.confirm(preview)):
+        if (
+            agreed_preview is None
+            and not yes
+            and not (ui.interactive and ui.confirm(preview))
+        ):
             return RebootResult(Outcome.DECLINED, "Nobody confirmed the restart.")
         with own_reboot(store) as owner:
             return _Operation(owner, ui, deps).run(preview, wait_seconds)

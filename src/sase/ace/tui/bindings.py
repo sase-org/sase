@@ -222,7 +222,7 @@ DEFAULT_BINDINGS: list[BindingType] = [
     Binding("f", "agents_filters", "Agent Filters", show=False),
     # Agent cleanup on Agents; clear output on AXE.
     Binding("X", "open_agent_cleanup_panel", "Agent Cleanup", show=False),
-    Binding("Q", "stop_axe_and_quit", "Quit / Restart", show=False),
+    Binding("Q", "stop_axe_and_quit", "Quit / Restart / Reboot", show=False),
     # Agent workflow (all tabs) - shows project/Patch selection modals
     Binding("plus", "start_custom_agent", "Run Agent", show=False),
     # Repeat last launched VCS macro (all tabs)

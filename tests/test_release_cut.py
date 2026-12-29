@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -23,7 +24,9 @@ def tool_fixture() -> ModuleType:
 
 
 @pytest.fixture(name="world")
-def world_fixture(tmp_path: Path) -> World:
+def world_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+    # The tag command keeps the release notes for retries, even on failure.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     return make_world(tmp_path)
 
 

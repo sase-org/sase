@@ -110,7 +110,10 @@ def restart_after_update_when_ready(
         deadline = chain.get("deadline", deadline)
         restart_token = chain.get("token", restart_token)
     blockers = _current_blockers(app)
-    if blockers and time.monotonic() < deadline:
+    # An update may outwait other tasks, but must never cut off a reboot.
+    if blockers and (
+        time.monotonic() < deadline or getattr(app, "active_reboot", None) is not None
+    ):
         if track_pending and queued_at is None:
             now_wall = time.time()
             now_mono = time.monotonic()
@@ -221,6 +224,9 @@ def collect_restart_blockers(app: Any) -> tuple[RestartBlocker, ...]:
         overlay_row_label,
         session_overlay_rows,
     )
+
+    if getattr(app, "active_reboot", None) is not None:
+        add("reboot", "Machine reboot", "session_worker")
 
     for row in session_overlay_rows(app):
         identity = _row_identity(row)

@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from typing import Literal
 
+from rich.markup import escape
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
-type QuitOption = Literal["quit_stop_axe", "restart_tui", "restart_tui_and_axe"]
+from sase.reboot.preview_models import reboot_host
+
+type QuitOption = Literal[
+    "quit_stop_axe", "restart_tui", "restart_tui_and_axe", "reboot"
+]
 
 
 class QuitOptionsModal(ModalScreen[QuitOption | None]):
@@ -33,6 +38,7 @@ class QuitOptionsModal(ModalScreen[QuitOption | None]):
             "Restart TUI & service host",
             show=False,
         ),
+        Binding("4,b", "choose_reboot", "Preview reboot", show=False),
         Binding("escape", "cancel", "Cancel", show=False),
         Binding("q", "cancel", "Cancel", show=False),
     ]
@@ -91,6 +97,15 @@ class QuitOptionsModal(ModalScreen[QuitOption | None]):
                         "duration-choice-tone-accent"
                     ),
                 )
+                yield Static(
+                    self._render_choice(
+                        "4",
+                        "b",
+                        f"Reboot {escape(reboot_host())}…",
+                        "Shows what happens to each agent first.",
+                    ),
+                    classes="quit-options-row duration-choice-row duration-choice-tone-accent",
+                )
                 if self._tui_task_count > 0:
                     yield Static(
                         self._warning_text(),
@@ -104,8 +119,7 @@ class QuitOptionsModal(ModalScreen[QuitOption | None]):
                     classes="quit-options-spacer duration-choice-spacer",
                 )
                 yield Static(
-                    f"  [dim]1/s quit & stop {self._stop_target.lower()} · 2/r restart · "
-                    "3/a restart + service host · esc cancel[/]",
+                    "  [dim]Press a number or letter to choose · esc cancel[/]",
                     classes="quit-options-row duration-choice-row",
                 )
 
@@ -140,6 +154,10 @@ class QuitOptionsModal(ModalScreen[QuitOption | None]):
     def action_choose_restart_tui_and_axe(self) -> None:
         """Restart the TUI and restart the service host on startup."""
         self.dismiss("restart_tui_and_axe")
+
+    def action_choose_reboot(self) -> None:
+        """Preview the machine reboot."""
+        self.dismiss("reboot")
 
     def action_cancel(self) -> None:
         """Close without taking action."""

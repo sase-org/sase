@@ -495,6 +495,7 @@ def test_command_specs_are_well_formed() -> None:
         if spec.id in {
             "logs",
             "machines",
+            "reboot",
             "projects",
             "projects.new",
             "tasks",
@@ -511,10 +512,8 @@ def test_command_specs_are_well_formed() -> None:
             "agents.open_archive",
             "agents.back_to_inbox",
         }:
-            # These Admin Center panels and the palette-only deck-view
-            # choices are intentionally keyless: searchable commands with
-            # no direct binding that open the corresponding tab or apply
-            # a fixed deck view.
+            # These panels, the reboot preview and the palette-only deck
+            # choices are searchable without a direct binding.
             assert spec.key_sequence == ()
             assert spec.key_display == ""
             continue

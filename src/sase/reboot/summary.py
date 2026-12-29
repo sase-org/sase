@@ -8,10 +8,9 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from sase.reboot.errors import RebootStoreError
-from sase.reboot.state import RebootState
 from sase.reboot.status import (
     BEFORE_BOOT,
     CALLED_OFF,
@@ -19,6 +18,9 @@ from sase.reboot.status import (
     agent_statuses,
     diagnostic,
 )
+
+if TYPE_CHECKING:
+    from sase.reboot.state import RebootState
 
 GROUPS = ("needs_you", "paused", "starting", "back", "stopped", "unchanged")
 

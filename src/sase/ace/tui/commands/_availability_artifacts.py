@@ -79,6 +79,7 @@ _NON_PRS_ARTIFACT_COMMANDS: frozenset[str] = frozenset(
         "projects",
         "logs",
         "machines",
+        "reboot",
         "tasks",
     }
 )

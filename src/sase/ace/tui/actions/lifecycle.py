@@ -297,6 +297,9 @@ class LifecycleMixin:
 
     async def action_quit(self) -> None:
         """Quit the application, saving the current selection."""
+        if (reboot := getattr(self, "active_reboot", None)) is not None:
+            reboot.cancel_reboot()
+            return
         toggle_artifact = getattr(self, "_toggle_tracked_artifact_file_tmux_pane", None)
         if callable(toggle_artifact) and toggle_artifact():
             return

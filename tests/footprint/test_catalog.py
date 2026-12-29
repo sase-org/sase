@@ -333,7 +333,8 @@ def test_provider_discovered_subtabs_never_enter_the_catalog(
     from sase.ace.tui.commands import catalog as catalog_module
     from sase.ace.tui.commands.types import CommandExecutor, CommandSpec
 
-    def fake_catalog(registry: object) -> list[CommandSpec]:
+    def fake_catalog(registry: object, *, machine: str) -> list[CommandSpec]:
+        assert machine == "this machine"
         return [
             CommandSpec(
                 id="artifacts.stitches",

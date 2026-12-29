@@ -45,6 +45,8 @@ from sase.ace.tui.commands.types import (
     CommandSpec,
 )
 
+from sase.reboot.preview_models import reboot_host
+
 if TYPE_CHECKING:
     from sase.ace.tui.keymaps import KeymapRegistry
 
@@ -620,9 +622,12 @@ def _iter_tool_runs_commands() -> Iterator[CommandSpec]:
 def build_command_catalog(
     registry: KeymapRegistry,
     snapshot: ArtifactsDescriptorSnapshot | None = None,
+    *,
+    machine: str | None = None,
 ) -> list[CommandSpec]:
     """Construct the full catalog from a :class:`KeymapRegistry`.
 
+    Pass a stable machine label when generating the bundled footprint catalog.
     Order is deterministic: app commands (in ``_APP_COMMAND_META``
     order), then saved-query sequences, numbered Artifacts jumps, the keyless
     Tasks, Statistics, Logs, Projects, Provider Usage, and ToolRun commands,
@@ -639,6 +644,18 @@ def build_command_catalog(
     catalog.extend(_iter_artifacts_subtab_commands(snapshot))
     catalog.extend(_iter_tasks_command())
     catalog.extend(_iter_machines_command())
+    catalog.append(
+        CommandSpec(
+            id="reboot",
+            label=f"Reboot {machine or reboot_host()}…",
+            key_sequence=(),
+            key_display="",
+            category="Services",
+            tabs=ALL_TABS,
+            executor=CommandExecutor(kind="app_action", action="reboot"),
+            aliases=("reboot", "restart machine"),
+        )
+    )
     catalog.extend(_iter_statistics_command())
     catalog.extend(_iter_logs_command())
     catalog.extend(_iter_projects_command())

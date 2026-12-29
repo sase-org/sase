@@ -78,6 +78,7 @@ TUI_ACTION_ALIASES: dict[str, str] = {
     "tui:app.open_tasks_panel": "tui:tasks",
     "tui:app.open_tool_runs_catalog": "tui:tool_runs.run_tool",
     "tui:app.open_tool_runs_panel": "tui:tool_runs.open_pane",
+    "tui:app.reboot": "tui:reboot",
     "tui:app.show_last_deck": "tui:agents.show_last_deck",
     "tui:app.show_last_deck_other": "tui:agents.show_last_deck_other",
     "tui:app.show_tool_runs_card": "tui:tool_runs.show",

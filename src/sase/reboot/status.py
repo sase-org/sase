@@ -13,12 +13,12 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.core.agent_identity_facade import AgentIdentitySnapshot, present_agent_name
-from sase.core.machine_restart_facade import advance_restart, judge_restart_hold
-from sase.reboot.records import UnreadableRecord, read_turn_records
-from sase.reboot.state import RebootState, Turn
+
+if TYPE_CHECKING:
+    from sase.reboot.state import RebootState, Turn
 
 type _Json = dict[str, Any]
 
@@ -130,6 +130,8 @@ def agent_statuses(state: RebootState) -> dict[str, AgentStatus]:
 def _agent(
     state: RebootState, turn: Turn, identity: AgentIdentitySnapshot
 ) -> AgentStatus:
+    from sase.reboot.records import UnreadableRecord, read_turn_records
+
     assert state.record
     key = turn.turn_dir
     row = state.agent_row(key)
@@ -198,6 +200,7 @@ def _pause(
     from sase.agent.hijack import ledger
     from sase.agent.hijack.core import agent_hijack_provenance
     from sase.config import load_merged_config
+    from sase.core.machine_restart_facade import judge_restart_hold
     from sase.core.process_identity import current_boot_id
     from sase.reboot._pause_stop import hold_observation
     from sase.reboot.expiry import expiry_status
@@ -254,6 +257,8 @@ def _pause(
 
 
 def _preview(record: Mapping[str, Any], key: str, event: str, **facts: Any) -> _Json:
+    from sase.core.machine_restart_facade import advance_restart
+
     return advance_restart(
         record, [{"event": event, "key": key, **facts}], at=record["updated_at"]
     )

@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
@@ -28,6 +27,7 @@ from sase.notification_gates.durability import file_lock
 from sase.notification_gates.models import GateError
 from sase.reboot.change import RebootChange, enter_boot, trimmed
 from sase.reboot.errors import RebootStateMoved, RebootStoreBusy, RebootStoreError
+from sase.reboot.preview_models import reboot_host
 from sase.reboot.state import Boot, RebootState, decode_state, encode_state
 
 _LOCK_SECONDS = 10.0
@@ -40,7 +40,7 @@ class RebootStore:
     """
 
     def __init__(self, host: str | None = None) -> None:
-        self._host = host or socket.gethostname().split(".", 1)[0] or "localhost"
+        self._host = host or reboot_host()
         name = re.sub(r"[^A-Za-z0-9_-]", "_", self._host)
         self.path: Path = sase_subdir("reboot") / f"{name}.json"
 

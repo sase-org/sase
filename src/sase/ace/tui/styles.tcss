@@ -3619,6 +3619,7 @@ ProjectAliasEditorModal Button {
 PromptSubmitChoiceModal,
 JumpActionModal,
 QuitOptionsModal,
+RebootWaitModal,
 RefreshPanelModal,
 SnoozeDurationModal,
 DisabledProviderLaunchModal,

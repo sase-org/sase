@@ -123,7 +123,7 @@ _BINDING_META: list[tuple[str, str, bool]] = [
     ("check_dispatch_launch_outcome", "Check Dispatch Launch Outcome", False),
     ("patches_filters", "Patch Filters", False),
     ("open_agent_cleanup_panel", "Agent Cleanup", False),
-    ("stop_axe_and_quit", "Quit / Restart", False),
+    ("stop_axe_and_quit", "Quit / Restart / Reboot", False),
     ("start_custom_agent", "Run Agent", False),
     ("start_agent_from_patch", "Run Agent (Last VCS Macro)", False),
     ("start_last_vcs_macro_in_editor", "Edit Last VCS Macro", False),

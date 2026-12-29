@@ -1,4 +1,4 @@
-{"count": 3896, "rev": "a7ef290bfd5b", "schema": "sase.footprint.catalog/1"}
+{"count": 3899, "rev": "1b53dbdab59d", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3314,7 +3314,7 @@
 {"area": "tui.app", "id": "tui:app.stitches_toggle_all_projects", "kind": "action", "label": "Commits: toggle all projects", "ns": "tui", "parent": null, "src": "ace/action:stitches_toggle_all_projects"}
 {"area": "tui.app", "id": "tui:app.stitches_toggle_sdd", "kind": "action", "label": "Commits: toggle sidecar history", "ns": "tui", "parent": null, "src": "ace/action:stitches_toggle_sdd"}
 {"area": "tui.app", "id": "tui:app.stitches_view_selected", "kind": "action", "label": "Commits: view selected", "ns": "tui", "parent": null, "src": "ace/action:stitches_view_selected"}
-{"area": "tui.app", "id": "tui:app.stop_axe_and_quit", "kind": "action", "label": "Quit / restart menu", "ns": "tui", "parent": null, "src": "ace/action:stop_axe_and_quit"}
+{"area": "tui.app", "id": "tui:app.stop_axe_and_quit", "kind": "action", "label": "Quit / restart / reboot menu", "ns": "tui", "parent": null, "src": "ace/action:stop_axe_and_quit"}
 {"area": "tui.app", "id": "tui:app.swap_deck_panel_next", "kind": "action", "label": "Swap Deck Panel With Next", "ns": "tui", "parent": null, "src": "ace/action:swap_deck_panel_next"}
 {"area": "tui.app", "id": "tui:app.swap_deck_panel_prev", "kind": "action", "label": "Swap Deck Panel With Previous", "ns": "tui", "parent": null, "src": "ace/action:swap_deck_panel_prev"}
 {"area": "tui.app", "id": "tui:app.sync", "kind": "action", "label": "Sync repo", "ns": "tui", "parent": null, "src": "ace/action:sync"}
@@ -3609,6 +3609,7 @@
 {"area": "tui.projects", "id": "tui:projects.toggle_project_mark", "kind": "action", "label": "Mark", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.prompt_completion", "id": "tui:prompt_completion.add", "kind": "action", "label": "Add project or model", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.provider_usage", "id": "tui:provider_usage", "kind": "action", "label": "Open Providers · Usage", "ns": "tui", "parent": null, "src": "ace/action:open_provider_usage"}
+{"area": "tui.reboot", "id": "tui:reboot", "kind": "action", "label": "Reboot this machine…", "ns": "tui", "parent": null, "src": "ace/action:reboot"}
 {"area": "tui.saved_query", "id": "tui:saved_query.0", "kind": "action", "label": "Load saved query 0", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.saved_query", "id": "tui:saved_query.1", "kind": "action", "label": "Load saved query 1", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.saved_query", "id": "tui:saved_query.2", "kind": "action", "label": "Load saved query 2", "ns": "tui", "parent": null, "src": null}
@@ -3700,6 +3701,7 @@
 {"area": "modals", "id": "view:modal.__overlay_name", "kind": "modal", "label": "Overlay name dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/config_edit_overlay_modal.py:_OverlayNameModal"}
 {"area": "modals", "id": "view:modal.__pacing_card", "kind": "modal", "label": "Pacing card dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingCard"}
 {"area": "modals", "id": "view:modal.__pacing_edit_preview", "kind": "modal", "label": "Pacing edit preview dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingEditPreviewModal"}
+{"area": "modals", "id": "view:modal.__reboot_wait", "kind": "modal", "label": "Reboot wait dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/reboot_modal.py:_RebootWaitModal"}
 {"area": "modals", "id": "view:modal.__wait_spec_input", "kind": "modal", "label": "Wait spec input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/approve_options_modal.py:_WaitSpecInputModal"}
 {"area": "modals", "id": "view:modal.add_macro", "kind": "modal", "label": "Add macro dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/add_macro_modal.py:AddMacroModal"}
 {"area": "modals", "id": "view:modal.add_property", "kind": "modal", "label": "Add property dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/add_property_modal.py:AddPropertyModal"}
@@ -3826,6 +3828,7 @@
 {"area": "modals", "id": "view:modal.provider_usage", "kind": "modal", "label": "Provider usage dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_usage_modal.py:ProviderUsageModal"}
 {"area": "modals", "id": "view:modal.question_copy", "kind": "modal", "label": "Question copy dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/question_copy_modal.py:QuestionCopyModal"}
 {"area": "modals", "id": "view:modal.quit_options", "kind": "modal", "label": "Quit options dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/quit_options_modal.py:QuitOptionsModal"}
+{"area": "modals", "id": "view:modal.reboot", "kind": "modal", "label": "Reboot dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/reboot_modal.py:RebootModal"}
 {"area": "modals", "id": "view:modal.reboot_details", "kind": "modal", "label": "Reboot details dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/reboot_details.py:RebootDetailsModal"}
 {"area": "modals", "id": "view:modal.recursive_file_finder", "kind": "modal", "label": "Recursive file finder dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/recursive_finder_modal.py:RecursiveFileFinderModal"}
 {"area": "modals", "id": "view:modal.refresh_panel", "kind": "modal", "label": "Refresh panel dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/refresh_panel_modal.py:RefreshPanelModal"}

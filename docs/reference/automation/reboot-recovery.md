@@ -48,6 +48,24 @@ any prerequisite fails:
 - Never invoked from inside an agent or monitor (request one through `/sase_gate`; there
   is no bypass). `sase reboot status` and `sase reboot resume` stay independent.
 
+### From the TUI
+
+Press `Q` then `4` or `b`, or choose **Reboot** in the command palette on any tab. The
+preview shows which agents will return, which need you and what happens to watched
+commands. Enter does nothing. If a prerequisite fails, the screen explains why and
+offers only `Esc` to close.
+
+Press `y` to start now. While agents are working, `w` opens a picker. Choosing `1`, `2`,
+`3` or `4` starts the reboot with up to 10 minutes, 30 minutes, 1 hour or 2 hours for
+them to finish. `Esc` in the picker returns to the preview.
+
+SASE saves your prompt draft to Stash before handing the terminal to `sudo`. Use
+`Ctrl-C` at the password prompt to cancel. The checklist shows progress and any work
+that changed since the preview. Answer questions with the keys shown (`r` to retry, `p`
+to proceed or `c` to cancel). Until the order goes out, `Esc`, `Ctrl-C` or a quit key
+cancels and continues paused agents. If recovery needs more time, it continues in the
+background. Press `Esc` to close the result.
+
 ### Preview, confirmation, and flags
 
 `sase reboot` shows the grouped preview, then prompts on the controlling terminal with

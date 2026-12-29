@@ -1090,6 +1090,8 @@ ace:
       # Agent / axe
       kill_agent: "x"
       open_agent_cleanup_panel: "X"
+      # Menu-local 4/b previews a machine reboot. Confirm with y or w then 1–4.
+      # Esc or Ctrl+C cancels until the order. Questions offer r, p or c.
       stop_axe_and_quit: "Q"
       start_custom_agent: "plus"
       start_agent_from_patch: "space"

@@ -36,6 +36,19 @@ class PromptBarStashMixin(PromptBarStashRestoreMixin):
 
     _prompt_context: PromptContext | None
 
+    async def stash_reboot_draft(self) -> None:
+        """Capture on the UI thread and await the quit stash before rebooting."""
+        import asyncio
+
+        bar = self._mounted_prompt_bar()
+        if bar is None or bar._mode != "prompt":
+            return
+        panes = bar.capture_stashable_panes()
+        if panes:
+            entry = self._build_prompt_stash_entry(panes, source="quit")
+            snapshot = await asyncio.to_thread(self._append_prompt_stash_entry, entry)
+            self._reconcile_prompt_stash_snapshot_counts(snapshot)
+
     def _stash_prompt_bar_before_exit(self, *, source: str) -> bool | None:
         """Synchronously stash the mounted agent prompt draft before TUI exit.
 

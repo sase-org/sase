@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import socket
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from sase.reboot.facts import JudgedTurn
     from sase.reboot.state import RebootState
+
+
+def reboot_host() -> str:
+    """The name used for the local restart record and its preview."""
+    return socket.gethostname().split(".", 1)[0] or "localhost"
 
 
 @dataclass(frozen=True, slots=True)

@@ -203,7 +203,7 @@ def gen_tui(registry: Any | None = None) -> list[Entry]:
     by_id: dict[str, Entry] = {}
     mode_scopes = {"fold", "copy", "leader", "bang", "bead_issue"}
 
-    for spec in build_command_catalog(registry):
+    for spec in build_command_catalog(registry, machine="this machine"):
         if spec.id.startswith("custom."):
             continue
         if spec.id.startswith("artifacts."):

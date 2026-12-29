@@ -277,6 +277,30 @@ def test_no_effects_without_a_password(
         owner.check()
 
 
+def test_agreed_preview_only_covers_what_was_shown(empty: World) -> None:
+    empty.others = [other("shown", "risk")]
+    preview = empty.preview(empty.machine.store)
+    empty.others.extend([other("late", "risk"), other("queued", "waiting")])
+    empty.answers = [Choice.CANCEL]
+    result = empty.run(agreed_preview=preview)
+    assert "show" not in empty.log and "confirm" not in empty.log
+    (changed,) = [step for step in empty.steps if step.stage is Stage.CHANGED]
+    assert [row.name for row in changed.rows] == ["late", "queued"]
+    (question,) = empty.questions
+    assert question.topic is Topic.RISKS
+    assert [row.name for row in question.rows] == ["late"]
+    _called_off(empty, result)
+
+
+def test_agreement_cannot_override_a_refusal(empty: World) -> None:
+    preview = empty.preview(empty.machine.store)
+    refused = replace(preview, problems=("Cannot reboot.",))
+    assert empty.run(agreed_preview=refused).problems == refused.problems
+    empty.problems = ("Now blocked.",)
+    assert empty.run(agreed_preview=preview).problems == empty.problems
+    assert "helper" not in empty.log
+
+
 def test_yes_needs_no_person(work: Paused, world: World) -> None:
     world.interactive = False
     _reboots(world)

@@ -162,9 +162,8 @@ def test_every_command_spec_has_at_least_one_tab() -> None:
 def test_every_command_spec_has_label_and_key_display() -> None:
     """Palette rows must not be blank.
 
-    The tasks, logs, projects, statistics, and provider-usage panels, plus the
-    palette-only New Project action, are deliberately keyless commands, so they are
-    exempt from the key-sequence/display requirements.
+    Palette-only actions such as the reboot preview have no key sequence
+    or display string.
     """
     catalog = build_command_catalog(_registry())
     for spec in catalog:
@@ -172,6 +171,7 @@ def test_every_command_spec_has_label_and_key_display() -> None:
         if spec.id in {
             "logs",
             "machines",
+            "reboot",
             "projects",
             "projects.new",
             "tasks",

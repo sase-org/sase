@@ -80,7 +80,7 @@ class DurationChoiceModal[ResultT, CancelT](ModalScreen[ResultT | CancelT]):
         *,
         title: str,
         choices: list[DurationChoice[ResultT]],
-        parse_custom: ParseDuration[ResultT],
+        parse_custom: ParseDuration[ResultT] | None,
         custom_placeholder: str,
         cancel_result: CancelT,
         id_prefix: str = "duration-choice",
@@ -122,11 +122,12 @@ class DurationChoiceModal[ResultT, CancelT](ModalScreen[ResultT | CancelT]):
                     "",
                     classes=f"{self._id_prefix}-spacer duration-choice-spacer",
                 )
-                yield Static(
-                    "  [bold]c[/]   Custom duration\n      "
-                    "[dim]Enter minutes, hours, days, or a mix.[/]",
-                    classes=f"{self._id_prefix}-row duration-choice-row",
-                )
+                if self._parse_custom is not None:
+                    yield Static(
+                        "  [bold]c[/]   Custom duration\n      "
+                        "[dim]Enter minutes, hours, days, or a mix.[/]",
+                        classes=f"{self._id_prefix}-row duration-choice-row",
+                    )
                 if self._annotation is not None:
                     yield Static(
                         f"  [bold]r[/]   {self._annotation.label}",
@@ -219,6 +220,8 @@ class DurationChoiceModal[ResultT, CancelT](ModalScreen[ResultT | CancelT]):
 
     def action_open_custom(self) -> None:
         """Reveal the custom-duration input and focus it."""
+        if self._parse_custom is None:
+            return
         custom_input = self.query_one(f"#{self._id_prefix}-custom-input", Input)
         custom_input.disabled = False
         custom_input.remove_class("hidden")
@@ -257,7 +260,10 @@ class DurationChoiceModal[ResultT, CancelT](ModalScreen[ResultT | CancelT]):
             # hands the keyboard back to the preset keys.
             self.set_focus(None)
             return
-        if event.input.id != f"{self._id_prefix}-custom-input":
+        if (
+            self._parse_custom is None
+            or event.input.id != f"{self._id_prefix}-custom-input"
+        ):
             return
         raw = event.input.value.strip()
         error = self.query_one(f"#{self._id_prefix}-custom-error", Label)
