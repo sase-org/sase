@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "bootstrap-sha": "9071f55be3fe53ce1f2ea8b372f241b5ed6145ac",
+  "last-release-sha": "314a642d83d7a2948a15c458220be87be8a093cd",
   "release-type": "python",
   "draft": true,
   "force-tag-creation": true,
