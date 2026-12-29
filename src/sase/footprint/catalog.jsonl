@@ -1,4 +1,4 @@
-{"count": 3896, "rev": "82a3354f93eb", "schema": "sase.footprint.catalog/1"}
+{"count": 3896, "rev": "a7ef290bfd5b", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3584,7 +3584,7 @@
 {"area": "tui.projects", "id": "tui:projects.clear_project_marks", "kind": "action", "label": "Unmark All", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.cycle_subtab", "kind": "action", "label": "Next Sub-tab", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.cycle_subtab_reverse", "kind": "action", "label": "Previous Sub-tab", "ns": "tui", "parent": null, "src": null}
-{"area": "tui.projects", "id": "tui:projects.default_project_action", "kind": "action", "label": "Default", "ns": "tui", "parent": null, "src": null}
+{"area": "tui.projects", "id": "tui:projects.default_project_action", "kind": "action", "label": "Enable / Set Up", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.delete_project", "kind": "action", "label": "Delete", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.disable_project", "kind": "action", "label": "Disable", "ns": "tui", "parent": null, "src": null}
 {"area": "tui.projects", "id": "tui:projects.edit_project_aliases", "kind": "action", "label": "Aliases", "ns": "tui", "parent": null, "src": null}

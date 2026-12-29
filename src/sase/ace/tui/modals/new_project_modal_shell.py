@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.widget import Widget as _MixinBase
 
+    from sase.project_onboarding.configured import ConfiguredProject
+
     from .new_project_state import NewProjectStateMachine
 else:
     _MixinBase = object
@@ -50,12 +52,14 @@ class NewProjectModalShellMixin(_MixinBase):
         _provided_inputs: dict[str, Any]
         _provided_metadata: Any
         _provided_preferences: Preferences | None
+        _setup_project: ConfiguredProject | None
         _state: NewProjectStateMachine
 
         def notify(self, message: str, **kwargs: Any) -> None: ...
         def query_one(self, *args: Any, **kwargs: Any) -> Any: ...
         def action_refresh_provider(self) -> None: ...
         def _bootstrap(self) -> Any: ...
+        def _show_configured_loading(self, project: ConfiguredProject) -> None: ...
         def _configure_providers(self, *args: Any, **kwargs: Any) -> None: ...
         def _update_apply_chrome(self, stage: str) -> None: ...
 
@@ -86,6 +90,8 @@ class NewProjectModalShellMixin(_MixinBase):
     def on_mount(self) -> None:
         source = self.query_one(NewProjectSource)
         source.set_refresh_callback(self.action_refresh_provider)
+        if self._setup_project is not None:
+            self._show_configured_loading(self._setup_project)
         if self._provided_metadata is not None:
             self._configure_providers(
                 self._provided_metadata,

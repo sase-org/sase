@@ -21,6 +21,17 @@ project can be enabled or disabled. Rows show a `CUR` marker, the display/canoni
 name, VCS kind (`git` or `gh`), lifecycle state, active claims, workspace/repo counts,
 and warnings. Telemetry-only directories and linked-repo backing records cannot appear.
 
+Projects from your [`projects`](../config/repositories.md#projects) config that this
+machine has not registered come last, marked `◌ not set up`. The filter matches their
+name, aliases, and repository. The first `+<project>` launch sets one up, or press
+`Enter` to do it now: the New Project wizard opens at **Review** with the configured name
+and aliases, and `Esc` there leads through **Configure** and then closes the wizard. An
+entry that conflicts with another project here, or that is invalid, is listed in red;
+its details explain the fix and `Enter` does not start setup. Keys that need a project
+record, such as `d`, `A`, `e`, `i`, `m`, `c`, and `Ctrl+D`, do nothing on these rows
+except say so. With projects marked, `a`, `d`, `i`, and `Ctrl+D` still act on the marked
+set.
+
 | Key       | Action                                                                 |
 | --------- | ---------------------------------------------------------------------- |
 | `j` / `k` | Move selection                                                         |
@@ -31,7 +42,7 @@ and warnings. Telemetry-only directories and linked-repo backing records cannot 
 | `s`       | Show a project the wizard just added when the filter hides it          |
 | `[` / `]` | Cycle Projects, Repos, and Workspaces sub-tabs                         |
 | `r` / `w` | Show repos or workspaces pre-filtered to the highlighted project       |
-| `Enter`   | Run the highlighted project's default lifecycle action                 |
+| `Enter`   | Enable a disabled project, or set up one that is not set up here       |
 | `i`       | Initialize the marked set, or the highlighted project if unmarked      |
 | `I`       | Initialize every enabled project (`sase init --all`)                   |
 | `m` / `u` | Toggle one mark / clear all marks                                      |
@@ -40,7 +51,7 @@ and warnings. Telemetry-only directories and linked-repo backing records cannot 
 | `c`       | Make the highlighted project current                                   |
 | `Ctrl+D`  | Delete the highlighted SASE project directory or marked directories    |
 | `F`       | Force the last blocked disable after confirming live-work checks       |
-| `R`       | Reload records or the current inventory                                |
+| `R`       | Reload records and the `projects` config, or the current inventory     |
 | `p`       | Open the shared project picker on the Repos or Workspaces sub-tab      |
 | `Esc`     | Clear an inventory project filter; otherwise close the Admin Center    |
 | `q`       | Close the SASE Admin Center                                            |

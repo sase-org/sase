@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 from .config_hub_session import ConfigHubSessionState
 
 if TYPE_CHECKING:
+    from sase.project_onboarding.configured import ConfiguredProject
     from sase.updates.incoming_commits import IncomingCommits, IncomingCommitsCacheKey
 
     from .plugins_browser_loading import PluginsLoadResult
@@ -80,6 +81,7 @@ class ProjectsSessionState:
     current_project_key: str | None = None
     current_project_name: str | None = None
     current_project_accent: str = ""
+    configured_projects: tuple[ConfiguredProject, ...] = ()
 
 
 @dataclass

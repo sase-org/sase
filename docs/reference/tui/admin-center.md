@@ -164,7 +164,8 @@ The Projects tab is an inventory and lifecycle surface with three clickable sub-
 
 - **Projects** lists true projects—projects backed by their own main ProjectSpec,
   excluding `home` and internal linked-repo backing records. Enabled and disabled rows
-  appear together with VCS kind, claim, workspace, repo, and warning counts. Press `n`
+  appear together with VCS kind, claim, workspace, repo, and warning counts, followed by
+  configured projects that are not set up on this machine; `Enter` sets one up. Press `n`
   to open the New Project wizard, or choose **Projects: New project…** from the command
   palette. `a` / `d` enable or disable, `i` / `I` initialize the marked or highlighted
   set or every enabled project, `r` / `w` cross-navigate to the selected project's

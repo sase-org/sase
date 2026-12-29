@@ -10,7 +10,9 @@ from sase.core.project_lifecycle_wire import ProjectRecordWire
 from sase.ace.tui.modals.project_management_rendering import ProjectInventoryCounts
 from sase.ace.tui.modals.projects_pane import ProjectCountsLoadResult
 from sase.current_project import CurrentProject
+from sase.project_onboarding.configured import ConfiguredProject
 from sase.repo_inventory import RepoInventory, RepoInventoryIssue, RepoRecord
+from sase.workspace_provider._hookspec import ParsedRepoRef
 from sase.workspace_provider.inventory import (
     WorkspaceInventory,
     WorkspaceInventoryIssue,
@@ -135,6 +137,58 @@ def _visual_workspace_inventory() -> WorkspaceInventory:
     )
 
 
+def _configured_project(
+    name: str,
+    repo: str,
+    *,
+    aliases: tuple[str, ...] = (),
+    status: str = "not_set_up",
+    message: str = "",
+    hint: str = "",
+) -> ConfiguredProject:
+    owner_repo = repo.removeprefix("gh:")
+    return ConfiguredProject(
+        name=name,
+        repo=repo,
+        source=Path("/home/visual/.config/sase/sase.yml"),
+        parsed=ParsedRepoRef(
+            workflow_type="gh",
+            ref=owner_repo,
+            identity_key=f"github.com/{owner_repo}",
+            display=owner_repo,
+        ),
+        status=status,
+        project_key=f"gh_{owner_repo.replace('/', '__')}",
+        aliases=aliases,
+        extra_spellings=(),
+        skipped_aliases=(),
+        message=message,
+        hint=hint,
+    )
+
+
+def _patch_configured_projects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Declare two projects that need setup and one that names a taken tag."""
+    projects = [
+        _configured_project("actstat", "gh:bbugyi200/actstat"),
+        _configured_project("fleet", "gh:bbugyi200/fleet", aliases=("tailnet",)),
+        _configured_project(
+            "sase-core",
+            "gh:bbugyi200/sase-core",
+            status="conflict",
+            message=(
+                "+sase-core is configured as gh:bbugyi200/sase-core but already "
+                "names gh:sase-org/sase-core here."
+            ),
+            hint="Rename the entry under projects in your SASE config.",
+        ),
+    ]
+    monkeypatch.setattr(
+        "sase.project_onboarding.configured.load_configured_projects",
+        lambda *_args, **_kwargs: list(projects),
+    )
+
+
 def _patch_project_records(
     monkeypatch: pytest.MonkeyPatch,
     records: list[ProjectRecordWire] | None = None,
@@ -202,6 +256,7 @@ def _patch_project_records(
 
 __all__ = [
     "_INVENTORY_NOW",
+    "_patch_configured_projects",
     "_patch_project_records",
     "_visual_repo_inventory",
     "_visual_workspace_inventory",

@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.widget import Widget as _MixinBase
 
+    from sase.project_onboarding.configured import ConfiguredProject
+
     from .new_project_state import NewProjectStateMachine
 else:
     _MixinBase = object
@@ -36,6 +38,8 @@ class NewProjectModalSourceMixin(_MixinBase):
         _inputs: dict[str, Any]
         _local_plan: dict[str, object]
         _local_plan_draft: Any
+        _observed_facts: dict[str, object]
+        _setup_project: ConfiguredProject | None
         _state: NewProjectStateMachine
 
         def dismiss(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -43,6 +47,7 @@ class NewProjectModalSourceMixin(_MixinBase):
         def notify(self, message: str, **kwargs: Any) -> None: ...
         def query_one(self, *args: Any, **kwargs: Any) -> Any: ...
         def _restore_create_configure_from_resume(self) -> None: ...
+        def _schedule_initial_probe(self, row: SourceRow) -> None: ...
         def _show_stage(self, stage: str) -> None: ...
         def _on_create_back_requested(self) -> None: ...
         def enter_create_configure(self, *args: Any, **kwargs: Any) -> None: ...
@@ -98,8 +103,7 @@ class NewProjectModalSourceMixin(_MixinBase):
         if stage == "configure":
             if self.query_one(NewProjectConfigure).blur_input():
                 return
-            self._state.back_to_source()
-            self._show_stage("source")
+            self._leave_configure()
         elif stage == "create-configure":
             if self.query_one(NewProjectCreateConfigure).blur_input():
                 return
@@ -133,9 +137,20 @@ class NewProjectModalSourceMixin(_MixinBase):
         review.start_check(self._local_plan)
         review.query_one("#new-project-review-back").focus()
 
+    def _leave_configure(self) -> None:
+        """Return to Source, or close when Source was never part of the flow."""
+        if self._setup_project is not None:
+            self.dismiss(None)
+            return
+        self._state.back_to_source()
+        self._show_stage("source")
+
     def _leave_review(self) -> None:
         """Return from Review to add or create Configure with drafts intact."""
         self.query_one(NewProjectReview).invalidate_check()
+        if self._setup_project is not None and not self._local_plan:
+            self.dismiss(None)
+            return
         self._state.back_to_configure()
         self._show_stage(self._state.stage)
         if self._state.wizard_mode == "create":
@@ -145,6 +160,14 @@ class NewProjectModalSourceMixin(_MixinBase):
             self.query_one(NewProjectCreateConfigure).focus_name()
             return
         self.query_one(NewProjectConfigure).focus_name()
+        row = self._state.selected
+        if (
+            self._setup_project is not None
+            and row is not None
+            and "remote" not in self._observed_facts
+        ):
+            # Configure was skipped on the way in, so its probe has yet to run.
+            self._schedule_initial_probe(row)
 
 
 __all__ = ["NewProjectModalSourceMixin"]

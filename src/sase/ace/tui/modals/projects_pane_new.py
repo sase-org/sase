@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from sase.ace.tui.keymaps import ProjectsPaneKeymaps
     from sase.core.project_lifecycle_wire import ProjectRecordWire
+    from sase.project_onboarding.configured import ConfiguredProject
 
     from .config_center_session import ProjectsSubTab
 
@@ -103,7 +104,10 @@ class ProjectsPaneNewMixin(Vertical):
             return
         self._open_new_project_wizard()
 
-    def _open_new_project_wizard(self) -> None:
+    def _open_new_project_wizard(
+        self, setup_project: ConfiguredProject | None = None
+    ) -> None:
+        """Open the wizard, at Review when *setup_project* is already chosen."""
         from .new_project_modal import NewProjectModal, NewProjectSelection
 
         def on_dismissed(result: object | None) -> None:
@@ -116,6 +120,7 @@ class ProjectsPaneNewMixin(Vertical):
             NewProjectModal(
                 current_workflow_type=workflow_type,
                 current_project_owner=_current_project_owner(current),
+                setup_project=setup_project,
             ),
             on_dismissed,
         )

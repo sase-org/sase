@@ -20,7 +20,7 @@ from sase.project_onboarding import (
     load_preferences,
 )
 from sase.workspace_provider import WorkflowMetadata
-from sase.project_onboarding.configured import AddRepoResolver
+from sase.project_onboarding.configured import AddRepoResolver, ConfiguredProject
 
 from ..widgets.panel_tab_strip import PanelTab, PanelTabStrip
 from ._new_project_modal_shared import MODAL_TASKS
@@ -66,6 +66,7 @@ class NewProjectModalProvidersMixin(_MixinBase):
         _providers: tuple[WorkflowMetadata, ...]
         _refresh_queued: set[str]
         _revalidated_live: set[str]
+        _setup_project: ConfiguredProject | None
         _state: NewProjectStateMachine
         _tabs_disabled_snapshot: frozenset[str]
         _teardown_started: bool
@@ -73,6 +74,12 @@ class NewProjectModalProvidersMixin(_MixinBase):
         def notify(self, message: str, **kwargs: Any) -> None: ...
         def query_one(self, *args: Any, **kwargs: Any) -> Any: ...
         def _persist_provider_selection(self, workflow_type: str) -> None: ...
+        async def _load_configured_setup(
+            self,
+            metadata: Sequence[WorkflowMetadata],
+            preferences: Preferences,
+            config_error: str,
+        ) -> None: ...
 
     def action_previous_provider(self) -> None:
         """Select the previous provider tab."""
@@ -162,15 +169,23 @@ class NewProjectModalProvidersMixin(_MixinBase):
             self._revalidated_live.add(workflow_type)
 
     async def _bootstrap(self) -> None:
+        config_error = ""
         try:
             self._add_resolver = await asyncio.to_thread(AddRepoResolver.load)
         except (OSError, ValueError) as exc:
-            self.notify(str(exc), severity="warning")
+            config_error = str(exc)
+            if self._setup_project is None:
+                self.notify(config_error, severity="warning")
         metadata, preferences = await asyncio.gather(
             asyncio.to_thread(workspace_provider.get_all_workflow_metadata),
             asyncio.to_thread(load_preferences),
         )
         if not self.is_mounted:
+            return
+        if self._setup_project is not None:
+            await self._load_configured_setup(
+                tuple(metadata), preferences, config_error
+            )
             return
         self._configure_providers(tuple(metadata), preferences, {})
 
@@ -194,8 +209,11 @@ class NewProjectModalProvidersMixin(_MixinBase):
             )
             for item in self._providers
         )
+        setup = self._setup_project
         selected = (
-            preferences.last_provider
+            setup.parsed.workflow_type
+            if setup is not None and setup.parsed is not None
+            else preferences.last_provider
             if preferences.last_provider in self._provider_by_id
             else self._current_workflow_type
             if self._current_workflow_type in self._provider_by_id
@@ -206,6 +224,10 @@ class NewProjectModalProvidersMixin(_MixinBase):
         strip = self.query_one("#new-project-providers", PanelTabStrip)
         strip.set_tabs(tabs, active_tab=selected)
         self._state.workflow_type = selected or ""
+        if setup is not None:
+            # Source stays unused, so skip its remote discovery entirely.
+            self._update_health(self._state.workflow_type)
+            return
         source = self.query_one(NewProjectSource)
         source.add_resolver = self._add_resolver
         source.set_workflow_type(selected or "")

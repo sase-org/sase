@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from textual import events
 from textual.app import ComposeResult
@@ -43,7 +43,7 @@ from ._projects_pane_shared import (
 )
 from .base import OptionListNavigationMixin
 from .config_center_session import ProjectsSessionState, ProjectsSubTab
-from .project_management_actions import ProjectManagementActionsMixin
+from .projects_pane_configured import ProjectsPaneConfiguredMixin
 from .projects_pane_current import ProjectsPaneCurrentMixin
 from .projects_pane_init_actions import ProjectsPaneInitActionsMixin
 from .project_inventory_counts import (
@@ -62,6 +62,9 @@ from .project_inventory_panes import (
 from .projects_pane_new import ProjectsPaneNewMixin
 from .projects_pane_subtabs import ProjectsPaneSubtabsMixin
 from ..widgets.panel_tab_strip import PanelTabStrip
+
+if TYPE_CHECKING:
+    from sase.project_onboarding.configured import ConfiguredProject
 
 _PendingForce = tuple[tuple[str, ...], str]
 _CURRENT_PROJECT_RESOLVE_GROUP = "current-project-resolve"
@@ -90,7 +93,7 @@ class ProjectsPane(
     ProjectsPaneSubtabsMixin,
     ProjectsPaneCurrentMixin,
     ProjectsPaneInitActionsMixin,
-    ProjectManagementActionsMixin,
+    ProjectsPaneConfiguredMixin,
     ProjectListControllerMixin,
     OptionListNavigationMixin,
     Vertical,
@@ -143,6 +146,11 @@ class ProjectsPane(
         self._session_state = session_state or ProjectsSessionState()
         self._records: list[ProjectRecordWire] = []
         self._filtered_records: list[ProjectRecordWire] = []
+        self._configured = self._session_state.configured_projects
+        self._filtered_configured: list[ConfiguredProject] = []
+        self._configured_error = ""
+        self._configured_keys: dict[str, str] = {}
+        self._configured_worker: Worker[Any] | None = None
         self._active_subtab: ProjectsSubTab = self._session_state.active_subtab
         self._text_filter = ""
         self._status_message = ""
@@ -198,7 +206,7 @@ class ProjectsPane(
                 with projects_box:
                     yield Static(column_header_text(), id="projects-columns")
                     yield OptionList(
-                        *self._create_options(self._filtered_records),
+                        *self._create_options(),
                         id=self._option_list_id,
                     )
                 detail_box = VerticalScroll(id="projects-detail-scroll")
@@ -230,6 +238,7 @@ class ProjectsPane(
         self.query_one("#projects-show-new-project", Button).display = False
         self._refresh_options()
         self._start_inventory_load()
+        self._start_configured_load()
         self._start_current_project_resolve()
 
     def on_resize(self, _event: events.Resize) -> None:
@@ -238,6 +247,8 @@ class ProjectsPane(
     def on_unmount(self) -> None:
         if self._detail_debouncer is not None:
             self._detail_debouncer.cancel()
+        if self._configured_worker is not None:
+            self._configured_worker.cancel()
         if self._current_project_resolve_worker is not None:
             self._current_project_resolve_worker.cancel()
         if self._current_project_set_worker is not None:
@@ -325,8 +336,11 @@ class ProjectsPane(
             if key in live_keys
         }
         self._prune_stale_marked_projects()
+        self._prune_registered_configured()
         self._apply_filters()
         self._sync_inventory_project_records()
+        if self.is_mounted:
+            self._start_configured_load()
         return True
 
     def _sync_inventory_project_records(self) -> None:
@@ -386,6 +400,9 @@ class ProjectsPane(
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker is self._current_project_set_worker:
             self._apply_set_current_project_outcome(event)
+            return
+        if event.worker is self._configured_worker:
+            self._apply_configured_load(event)
             return
         if event.worker is self._current_project_resolve_worker:
             self._apply_current_project_display(event)

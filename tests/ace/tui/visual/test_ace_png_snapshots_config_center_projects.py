@@ -23,6 +23,9 @@ from tests.ace.tui.visual._ace_config_center_png_snapshot_helpers import (
     _patch_project_records,
     _patch_macro_sources,
 )
+from tests.ace.tui.visual._ace_config_center_projects_helpers import (
+    _patch_configured_projects,
+)
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
     assert_page_svg_styled_text_contains,
 )
@@ -289,4 +292,41 @@ async def test_config_center_projects_current_png_snapshot(
             page,
             "config_center_projects_current_120x40",
             title="ACE SASE Admin Center — Projects tab (current project selected)",
+        )
+
+
+@pytest.mark.parametrize(
+    ("selected", "height", "snapshot", "title"),
+    [
+        ("sase", 60, "config_center_projects_configured", "configured rows"),
+        ("+fleet", 40, "config_center_projects_not_set_up", "not set up here"),
+        ("+sase-core", 40, "config_center_projects_conflict", "config conflict"),
+    ],
+)
+async def test_config_center_projects_configured_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    selected: str,
+    height: int,
+    snapshot: str,
+    title: str,
+) -> None:
+    """Configured projects without a record follow the disabled rows."""
+    _patch_admin_center(monkeypatch)
+    _patch_configured_projects(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches(), size=(120, height)) as page:
+        await wait_for_startup(page)
+        await page.press(page.artifacts_digit("patches"))
+        await page.expect_state("artifacts_subtab", "patches")
+        _, pane = await _open_projects_modal(page)
+        await page.wait_for(lambda _s: len(pane._filtered_configured) == 3)
+        pane._refresh_options(preferred_project=selected)
+        await page.wait_for(lambda _s: pane._selected_project_name() == selected)
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            f"{snapshot}_120x{height}",
+            title=f"ACE SASE Admin Center — Projects tab ({title})",
         )

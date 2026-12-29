@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from sase import workspace_provider
 from sase.project_onboarding.configured import (
     AddRepoResolver,
+    ConfiguredProject,
     configured_by_target,
 )
 from sase.ace.tui.util.pump_tasks import spawn_pump_free_task
@@ -55,6 +56,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
     if TYPE_CHECKING:
         app: App[Any]
         is_mounted: bool
+        _setup_project: ConfiguredProject | None
         _state: NewProjectStateMachine
         _provider_by_id: dict[str, Any]
         _inputs: dict[str, Any]
@@ -167,6 +169,12 @@ class NewProjectConfigureFlowMixin(_MixinBase):
             checkout_dir=str(self._active_target.get("checkout_dir") or ""),
         )
 
+    def _configuring_row(self) -> SourceRow | None:
+        """Return the row under Configure; configured setup has no Source row."""
+        if self._setup_project is not None:
+            return self._state.selected
+        return self.query_one(NewProjectSource).selected_row()
+
     def _prepare_configure(self, row: SourceRow, *, preserve: bool) -> None:
         """Seed Configure from a Source row without discarding its draft."""
         self._seed_configure_from_row(row, preserve=preserve)
@@ -207,7 +215,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
             )
         except Exception:
             probe = None
-        selected = self.query_one(NewProjectSource).selected_row()
+        selected = self._configuring_row()
         if (
             not self.is_mounted
             or generation != self._preview_generation
@@ -259,7 +267,7 @@ class NewProjectConfigureFlowMixin(_MixinBase):
         except Exception as error:
             document = {}
             identity = IdentityCheck("invalid", str(error) or type(error).__name__)
-        selected = self.query_one(NewProjectSource).selected_row()
+        selected = self._configuring_row()
         if (
             not self.is_mounted
             or generation != self._preview_generation

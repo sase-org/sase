@@ -337,7 +337,7 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | `d` | Disable | `ace.keymaps.projects.disable_project` |
 | `Ctrl+D` | Delete | `ace.keymaps.projects.delete_project` |
 | `F` | Force | `ace.keymaps.projects.force_current_state_change` |
-| `Enter` | Default | `ace.keymaps.projects.default_project_action` |
+| `Enter` | Enable / Set Up | `ace.keymaps.projects.default_project_action` |
 | `R` | Reload | `ace.keymaps.projects.reload` |
 | `r` | Project Repos | `ace.keymaps.projects.show_project_repos` |
 | `w` | Project Workspaces | `ace.keymaps.projects.show_project_workspaces` |

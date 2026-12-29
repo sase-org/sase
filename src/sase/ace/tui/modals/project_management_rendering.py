@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -16,6 +17,9 @@ from sase.ace.tui.keymaps import (
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
 from sase.current_project import CurrentProject
 from sase.main.project_handler import ProjectLifecycleBlockedError
+
+if TYPE_CHECKING:
+    from sase.project_onboarding.configured import ConfiguredProject
 
 # Shared widths keep the fixed-width header and project rows aligned.
 _MARK_WIDTH = 5
@@ -245,6 +249,65 @@ def record_label(
     return text
 
 
+def configured_identity(project: ConfiguredProject) -> str:
+    """Return the row identity, which no canonical project key can equal."""
+
+    return f"+{project.name}"
+
+
+def _configured_badge(project: ConfiguredProject) -> tuple[str, str]:
+    if project.error:
+        return f"✗ {project.status}", "bold #FF5F5F"
+    return "◌ not set up", "#87D7FF"
+
+
+def configured_label(project: ConfiguredProject) -> Text:
+    """Render one configured project that has no record on this machine."""
+
+    text = Text(" " * (_MARK_WIDTH + _CUR_WIDTH))
+    text.append(
+        f"{project.name:<{_NAME_WIDTH}.{_NAME_WIDTH}}",
+        style="#FF5F5F" if project.error else "dim",
+    )
+    vcs_kind = project.parsed.workflow_type if project.parsed else None
+    text.append(
+        f"{vcs_kind or '-':<{_VCS_WIDTH}.{_VCS_WIDTH}}", style=_vcs_style(vcs_kind)
+    )
+    badge, style = _configured_badge(project)
+    text.append(f"{badge:<{_STATE_WIDTH}.{_STATE_WIDTH}}", style=style)
+    for width in (_CLAIMS_WIDTH, _WORKSPACES_WIDTH, _REPOS_WIDTH, _WARN_WIDTH):
+        text.append(f"{'-':<{width}}", style="dim")
+    return text
+
+
+def configured_detail_text(project: ConfiguredProject) -> Text:
+    """Render where a configured project comes from and what happens next."""
+
+    text = Text()
+    text.append(f"+{project.name}", style="bold")
+    text.append("   ")
+    text.append(*_configured_badge(project))
+    # The Details box can show as few as four lines, so lead with what to do.
+    if project.error:
+        text.append(f"\n{project.message}", style="bold #FF5F5F")
+        if project.hint:
+            text.append(f"\nFix: {project.hint}", style="#FF5F5F")
+    else:
+        text.append(
+            f"\nThe first +{project.name} launch sets it up. Enter sets it up now.",
+            style="#87D7FF",
+        )
+    text.append("\nRepository: ", style="dim")
+    text.append(project.repo or "-")
+    text.append("    Aliases: ", style="dim")
+    text.append(", ".join(project.aliases) or "-")
+    text.append("\nConfig file: ", style="dim")
+    text.append(_short_path(str(project.source)))
+    if project.skipped_aliases and not project.error:
+        text.append(f"\n{project.message} {project.hint}".rstrip(), style="#FFAF5F")
+    return text
+
+
 def summary_text(
     records: Sequence[ProjectRecordWire],
     text_filter: str,
@@ -257,6 +320,8 @@ def summary_text(
     current_project_accent: str = "",
     current_project_name: str | None = None,
     current_project_loaded: bool = False,
+    not_set_up: int = 0,
+    configured_error: str = "",
 ) -> Text:
     """Render project lifecycle counts and transient load/action status."""
 
@@ -267,6 +332,9 @@ def summary_text(
     text.append(str(enabled), style="bold #00D7AF")
     text.append("  ·  disabled:", style="dim")
     text.append(str(disabled), style="bold #FFD700" if disabled else "dim")
+    if not_set_up:
+        text.append("  ·  not set up:", style="dim")
+        text.append(str(not_set_up), style="bold #87D7FF")
     text.append("  ·  marked:", style="dim")
     mark_count = len(marked_projects)
     text.append(str(mark_count), style="bold #00D700" if mark_count else "dim")
@@ -283,6 +351,8 @@ def summary_text(
         text.append("  ·  refreshing counts…", style="#87D7FF")
     if inventory_error:
         text.append(f"  ·  counts: {inventory_error}", style="bold red")
+    if configured_error:
+        text.append(f"  ·  config: {configured_error}", style="bold red")
     if status_message:
         text.append(f"  ·  {status_message}", style="#87D7FF")
     return text
@@ -302,8 +372,13 @@ def hints_text(
     jump_active: bool = False,
     jump_back: bool = False,
     show_new_project: bool = False,
+    configured: ConfiguredProject | None = None,
 ) -> str:
-    """Return width-fitted Projects hints, keeping the highest-priority actions."""
+    """Return width-fitted Projects hints, keeping the highest-priority actions.
+
+    With a *configured* row highlighted, only the actions that work without a
+    project record under the cursor remain.
+    """
 
     jump_key = key_display_name(keymaps.jump_to_entry)
     if jump_active:
@@ -326,31 +401,43 @@ def hints_text(
                 98,
             )
         )
+    if configured is not None and not configured.error:
+        segments.append(
+            (f"{key_display_name(keymaps.default_project_action)} set up", 95)
+        )
     segments.extend(
         [
             (f"{move_keys} move", 90),
             (f"{jump_key} jump", 85),
             (f"{key_display_name(keymaps.focus_filter)} filter", 80),
             (f"{subtab_keys} sub-tab", 75),
-            (f"{key_display_name(keymaps.initialize_project)} init", 65),
-            (f"{key_display_name(keymaps.initialize_all_projects)} init all", 45),
-            (f"{key_display_name(keymaps.default_project_action)} enable", 60),
-            (f"{key_display_name(keymaps.show_project_repos)} repos", 55),
-            (f"{key_display_name(keymaps.show_project_workspaces)} workspaces", 35),
-            (f"{key_display_name(keymaps.toggle_project_mark)} mark", 58),
-            (f"{key_display_name(keymaps.clear_project_marks)} unmark all", 20),
-            (f"{key_display_name(keymaps.edit_project_spec)} edit", 25),
-            (f"{key_display_name(keymaps.edit_project_aliases)} aliases", 15),
-            (f"{key_display_name(keymaps.enable_project)} enable", 40),
-            (f"{key_display_name(keymaps.disable_project)} disable", 30),
-            (f"{key_display_name(keymaps.delete_project)} delete", 10),
-            (f"{key_display_name(keymaps.reload)} reload", 70),
-            (f"{key_display_name(keymaps.set_current_project)} current", 68),
-            ("Tab/Shift+Tab switch tab", 8),
-            ("q close", 5),
         ]
     )
+    init_all = (f"{key_display_name(keymaps.initialize_all_projects)} init all", 45)
+    reload = (f"{key_display_name(keymaps.reload)} reload", 70)
+    unmark = (f"{key_display_name(keymaps.clear_project_marks)} unmark all", 20)
+    record_segments = [
+        (f"{key_display_name(keymaps.initialize_project)} init", 65),
+        init_all,
+        (f"{key_display_name(keymaps.default_project_action)} enable", 60),
+        (f"{key_display_name(keymaps.show_project_repos)} repos", 55),
+        (f"{key_display_name(keymaps.show_project_workspaces)} workspaces", 35),
+        (f"{key_display_name(keymaps.toggle_project_mark)} mark", 58),
+        unmark,
+        (f"{key_display_name(keymaps.edit_project_spec)} edit", 25),
+        (f"{key_display_name(keymaps.edit_project_aliases)} aliases", 15),
+        (f"{key_display_name(keymaps.enable_project)} enable", 40),
+        (f"{key_display_name(keymaps.disable_project)} disable", 30),
+        (f"{key_display_name(keymaps.delete_project)} delete", 10),
+        reload,
+        (f"{key_display_name(keymaps.set_current_project)} current", 68),
+    ]
     mark_count = len(marked_projects)
+    if configured is None:
+        segments.extend(record_segments)
+    else:
+        segments.extend([init_all, *([unmark] if mark_count else []), reload])
+    segments.extend([("Tab/Shift+Tab switch tab", 8), ("q close", 5)])
     if mark_count:
         target_keys = "/".join(
             key_display_name(key)
@@ -619,6 +706,9 @@ __all__ = [
     "bulk_delete_message",
     "bulk_delete_status",
     "column_header_text",
+    "configured_detail_text",
+    "configured_identity",
+    "configured_label",
     "detail_text",
     "fit_hint_segments",
     "force_state_change_message",

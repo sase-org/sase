@@ -45,6 +45,8 @@ class ProjectsPaneSubtabsMixin(Vertical):
 
         def _selected_record(self) -> ProjectRecordWire | None: ...
 
+        def _no_record_status(self) -> str: ...
+
         def _set_status(self, message: str) -> None: ...
 
         def exit_jump_mode(self) -> None: ...
@@ -145,7 +147,7 @@ class ProjectsPaneSubtabsMixin(Vertical):
     def _show_selected_project_inventory(self, subtab: ProjectsSubTab) -> None:
         record = self._selected_record()
         if record is None:
-            self._set_status("No project selected")
+            self._set_status(self._no_record_status())
             return
         if subtab == "repos":
             pane: RepoInventoryPane | WorkspaceInventoryPane = self.query_one(

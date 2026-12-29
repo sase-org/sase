@@ -30,13 +30,14 @@ from sase.project_onboarding import (
     Preferences,
 )
 from sase.workspace_provider import WorkflowMetadata
-from sase.project_onboarding.configured import AddRepoResolver
+from sase.project_onboarding.configured import AddRepoResolver, ConfiguredProject
 
 from ..widgets.panel_tab_strip import PanelTabStrip
 from .new_project_apply import NewProjectApplyMixin, NewProjectInitHost
 from .new_project_configure import NewProjectConfigure
 from .new_project_configure_flow import NewProjectConfigureFlowMixin
 from .new_project_configure_model import ConfigureDraft
+from .new_project_configured_setup import NewProjectConfiguredSetupMixin
 from .new_project_create import NewProjectCreateConfigure, NewProjectCreateFlowMixin
 from .new_project_modal_providers import (
     NewProjectModalProvidersMixin as NewProjectModalProvidersMixin,
@@ -62,6 +63,7 @@ class NewProjectModal(
     NewProjectModalProvidersMixin,
     NewProjectModalSourceMixin,
     NewProjectConfigureFlowMixin,
+    NewProjectConfiguredSetupMixin,
     NewProjectCreateFlowMixin,
     NewProjectApplyMixin,
     ModalScreen["NewProjectSelection | None"],
@@ -71,6 +73,8 @@ class NewProjectModal(
     ``provider_metadata`` and ``candidate_inputs`` allow a parent with a
     prewarmed inventory to push the modal directly. The normal entry path
     gathers them asynchronously after the shell has painted.
+
+    ``setup_project`` opens the wizard at Review for one configured project.
     """
 
     BINDINGS = [
@@ -93,6 +97,7 @@ class NewProjectModal(
         candidate_inputs: Mapping[str, CandidateInputs] | None = None,
         add_resolver: AddRepoResolver | None = None,
         preferences: Preferences | None = None,
+        setup_project: ConfiguredProject | None = None,
     ) -> None:
         super().__init__()
         self._current_workflow_type = current_workflow_type or ""
@@ -103,6 +108,7 @@ class NewProjectModal(
         self._provided_inputs = dict(candidate_inputs or {})
         self._add_resolver = add_resolver or AddRepoResolver()
         self._provided_preferences = preferences
+        self._setup_project = setup_project
         self._providers: tuple[WorkflowMetadata, ...] = ()
         self._provider_by_id: dict[str, WorkflowMetadata] = {}
         self._inputs: dict[str, CandidateInputs] = {}
@@ -227,8 +233,7 @@ class NewProjectModal(
     def _configure_back_requested(
         self, _event: NewProjectConfigure.BackRequested
     ) -> None:
-        self._state.back_to_source()
-        self._show_stage("source")
+        self._leave_configure()
 
     @on(NewProjectCreateConfigure.DraftChanged)
     def _create_draft_changed(

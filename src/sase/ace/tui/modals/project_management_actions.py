@@ -91,6 +91,7 @@ class ProjectManagementActionsMixin:
 
         def _selected_record(self) -> ProjectRecordWire | None: ...
         def _selected_project_name(self) -> str | None: ...
+        def _no_record_status(self) -> str: ...
         def _target_records(self) -> list[ProjectRecordWire]: ...
         def _records_for_names(
             self, project_names: Sequence[str]
@@ -113,7 +114,7 @@ class ProjectManagementActionsMixin:
     def action_set_current_project(self) -> None:
         record = self._selected_record()
         if record is None:
-            self._set_status("No project selected")
+            self._set_status(self._no_record_status())
             return
 
         display = effective_project_name(record)
@@ -207,8 +208,9 @@ class ProjectManagementActionsMixin:
     def action_edit_project_spec(self) -> None:
         record = self._selected_record()
         if record is None:
-            self._set_status("No project selected")
-            self.notify("No project selected", severity="warning")
+            message = self._no_record_status()
+            self._set_status(message)
+            self.notify(message, severity="warning")
             return
 
         project_file_text = (record.project_file or "").strip()
@@ -251,8 +253,9 @@ class ProjectManagementActionsMixin:
     def action_edit_project_aliases(self) -> None:
         record = self._selected_record()
         if record is None:
-            self._set_status("No project selected")
-            self.notify("No project selected", severity="warning")
+            message = self._no_record_status()
+            self._set_status(message)
+            self.notify(message, severity="warning")
             return
 
         current_aliases = _normalize_alias_input(record.aliases)
@@ -329,7 +332,7 @@ class ProjectManagementActionsMixin:
 
         record = self._selected_record()
         if record is None:
-            self._set_status("No project selected")
+            self._set_status(self._no_record_status())
             return
         if record.project_name == "home" or record.system_managed:
             message = f"Project '{effective_project_name(record)}' is system-managed"
@@ -420,7 +423,7 @@ class ProjectManagementActionsMixin:
         force: bool = False,
     ) -> None:
         if not records:
-            self._set_status("No project selected")
+            self._set_status(self._no_record_status())
             return
 
         bulk = len(records) > 1 or any(

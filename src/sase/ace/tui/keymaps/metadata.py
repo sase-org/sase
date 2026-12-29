@@ -261,7 +261,7 @@ _PROJECTS_BINDING_META: tuple[tuple[str, str, str], ...] = (
     ("disable_project", "disable_project", "Disable"),
     ("delete_project", "delete_project", "Delete"),
     ("force_current_state_change", "force_current_state_change", "Force"),
-    ("default_project_action", "default_project_action", "Default"),
+    ("default_project_action", "default_project_action", "Enable / Set Up"),
     ("reload", "reload_projects", "Reload"),
     ("show_project_repos", "show_project_repos", "Project Repos"),
     ("show_project_workspaces", "show_project_workspaces", "Project Workspaces"),
