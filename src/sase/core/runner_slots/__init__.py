@@ -68,6 +68,10 @@ if TYPE_CHECKING:
     from ._capacity_gauge import (
         capacity_gauge_cells as capacity_gauge_cells,
     )
+    from ._capacity_queue_lanes import (
+        CapacityQueueLane as CapacityQueueLane,
+        capacity_queue_lanes as capacity_queue_lanes,
+    )
     from ._capacity_view import (
         CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS as CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS,
         CAPACITY_REPORT_STALE_AFTER_SECONDS as CAPACITY_REPORT_STALE_AFTER_SECONDS,
@@ -110,6 +114,7 @@ _LAZY_EXPORTS = {
     "CapacityIdleGroup": "sase.core.runner_slots._capacity_view",
     "CapacityLimitInfo": "sase.core.runner_slots._capacity_view",
     "CapacityModelIdentity": "sase.core.runner_slots._capacity_view",
+    "CapacityQueueLane": "sase.core.runner_slots._capacity_queue_lanes",
     "CapacityQueuedRow": "sase.core.runner_slots._capacity_view",
     "CapacityRiderRow": "sase.core.runner_slots._capacity_view",
     "CapacityTone": "sase.core.runner_slots._capacity_view",
@@ -118,6 +123,7 @@ _LAZY_EXPORTS = {
     "MACHINE_CAPACITY_SCHEMA_VERSION": "sase.core.runner_slots._capacity_file",
     "MachineCapacityView": "sase.core.runner_slots._capacity_view",
     "capacity_gauge_cells": "sase.core.runner_slots._capacity_gauge",
+    "capacity_queue_lanes": "sase.core.runner_slots._capacity_queue_lanes",
     "capacity_view": "sase.core.runner_slots._capacity_view",
     "default_agent_room": "sase.core.runner_slots._capacity_view",
     "format_capacity_duration": "sase.core.runner_slots._capacity_view",
@@ -158,6 +164,7 @@ __all__ = [
     "CapacityIdleGroup",
     "CapacityLimitInfo",
     "CapacityModelIdentity",
+    "CapacityQueueLane",
     "CapacityQueuedRow",
     "CapacityRiderRow",
     "CapacityTone",
@@ -203,6 +210,7 @@ __all__ = [
     "runner_capacity_snapshot_from_capacity_records",
     "runner_slot_admission_lock",
     "capacity_gauge_cells",
+    "capacity_queue_lanes",
     "capacity_session_keys_for_core",
     "capacity_view",
     "default_agent_room",

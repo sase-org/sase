@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from ._capacity_queue_lanes import capacity_queue_lanes
 from ._capacity_view import (
     CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS,
     CapacityHoldingRow,
@@ -92,6 +93,7 @@ def assemble_capacity_view(
         inactive_groups=inactive_groups,
         running_nodes=running_nodes,
         monitoring_nodes=monitoring_nodes,
+        queue_lanes=capacity_queue_lanes(report.waiters, effective_limit=limit),
     )
 
 

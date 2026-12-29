@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from ._capacity_queue_lanes import CapacityQueueLane
 
 CAPACITY_REPORT_STALE_AFTER_SECONDS = 25.0
 CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS = 14 * 24 * 3600
@@ -183,6 +186,8 @@ class MachineCapacityView:
     # caller (the CLI) supplies no visible roster.
     running_nodes: int | None = None
     monitoring_nodes: int | None = None
+    # Counted from the raw waiters: ``queued`` rows drop the authored fields.
+    queue_lanes: tuple[CapacityQueueLane, ...] = ()
 
 
 def default_agent_room(free: float) -> int:

@@ -289,8 +289,13 @@ class AxeServiceMixin:
 
         self.push_screen(RunnersModal(background_procs=bg_procs), on_dismiss)  # type: ignore[attr-defined]
 
-    def action_show_capacity_inspector(self) -> None:
-        """Show the latest authoritative machine-capacity report."""
+    def action_show_capacity_inspector(
+        self, initial_section: str | None = None
+    ) -> None:
+        """Show the latest authoritative machine-capacity report.
+
+        *initial_section* names the inspector section to select first.
+        """
         from ..modals.capacity_inspector_modal import (
             CapacityInspectorModal,
             CapacityInspectorSelection,
@@ -320,6 +325,7 @@ class AxeServiceMixin:
                 report,
                 running_nodes=running_nodes,
                 monitoring_nodes=monitoring_nodes,
+                initial_section=initial_section,
             ),
             on_dismiss,
         )

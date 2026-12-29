@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from textual.app import App
 from textual.events import Key
+from textual.geometry import Offset
 
 from sase.ace.query_record import QueryRecord
 from sase.ace.testing import AcePage
@@ -37,6 +39,7 @@ from sase.ace.tui.models.agent_archive_view import (
     ARCHIVE_STATUS_RETURNED,
 )
 from sase.ace.tui.widgets.agent_archive_shelf import AgentArchiveShelf
+from sase.ace.tui.widgets.agent_info_panel import AgentInfoPanel
 from sase.ace.tui.widgets.agent_load_indicator import AgentLoadIndicator
 from sase.ace.tui.widgets.artifacts.agents_pane import ArtifactsAgentsPane
 from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
@@ -158,6 +161,18 @@ def _capacity_chip_click(*, button: int = 1) -> TuiRecorder:
     return app
 
 
+def _queued_count_click(*, button: int = 1) -> TuiRecorder:
+    app = _app(action_show_capacity_inspector=lambda **_kwargs: None)
+    event = _event(button=button, get_content_offset=lambda _widget: Offset(3, 0))
+    panel: Any = SimpleNamespace(
+        app=app, _queued_click_span=(3, 4), _sidebar_chip_click_span=None
+    )
+    panel._search_query_click_span = None
+    panel._queued_segment_hit = partial(AgentInfoPanel._queued_segment_hit, panel)
+    AgentInfoPanel.on_click(panel, event)
+    return app
+
+
 def _archive_shelf_open() -> TuiRecorder:
     app = _app(_activate_agents_archive_shelf=_nothing)
     shelf: Any = SimpleNamespace(app=app)
@@ -258,6 +273,7 @@ def _enter_key_on_remote_row(
         (_show_new_project_press, "projects.show_new_project"),
         (_time_strip_click, "memory.history_timeline"),
         (_capacity_chip_click, "leader.capacity_inspector"),
+        (_queued_count_click, "leader.capacity_inspector"),
         (_archive_shelf_open, "agents.open_archive"),
         (_gate_form_submit, "gate.submit_branch"),
         (_gate_button_press, "gate.submit_branch"),
@@ -282,6 +298,7 @@ def test_handler_records_the_command_it_runs(
         lambda: _show_new_project_press(pending=None),
         lambda: _time_strip_click(opens=False),
         lambda: _capacity_chip_click(button=3),
+        lambda: _queued_count_click(button=3),
         lambda: _gate_form_submit(valid=False),
         lambda: _gate_button_press(valid=False),
         lambda: _gate_button_press(button="gate-input-cancel"),

@@ -122,6 +122,7 @@ class CapacityInspectorModal(
         *,
         running_nodes: int | None,
         monitoring_nodes: int | None = None,
+        initial_section: str | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         super().__init__()
@@ -135,6 +136,7 @@ class CapacityInspectorModal(
         self._option_positions: dict[str, tuple[str, int]] = {}
         self._section_option_ids: dict[str, list[str]] = {}
         self._selected_option_id: str | None = None
+        self._initial_section = initial_section
         self._freshness_timer: Any | None = None
         self._project_view()
 
@@ -405,6 +407,12 @@ class CapacityInspectorModal(
         options_widget = self.query_one(f"#{_OPTION_LIST_ID}", _CapacityOptionList)
         old_section_position = self._option_positions.get(old_id or "")
         rendered = self._build_options()
+        if self._view is not None and self._initial_section is not None:
+            # Spent on the first report, so later refreshes keep the selection.
+            section_ids = self._section_option_ids.get(self._initial_section)
+            self._initial_section = None
+            if section_ids:
+                preferred_id = section_ids[0]
 
         self.query_one("#capacity-inspector-title", Static).update(self._title_text())
         self.query_one("#capacity-inspector-headline", Static).update(

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.config.runner_limit_override import EffectiveRunnerLimitSnapshot
 from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
 
 from .agent import AgentType
+
+if TYPE_CHECKING:
+    from sase.core.runner_slots import CapacityQueueLane
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +62,9 @@ class RunnerCapacitySnapshot:
     limit_provenance: EffectiveRunnerLimitSnapshot | None = field(
         default=None, compare=False
     )
+    # Splits ``queued_count`` by budget, including waiters whose row is not in
+    # ``queue`` because it has not loaded yet.
+    queue_lanes: tuple[CapacityQueueLane, ...] = ()
 
 
 def format_capacity_value(value: object, *, minimum_decimal: bool = True) -> str:

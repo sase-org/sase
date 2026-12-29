@@ -187,10 +187,12 @@ usable model shows a dim `—`, and `@effort` appears only when the provider hon
 level. `sase agent load -j` prints the exact report (raw snapshot plus provenance and
 metadata). Each `record_inputs` object includes the additive keys `model`,
 `llm_provider`, `reasoning_effort`, `model_alias`, and `model_advisory_severity` (all
-nullable). A named multi-step workflow's in-process retry fallback keeps showing the
-launch model until finalize; anonymous workflows reconcile the recorded identity at the
-retry invocation. Every row below adds the stated amount to `occupied_capacity`, or
-nothing for the stated reason:
+nullable). Each `waiters` object includes `queue_capacity_explicit`: `true` when the
+launch set its own capacity, as a number or a multiplier, and `false` when any
+`queue_capacity` shown is only an implicit default. A named multi-step workflow's
+in-process retry fallback keeps showing the launch model until finalize; anonymous
+workflows reconcile the recorded identity at the retry invocation. Every row below adds
+the stated amount to `occupied_capacity`, or nothing for the stated reason:
 
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
   weight.

@@ -417,7 +417,7 @@ def test_run_does_not_start_capacity_publisher_when_lock_is_held(
 ) -> None:
     """Capacity publishing starts only after owning the lifecycle lock."""
     orch = Orchestrator(axe_config)
-    with patch("sase.axe.orchestrator.MachineCapacityPublisher") as publisher_cls:
+    with patch("sase.axe.capacity_publisher.MachineCapacityPublisher") as publisher_cls:
         assert orch.run() is True
 
     mock_acquire.assert_called_once()
@@ -448,7 +448,7 @@ def test_run_starts_and_stops_capacity_publisher_around_main_loop(
         patch("sase.axe.orchestrator.init_telemetry"),
         patch("sase.axe.orchestrator.reap_stale_log_rotation_temps"),
         patch(
-            "sase.axe.orchestrator.MachineCapacityPublisher",
+            "sase.axe.capacity_publisher.MachineCapacityPublisher",
             return_value=FakePublisher(),
         ),
         patch("sase.axe.orchestrator.time.sleep", side_effect=interrupt_sleep),

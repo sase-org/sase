@@ -188,6 +188,12 @@ def _restore_waiter_thresholds(
     for waiter in waiters:
         if not isinstance(waiter, dict):
             continue
+        # Rust emits only authored fields, so record that before restoring an
+        # implicit integer. Test for presence: a legacy authored 0 counts.
+        waiter["queue_capacity_explicit"] = any(
+            waiter.get(key) is not None
+            for key in ("queue_capacity", "wait_runners", "queue_capacity_multiplier")
+        )
         if "wait_runners" in waiter or "queue_capacity" in waiter:
             continue
         threshold = thresholds.get(str(waiter.get("artifact_dir") or ""))

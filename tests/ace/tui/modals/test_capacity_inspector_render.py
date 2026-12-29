@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from rich.cells import cell_len
 from rich.text import Text
 
+from sase.ace.tui.agent_count_chip import AGENT_COUNT_CHIP_QUEUED_STYLE
 from sase.ace.tui.modals._capacity_inspector_columns import CapacityColumnPlan
 from sase.ace.tui.modals._capacity_inspector_render import (
     empty_charged_message,
@@ -17,6 +18,11 @@ from sase.ace.tui.modals._capacity_inspector_render import (
     render_gauge,
     render_section_header,
     render_verdict,
+)
+from sase.ace.tui.modals.capacity_inspector_options import build_capacity_options
+from sase.ace.tui.widgets._queue_weight_badge import (
+    QUEUE_CAPACITY_BADGE_NUMBER_STYLE,
+    QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE,
 )
 from sase.core.runner_slots import capacity_view
 from sase.project_display_names import ProjectDisplaySnapshot
@@ -241,3 +247,64 @@ def test_rider_detail_uses_human_project_label_not_raw_key() -> None:
     assert "proj" not in rendered.plain
     assert rendered.plain.count(" · ") >= 1
     assert rendered.plain.startswith(f"{rider.name} · rider · Widgets")
+
+
+def _queued_heading(capacities: list[int | None], width: int) -> Text:
+    report = _report_from_records(
+        [
+            _record(
+                f"/w{index}", requested_at="2026-07-12T12:00:00Z", wait_runners=capacity
+            )
+            for index, capacity in enumerate(capacities)
+        ]
+    )
+    options = build_capacity_options(
+        capacity_view(report), expanded_groups=set(), width=width
+    )[0]
+    (heading,) = [
+        option.prompt
+        for option in options
+        if isinstance(option.prompt, Text) and option.prompt.plain.startswith("QUEUED ")
+    ]
+    return heading
+
+
+def test_queued_heading_names_budgets_and_folds_to_fit() -> None:
+    capacities = [None, 9, 9, 6, 5, 4, 3, 3]
+    every = "8 waiting · 1 default, 2 c9, 1 c6, 1 c5, 1 c4, 2 c3"
+    named = "8 waiting · 1 default, 2 c9, 1 c6, 1 c5, 3 c*"
+    pooled = "8 waiting · 1 default, 7 c*"
+    chrome = len("QUEUED") + 3
+    for summary, narrower in (
+        (every, named),
+        (named, pooled),
+        (pooled, "8 waiting"),
+    ):
+        width = chrome + len(summary)
+        fits = _queued_heading(capacities, width)
+        assert fits.plain == f"QUEUED ─ {summary}"
+        shorter = _queued_heading(capacities, width - 1)
+        assert shorter.plain.endswith(f"─ {narrower}")
+        assert shorter.cell_len == width - 1
+
+
+def test_queued_heading_without_defaults_or_without_budgets() -> None:
+    assert _queued_heading([6, 6, 5], 80).plain.endswith("─ 3 waiting · 2 c6, 1 c5")
+    assert _queued_heading([None, None], 80).plain.endswith("─ 2 waiting")
+    assert _queued_heading([], 80).plain.endswith("─ 0 waiting")
+
+
+def test_queued_heading_keeps_badge_colors() -> None:
+    heading = _queued_heading([None, 9, 6], 80)
+
+    def style(segment: str, offset: int = 0) -> str:
+        index = heading.plain.index(segment) + offset
+        return [str(s.style) for s in heading.spans if s.start <= index < s.end][-1]
+
+    assert style("3 waiting") == style("default") == style("c9") == "dim"
+    assert style("1 default") == style("1 c9") == AGENT_COUNT_CHIP_QUEUED_STYLE
+    assert style("c9", 1) == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    assert style("c6", 1) == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    # At most one span per cell: an enclosing dim span would wash the colors out.
+    for index in range(heading.plain.index("3 waiting"), len(heading.plain)):
+        assert sum(span.start <= index < span.end for span in heading.spans) <= 1

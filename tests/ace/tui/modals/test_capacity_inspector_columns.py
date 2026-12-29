@@ -44,6 +44,7 @@ def _view(*, charged=(), queued=(), groups=()):
         riders=(),
         waiting_groups=groups,
         inactive_groups=(),
+        queue_lanes=(),
     )
 
 

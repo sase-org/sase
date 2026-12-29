@@ -16,11 +16,13 @@ from textual.widgets import Static
 import sase.ace.tui.widgets.launch_context_source as launch_context_source
 from sase.ace.testing import AcePage
 from sase.ace.tui.models.agent_runner_slots import RunnerCapacitySnapshot
+from sase.ace.tui.widgets.agent_info_panel import AgentInfoPanel
 from sase.ace.tui.widgets import (
     AgentLoadIndicator,
     LaunchContextBar,
     LLMOverrideIndicator,
 )
+from sase.core.runner_slots import CapacityQueueLane
 from sase.llm_provider.model_launch_settings import (
     LaunchModelSettingSnapshot,
     launch_model_setting_override_key,
@@ -402,4 +404,58 @@ async def test_launch_context_bar_agents_full_png_snapshot(
             page,
             "launch_context_bar_agents_full_160x40",
             title="ACE Agents status row full density with load gauge at 160 columns",
+        )
+
+
+@pytest.mark.parametrize(
+    ("width", "breakdown", "name"),
+    [
+        (180, "(1 c1.5x, 3 c6, 2 c5, 2 c*)", "launch_context_bar_queue_lanes_180x40"),
+        (120, "(8 c*)", "launch_context_bar_queue_lanes_folded_120x40"),
+    ],
+)
+async def test_launch_context_bar_queue_lanes_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+    breakdown: str,
+    name: str,
+) -> None:
+    """A mixed queue names its budgets with room, and pools them without."""
+    patch_startup_loaders(monkeypatch, agents=agents())
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 12, 12, 3, 0))
+    quiet_top_bar(monkeypatch)
+    _pin_launch_default(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches(), size=(width, 40)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 3)
+        await _wait_for_cluster(page, "launch-context-bar-agents", pill="opus-5@high")
+        page.app._agent_runner_capacity = RunnerCapacitySnapshot(
+            effective_limit=8.0,
+            occupied_capacity=6.0,
+            queued_count=9,
+            source="authoritative",
+            queue_lanes=(
+                CapacityQueueLane(None, 1),
+                CapacityQueueLane("1.5x", 1, True),
+                CapacityQueueLane("6", 3),
+                CapacityQueueLane("5", 2),
+                CapacityQueueLane("4", 1),
+                CapacityQueueLane("0", 1),
+            ),
+        )
+        page.app._update_agents_info_panel()
+        panel = page.app.query_one("#agent-info-panel", AgentInfoPanel)
+        await wait_for_state(
+            page,
+            lambda: f"9 queued {breakdown}" in panel.render_line(0).text,
+            description=f"queued breakdown {breakdown}",
+        )
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page, name, title=f"ACE Agents status row queue budgets at {width} columns"
         )

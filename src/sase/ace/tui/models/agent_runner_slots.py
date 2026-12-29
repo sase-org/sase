@@ -235,6 +235,7 @@ def _apply_runner_capacity_snapshot(
     """Apply a Rust runner-capacity snapshot to mutable TUI agent rows."""
     from ._agent_clan import apply_clan_container_status, clan_members
     from ._agent_runner_slot_report import report_capacity_snapshot_fields
+    from sase.core.runner_slots import capacity_queue_lanes
 
     running_count = _int_value(raw_snapshot.get("occupied_lanes")) or 0
     occupied_capacity = _finite_float(raw_snapshot.get("occupied_capacity"))
@@ -373,6 +374,7 @@ def _apply_runner_capacity_snapshot(
         slots_in_use=running_count,
         queued_count=queue_size,
         queue=tuple(queue_entries),
+        queue_lanes=capacity_queue_lanes(waiters, effective_limit=effective_limit),
         **report_capacity_snapshot_fields(
             raw_snapshot,
             report,

@@ -5,11 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.widgets.option_list import Option
 
 from sase.core.runner_slots import format_capacity_duration
 
+from ..widgets._queue_lanes import (
+    QUEUE_LANES_FOLDED,
+    QUEUE_LANES_NAMED,
+    append_queue_lanes,
+    fold_queue_lanes,
+)
 from ._capacity_inspector_render import (
     empty_charged_message,
     format_capacity_number,
@@ -142,7 +149,7 @@ def build_capacity_options(
             dark=dark,
         )
 
-    _add_header(options, "Queued", f"{len(view.queued)} waiting", width)
+    _add_header(options, "Queued", _queued_summary(view, width), width)
     if not view.queued:
         _add_disabled(options, "Nobody is queued")
     tone_styles = {
@@ -243,10 +250,33 @@ def build_capacity_options(
     return options, option_actions, option_positions, section_option_ids
 
 
+def _queued_summary(view: Any, width: int) -> Text:
+    """Return the widest queued summary that leaves room for a section rule."""
+    waiting = Text()
+    waiting.append(f"{len(view.queued)} waiting", style="dim")
+    lanes = view.queue_lanes
+    if not any(lane.label is not None for lane in lanes):
+        return waiting
+    # The title, a space on each side of the rule, and one rule cell.
+    available = width - cell_len("QUEUED") - 3
+    default = tuple(lane for lane in lanes if lane.label is None)
+    for shown in (
+        lanes,
+        (*default, *fold_queue_lanes(lanes, named=QUEUE_LANES_NAMED)),
+        (*default, *fold_queue_lanes(lanes, named=QUEUE_LANES_FOLDED)),
+    ):
+        summary = waiting.copy()
+        summary.append(" · ", style="dim")
+        append_queue_lanes(summary, shown, include_default=True)
+        if summary.cell_len <= available:
+            return summary
+    return waiting
+
+
 def _add_header(
     options: list[Option],
     label: str,
-    summary: str,
+    summary: str | Text,
     width: int,
 ) -> None:
     options.append(

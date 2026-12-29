@@ -10,7 +10,7 @@ as a real test failure instead of staying latent.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, cast
 from unittest.mock import patch
@@ -40,6 +40,8 @@ from sase.core.agent_scan_wire import (
 )
 from sase.config.runner_limit_override import EffectiveRunnerLimitSnapshot
 from sase.core.runner_slots import (
+    CapacityQueueLane,
+    capacity_view,
     machine_capacity_report_from_records,
     runner_capacity_snapshot,
 )
@@ -519,3 +521,65 @@ def test_unknown_live_claim_weight_blocks_admission_identically_everywhere() -> 
         assert cli_blockers == truth["blockers"]
         assert tui_blockers == truth["blockers"]
         assert tui_queue_by_name[spec.name].eligible is False
+
+
+def test_queue_lanes_match_across_estimate_report_and_view() -> None:
+    """Every surface splits the same queue, whatever rows happen to be loaded."""
+    limit = 8.0
+    requested_at = "2026-07-12T12:01:00Z"
+    specs = (
+        _EntitySpec(name="six-a", wait_runners=6, wait_runners_explicit=True),
+        _EntitySpec(name="six-b", wait_runners=6, wait_runners_explicit=True),
+        _EntitySpec(name="over", wait_runners=9, wait_runners_explicit=True),
+        _EntitySpec(name="implicit", wait_runners=0),
+    )
+    specs = tuple(
+        replace(spec, weight=1.0, priority=10, requested_at=requested_at)
+        for spec in specs
+    )
+    report = machine_capacity_report_from_records(
+        [_wire_record(spec) for spec in specs],
+        lambda _record: True,
+        now=0.0,
+        token="parity",
+        scanned_at=0.0,
+        scan_current=True,
+        limit=EffectiveRunnerLimitSnapshot(
+            configured_limit=8, temporary_override=None, captured_at=0.0
+        ),
+    )
+    held = next(w for w in report.waiters if w["artifact_dir"].endswith("six-b"))
+    held["eligible"] = False
+    held["blockers"] = [{"code": "hold-barrier", "held_by": "armer"}]
+
+    tui_agents = [_tui_agent(spec) for spec in specs]
+    estimate = refresh_runner_slot_context(tui_agents, effective_limit=limit)
+    filtered = refresh_runner_slot_context(
+        tui_agents[:1], effective_limit=limit, capacity_agents=tui_agents
+    )
+    empty_roster = refresh_runner_slot_context(
+        [], raw_snapshot=report.raw_snapshot, report=report
+    )
+    expected = (
+        CapacityQueueLane(None, 1),
+        CapacityQueueLane("9", 1, True),
+        CapacityQueueLane("6", 2),
+    )
+
+    assert estimate.queue_lanes == expected
+    assert filtered.queue_lanes == expected
+    assert empty_roster.queue == ()
+    assert empty_roster.queue_lanes == expected
+    assert capacity_view(report).queue_lanes == expected
+    assert (
+        sum(lane.count for lane in expected)
+        == empty_roster.queued_count
+        == len(report.waiters)
+    )
+    visible, _fold_counts = filter_agents_by_fold_state(tui_agents, FoldStateManager())
+    assert (
+        refresh_runner_slot_context(
+            visible, effective_limit=limit, capacity_agents=tui_agents
+        ).queue_lanes
+        == expected
+    )

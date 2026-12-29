@@ -1,6 +1,6 @@
 """Agent info panel widget for sase's TUI."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -21,9 +21,15 @@ from ..keymaps import (
     load_keymap_registry,
 )
 from ..keymaps.key_validation import is_unbound_key
+from .._app_watchers_footprint import note_picker_command
 from .decks.layout import SidebarMode
 
+if TYPE_CHECKING:
+    from sase.core.runner_slots import CapacityQueueLane
+
 _ELEMENT_SEPARATOR = " · "
+
+QueueBreakdownMode = Literal["full", "folded", "hidden"]
 
 
 class AgentInfoPanel(Static):
@@ -55,6 +61,11 @@ class AgentInfoPanel(Static):
         self._sase_agent_count = 0
         self._named_proc_count = 0
         self._runner_queue_count = 0
+        self._queue_lanes: tuple[CapacityQueueLane, ...] = ()
+        self._queue_breakdowns: dict[QueueBreakdownMode, Text] = {}
+        self._queue_breakdown_mode: QueueBreakdownMode = "full"
+        self._queued_click_span: tuple[int, int] | None = None
+        self._queued_token_end = 0
         self._countdown = 0
         self._interval = 0
         self._sidebar_mode: SidebarMode = SidebarMode.EXPANDED
@@ -94,10 +105,66 @@ class AgentInfoPanel(Static):
 
         return self._content_width
 
-    def _note_content_width(self, text: Text) -> None:
-        """Record the content width and refit the host status row's cluster."""
+    @property
+    def has_queue_breakdown(self) -> bool:
+        """Return whether the rendered queued count can split by budget."""
+        return self._queued_click_span is not None and bool(self._queue_breakdowns)
 
-        self._content_width = cell_len(text.plain)
+    @property
+    def full_content_width(self) -> int:
+        """Return the panel width with the full breakdown and widest countdown.
+
+        This does not depend on the breakdown showing now or on the seconds
+        left, so a fit based on it cannot flip back and forth.
+        """
+        width = self._content_width + self._breakdown_growth("full")
+        if self._countdown_text_span is not None:
+            current = len(f"{self._countdown}s")
+            width += max(0, len(f"{self._interval}s") - current)
+        return width
+
+    @property
+    def folded_queue_end(self) -> int:
+        """Return the cells needed to show the queued count's folded breakdown."""
+        return self._queued_token_end + self._breakdown_growth("folded")
+
+    def _breakdown_growth(self, mode: QueueBreakdownMode) -> int:
+        """Return the cells gained by drawing *mode* instead of the current one."""
+        return self._breakdown_cells(mode) - self._breakdown_cells(
+            self._queue_breakdown_mode
+        )
+
+    def _breakdown_cells(self, mode: QueueBreakdownMode) -> int:
+        breakdown = self._queue_breakdowns.get(mode)
+        return 0 if breakdown is None else breakdown.cell_len
+
+    def set_queue_breakdown_mode(self, mode: QueueBreakdownMode) -> bool:
+        """Draw the breakdown at *mode*, returning whether it changed."""
+        if mode == self._queue_breakdown_mode:
+            return False
+        self._queue_breakdown_mode = mode
+        self._render_panel_text(layout=False, refit=False)
+        return True
+
+    def _set_queue_lanes(self, lanes: "tuple[CapacityQueueLane, ...]") -> None:
+        """Cache each breakdown so renders and countdown ticks never regroup."""
+        self._queue_lanes = lanes
+        self._queue_breakdowns = {}
+        if any(lane.label is not None for lane in lanes):
+            from ._queue_lanes import (
+                QUEUE_LANES_FOLDED,
+                QUEUE_LANES_NAMED,
+                queue_breakdown_text,
+            )
+
+            self._queue_breakdowns = {
+                "full": queue_breakdown_text(lanes, named=QUEUE_LANES_NAMED),
+                "folded": queue_breakdown_text(lanes, named=QUEUE_LANES_FOLDED),
+            }
+
+    def _request_host_fit(self) -> None:
+        """Refit the host status row around the text just published."""
+
         parent = self.parent
         fit = getattr(parent, "fit_launch_context_bar", None)
         if callable(fit):
@@ -178,9 +245,14 @@ class AgentInfoPanel(Static):
         self._interval = interval
         self._update_display()
 
-    def update_runner_queue_count(self, queue_count: int) -> None:
-        """Update the cached runner-capacity queue count."""
+    def update_runner_queue_count(
+        self,
+        queue_count: int,
+        queue_lanes: "tuple[CapacityQueueLane, ...]" = (),
+    ) -> None:
+        """Update the cached runner-capacity queue count and its budget split."""
         self._runner_queue_count = queue_count
+        self._set_queue_lanes(queue_lanes)
         self._update_display()
 
     def update_panel_layout(self, label: str) -> None:
@@ -287,6 +359,7 @@ class AgentInfoPanel(Static):
         search_query_match_count: tuple[int, int] | None = None,
         roster_loading: bool = False,
         runner_queue_count: int = 0,
+        queue_lanes: "tuple[CapacityQueueLane, ...]" = (),
         sidebar_mode: SidebarMode | str = SidebarMode.EXPANDED,
         panel_layout: str = "",
     ) -> None:
@@ -317,6 +390,7 @@ class AgentInfoPanel(Static):
             named_proc_count,
             stranded_count,
             runner_queue_count,
+            queue_lanes,
             grouping_mode,
             search_query,
             search_query_seeded,
@@ -341,6 +415,7 @@ class AgentInfoPanel(Static):
             self._named_proc_count,
             self._stranded_count,
             self._runner_queue_count,
+            self._queue_lanes,
             self._grouping_mode,
             self._search_query,
             self._search_query_seeded,
@@ -374,6 +449,7 @@ class AgentInfoPanel(Static):
             self._named_proc_count,
             self._stranded_count,
             self._runner_queue_count,
+            _,
             self._grouping_mode,
             self._search_query,
             self._search_query_seeded,
@@ -383,6 +459,7 @@ class AgentInfoPanel(Static):
             _sidebar_mode_value,
             self._panel_layout_label,
         ) = new_stable
+        self._set_queue_lanes(queue_lanes)
         self._sidebar_mode = SidebarMode(_sidebar_mode_value)
         self._countdown = countdown
         self._interval = interval
@@ -413,11 +490,8 @@ class AgentInfoPanel(Static):
         text = prefix.copy()
         text.append(f"{self._countdown}s", style="bold #FFD700")
         text.append_text(suffix.copy())
-        self._note_content_width(text)
-        try:
-            self.update(text, layout=False)
-        except TypeError:
-            self.update(text)
+        self._publish_text(text, layout=False)
+        self._request_host_fit()
 
     _GROUPING_MODE_STYLES: dict[str, str] = {
         "by project": "bold #5FAFFF",
@@ -466,6 +540,7 @@ class AgentInfoPanel(Static):
         text.append(" [", style="dim")
         text.append(str(self._running_count), style=self._COUNT_STYLES["running"])
         text.append(" running", style="dim")
+        metrics = [(label, count) for label, count in self._metric_counts() if count]
 
         if self._monitoring_count > 0:
             text.append(" · ", style="dim")
@@ -477,13 +552,19 @@ class AgentInfoPanel(Static):
 
         if self._runner_queue_count > 0:
             text.append(" · ", style="dim")
+            queued_start = text.cell_len
             text.append(
                 str(self._runner_queue_count),
                 style=AGENT_COUNT_CHIP_QUEUED_STYLE,
             )
             text.append(" queued", style="dim")
+            breakdown = self._queue_breakdowns.get(self._queue_breakdown_mode)
+            if breakdown is not None:
+                text.append_text(breakdown)
+            self._queued_click_span = (queued_start, text.cell_len)
+            # The strip's closing bracket wraps together with the segment.
+            self._queued_token_end = text.cell_len + (0 if metrics else 1)
 
-        metrics = [(label, count) for label, count in self._metric_counts() if count]
         for label, count in metrics:
             text.append(" · ", style="dim")
             count_style = self._COUNT_STYLES[label]
@@ -509,6 +590,8 @@ class AgentInfoPanel(Static):
         text = Text()
         self._search_query_click_span = None
         self._sidebar_chip_click_span = None
+        self._queued_click_span = None
+        self._countdown_text_span = None
         if self._archive_info is not None:
             info = self._archive_info
             text.append("Archive", style="bold #d7af5f")
@@ -630,11 +713,9 @@ class AgentInfoPanel(Static):
             if not is_unbound_key(refresh_key):
                 key = key_display_name(refresh_key)
                 text.append(f" ({key})", style="dim")
-        else:
-            self._countdown_text_span = None
         return text
 
-    def _render_panel_text(self, *, layout: bool) -> None:
+    def _render_panel_text(self, *, layout: bool, refit: bool = True) -> None:
         """Push the current display text to the Static base.
 
         The info panel is always one line tall, so callers should pass
@@ -648,7 +729,17 @@ class AgentInfoPanel(Static):
         self._countdown_render_template = (
             (text[: span[0]], text[span[1] :]) if span is not None else None
         )
-        self._note_content_width(text)
+        self._publish_text(text, layout=layout)
+        if refit:
+            self._request_host_fit()
+
+    def _publish_text(self, text: Text, *, layout: bool) -> None:
+        """Show *text* and record its width.
+
+        Publish before asking the host row to refit: the refit can redraw this
+        panel, and a later update would overwrite that redraw.
+        """
+        self._content_width = cell_len(text.plain)
         try:
             self.update(text, layout=layout)
         except TypeError:
@@ -659,7 +750,14 @@ class AgentInfoPanel(Static):
         self._render_panel_text(layout=False)
 
     def on_click(self, event: Click) -> None:
-        """Open the filter editor, expand the rail, or restore the zoom."""
+        """Open the inspector or filter editor, or change the sidebar layout."""
+        if self._queued_segment_hit(event):
+            event.stop()
+            action = getattr(self.app, "action_show_capacity_inspector", None)
+            if callable(action):
+                action(initial_section="queued")
+                note_picker_command(self.app, "leader.capacity_inspector")
+            return
         chip_span = self._sidebar_chip_click_span
         if chip_span is not None:
             start, end = chip_span
@@ -674,3 +772,11 @@ class AgentInfoPanel(Static):
         if start <= event.x < end:
             event.stop()
             self.post_message(self.FilterClicked())
+
+    def _queued_segment_hit(self, event: Click) -> bool:
+        """Return whether a left click landed on the rendered queued count."""
+        span = self._queued_click_span
+        if span is None or event.button != 1:
+            return False
+        offset = event.get_content_offset(self)
+        return offset is not None and span[0] <= offset.x < span[1]

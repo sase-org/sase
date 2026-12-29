@@ -316,6 +316,18 @@ def _view_holder_lines(view: Any) -> list[str]:
     return lines
 
 
+def _view_queue_line(view: Any) -> str | None:
+    """Return the queued count by budget, or ``None`` when nobody set one."""
+    lanes = view.queue_lanes
+    if not any(lane.label is not None for lane in lanes):
+        return None
+    from ._queue_lanes import append_queue_lanes
+
+    text = Text(f"{sum(lane.count for lane in lanes)} queued: ")
+    append_queue_lanes(text, lanes, include_default=True)
+    return text.plain
+
+
 def _agent_load_tooltip(
     limit: float,
     occupied: float | None,
@@ -368,6 +380,9 @@ def _agent_load_tooltip(
     if running_line:
         lines.append(running_line)
     if view is not None:
+        queue_line = _view_queue_line(view)
+        if queue_line:
+            lines.append(queue_line)
         lines.append(view.limit_line)
         lines.append(view.snapshot_line)
     elif source != "authoritative":

@@ -153,6 +153,13 @@ _DEFERRED_MODULES = (
     # Only a job run needs these; they pull in the bead read and mutation facades.
     "sase.axe.standing_launch",
     "sase.axe.standing_store",
+    # Only a running scheduler publishes capacity, and the queue breakdown loads
+    # once somebody queues with a budget.
+    "sase.axe.capacity_publisher",
+    "sase.core.runner_slots._capacity_queue_lanes",
+    "sase.core.runner_slots._capacity_view",
+    "sase.core.runner_slots._machine_capacity",
+    "sase.ace.tui.widgets._queue_lanes",
     "sase.service.status",
     "sase.service.control",
     "sase.dev_update",

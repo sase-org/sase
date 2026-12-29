@@ -339,6 +339,7 @@ class AgentInfoDisplayMixin:
                 roster_loading=roster_loading,
                 grouping_mode=grouping_mode,
                 runner_queue_count=runner_capacity.queued_count,
+                queue_lanes=runner_capacity.queue_lanes,
                 sidebar_mode=sidebar_mode_value,
                 panel_layout=panel_layout_label,
             )
@@ -349,7 +350,9 @@ class AgentInfoDisplayMixin:
             agent_info_panel, "update_runner_queue_count", None
         )
         if callable(update_runner_queue_count):
-            update_runner_queue_count(runner_capacity.queued_count)
+            update_runner_queue_count(
+                runner_capacity.queued_count, runner_capacity.queue_lanes
+            )
         update_count_kwargs: dict[str, int] = {"starting": metrics.starting}
         update_count_parameters = signature(
             agent_info_panel.update_agent_counts

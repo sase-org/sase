@@ -39,7 +39,7 @@ from textual.containers import Horizontal
 from textual.events import Resize
 from textual.widgets import Static
 
-from .agent_info_panel import AgentInfoPanel
+from .agent_info_panel import AgentInfoPanel, QueueBreakdownMode
 from .agent_load_indicator import AgentLoadIndicator
 from .artifacts.split_badge import ArtifactsSplitBadge
 from .axe_info_panel import AxeInfoPanel
@@ -318,7 +318,10 @@ class AgentInfoRow(Horizontal):
         self.fit_launch_context_bar()
 
     def fit_launch_context_bar(self) -> None:
-        """Pick the gauge and cluster density from the cells free beside the panel."""
+        """Pick the gauge, cluster, and queue-breakdown density that fits.
+
+        The right-hand cluster goes compact before the queue breakdown folds.
+        """
 
         try:
             panel = self.query_one("#agent-info-panel", AgentInfoPanel)
@@ -326,14 +329,27 @@ class AgentInfoRow(Horizontal):
             bar = self.query_one(LaunchContextBar)
         except Exception:  # noqa: BLE001 - pre-compose fit is a no-op.
             return
-        free = self.region.width - panel.content_width - 2 - _MIN_GAP_CELLS
+        available = self.region.width - 2 - _MIN_GAP_CELLS
+        compact_cells = load.compact_cells + bar.compact_cells
+        fits_breakdown = panel.has_queue_breakdown and self.region.width > 0
+        panel_cells = (
+            panel.full_content_width if fits_breakdown else panel.content_width
+        )
         density = _choose_launch_context_density(
-            max(0, free),
+            max(0, available - panel_cells),
             full_cells=load.full_cells + bar.full_cells,
-            compact_cells=load.compact_cells + bar.compact_cells,
+            compact_cells=compact_cells,
         )
         bar.set_density(density)
         load.set_density(density)
+        if not fits_breakdown:
+            return
+        mode: QueueBreakdownMode = "full"
+        if density == "compact" and panel_cells + compact_cells > available:
+            # Never cut a breakdown short: drop it when even the fold is clipped.
+            folded_fits = panel.folded_queue_end + compact_cells <= available
+            mode = "folded" if folded_fits else "hidden"
+        panel.set_queue_breakdown_mode(mode)
 
 
 class AxeInfoRow(Horizontal):

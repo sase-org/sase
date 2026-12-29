@@ -188,13 +188,15 @@ def render_facts(view: Any | None, *, width: int | None = None) -> Text:
     return Text(f"{provenance}{' ' * gap}{running}", style="dim")
 
 
-def render_section_header(label: str, summary: str, *, width: int) -> Text:
+def render_section_header(label: str, summary: str | Text, *, width: int) -> Text:
     """Render a section title, rule, and right-aligned count summary."""
     title = label.upper()
-    gap = max(1, width - cell_len(title) - cell_len(summary) - 2)
+    if isinstance(summary, str):
+        summary = Text(summary, style="dim")
+    gap = max(1, width - cell_len(title) - summary.cell_len - 2)
     text = Text(title, style="bold #87D7FF")
     text.append(" " + "─" * gap + " ", style="dim")
-    text.append(summary, style="dim")
+    text.append_text(summary)
     return text
 
 

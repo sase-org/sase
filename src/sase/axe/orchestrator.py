@@ -35,7 +35,6 @@ from sase.supervision import (
 )
 
 from . import state as axe_state
-from .capacity_publisher import MachineCapacityPublisher
 from .chop_swap_guard import ROUTINE_CLEAN_RESTART_EXIT_CODE
 from .config import AxeConfig
 from .lifecycle_journal import append_lifecycle_event
@@ -445,6 +444,10 @@ class Orchestrator:
 
             # Long-lived orchestrator metrics flush to the local store in batches.
             init_telemetry(start_flusher=True, source="orchestrator")
+
+            # Imported here because the TUI imports this module at startup and
+            # never publishes; the publisher pulls in the whole capacity report.
+            from .capacity_publisher import MachineCapacityPublisher
 
             capacity_publisher = MachineCapacityPublisher()
             capacity_publisher.start()

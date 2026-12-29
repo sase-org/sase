@@ -303,10 +303,19 @@ session row is under Done (see [Runner slots](../automation/monitors.md#runner-s
 The running count keeps its stable green count style. A nonzero monitoring count is the
 amber of the `⚙` gear, and a nonzero queue count is cornflower blue.
 
+When a queued agent has its own `%queue(capacity=...)` budget, the queued count splits by
+budget: `6 queued (3 c6, 2 c5)` means three agents wait on a budget of 6, two on a budget
+of 5, and one on the default. Labels and colors match the row badges. The highest budget
+comes first, which is not the order agents start in, and a legacy `c0` comes last. With
+five or more budgets the first three are named and the rest pool as `N c*`. A narrow row
+pools them all (`6 queued (5 c*)`), then drops the breakdown. It covers this machine's
+whole queue, whatever the list is showing.
+
 ### Capacity inspector
 
 Click the cap chip or press `,l` on the Agents tab to open the keyboard-first
 capacity inspector. The command palette also lists it as **Show capacity inspector**.
+Click the queued count to open it on the first queued row.
 Its headline shows units in use, free capacity, and how recently the report arrived. A
 slot gauge uses the same headroom colors as the cap chip; selecting a charged holder
 highlights its share. The verdict says whether work can start, is tight, is full, is over
@@ -316,6 +325,9 @@ reported queue head or accounting reason when available.
 Rows follow this order: **Needs attention**, **Using capacity**, **Queued**, **Running at
 zero weight**, and **Not running**. Empty optional sections stay hidden. Queued rows
 show admission's blocker tone and a short reason; the detail strip gives every blocker.
+If any queued agent has its own budget, the **Queued** heading and the cap chip's tooltip
+list the count for each one, such as `6 waiting · 1 default, 3 c6, 2 c5`. The heading
+pools budgets when space is tight; the tooltip never does.
 Not-running groups start folded with a name preview. Press Enter or `l` to expand a
 group and `h` to fold it; from a member row, `h` folds its group and returns the highlight
 to that group. Selection stays on the same row across report refreshes when it still
