@@ -9,7 +9,7 @@ from rich.console import Console
 
 from sase.core.time import parse_local
 from sase.main.proc_render import proc_detail, proc_show_json
-from sase.memory.cli_log import _events_panel as memory_events_panel
+from sase.memory.cli_log import _event_panel as memory_event_panel
 from sase.memory.read_log import MemoryReadEvent
 from sase.notification_gates.debug import iso_from_unix as debug_iso_from_unix
 from sase.notification_gates.debug_rendering import iso_from_unix
@@ -82,7 +82,7 @@ def test_repo_log_detail_uses_configured_timezone(tz_divergence: None) -> None:
     assert "2026-07-03 06:24:49" in _render_plain(repo_event_panel(event))
 
 
-def test_memory_log_tables_use_configured_timezone(tz_divergence: None) -> None:
+def test_memory_log_detail_uses_configured_timezone(tz_divergence: None) -> None:
     read_event = MemoryReadEvent(
         schema_version=1,
         id="read-1",
@@ -99,7 +99,7 @@ def test_memory_log_tables_use_configured_timezone(tz_divergence: None) -> None:
         frontmatter_stripped=False,
     )
 
-    assert "2026-07-03 06:24:49" in _render_plain(memory_events_panel((read_event,)))
+    assert "2026-07-03 06:24:49" in _render_plain(memory_event_panel(read_event))
 
 
 def test_skill_log_detail_uses_configured_timezone(tz_divergence: None) -> None:

@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from sase.ace.tui.widgets.prompt_panel._agent_memory_versions import (
     MemoryLaunchRow,
     MemoryVersionChip,
@@ -79,6 +81,8 @@ def _event(**override: Any) -> SimpleNamespace:
         "canonical_path": "gotchas.md",
         "blob_oid": BLOB_A,
         "included_blob_oids": (),
+        "target_project": None,
+        "target_root": None,
     }
     base.update(override)
     return SimpleNamespace(**base)
@@ -477,6 +481,70 @@ def test_scope_for_event_prefers_cwd() -> None:
     service = _Service()
     scope = scope_for_event(_event(project="", cwd="/tmp/repo"), service)
     assert scope is not None
+
+
+class _ScopeService:
+    """Name the root behind every scope, and a home scope of its own."""
+
+    def project_scope(self, root: Any) -> _Scope:
+        return _Scope(f"project:{root}", str(root))
+
+    def home_scope(self) -> _Scope:
+        return _Scope("home", "/chezmoi")
+
+
+def _checkouts(monkeypatch: pytest.MonkeyPatch, roots: dict[str, str]) -> None:
+    from sase.memory import cli_common
+
+    def resolve(ref: str) -> SimpleNamespace | None:
+        if ref and ref not in roots:
+            raise cli_common.MemoryCliProjectError(ref)
+        return SimpleNamespace(project_root=roots[ref]) if ref else None
+
+    monkeypatch.setattr(cli_common, "resolve_memory_cli_project", resolve)
+
+
+def test_scope_for_foreign_read_never_uses_the_readers_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _checkouts(monkeypatch, {"dev": "/work/dev", "bob": "/work/bob"})
+
+    def scope_key(**fields: Any) -> str | None:
+        event = _event(project="dev", cwd="/work/dev", **fields)
+        scope = scope_for_event(event, _ScopeService(), "gotchas.md")
+        return None if scope is None else scope.scope_key
+
+    opened = str(tmp_path)
+    assert scope_key() == "project:/work/dev"
+    assert scope_key(target_project="bob", target_root=opened) == f"project:{opened}"
+    gone = str(tmp_path / "gone")
+    assert scope_key(target_project="bob", target_root=gone) == "project:/work/bob"
+    assert scope_key(target_project="bob") == "project:/work/bob"
+    assert scope_key(target_project="not-a-project", target_root=gone) is None
+    assert scope_key(scope_origin=(("gotchas.md", "home"),)) == "home"
+
+
+def test_mixed_batch_checks_each_note_in_its_own_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _checkouts(monkeypatch, {"dev": "/work/dev"})
+    seen: list[tuple[str, str]] = []
+
+    class _ScopedHistory:
+        def version_for_blob(self, scope: Any, selector: str, _oid: str) -> Any:
+            seen.append((scope.scope_key, selector))
+            return _result(3, now_matches=True)
+
+    event = _event(
+        project="dev",
+        included_blob_oids=(("gotchas.md", BLOB_A), ("tailnet.md", BLOB_B)),
+        scope_origin=(("gotchas.md", "project"), ("tailnet.md", "home")),
+    )
+    chip, _pins = resolve_event_chips(
+        event, history=_ScopedHistory(), service=_ScopeService()
+    )
+    assert chip is not None and chip.text == "≡ now"
+    assert seen == [("project:/work/dev", "gotchas.md"), ("home", "tailnet.md")]
 
 
 def test_launch_chip_type_is_memory_version_chip() -> None:

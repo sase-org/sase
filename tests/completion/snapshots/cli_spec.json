@@ -26482,7 +26482,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "c303b5d561600eb5",
+            "description_digest": "304db325b8bbda76",
             "hidden": false,
             "mutex_groups": [],
             "name": "log",
@@ -26578,6 +26578,22 @@
                   "--json"
                 ],
                 "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": "REF",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-p",
+                  "--project"
+                ],
+                "takes_value": true,
                 "value_hint": null
               }
             ],

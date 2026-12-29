@@ -105,21 +105,22 @@ Options:
 
 ```text
 usage: sase memory log [-h] [--path MEMORY_PATH] [--agent AGENT_NAME]
-                       [--id READ_ID] [--include KIND] [--json]
+                       [--id READ_ID] [--include KIND] [--json] [-p REF]
 ```
 
-Summarize auditable reference memory reads recorded by `sase memory read`, or inspect matching read events with --path, --agent, or --id.
+Summarize auditable reference memory reads recorded by `sase memory read`, or inspect matching read events with --path, --agent, or --id. The log covers every read of one project's memory, by agents of any project. Reads that the project's own agents made of other memory follow in a second table.
 
 Options:
 
-| Option               | Description                                                                                                        | Default |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ | ------- |
-| `--agent AGENT_NAME` | Only include reads by the given agent                                                                              | —       |
-| `-h`, `--help`       | show this help message and exit                                                                                    | —       |
-| `--id READ_ID`       | Show one memory read event by id or unambiguous id prefix                                                          | —       |
-| `--include KIND`     | Include additional audit events: 'glossary' folds in the legacy sase glossary read audit log (choices: `glossary`) | —       |
-| `--json`             | Emit deterministic machine-readable JSON                                                                           | `false` |
-| `--path MEMORY_PATH` | Only include reads for the given memory-relative path                                                              | —       |
+| Option                    | Description                                                                                                        | Default |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------- |
+| `--agent AGENT_NAME`      | Only include reads by the given agent                                                                              | —       |
+| `-h`, `--help`            | show this help message and exit                                                                                    | —       |
+| `--id READ_ID`            | Show one memory read event by id or unambiguous id prefix                                                          | —       |
+| `--include KIND`          | Include additional audit events: 'glossary' folds in the legacy sase glossary read audit log (choices: `glossary`) | —       |
+| `--json`                  | Emit deterministic machine-readable JSON                                                                           | `false` |
+| `--path MEMORY_PATH`      | Only include reads for the given memory-relative path                                                              | —       |
+| `-p REF`, `--project REF` | Project whose memory reads to show, or 'home' (default: infer from current directory)                              | —       |
 
 ## `sase memory read`
 

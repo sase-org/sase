@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,12 @@ from sase.core.project_lifecycle_wire import (
     ProjectRecordWire,
 )
 from sase.memory.notes import AGENTS_PARENT
-from sase.memory.read_log import MemoryReadPathSummary
+from sase.memory.read_log import (
+    READ_LOG_SCHEMA_VERSION,
+    MemoryReadEvent,
+    append_memory_read_event,
+    memory_read_log_path,
+)
 from sase.macro import glossary_catalog as macro_catalog
 
 _SASE_BEADS = "sase" + "_beads"
@@ -571,21 +577,33 @@ def test_snapshot_includes_audited_read_summaries(
     workspace = tmp_path / "demo"
     workspace.mkdir()
     _write_note(workspace, "hub")
-    summary = MemoryReadPathSummary(
+    own = MemoryReadEvent(
+        schema_version=READ_LOG_SCHEMA_VERSION,
+        id="own",
+        timestamp="2026-08-19T12:00:00+00:00",
+        project="Demo",
+        cwd=str(workspace),
         canonical_path="hub.md",
-        read_count=2,
-        distinct_agent_count=1,
-        last_read_at="2026-08-19T12:00:00+00:00",
-        last_agent="athena.ov",
-        last_reason="Need hub context",
+        resolved_path="",
+        agent_name="athena.ov",
+        agent_source="SASE_AGENT_NAME",
+        artifacts_dir=None,
+        reason="Need hub context",
+        byte_count=1,
+        frontmatter_stripped=True,
+        resolved_targets=("hub.md",),
     )
-    monkeypatch.setattr(
-        panel_catalog, "read_memory_read_events", lambda **_k: (object(),)
+    append_memory_read_event(own, log_path=memory_read_log_path("gh_demo__demo"))
+    append_memory_read_event(
+        replace(
+            own,
+            id="foreign",
+            timestamp="2026-08-19T13:00:00+00:00",
+            agent_name="athena.dev",
+            target_project="gh_demo__demo",
+        ),
+        log_path=memory_read_log_path("gh_demo__dev"),
     )
-    monkeypatch.setattr(
-        panel_catalog, "summarize_memory_reads_by_path", lambda _events: (summary,)
-    )
-    monkeypatch.setattr(panel_catalog, "project_memory_name", lambda _root: "Demo")
 
     ref = panel_catalog.MemoryScopeRef(
         kind="project",
@@ -596,7 +614,11 @@ def test_snapshot_includes_audited_read_summaries(
         has_memory=True,
     )
     snapshot = panel_catalog.load_memory_scope_snapshot(ref)
-    assert snapshot.read_summaries["hub.md"].last_agent == "athena.ov"
+    summary = snapshot.read_summaries["hub.md"]
+    assert (summary.read_count, summary.foreign_read_count) == (2, 1)
+    assert summary.last_agent == "athena.dev"
+    assert summary.last_reader_project == "gh_demo__dev"
+    assert summary.last_read_is_foreign
     assert snapshot.digests["sase/memory/hub.md"].sha256
     assert snapshot.stats["sase/memory/hub.md"].line_count > 0
 

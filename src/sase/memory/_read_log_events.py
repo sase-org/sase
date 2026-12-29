@@ -14,6 +14,7 @@ from uuid import uuid4
 from sase.agent.identity import AgentIdentity
 from sase.agent.identity import require_agent_identity as _require_agent_identity
 from sase.core.paths import sase_project_dir
+from sase.core.rust import require_rust_binding
 from sase.main.init_memory.config import project_memory_name
 from sase.memory._read_log_models import (
     READ_LOG_SCHEMA_VERSION,
@@ -22,10 +23,12 @@ from sase.memory._read_log_models import (
     MemoryReadError,
     MemoryReadEvent,
     MemoryReadKind,
-    MemoryReadPathSummary,
 )
 from sase.memory.locks import locked_file
 from sase.project_aliases import resolve_project_alias_ref
+
+#: Owner of home memory, which belongs to no project.
+HOME_MEMORY_OWNER = "home"
 
 
 def require_agent_identity(env: Mapping[str, str] | None = None) -> AgentIdentity:
@@ -160,6 +163,15 @@ def memory_read_log_path(
     return sase_project_dir(project_name, "memory_reads.jsonl")
 
 
+def memory_read_event_row(event: MemoryReadEvent) -> dict[str, Any]:
+    """Return the JSON row for *event*, without unset target fields."""
+    row = asdict(event)
+    for field in _TARGET_FIELDS:
+        if row[field] is None:
+            del row[field]
+    return row
+
+
 def append_memory_read_event(
     event: MemoryReadEvent,
     *,
@@ -170,7 +182,7 @@ def append_memory_read_event(
     path.parent.mkdir(parents=True, exist_ok=True)
     with locked_file(path.with_suffix(".lock"), fcntl.LOCK_EX):
         with path.open("a", encoding="utf-8") as output_file:
-            json.dump(asdict(event), output_file, sort_keys=True)
+            json.dump(memory_read_event_row(event), output_file, sort_keys=True)
             output_file.write("\n")
             output_file.flush()
 
@@ -206,32 +218,6 @@ def read_memory_read_events(
     return tuple(events)
 
 
-def filter_memory_read_events(
-    events: Iterable[MemoryReadEvent],
-    *,
-    canonical_path: str | None = None,
-    agent_name: str | None = None,
-) -> tuple[MemoryReadEvent, ...]:
-    """Filter read events by canonical memory path/web/strand target and/or agent.
-
-    ``canonical_path`` matches either the legacy single-path field or
-    membership in ``resolved_targets``, so ``--path glossary:stitch`` finds a
-    strand read the same way ``--path foo.md`` finds a note read.
-    """
-    path_filter = canonical_path.strip() if canonical_path else None
-    agent_filter = agent_name.strip() if agent_name else None
-    return tuple(
-        event
-        for event in events
-        if (
-            path_filter is None
-            or event.canonical_path == path_filter
-            or path_filter in event.resolved_targets
-        )
-        and (agent_filter is None or event.agent_name == agent_filter)
-    )
-
-
 def memory_read_event_targets(event: MemoryReadEvent) -> tuple[str, ...]:
     """Return the distinct memory files one read event requested, in read order.
 
@@ -244,27 +230,29 @@ def memory_read_event_targets(event: MemoryReadEvent) -> tuple[str, ...]:
     return (event.canonical_path,) if event.canonical_path else ()
 
 
-def summarize_memory_reads_by_path(
-    events: Iterable[MemoryReadEvent],
-) -> tuple[MemoryReadPathSummary, ...]:
-    """Aggregate read counts and latest-read context by requested memory file."""
-    grouped: dict[str, list[MemoryReadEvent]] = {}
-    for event in events:
-        for target in memory_read_event_targets(event):
-            grouped.setdefault(target, []).append(event)
+def memory_read_owner(event: MemoryReadEvent, target: str) -> str:
+    """Return who owns one *target* of *event*.
 
-    summaries = [
-        MemoryReadPathSummary(
-            canonical_path=path,
-            read_count=len(path_events),
-            distinct_agent_count=len({event.agent_name for event in path_events}),
-            last_read_at=_latest_event(path_events).timestamp,
-            last_agent=_latest_event(path_events).agent_name,
-            last_reason=_latest_event(path_events).reason,
+    That is the key of the other project, ``home``, or the reader's own
+    ``event.project``.
+    """
+    binding = require_rust_binding("memory_read_owner")
+    return str(
+        binding(
+            event.project,
+            event.target_project,
+            target,
+            [list(pair) for pair in event.scope_origin],
         )
-        for path, path_events in grouped.items()
-    ]
-    return tuple(sorted(summaries, key=lambda summary: summary.canonical_path))
+    )
+
+
+def is_foreign_memory_read(event: MemoryReadEvent) -> bool:
+    """Return whether *event* read another project's memory.
+
+    Home memory belongs to no project, so reading it is not foreign.
+    """
+    return event.target_project is not None
 
 
 def summarize_memory_reads_by_agent(
@@ -303,6 +291,7 @@ def _event_timestamp(now: datetime) -> str:
 
 _VALID_SCHEMA_VERSIONS = frozenset({1, 2, 3})
 _VALID_KINDS = frozenset({"note", "web", "strand"})
+_TARGET_FIELDS = ("target_project", "target_kind", "target_root")
 
 
 def _event_from_mapping(data: Mapping[str, Any]) -> MemoryReadEvent | None:
@@ -361,6 +350,12 @@ def _event_from_mapping(data: Mapping[str, Any]) -> MemoryReadEvent | None:
     included_blob_oids = _scope_origin_tuple(data.get("included_blob_oids"))
     if included_blob_oids is None:
         return None
+    targets: dict[str, str | None] = {}
+    for field in _TARGET_FIELDS:
+        value = data.get(field)
+        if value is not None and not isinstance(value, str):
+            return None
+        targets[field] = value if value and value.strip() else None
 
     return MemoryReadEvent(
         schema_version=schema_version,
@@ -384,6 +379,7 @@ def _event_from_mapping(data: Mapping[str, Any]) -> MemoryReadEvent | None:
         scope_origin=scope_origin,
         blob_oid=blob_oid,
         included_blob_oids=included_blob_oids,
+        **targets,
     )
 
 
@@ -417,15 +413,17 @@ def _latest_event(events: list[MemoryReadEvent]) -> MemoryReadEvent:
 
 
 __all__ = [
+    "HOME_MEMORY_OWNER",
     "append_memory_read_event",
     "build_memory_read_batch_event",
     "build_memory_read_event",
-    "filter_memory_read_events",
+    "is_foreign_memory_read",
+    "memory_read_event_row",
     "memory_read_event_targets",
     "memory_read_log_path",
+    "memory_read_owner",
     "normalize_read_reason",
     "read_memory_read_events",
     "require_agent_identity",
     "summarize_memory_reads_by_agent",
-    "summarize_memory_reads_by_path",
 ]

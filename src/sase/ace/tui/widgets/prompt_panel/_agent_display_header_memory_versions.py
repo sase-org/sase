@@ -108,7 +108,7 @@ def _single_target_pin(
     target, ordinal = resolved[0]
     event = item.event
     try:
-        scope = _scope_for_pin(event, service=service)
+        scope = _scope_for_pin(event, target, service=service)
     except Exception:
         return None
     if scope is None:
@@ -129,11 +129,11 @@ def _single_target_pin(
     )
 
 
-def _scope_for_pin(event: Any, *, service: Any) -> Any | None:
+def _scope_for_pin(event: Any, target: str, *, service: Any) -> Any | None:
     """Return the history scope for a pin (fail-open)."""
     from ._agent_memory_versions import scope_for_event
 
-    return scope_for_event(event, service)
+    return scope_for_event(event, service, target)
 
 
 def _launch_pin_for_row(row: Any, agent: Any, *, service: Any) -> Any | None:

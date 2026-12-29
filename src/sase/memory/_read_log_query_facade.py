@@ -48,7 +48,7 @@ def query_memory_audit(
     attribution; ``deduplicate`` selects the context duplicate policy.
     """
 
-    _require_audit_schema()
+    require_memory_audit_schema()
     resolved = Path(log_path).expanduser()
     payload_members: list[dict[str, Any]] = []
     for member in members:
@@ -96,7 +96,8 @@ def query_memory_audit(
     return rows, _source_identity_from_wire(payload.get("source"))
 
 
-def _require_audit_schema() -> None:
+def require_memory_audit_schema() -> None:
+    """Fail when the installed core speaks another memory-read wire."""
     binding = require_rust_binding("memory_audit_query_wire_schema_version")
     version = int(binding())
     if version != MEMORY_AUDIT_QUERY_WIRE_SCHEMA_VERSION:
@@ -165,14 +166,15 @@ def _audit_row_from_wire(
             f"{row_number}: member_index out of range"
         )
     return _MemoryAuditRow(
-        event=_memory_event_from_wire(raw_event, row_number=row_number),
+        event=memory_event_from_wire(raw_event, row_number=row_number),
         member_index=member_index,
     )
 
 
-def _memory_event_from_wire(
+def memory_event_from_wire(
     raw: Mapping[str, Any], *, row_number: int
 ) -> MemoryReadEvent:
+    """Convert one core memory-read event dict, rejecting a malformed one."""
     try:
         schema_version = raw["schema_version"]
         event_id = raw["id"]
@@ -279,7 +281,20 @@ def _memory_event_from_wire(
         scope_origin=scope_origin,
         blob_oid=blob_oid,
         included_blob_oids=included_blob_oids,
+        target_project=_optional_string(raw, row_number, "target_project"),
+        target_kind=_optional_string(raw, row_number, "target_kind"),
+        target_root=_optional_string(raw, row_number, "target_root"),
     )
+
+
+def _optional_string(raw: Mapping[str, Any], row_number: int, field: str) -> str | None:
+    value = raw.get(field)
+    if value is not None and not isinstance(value, str):
+        raise RuntimeError(
+            "sase_core_rs returned an incompatible memory audit query row "
+            f"{row_number}: {field} must be a string or null"
+        )
+    return value
 
 
 def _string_tuple(raw: Any, row_number: int, field: str) -> tuple[str, ...]:
@@ -319,5 +334,7 @@ def _pair_tuple(raw: Any, row_number: int, field: str) -> tuple[tuple[str, str],
 __all__ = [
     "MEMORY_AUDIT_QUERY_WIRE_SCHEMA_VERSION",
     "MemoryAuditSourceIdentity",
+    "memory_event_from_wire",
     "query_memory_audit",
+    "require_memory_audit_schema",
 ]

@@ -136,34 +136,51 @@ def _aggregate_chip(
     return MemoryVersionChip(f"⟲ {changed} of {total} changed", CHIP_PAST_STYLE)
 
 
-def scope_for_event(event: Any, service: Any) -> Any | None:
-    """Return the history scope for a memory-read event, or ``None``.
+def scope_for_event(event: Any, service: Any, target: str = "") -> Any | None:
+    """Return the history scope that holds one *target* of a read, or ``None``.
 
-    Uses the same ``content_root`` resolution as the Memory pane's ring:
-    the event's project resolves to a workspace root, falling back to
-    the read's ``cwd``. An unresolvable scope omits the chips.
+    Another project's memory resolves from the checkout that was read, then
+    from that project's registered checkout. A home note uses the home scope.
+    The reader's own memory uses the same ``content_root`` resolution as the
+    Memory pane's ring: the event's project, falling back to the read's
+    ``cwd``. An unresolvable scope omits the chips.
     """
     try:
-        root: Path | None = None
-        project = getattr(event, "project", "") or ""
-        if project:
-            try:
-                from sase.memory.cli_common import resolve_memory_cli_project
-
-                resolved = resolve_memory_cli_project(project)
-                if resolved is not None:
-                    root = Path(resolved.project_root)
-            except Exception:
-                root = None
-        if root is None:
+        target_project = getattr(event, "target_project", None)
+        if target_project:
+            target_root = getattr(event, "target_root", None)
+            root = Path(str(target_root)).expanduser() if target_root else None
+            if root is None or not root.is_dir():
+                root = _project_checkout(str(target_project))
+        elif _is_home_target(event, target):
+            return service.home_scope()
+        else:
+            root = _project_checkout(str(getattr(event, "project", "") or ""))
             cwd = getattr(event, "cwd", "") or ""
-            if cwd:
+            if root is None and cwd:
                 root = Path(str(cwd)).expanduser()
-        if root is None:
-            return None
-        return service.project_scope(root)
+        return None if root is None else service.project_scope(root)
     except Exception:
         return None
+
+
+def _project_checkout(project: str) -> Path | None:
+    """Return a project's registered checkout (fail-open)."""
+    try:
+        from sase.memory.cli_common import resolve_memory_cli_project
+
+        resolved = resolve_memory_cli_project(project)
+    except Exception:
+        return None
+    return None if resolved is None else Path(resolved.project_root)
+
+
+def _is_home_target(event: Any, target: str) -> bool:
+    if getattr(event, "target_project", None) or not getattr(event, "scope_origin", ()):
+        return False
+    from sase.memory.read_log import HOME_MEMORY_OWNER, memory_read_owner
+
+    return memory_read_owner(event, target) == HOME_MEMORY_OWNER
 
 
 def core_selector_for_target(target: str, repo_root: Path) -> str:
@@ -191,15 +208,16 @@ def resolve_event_chips(
     for each target with a blob (``None`` when unresolvable) so hints can
     open the pager at the version read.
     """
-    scope = scope_for_event(event, service)
-    if scope is None:
-        return None, []
-    try:
-        repo_root = Path(str(getattr(scope, "repo_root", "") or ""))
-    except Exception:
-        return None, []
     pairs = _event_blob_pairs(event)
     if not pairs:
+        return None, []
+    # A batch reads from at most two scopes: the project's and home's.
+    scopes: dict[bool, Any | None] = {}
+    for target, _oid in pairs:
+        is_home = _is_home_target(event, target)
+        if is_home not in scopes:
+            scopes[is_home] = scope_for_event(event, service, target)
+    if not any(scope is not None for scope in scopes.values()):
         return None, []
     results: list[dict[str, Any] | None | str] = []
     pins: list[tuple[str, int | None]] = []
@@ -207,6 +225,11 @@ def resolve_event_chips(
         if not oid:
             pins.append((target, None))
             continue
+        scope = scopes[_is_home_target(event, target)]
+        if scope is None:
+            pins.append((target, None))
+            continue
+        repo_root = Path(str(getattr(scope, "repo_root", "") or ""))
         selector = core_selector_for_target(target, repo_root)
         try:
             result = history.version_for_blob(scope, selector, oid)

@@ -18,7 +18,6 @@ from typing import Literal
 from sase.config import CHEZMOI_HOME, get_use_chezmoi
 from sase.content_layout import LayoutCollisionError, resolve_memory_file_sources
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
-from sase.main.init_memory.config import project_memory_name
 from sase.main.init_memory.root_rendering import generated_memory_note_relative_paths
 from sase.memory.inventory import MemoryStats, stats_for_text
 from sase.memory.notes import (
@@ -30,8 +29,6 @@ from sase.memory.notes import (
 from sase.memory.paths import memory_read_root
 from sase.memory.read_log import (
     MemoryReadPathSummary,
-    read_memory_read_events,
-    summarize_memory_reads_by_path,
 )
 from sase.memory.web.closure import (
     StrandMentionCatalog,
@@ -674,15 +671,23 @@ def _discover_home_stems() -> frozenset[str]:
 def _read_summaries_for(ref: MemoryScopeRef) -> dict[str, MemoryReadPathSummary]:
     if not ref.content_root:
         return {}
+    # Deferred: the query code stays off the TUI's first paint.
+    from sase.memory.target_reads import (
+        home_memory_read_target,
+        memory_read_target_for_project,
+        query_memory_target_reads,
+    )
+
     try:
-        project_name = project_memory_name(Path(ref.content_root))
-        events = read_memory_read_events(project=project_name)
+        target = (
+            home_memory_read_target()
+            if ref.kind == "home"
+            else memory_read_target_for_project(ref.key)
+        )
+        found = query_memory_target_reads(target, summary_only=True)
     except Exception:  # noqa: BLE001 - a missing log must not sink the snapshot.
         return {}
-    summaries: dict[str, MemoryReadPathSummary] = {}
-    for summary in summarize_memory_reads_by_path(events):
-        summaries[summary.canonical_path] = summary
-    return summaries
+    return {summary.canonical_path: summary for summary in found.summaries}
 
 
 __all__ = [

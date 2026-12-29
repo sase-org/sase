@@ -11,17 +11,19 @@ from sase.agent.identity import (
     resolve_audit_identity,
 )
 from sase.memory._read_log_events import (
+    HOME_MEMORY_OWNER,
     append_memory_read_event,
     build_memory_read_batch_event,
     build_memory_read_event,
-    filter_memory_read_events,
+    is_foreign_memory_read,
+    memory_read_event_row,
     memory_read_event_targets,
     memory_read_log_path,
+    memory_read_owner,
     normalize_read_reason,
     read_memory_read_events,
     require_agent_identity,
     summarize_memory_reads_by_agent,
-    summarize_memory_reads_by_path,
 )
 from sase.memory._read_log_models import (
     READ_LOG_SCHEMA_VERSION,
@@ -33,6 +35,7 @@ from sase.memory._read_log_models import (
     MemoryReadKind,
     MemoryReadPathError,
     MemoryReadPathSummary,
+    MemoryReaderCount,
     ValidatedMemoryPath,
 )
 from sase.memory._read_log_paths import (
@@ -42,6 +45,7 @@ from sase.memory._read_log_paths import (
 )
 
 __all__ = [
+    "HOME_MEMORY_OWNER",
     "READ_LOG_SCHEMA_VERSION",
     "AgentIdentity",
     "AgentIdentityError",
@@ -54,15 +58,18 @@ __all__ = [
     "MemoryReadKind",
     "MemoryReadPathError",
     "MemoryReadPathSummary",
+    "MemoryReaderCount",
     "ValidatedMemoryPath",
     "agent_name_from_meta",
     "append_memory_read_event",
     "build_memory_read_batch_event",
     "build_memory_read_event",
     "discover_agent_identity",
-    "filter_memory_read_events",
+    "is_foreign_memory_read",
+    "memory_read_event_row",
     "memory_read_event_targets",
     "memory_read_log_path",
+    "memory_read_owner",
     "normalize_read_reason",
     "read_memory_content",
     "read_memory_read_events",
@@ -70,6 +77,5 @@ __all__ = [
     "resolve_audit_identity",
     "strip_leading_frontmatter",
     "summarize_memory_reads_by_agent",
-    "summarize_memory_reads_by_path",
     "validate_memory_read_path",
 ]

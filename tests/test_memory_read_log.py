@@ -16,7 +16,6 @@ from sase.memory.read_log import (
     build_memory_read_batch_event,
     build_memory_read_event,
     discover_agent_identity,
-    filter_memory_read_events,
     memory_read_event_targets,
     memory_read_log_path,
     read_memory_content,
@@ -24,7 +23,6 @@ from sase.memory.read_log import (
     require_agent_identity,
     strip_leading_frontmatter,
     summarize_memory_reads_by_agent,
-    summarize_memory_reads_by_path,
     validate_memory_read_path,
 )
 
@@ -373,6 +371,62 @@ def test_v1_event_upgrades_to_note_kind_defaults(tmp_path: Path) -> None:
     assert event.scope_origin == ()
 
 
+def test_target_fields_round_trip_and_stay_out_of_the_row_when_unset(
+    tmp_path: Path,
+) -> None:
+    log_path = tmp_path / "memory_reads.jsonl"
+    local = build_memory_read_event(
+        _memory_content(tmp_path, "foo.md"),
+        reason="Need foo",
+        agent=AgentIdentity("agent-a", "SASE_AGENT_NAME", None),
+        project="dev",
+        cwd=tmp_path,
+        read_id="local",
+    )
+    foreign = replace(
+        local,
+        id="foreign",
+        target_project="gh_acme__bob",
+        target_kind="project",
+        target_root="/work/bob",
+    )
+    append_memory_read_event(local, log_path=log_path)
+    append_memory_read_event(foreign, log_path=log_path)
+
+    local_row, foreign_row = map(json.loads, log_path.read_text().splitlines())
+    assert not [key for key in local_row if key.startswith("target_")]
+    assert foreign_row["schema_version"] == 3
+    assert foreign_row["kind"] == "note"
+    assert foreign_row["target_project"] == "gh_acme__bob"
+    assert read_memory_read_events(log_path=log_path) == (local, foreign)
+
+
+def test_target_fields_tolerate_later_kinds_and_reject_wrong_types(
+    tmp_path: Path,
+) -> None:
+    log_path = tmp_path / "memory_reads.jsonl"
+    event = build_memory_read_event(
+        _memory_content(tmp_path, "foo.md"),
+        reason="Need foo",
+        agent=AgentIdentity("agent-a", "SASE_AGENT_NAME", None),
+        project="dev",
+        cwd=tmp_path,
+    )
+    append_memory_read_event(event, log_path=log_path)
+    row = json.loads(log_path.read_text())
+    rows = [
+        {**row, "id": "later", "target_project": "bob", "target_kind": "future"},
+        {**row, "id": "blank", "target_project": " "},
+        {**row, "id": "damaged", "target_project": ["bob"]},
+    ]
+    log_path.write_text("".join(json.dumps(item) + "\n" for item in rows))
+
+    later, blank = read_memory_read_events(log_path=log_path)
+
+    assert (later.id, later.target_kind) == ("later", "future")
+    assert (blank.id, blank.target_project) == ("blank", None)
+
+
 def test_batch_event_round_trips_through_jsonl(tmp_path: Path) -> None:
     log_path = tmp_path / "memory_reads.jsonl"
     event = build_memory_read_batch_event(
@@ -398,26 +452,6 @@ def test_batch_event_round_trips_through_jsonl(tmp_path: Path) -> None:
     assert event.schema_version == 3
     assert event.canonical_path == "glossary:stitch"
     assert event.resolved_path == ""
-
-
-def test_filter_memory_read_events_matches_resolved_targets() -> None:
-    strand_event = build_memory_read_batch_event(
-        kind="strand",
-        selectors=["glossary:stitch"],
-        resolved_targets=["glossary:stitch"],
-        byte_count=10,
-        frontmatter_stripped=False,
-        reason="Need stitch",
-        agent=AgentIdentity("agent-a", "SASE_AGENT_NAME", None),
-        project="proj",
-        cwd=Path("/tmp/demo"),
-        now=datetime(2026, 5, 23, 12, 0, tzinfo=UTC),
-        read_id="read-strand",
-    )
-
-    assert filter_memory_read_events(
-        [strand_event], canonical_path="glossary:stitch"
-    ) == (strand_event,)
 
 
 def test_memory_read_log_path_uses_project_state_under_home(
@@ -455,7 +489,7 @@ def test_memory_read_log_path_rejects_traversal_names(
     assert not (tmp_path / "pwn").exists()
 
 
-def test_memory_read_aggregation_groups_by_path_and_agent(tmp_path: Path) -> None:
+def test_memory_read_aggregation_groups_by_agent(tmp_path: Path) -> None:
     content = _memory_content(tmp_path, "foo.md")
     base = build_memory_read_event(
         content,
@@ -482,25 +516,12 @@ def test_memory_read_aggregation_groups_by_path_and_agent(tmp_path: Path) -> Non
         reason="Third",
     )
 
-    path_summaries = summarize_memory_reads_by_path([base, second, other])
     agent_summaries = summarize_memory_reads_by_agent([base, second, other])
 
-    assert path_summaries[0].canonical_path == "bar.md"
-    assert path_summaries[0].read_count == 1
-    assert path_summaries[1].canonical_path == "foo.md"
-    assert path_summaries[1].read_count == 2
-    assert path_summaries[1].distinct_agent_count == 2
-    assert path_summaries[1].last_agent == "agent-b"
-    assert path_summaries[1].last_reason == "Second"
     assert agent_summaries[0].agent_name == "agent-a"
     assert agent_summaries[0].read_count == 2
     assert agent_summaries[0].distinct_path_count == 2
     assert agent_summaries[1].agent_name == "agent-b"
-    assert filter_memory_read_events(
-        [base, second, other],
-        canonical_path="foo.md",
-        agent_name="agent-b",
-    ) == (second,)
 
 
 def test_memory_read_event_targets_single_note_uses_canonical_path(
@@ -605,14 +626,8 @@ def test_summarize_memory_reads_credits_every_batch_target(tmp_path: Path) -> No
         read_id="read-batch",
     )
 
-    path_summaries = summarize_memory_reads_by_path([batch, single])
     agent_summaries = summarize_memory_reads_by_agent([batch, single])
-    by_path = {summary.canonical_path: summary for summary in path_summaries}
 
-    assert set(by_path) == {"a.md", "b.md", "web:strand"}
-    assert by_path["a.md"].read_count == 2
-    assert by_path["b.md"].read_count == 1
-    assert by_path["web:strand"].read_count == 1
     assert len(agent_summaries) == 1
     assert agent_summaries[0].distinct_path_count == 3
     assert agent_summaries[0].read_count == 2

@@ -16,7 +16,14 @@ from pathlib import Path
 from sase.core.paths import ensure_sase_directory, sase_subdir
 from sase.core.time import format_local
 from sase.memory.atomic_write import write_bytes_atomically
-from sase.memory.read_log import MemoryReadError, MemoryReadEvent
+from sase.memory.read_log import (
+    HOME_MEMORY_OWNER,
+    MemoryReadError,
+    MemoryReadEvent,
+    is_foreign_memory_read,
+    memory_read_event_targets,
+    memory_read_owner,
+)
 from sase.memory.selector import (
     ResolvedMemorySelectorBatch,
     resolve_memory_selector_batch,
@@ -26,6 +33,7 @@ from sase.memory.selector_render import (
     memory_selector_batch_file_paths,
     memory_selector_batch_markdown,
 )
+from sase.project_display_names import project_display_name_for
 
 _REPORT_SUBDIR = "memory_read_reports"
 _REPORT_KEEP_COUNT = 50
@@ -138,6 +146,15 @@ def _resolve_report_view(
 ) -> ResolvedMemorySelectorBatch:
     event_cwd = Path(event.cwd).expanduser() if event.cwd else None
     home_root = Path.home()
+    if is_foreign_memory_read(event):
+        return _resolve_foreign_view(event, selectors, home_root=home_root)
+    if _requests_home_memory(event, all_targets=True):
+        return resolve_memory_selector_batch(
+            list(selectors),
+            depth=event.depth,
+            project_root=home_root,
+            home_root=home_root,
+        )
     try:
         return resolve_memory_selector_batch(
             list(selectors),
@@ -158,6 +175,47 @@ def _resolve_report_view(
             home_root=home_root,
             allow_core=True,
         )
+
+
+def _resolve_foreign_view(
+    event: MemoryReadEvent,
+    selectors: tuple[str, ...],
+    *,
+    home_root: Path,
+) -> ResolvedMemorySelectorBatch:
+    """Resolve another project's memory from its own checkouts only.
+
+    The checkout that was read comes first. Once it is gone, the project's
+    registered checkout stands in. The reader's directory never does, because
+    it can hold a note of the same name.
+    """
+    root = Path(event.target_root).expanduser() if event.target_root else None
+    if root is not None and root.is_dir():
+        try:
+            return resolve_memory_selector_batch(
+                list(selectors),
+                depth=event.depth,
+                project_root=root,
+                home_root=home_root,
+            )
+        except MemoryReadError:
+            pass
+    return resolve_memory_selector_batch(
+        list(selectors),
+        depth=event.depth,
+        project_ref=event.target_project,
+        home_root=home_root,
+    )
+
+
+def _requests_home_memory(event: MemoryReadEvent, *, all_targets: bool) -> bool:
+    """Return whether any, or all, of the requested files are home memory."""
+    owned = [
+        memory_read_owner(event, target) == HOME_MEMORY_OWNER
+        for target in memory_read_event_targets(event)
+        if event.scope_origin
+    ]
+    return bool(owned) and (all(owned) if all_targets else any(owned))
 
 
 def _event_selectors(event: MemoryReadEvent) -> tuple[str, ...]:
@@ -189,6 +247,7 @@ def _metadata_lines(
         f"- **Time**: {format_local(event.timestamp)}",
         f"- **Agent**: {agent}",
         f"- **Project**: {event.project or '(unresolved)'}",
+        *_target_lines(event),
         f"- **CWD**: {event.cwd or '(none recorded)'}",
         f"- **Reason**: {event.reason}",
         f"- **Kind**: {event.kind}",
@@ -200,6 +259,17 @@ def _metadata_lines(
         f"- **Definition bytes**: {event.byte_count}",
         f"- **Frontmatter stripped**: {event.frontmatter_stripped}",
     ]
+
+
+def _target_lines(event: MemoryReadEvent) -> list[str]:
+    """Name the owner of the memory when it is not the reader's project."""
+    if event.target_project is None:
+        return []
+    kind = f" ({event.target_kind})" if event.target_kind else ""
+    lines = [f"- **Memory of**: {project_display_name_for(event.target_project)}{kind}"]
+    if event.target_root:
+        lines.append(f"- **Read from checkout**: {event.target_root}")
+    return lines
 
 
 def _versions_read_lines(event: MemoryReadEvent) -> list[str]:
@@ -246,7 +316,9 @@ def _read_blob_pairs(event: MemoryReadEvent) -> list[tuple[str, str | None]]:
 
 def _reproduced_command(event: MemoryReadEvent, selectors: tuple[str, ...]) -> str:
     parts = ["sase", "memory", "show"]
-    if event.project:
+    if event.target_project is not None:
+        parts.extend(["-p", project_display_name_for(event.target_project)])
+    elif event.project and not _requests_home_memory(event, all_targets=False):
         parts.extend(["-p", event.project])
     parts.extend(selectors)
     if _has_bare_web_selector(selectors):

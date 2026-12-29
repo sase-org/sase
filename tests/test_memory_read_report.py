@@ -475,3 +475,68 @@ def test_build_report_omits_versions_section_without_targets(tmp_path: Path) -> 
     report = _build_memory_read_report(_spec(event))
 
     assert "## Versions read" not in report
+
+
+def _seed_note(root: Path, name: str, body: str) -> None:
+    _write(root / "sase" / "memory" / name, _note(body))
+
+
+def _docs_event(cwd: Path, **fields: Any) -> MemoryReadEvent:
+    event = _event(
+        cwd=cwd,
+        selectors=("docs.md",),
+        canonical_path="docs.md",
+        resolved_targets=("docs.md",),
+        kind="note",
+    )
+    return replace(event, scope_origin=(), **fields)
+
+
+def test_foreign_report_shows_the_checkout_that_was_read(tmp_path: Path) -> None:
+    reader, target = tmp_path / "dev", tmp_path / "bob"
+    _seed_note(reader, "docs.md", "# Reader docs\n")
+    _seed_note(target, "docs.md", "# Bob docs\n")
+    event = _docs_event(
+        reader,
+        target_project="bob",
+        target_kind="project",
+        target_root=str(target),
+    )
+
+    report = _build_memory_read_report(_spec(event))
+
+    assert "sase memory show -p bob docs.md --format markdown" in report
+    assert "- **Memory of**: bob (project)" in report
+    assert "# Bob docs" in report
+    assert "# Reader docs" not in report
+    assert memory_read_file_paths(event) == (
+        str(target / "sase" / "memory" / "docs.md"),
+    )
+
+
+def test_foreign_report_never_falls_back_to_the_readers_note(tmp_path: Path) -> None:
+    _seed_note(tmp_path, "docs.md", "# Reader docs\n")
+    event = _docs_event(
+        tmp_path, target_project="gone-project", target_root=str(tmp_path / "gone")
+    )
+
+    report = _build_memory_read_report(_spec(event))
+
+    assert "# Reader docs" not in report
+    assert "Could not re-resolve" in report
+
+
+def test_home_note_report_replays_without_a_project(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    home, reader = tmp_path / "home", tmp_path / "dev"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    _seed_note(home, "docs.md", "# Home docs\n")
+    _seed_note(reader, "docs.md", "# Reader docs\n")
+    event = replace(_docs_event(reader), scope_origin=(("docs.md", "home"),))
+
+    report = _build_memory_read_report(_spec(event))
+
+    assert "sase memory show docs.md --format markdown" in report
+    assert "# Home docs" in report
+    assert "# Reader docs" not in report

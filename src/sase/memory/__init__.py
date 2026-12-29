@@ -17,7 +17,6 @@ from sase.memory.read_log import (
     append_memory_read_event,
     build_memory_read_event,
     discover_agent_identity,
-    filter_memory_read_events,
     memory_read_log_path,
     normalize_read_reason,
     read_memory_content,
@@ -25,7 +24,6 @@ from sase.memory.read_log import (
     require_agent_identity,
     strip_leading_frontmatter,
     summarize_memory_reads_by_agent,
-    summarize_memory_reads_by_path,
     validate_memory_read_path,
 )
 
@@ -93,7 +91,6 @@ __all__ = [
     "append_memory_read_event",
     "build_memory_read_event",
     "discover_agent_identity",
-    "filter_memory_read_events",
     "memory_read_log_path",
     "normalize_read_reason",
     "read_memory_content",
@@ -103,6 +100,5 @@ __all__ = [
     "scan_memory_links",
     "strip_leading_frontmatter",
     "summarize_memory_reads_by_agent",
-    "summarize_memory_reads_by_path",
     "validate_memory_read_path",
 ]

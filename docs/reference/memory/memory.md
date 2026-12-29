@@ -255,6 +255,14 @@ per-file counting drives the `SASE CONTEXT` / `MEMORY` lane of the
 [agent Main deck](../tui/agents-main-deck.md#agents-tab-main-deck-1), including clan
 aggregates.
 
+The log covers every read of one project's memory, whichever project's agent made it.
+`-p <project>` selects the project by name, alias, or key; `-p home` selects home
+memory; without `-p`, the current directory decides. When agents of other projects read
+the memory, a **From other projects** column counts their reads per project. When the
+project's own agents read memory it does not own, a second table, **Reads of other
+projects**, lists those files with their owner. `--id` finds an event in either table.
+In the JSON payload, `summary` holds the first table and `other_projects` the second.
+
 A numbered `v` hint on a single-note read opens that note. On a batch read, the hint
 opens each requested note or strand file as its own pager section, in the order the read
 printed them. `@` opens them in `$EDITOR` and `%` copies their paths. Link or mention

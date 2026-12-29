@@ -257,13 +257,18 @@ def register_memory_parser(subparsers: argparse._SubParsersAction) -> None:
         description=(
             "Summarize auditable reference memory reads recorded by "
             "`sase memory read`, or inspect matching read events with "
-            "--path, --agent, or --id."
+            "--path, --agent, or --id. The log covers every read of one "
+            "project's memory, by agents of any project. Reads that the "
+            "project's own agents made of other memory follow in a second "
+            "table."
         ),
         epilog=(
             "examples:\n"
             "  sase memory log\n"
             "  sase memory log --path generated_skills.md\n"
-            "  sase memory log --id <read-id>"
+            "  sase memory log --id <read-id>\n"
+            "  sase memory log -p <project>\n"
+            "  sase memory log -p home"
         ),
     )
     log_parser.add_argument(
@@ -296,6 +301,16 @@ def register_memory_parser(subparsers: argparse._SubParsersAction) -> None:
         "--json",
         action="store_true",
         help="Emit deterministic machine-readable JSON",
+    )
+    log_parser.add_argument(
+        "-p",
+        "--project",
+        metavar="REF",
+        default=None,
+        help=(
+            "Project whose memory reads to show, or 'home' "
+            "(default: infer from current directory)"
+        ),
     )
 
 

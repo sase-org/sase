@@ -247,8 +247,9 @@ same content without a reason or audit event.
 
 `sase memory log` reads the project-scoped audit log from SASE state under
 `~/.sase/projects/<project>/`, not from the repo. Use `--path` or `--agent` to drill
-down to matching read events, `--id <read-id>` to inspect one event, and `--json` for
-deterministic machine-readable output.
+down to matching read events, `--id <read-id>` to inspect one event, `-p <project>` to
+show the reads of another project's memory, and `--json` for deterministic
+machine-readable output.
 
 ```bash
 # read requires SASE agent identity

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 import json
 from io import StringIO
@@ -14,14 +15,43 @@ from sase.memory.legacy_glossary_read_log import (
     GlossaryReadEvent,
     glossary_read_log_path,
 )
-from sase.memory.cli_log import _render_memory_log_summary, handle_memory_log_command
-from sase.memory.read_log import READ_LOG_SCHEMA_VERSION, append_memory_read_event
+from sase.memory.cli_log import handle_memory_log_command
+from sase.memory.read_log import (
+    READ_LOG_SCHEMA_VERSION,
+    MemoryReadEvent,
+    append_memory_read_event,
+)
 from sase.main.parser import create_parser
 
 from .memory_handler_helpers import memory_read_event
 
 
-def test_memory_log_summary_renders_grouped_read_stats() -> None:
+def _log_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    events: Iterable[MemoryReadEvent],
+    *argv: str,
+) -> str:
+    """Seed the current project's log and return the rendered ``memory log``."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    for event in events:
+        append_memory_read_event(replace(event, project=tmp_path.name))
+    return _render(*argv)
+
+
+def _render(*argv: str) -> str:
+    output = StringIO()
+    console = Console(file=output, force_terminal=False, color_system=None, width=180)
+    handle_memory_log_command(
+        create_parser().parse_args(["memory", "log", *argv]), console=console
+    )
+    return output.getvalue()
+
+
+def test_memory_log_summary_renders_grouped_read_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     events = (
         memory_read_event(
             read_id="read-a",
@@ -45,17 +75,7 @@ def test_memory_log_summary_renders_grouped_read_stats() -> None:
             reason="Need bar context",
         ),
     )
-    output = StringIO()
-    console = Console(
-        file=output,
-        force_terminal=False,
-        color_system=None,
-        width=160,
-    )
-
-    _render_memory_log_summary(events, console=console, project_name="demo")
-
-    text = output.getvalue()
+    text = _log_output(tmp_path, monkeypatch, events)
     assert "SASE Memory Read Log" in text
     assert "Read events" in text
     assert "3" in text
@@ -66,28 +86,17 @@ def test_memory_log_summary_renders_grouped_read_stats() -> None:
     assert "Need updated foo context" in text
 
 
-def test_memory_log_summary_renders_empty_state_for_unknown_filter() -> None:
-    output = StringIO()
-    console = Console(
-        file=output,
-        force_terminal=False,
-        color_system=None,
-        width=120,
-    )
-
-    _render_memory_log_summary(
-        (),
-        console=console,
-        project_name="demo",
-        path_filter="missing.md",
-    )
-
-    text = output.getvalue()
+def test_memory_log_summary_renders_empty_state_for_unknown_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = _log_output(tmp_path, monkeypatch, (), "--path", "missing.md")
     assert "path=missing.md" in text
     assert "No memory read events match the current filters." in text
 
 
-def test_memory_log_path_drilldown_renders_individual_events() -> None:
+def test_memory_log_path_drilldown_renders_individual_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     events = (
         memory_read_event(
             read_id="read-a",
@@ -104,32 +113,21 @@ def test_memory_log_path_drilldown_renders_individual_events() -> None:
             reason="Need updated foo context",
         ),
     )
-    output = StringIO()
-    console = Console(
-        file=output,
-        force_terminal=False,
-        color_system=None,
-        width=180,
-    )
-
-    _render_memory_log_summary(
-        events,
-        console=console,
-        project_name="demo",
-        path_filter="foo.md",
-    )
-
-    text = output.getvalue()
+    text = _log_output(tmp_path, monkeypatch, events, "--path", "foo.md")
     assert "path=foo.md" in text
     assert "Memory Paths (1)" in text
     assert "Memory Read Events (2)" in text
+    # Only the events table shows the older read, in the configured timezone.
+    assert "2026-05-23 08:00:00" in text
     assert "read-a" in text
     assert "read-b" in text
     assert "agent-b" in text
     assert "Need updated foo context" in text
 
 
-def test_memory_log_composed_filters_render_matching_agent_drilldown() -> None:
+def test_memory_log_composed_filters_render_matching_agent_drilldown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     events = (
         memory_read_event(
             read_id="read-b",
@@ -139,23 +137,9 @@ def test_memory_log_composed_filters_render_matching_agent_drilldown() -> None:
             reason="Need updated foo context",
         ),
     )
-    output = StringIO()
-    console = Console(
-        file=output,
-        force_terminal=False,
-        color_system=None,
-        width=180,
+    text = _log_output(
+        tmp_path, monkeypatch, events, "--path", "foo.md", "--agent", "agent-b"
     )
-
-    _render_memory_log_summary(
-        events,
-        console=console,
-        project_name="demo",
-        path_filter="foo.md",
-        agent_filter="agent-b",
-    )
-
-    text = output.getvalue()
     assert "path=foo.md, agent=agent-b" in text
     assert "Memory Paths (1)" in text
     assert "Agents (1)" in text
@@ -221,19 +205,26 @@ def test_memory_log_json_output_filters_and_summarizes(
     payload = json.loads(capsys.readouterr().out)
     assert payload == {
         "filters": {"agent": "agent-b", "path": "foo.md"},
+        "other_projects": [],
         "project": project,
         "summary": [
             {
                 "canonical_path": "foo.md",
                 "distinct_agent_count": 1,
+                "foreign_read_count": 0,
+                "foreign_readers": [],
                 "last_agent": "agent-b",
                 "last_read_at": "2026-05-23T12:01:00+00:00",
+                "last_reader_project": project,
                 "last_reason": "Second",
+                "owner": project,
                 "read_count": 1,
             }
         ],
         "total_agents": 1,
+        "total_foreign_reads": 0,
         "total_memory_paths": 1,
+        "total_other_project_reads": 0,
         "total_reads": 1,
     }
 
@@ -288,9 +279,13 @@ def test_memory_log_json_summary_fans_out_batch_targets(
         {
             "canonical_path": "b.md",
             "distinct_agent_count": 1,
+            "foreign_read_count": 0,
+            "foreign_readers": [],
             "last_agent": "agent-a",
             "last_read_at": "2026-05-23T12:00:00+00:00",
+            "last_reader_project": project,
             "last_reason": "Need a batch",
+            "owner": project,
             "read_count": 1,
         }
     ]
@@ -497,3 +492,144 @@ def test_memory_log_unknown_id_errors(
     assert exc.value.code == 1
     assert captured.out == ""
     assert "unknown memory read id: missing" in captured.err
+
+
+def _seed_cross_project_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fill the logs of ``bob`` and ``dev`` with reads in both directions."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    own = memory_read_event(
+        read_id="bob-own",
+        canonical_path="docs.md",
+        agent_name="bob-agent",
+        timestamp="2026-05-23T12:00:00+00:00",
+        reason="Own read",
+        project="bob",
+    )
+    for event in (
+        own,
+        replace(own, id="bob-away", reason="Away read", target_project="dev"),
+        replace(
+            own,
+            id="bob-home",
+            canonical_path="tailnet.md",
+            reason="Home read",
+            scope_origin=(("tailnet.md", "home"),),
+        ),
+        replace(
+            own,
+            id="dev-foreign",
+            project="dev",
+            agent_name="dev-agent",
+            timestamp="2026-05-23T13:00:00+00:00",
+            reason="Foreign read",
+            target_project="bob",
+            target_kind="project",
+            target_root="/work/bob",
+        ),
+    ):
+        append_memory_read_event(event)
+
+
+def test_memory_log_project_shows_foreign_readers_and_reads_of_other_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_cross_project_reads(tmp_path, monkeypatch)
+
+    text = _render("-p", "bob")
+
+    assert "2 (1 from other projects)" in text
+    paths, _, others = text.partition("Reads of other projects (2)")
+    assert "Memory Paths (1)" in paths
+    assert "+dev 1" in paths
+    assert "+dev dev-agent" in paths
+    assert "Away read" not in paths and "Home read" not in paths
+    assert "+dev" in others and "Away read" in others
+    assert "+home" in others and "tailnet.md" in others
+    assert _render("-p", "+bob") == text
+
+
+def test_memory_log_home_collects_home_notes_from_every_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_cross_project_reads(tmp_path, monkeypatch)
+
+    text = _render("--project", "home")
+
+    assert "Memory Paths (1)" in text
+    assert "tailnet.md" in text and "+bob 1" in text
+    assert "docs.md" not in text
+
+
+@pytest.mark.parametrize("read_id", ["bob-own", "bob-away", "bob-home", "dev-foreign"])
+def test_memory_log_id_finds_rows_of_either_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read_id: str
+) -> None:
+    _seed_cross_project_reads(tmp_path, monkeypatch)
+    text = _render("-p", "bob", "--id", read_id)
+    assert f"Memory Read Event {read_id}" in text
+    assert ("Memory of" in text) == (read_id in {"bob-away", "dev-foreign"})
+
+
+def test_memory_log_agent_drilldown_marks_whose_memory_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_cross_project_reads(tmp_path, monkeypatch)
+    text = _render("-p", "bob", "--agent", "bob-agent")
+    assert "Memory Read Events (3)" in text
+    assert "+dev docs.md" in text
+    assert "+home tailnet.md" in text
+    assert "Read from" not in text
+
+
+def test_memory_log_project_json_reports_both_directions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _seed_cross_project_reads(tmp_path, monkeypatch)
+    _render("-p", "bob", "--json")
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["project"] == "bob"
+    assert payload["total_reads"] == 2
+    assert payload["total_foreign_reads"] == 1
+    assert payload["total_other_project_reads"] == 2
+    (summary,) = payload["summary"]
+    assert summary["foreign_readers"] == [{"project": "dev", "read_count": 1}]
+    assert summary["last_reader_project"] == "dev"
+    assert [(row["owner"], row["read_count"]) for row in payload["other_projects"]] == [
+        ("dev", 1),
+        ("home", 1),
+    ]
+
+
+def test_memory_log_project_accepts_a_repo_that_is_not_a_project(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    text = _log_output(
+        tmp_path,
+        monkeypatch,
+        [
+            replace(
+                memory_read_event(
+                    read_id="linked",
+                    canonical_path="AGENTS.md",
+                    agent_name="agent-a",
+                    timestamp="2026-05-23T12:00:00+00:00",
+                    reason="Need the core rules",
+                ),
+                target_project="some-core",
+                target_kind="linked",
+            )
+        ],
+        "-p",
+        "some-core",
+    )
+    assert "Need the core rules" in text
+
+    with pytest.raises(SystemExit) as exc:
+        _render("-p", "some-cor")
+    assert exc.value.code == 1
+    assert "unknown project: some-cor" in capsys.readouterr().err
