@@ -635,6 +635,24 @@ never asserted from a single audit.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/receipts-prove-before-they-skip.md)
 
+## Releases Ship A Frozen Commit {#frozen-commit-releases}
+
+_Status: accepted · Decided: 2026-12-27._
+
+_Also known as: frozen-commit-releases, frozen commit, release freeze._
+
+A sase release tests and publishes one frozen commit, and only its version bump is
+copied back to master.
+
+**Claim.** A sase release ships one frozen commit. `tools/release_cut` pushes the
+release PR head, plus any repair it needs, as `release/vX.Y.Z`. CI rehearses exactly
+that commit, a person approves it, and the tag goes on the same SHA. `master` stays open
+the whole time. An ordinary commit then copies the version bump back and moves
+`last-release-sha` to the frozen base. The release PR is never merged, and the tag never
+moves. Releases are weekly.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/frozen-commit-releases.md)
+
 ## Rosters Load On Demand {#rosters-load-on-demand}
 
 _Status: accepted · Decided: 2026-11-25._

@@ -449,8 +449,21 @@ MANIFEST_PATH = ROOT / "tests" / "contract_manifest.txt"
 # measured 147.2 s under the command above on this host (single run; 1243
 # passed; load average ~22-26). The next candidate should displace an entry
 # rather than add one.
-_MANIFEST_ENTRY_BUDGET = 92
-_MEASURED_SERIAL_COST = "147.2 serial seconds across the 92-entry set"
+#
+# Re-curated to 94 on 2026-12-29 (sase-264.1.5) for `test_release_cut.py` and
+# `test_release_cut_finish.py`, the guards for the new `tools/release_cut`
+# script (freeze, tag, copy-back and proof plans and their refusals). They are
+# two files only to stay under 500 lines each. Admitted on the same
+# value-per-second basis as the other `tools/` script guards already in this
+# set: the script is not a node in the import graph, so a change that touches
+# only it contributes no seeds, `RULE_CONTRACT_SET_ONLY` fires, and the
+# contract set is the only scoped-selection coverage. The two files measured
+# 13.7 s standalone (39 passed). The whole 94-entry set measured 149.7 s as the
+# sum of per-test durations over six concurrent shards on this host (1288
+# passed; load average ~16-17), so it leaves out collection overhead. The next
+# candidate should displace an entry rather than add one.
+_MANIFEST_ENTRY_BUDGET = 94
+_MEASURED_SERIAL_COST = "149.7 serial seconds across the 94-entry set"
 
 
 def _load_refresh_tool() -> ModuleType:

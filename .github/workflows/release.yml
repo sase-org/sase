@@ -6,6 +6,12 @@ name: Release
 # published core, published from the retained bytes with digest-checked
 # resume, and confirmed from PyPI before un-drafting.
 #
+# A release ships one frozen commit. `tools/release_cut` freezes it as
+# `release/vX.Y.Z`, this workflow rehearses that branch, and the same commit is
+# then tagged and published. The version bump is copied back to `master`; the
+# release PR is never merged. The runbook, with the table of retries, is
+# docs/contribute/release-train.md.
+#
 # Modes (workflow_dispatch input `mode`):
 # - `release`: dispatched at a `v*` tag. Builds, seals, stashes on the draft
 #   release, exercises, qualifies, publishes the missing files, confirms from
@@ -13,7 +19,7 @@ name: Release
 # - `resume`: dispatched at a `v*` tag whose sealed generation already carries
 #   passing evidence. Runs only `publish` and `confirm`; it never rebuilds or
 #   reruns qualification, and it refuses without passing evidence.
-# - `rehearse`: dispatched at a branch (normally `master`). Builds, seals,
+# - `rehearse`: dispatched at the `release/vX.Y.Z` branch. Builds, seals,
 #   exercises and qualifies, but stores everything as workflow artifacts,
 #   never touches a GitHub release, and runs `publish` as a verify-only plan.
 #
@@ -37,8 +43,10 @@ name: Release
 #
 # A workflow dispatched at a tag runs that tag's own workflow files: a tag cut
 # before release.yml existed can never run it, and a release.yml fix reaches
-# only later tags. Rehearse at `master`. A candidate broken by its own
-# release.yml is burned, never patched in place.
+# only later tags. Rehearse on the frozen branch, which holds the same workflow
+# files as the tag. A candidate broken by its own release.yml is burned, never
+# patched in place. A red test is not that: `mode: release` with `rebuild: true`
+# seals a new candidate at the same tag.
 
 on:
   workflow_dispatch:

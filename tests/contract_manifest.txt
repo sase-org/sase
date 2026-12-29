@@ -51,6 +51,8 @@ tests/test_release_candidate_qualify_red.py
 tests/test_release_candidate_rerun.py
 tests/test_release_candidate_seal.py
 tests/test_release_core.py
+tests/test_release_cut.py
+tests/test_release_cut_finish.py
 tests/test_require_tool_run.py
 tests/test_ruff_config.py
 tests/test_run_pytest_command.py

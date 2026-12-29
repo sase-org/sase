@@ -12,6 +12,96 @@ an exact `sase-core-rs==X.Y.Z` with its full file set and digests. It is qualifi
 against the published core, exercised on Linux and macOS, published from the retained
 bytes with digest-checked resume, and confirmed from PyPI before it is un-drafted.
 
+A release ships one frozen commit, never whatever `master` holds that day. `master`
+stays open the whole time, and only the version bump comes back to it.
+
+## Cut a release
+
+```text
+plan ─▶ freeze ─▶ rehearse ─▶ [a person approves] ─▶ tag ─▶ copy-back, proof
+                     │ red: no tag, nothing used up
+                     └─▶ fix master, freeze again
+```
+
+Release **once a week**. Every release pins an exact `sase-core-rs` version, which then
+can never be deleted from PyPI, and that project is short of storage. The pace can go up
+when PyPI grants more.
+
+`tools/release_cut` does each step. Every command only prints its plan unless
+`--execute` is given. For `freeze` and `tag`, which change GitHub, `--execute` belongs
+inside a gate that a person approves. `copy-back` and `proof` write only local files.
+
+```bash
+.venv/bin/python tools/release_cut plan
+.venv/bin/python tools/release_cut freeze --expect <sha> --execute
+gh workflow run release.yml --ref release/vX.Y.Z -f mode=rehearse
+gh workflow disable release-steward.yml
+.venv/bin/python tools/release_cut tag --commit <sha> --execute
+.venv/bin/python tools/release_cut copy-back --tag vX.Y.Z --execute
+.venv/bin/python tools/release_cut proof --tag vX.Y.Z --execute
+gh workflow enable release-steward.yml
+```
+
+1. **Plan.** The candidate is the head of the release PR. `plan` shows its base on
+   `master`, its core, the commits it leaves out, and everything that blocks it. A tag
+   keeps its own copy of the workflows, so `plan` also warns when `master` has newer
+   ones. Add such a repair with `--pick <sha>`.
+2. **Freeze.** This pushes the exact commit that `plan` printed as `release/vX.Y.Z`. A
+   second try becomes `release/vX.Y.Z-2`.
+3. **Rehearse** on that branch, not on `master`. A rehearsal cannot publish, so anyone
+   may start one. Judge the `qualify` and `exercise` jobs, not the color of the run: the
+   screenshot test is advisory and can turn it red.
+4. **Tag.** Disable the steward first, because it can start its own release when a tag
+   appears. `tag` pushes the tag, creates the draft release from the changelog, and
+   starts `mode=release`. Approval of this step should also cover retries at the same
+   tag.
+5. **Copy back.** `copy-back` applies the six version files to a `master` checkout and
+   moves `last-release-sha` in `release-please-config.json` to the frozen base. Commit
+   that as an ordinary commit.
+6. **Prove it.** `proof` checks PyPI, the digests, the provenance, the release run and a
+   fresh install, then writes one evidence file. A rehearsal, a tag or a draft release
+   is not proof.
+7. **Enable the steward** once `tools/release_watch --once` proposes no action.
+
+**Never merge the release PR.** It is only the source of the version files. Merging it,
+or the tag, drops every commit made before the bump from the next release notes.
+
+**`last-release-sha` must move with every release**, including one that burned.
+release-please starts the next notes right after it. A repair that was picked into the
+frozen commit is newer than the base, so it also appears in the next notes.
+
+### What blocks a release
+
+`freeze` and `tag` refuse when:
+
+- more than 500 commits are unreleased. release-please reads only 500, so the notes
+  would be incomplete;
+- the core pin is not in a published core. Wait for a core release, or start from an
+  older release commit with `--commit`;
+- the version files disagree, or `last-release-sha` did not move with the last release;
+- the tag, the GitHub release or the PyPI version already exists.
+
+`tag` also refuses when no green rehearsal exists for that exact commit, or when the
+steward is enabled or running.
+
+### When something fails
+
+| What happened                                             | What to do                                                       |
+| --------------------------------------------------------- | ---------------------------------------------------------------- |
+| Rehearsal: a flaky test, or no macOS runner               | Start a new rehearsal on the same commit                         |
+| Rehearsal: a real bug                                     | Fix it on `master`, then freeze again, with `--pick` if needed   |
+| Release: `build` failed, so nothing was sealed            | Start `mode=release` again                                       |
+| Release: tests failed after sealing, nothing uploaded     | `mode=release` with `rebuild: true`                              |
+| Release: PyPI refused the upload                          | Correct the trusted publisher on PyPI, then `mode=resume`        |
+| Release: files uploaded, but `confirm` failed             | `mode=resume`                                                    |
+| `release.yml` is broken at the tag, or `PUBLISH_CONFLICT` | The version is burned. Keep the tag, copy back, cut the next one |
+
+A red test after tagging does not use up the version. `rebuild: true` makes a new
+candidate at the same tag, and it must qualify again.
+
+Prefer a new run to `gh run rerun --failed`. The one failed-jobs rerun during 0.20.0
+lost the evidence of the jobs that it carried over.
+
 ## Topology
 
 `release.yml` runs the whole train. Its jobs are `identity`, `build`, `stash`,
@@ -34,7 +124,7 @@ every sealed file is listed on PyPI with a matching SHA-256 and nothing extra.
 | ---------- | -------------------------------- | ------------------------ | ------------------------------- |
 | `release`  | a `v*` tag                       | the draft GitHub release | yes, once qualified             |
 | `resume`   | a `v*` tag with passing evidence | the draft GitHub release | only `publish` + `confirm`      |
-| `rehearse` | a branch (normally `master`)     | workflow artifacts       | never; `publish` is verify-only |
+| `rehearse` | the `release/vX.Y.Z` branch      | workflow artifacts       | never; `publish` is verify-only |
 
 `rehearse` accepts a `core_version` override, sealed into the manifest as `override`.
 The override is refused outside `rehearse` mode. An override must still contain the
@@ -186,8 +276,9 @@ observation. Un-drafting happens only after every check passes; `confirm` never 
 
 A workflow dispatched at a tag runs that tag's own workflow files. A tag cut before
 `release.yml` existed can never run it, and a `release.yml` fix reaches only later tags.
-Rehearse at `master`. A candidate broken by its own `release.yml` is burned, never
-patched in place.
+Rehearse on the frozen `release/vX.Y.Z` branch, so the rehearsal runs the same workflow
+files as the tag. A candidate broken by its own `release.yml` is burned, never patched
+in place.
 
 ## Promotion predicate
 
@@ -250,6 +341,10 @@ Actions also receives a step summary.
 
 ## The steward
 
+Until two frozen-commit releases have shipped, treat the steward as a **watcher**. It
+reports the state of a release, and people ship it with `tools/release_cut`. Its merge
+switch stays off.
+
 One stateless steward decides release merges and the core cut. Each tick reads GitHub
 and PyPI facts, asks the Rust core for one typed decision, and executes at most one
 train action plus the escalation. The decision names a primary state, the evidence
@@ -306,9 +401,10 @@ is broken at that tag: the version is burned through the abandonment path (obser
 plus the `[ABANDONED]` draft-title prefix), never with PyPI files present, and the next
 release comes from release-please.
 
-Cadence is daily: at most one release merge per UTC day, after the daily core cut, and a
-burned candidate frees the slot. Actions and escalation run on the schedule; only merges
-wait on the authority switch.
+The steward's own rule still allows one release merge per UTC day, after the daily core
+cut, and a burned candidate frees the slot. That rule has no effect while its merge
+switch is off; the [weekly pace](#cut-a-release) applies. Actions and escalation run on
+the schedule; only merges wait on the authority switch.
 
 ## Release evidence and metrics
 

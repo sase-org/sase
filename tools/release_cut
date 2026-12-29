@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""Cut a sase release from one frozen commit.
+
+The order is plan, freeze, rehearse in CI, tag, then copy-back and proof. The
+runbook is docs/contribute/release-train.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from _release_cut_facts import (
+    DEFAULT_REPO,
+    RELEASE_WORKFLOW,
+    Candidate,
+    Report,
+    Services,
+    build_candidate,
+    existing_release_problems,
+    find_rehearsal,
+    free_branch,
+    release_branches,
+    release_notes,
+    repo_root,
+    steward_problems,
+)
+from _release_cut_git import (
+    CONFIG_FILE,
+    CutError,
+    CutRefused,
+    Repo,
+    apply_copy_back,
+    plan_copy_back,
+)
+from _release_cut_proof import (
+    collect_claims,
+    install_claim,
+    install_command,
+    render_proof,
+)
+from _release_watch_transport import ReleaseTransportError
+
+
+EXIT_OK = 0
+EXIT_REFUSED = 2
+EXIT_ERROR = 3
+API_WAIT_ATTEMPTS = 15
+#: These change GitHub. The others write only local files.
+GATED = ("freeze", "tag")
+
+
+def _candidate_report(command: str, candidate: Candidate) -> Report:
+    unreleased = candidate.unreleased
+    return Report(
+        command=command,
+        fields={
+            "version": f"{candidate.version} (after {candidate.previous})",
+            "commit": candidate.sha,
+            "source": candidate.source,
+            "base": candidate.base,
+            "core": f"{candidate.core_version} (pin {candidate.core_pin[:10]})",
+            "unreleased": "unknown" if unreleased is None else f"{unreleased} commits",
+            "left out": f"{len(candidate.left_out)} commits on master",
+        },
+        problems=list(candidate.problems),
+        warnings=list(candidate.warnings),
+    )
+
+
+def _require_clear(report: Report) -> None:
+    """Refuse an ``--execute`` run that has any blocker."""
+    if report.problems:
+        raise CutRefused("; ".join(report.problems))
+
+
+def _freeze_command(args: argparse.Namespace, sha: str) -> str:
+    parts = ["tools/release_cut", "freeze"]
+    if args.commit:
+        parts += ["--commit", args.commit]
+    for pick in args.pick:
+        parts += ["--pick", pick]
+    return shlex.join([*parts, "--expect", sha, "--execute"])
+
+
+def cmd_plan(args: argparse.Namespace, repo: Repo, services: Services) -> Report:
+    candidate = build_candidate(repo, services, args.commit, args.pick)
+    report = _candidate_report("plan", candidate)
+    used = existing_release_problems(repo, services, candidate.version)
+    if used and args.commit is None:
+        used.insert(
+            0,
+            f"the release PR still proposes {candidate.version}, which is taken. "
+            "publish.yml refreshes it every three hours",
+        )
+    report.problems[:0] = used
+    report.lists["Left out"] = list(candidate.left_out)
+    branches = release_branches(repo, candidate.version)
+    frozen = [name for name, sha in branches.items() if sha == candidate.sha]
+    if frozen:
+        report.fields["frozen as"] = ", ".join(frozen)
+        rehearsal = find_rehearsal(services, candidate.sha, frozen)
+        report.fields["rehearsal"] = (
+            rehearsal["html_url"] if rehearsal else "none green"
+        )
+    if not report.problems:
+        if frozen and report.fields["rehearsal"] != "none green":
+            report.following.append(f"tools/release_cut tag --commit {candidate.sha}")
+        elif frozen:
+            report.following.append(_rehearse_command(services, frozen[0]))
+        else:
+            report.following.append(_freeze_command(args, candidate.sha))
+    return report
+
+
+def _rehearse_command(services: Services, branch: str) -> str:
+    return (
+        f"gh workflow run {RELEASE_WORKFLOW} --repo {services.repo_name} "
+        f"--ref {branch} -f mode=rehearse"
+    )
+
+
+def cmd_freeze(args: argparse.Namespace, repo: Repo, services: Services) -> Report:
+    candidate = build_candidate(repo, services, args.commit, args.pick)
+    report = _candidate_report("freeze", candidate)
+    report.problems += existing_release_problems(repo, services, candidate.version)
+    if args.expect and args.expect != candidate.sha:
+        report.problems.append(
+            f"the candidate is now {candidate.sha}, not the expected {args.expect}"
+        )
+    branches = release_branches(repo, candidate.version)
+    if candidate.sha in branches.values():
+        report.problems.append(f"{candidate.sha[:10]} is already frozen: {branches}")
+    branch = free_branch(branches, candidate.version)
+    report.fields["branch"] = branch
+    report.steps.append(f"push {candidate.sha} to {branch}")
+    report.following.append(_rehearse_command(services, branch))
+    if args.execute:
+        if not args.expect:
+            raise CutRefused("--execute needs --expect with the SHA you approved")
+        _require_clear(report)
+        repo.push_new_ref(candidate.sha, f"refs/heads/{branch}")
+        report.executed = True
+    return report
+
+
+def cmd_tag(args: argparse.Namespace, repo: Repo, services: Services) -> Report:
+    sha = repo.require_commit(args.commit)
+    if sha != args.commit:
+        raise CutRefused("--commit needs the full SHA you approved")
+    candidate = build_candidate(repo, services, sha)
+    version, tag = candidate.version, f"v{candidate.version}"
+    report = _candidate_report("tag", candidate)
+    branches = [n for n, at in release_branches(repo, version).items() if at == sha]
+    if not branches:
+        report.problems.append(f"no release/{tag} branch on the remote is at {sha}")
+    rehearsal = find_rehearsal(services, sha, branches) if branches else None
+    if rehearsal is None:
+        report.problems.append(f"no green rehearsal for {sha}")
+    report.fields["rehearsal"] = rehearsal["html_url"] if rehearsal else "none green"
+    report.problems += steward_problems(services)
+    report.problems += existing_release_problems(repo, services, version)
+    notes = release_notes(repo, sha, version)
+    report.steps += [
+        f"push tag {tag} at {sha}",
+        f"create the draft GitHub release {tag} ({len(notes.splitlines())} note lines)",
+        f"start {RELEASE_WORKFLOW} with mode=release on {tag}",
+    ]
+    if args.execute:
+        _require_clear(report)
+        report.fields.update(_publish(repo, services, tag, sha, notes))
+        report.executed = True
+        report.following.append(f"tools/release_cut copy-back --tag {tag}")
+        report.following.append(f"tools/release_cut proof --tag {tag}")
+    return report
+
+
+def _publish(
+    repo: Repo, services: Services, tag: str, sha: str, notes: str
+) -> dict[str, str]:
+    """Tag, draft, dispatch. After the push, a failure names what is left."""
+    # Kept on purpose: a failed draft step needs these notes again.
+    notes_path = Path(tempfile.mkdtemp(prefix="release-cut-")) / f"{tag}-notes.md"
+    notes_path.write_text(notes, encoding="utf-8")
+    create = ["release", "create", tag, "--repo", services.repo_name, "--draft"]
+    create += ["--verify-tag", "--title", tag, "--notes-file", str(notes_path)]
+    dispatch = ["workflow", "run", RELEASE_WORKFLOW, "--repo", services.repo_name]
+    dispatch += ["--ref", tag, "-f", "mode=release"]
+    repo.push_new_ref(sha, f"refs/tags/{tag}")
+    left = [create, dispatch]
+    try:
+        _wait_for(lambda: services.find(f"git/ref/tags/{tag}"), f"tag {tag}")
+        services.write(*create)
+        left.remove(create)
+        services.write(*dispatch)
+        left.remove(dispatch)
+        run = _wait_for(lambda: _run_at(services, tag, sha), "the release run")
+    except (CutError, ReleaseTransportError) as exc:
+        todo = "\n  ".join(shlex.join(["gh", *command]) for command in left)
+        advice = f"Finish by hand:\n  {todo}" if left else "Both steps were sent."
+        raise CutError(f"{tag} is pushed, but: {exc}\n{advice}") from exc
+    return {"release run": run["html_url"]}
+
+
+def _run_at(services: Services, tag: str, sha: str) -> dict[str, Any] | None:
+    runs = services.get(
+        f"actions/workflows/{RELEASE_WORKFLOW}/runs", branch=tag, per_page=5
+    )
+    matches = [r for r in runs.get("workflow_runs", []) if r.get("head_sha") == sha]
+    return matches[0] if matches else None
+
+
+def _wait_for(read: Callable[[], dict[str, Any] | None], what: str) -> dict[str, Any]:
+    """GitHub shows a new ref or run a moment after it accepts it."""
+    for _attempt in range(API_WAIT_ATTEMPTS):
+        found = read()
+        if found is not None:
+            return found
+        time.sleep(1)
+    raise CutError(f"GitHub does not show {what} yet")
+
+
+def cmd_copy_back(args: argparse.Namespace, repo: Repo, _services: Services) -> Report:
+    plan = plan_copy_back(repo, args.tag)
+    report = Report(
+        command="copy-back",
+        fields={
+            "version": plan.version,
+            "frozen": plan.frozen,
+            "base": plan.base,
+            "last-release-sha": plan.base,
+        },
+        steps=[f"write {path}" for path in plan.changed],
+        following=["just check", "commit the changes to master; never merge the tag"],
+    )
+    report.steps += [f"regenerate {path}" for path in plan.regenerated]
+    if plan.kept:
+        report.warnings.append(
+            f"master and the release changed the same lines in {', '.join(plan.kept)}; "
+            "master's lines are kept"
+        )
+    if args.execute:
+        apply_copy_back(repo, plan, _run_tool)
+        report.executed = True
+    return report
+
+
+def cmd_proof(args: argparse.Namespace, _repo: Repo, services: Services) -> Report:
+    version = args.tag.removeprefix("v")
+    out = Path(args.out or f"sase-{version}-pypi-proof.md")
+    if out.exists():
+        raise CutRefused(f"{out} already exists")
+    claims, links = collect_claims(services, version)
+    report = Report(
+        command="proof",
+        fields=dict(link.split(": ", 1) for link in links),
+        steps=[f"run {' '.join(install_command(version))}", f"write {out}"],
+    )
+    if args.execute:
+        with tempfile.TemporaryDirectory(prefix="release-cut-") as tmp:
+            output = _run_tool(install_command(version), Path(tmp), {})
+        claims.append(install_claim(version, output))
+        out.write_text(render_proof(version, claims, links), encoding="utf-8")
+        report.executed = True
+        report.following.append(f"sase bead attach <bead> {out}")
+    report.lists["Proven"] = [claim.title for claim in claims]
+    return report
+
+
+def _run_tool(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> str:
+    result = subprocess.run(
+        list(argv),
+        cwd=cwd,
+        env={**os.environ, **env},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()
+        raise CutError(f"{shlex.join(argv)} failed: {detail}")
+    return result.stdout
+
+
+def render(report: Report, *, color: bool) -> str:
+    def paint(code: str, text: str) -> str:
+        return f"\x1b[{code}m{text}\x1b[0m" if color else text
+
+    lines = [paint("1", f"release_cut {report.command}")]
+    width = max((len(name) for name in report.fields), default=0)
+    lines += [
+        f"  {paint('2', name.ljust(width))}  {value}"
+        for name, value in report.fields.items()
+    ]
+    for title, items in report.lists.items():
+        lines += ["", paint("1", f"{title} ({len(items)})")]
+        lines += [f"  {item}" for item in items]
+    if report.steps:
+        lines += ["", paint("1", "Done" if report.executed else "Would do")]
+        lines += [f"  {n}. {step}" for n, step in enumerate(report.steps, start=1)]
+    for title, code, items in (
+        ("Warnings", "33", report.warnings),
+        ("Blocked", "31", report.problems),
+    ):
+        if items:
+            lines += ["", paint(f"1;{code}", title)]
+            lines += [f"  - {item}" for item in items]
+    if report.following and not report.problems:
+        lines += ["", paint("1", "Next")]
+        lines += [f"  {item}" for item in report.following]
+    if report.steps and not report.executed and not report.problems:
+        gate = ", inside an approved gate," if report.command in GATED else ""
+        lines += ["", f"Nothing was changed. Add --execute{gate} to do it."]
+    return "\n".join(lines)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Subcommands and options are listed alphabetically."""
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument(
+        "-C",
+        "--directory",
+        metavar="DIR",
+        help=f"sase checkout to use, the folder with {CONFIG_FILE} (default: here)",
+    )
+    shared.add_argument(
+        "-j", "--json", action="store_true", help="print the report as JSON"
+    )
+    shared.add_argument(
+        "-n",
+        "--no-fetch",
+        action="store_true",
+        help="use the refs already in the checkout instead of fetching first",
+    )
+    shared.add_argument(
+        "-r",
+        "--repo",
+        default=DEFAULT_REPO,
+        metavar="OWNER/NAME",
+        help=f"GitHub repository (default: {DEFAULT_REPO})",
+    )
+    execute = argparse.ArgumentParser(add_help=False)
+    execute.add_argument(
+        "-x",
+        "--execute",
+        action="store_true",
+        help="do it; without this flag the command only prints its plan",
+    )
+    choose = argparse.ArgumentParser(add_help=False)
+    choose.add_argument(
+        "-c",
+        "--commit",
+        metavar="SHA",
+        help="start from this release commit (default: the release PR head)",
+    )
+    choose.add_argument(
+        "-p",
+        "--pick",
+        action="append",
+        default=[],
+        metavar="SHA",
+        help="add this repair from master; repeat for more, oldest first",
+    )
+    tag = argparse.ArgumentParser(add_help=False)
+    tag.add_argument(
+        "-t", "--tag", required=True, metavar="vX.Y.Z", help="the published tag"
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="release_cut",
+        description=(
+            "Cut a sase release from one frozen commit: plan, freeze, rehearse in "
+            "CI, tag, copy-back, proof."
+        ),
+        epilog=(
+            "Every command only prints its plan unless --execute is given. For "
+            "freeze and tag, which change GitHub, --execute belongs inside an "
+            "approved gate. Exit codes: 0 clear, 2 blocked by a release rule, 3 a "
+            "command or read failed."
+        ),
+    )
+    subs = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    subs.add_parser(
+        "copy-back",
+        parents=[shared, execute, tag],
+        help="apply a release's version files and last-release-sha to this checkout",
+        description="Apply a release's version files to this checkout. Never commits.",
+    )
+    freeze = subs.add_parser(
+        "freeze",
+        parents=[shared, execute, choose],
+        help="push the candidate as release/vX.Y.Z",
+        description="Push the candidate as release/vX.Y.Z, or -2, -3 on a retry.",
+    )
+    freeze.add_argument(
+        "-e",
+        "--expect",
+        metavar="SHA",
+        help="refuse unless the candidate is exactly this; --execute needs it",
+    )
+    subs.add_parser(
+        "plan",
+        parents=[shared, choose],
+        help="show the next candidate and everything that blocks it",
+        description="Show the next candidate and everything that blocks it. Read-only.",
+    )
+    proof = subs.add_parser(
+        "proof",
+        parents=[shared, execute, tag],
+        help="check PyPI and write the evidence file",
+        description="Prove from PyPI and GitHub that a version was published.",
+    )
+    proof.add_argument(
+        "-o",
+        "--out",
+        metavar="FILE",
+        help="evidence file (default: sase-X.Y.Z-pypi-proof.md)",
+    )
+    tagger = subs.add_parser(
+        "tag",
+        parents=[shared, execute],
+        help="push the tag, draft the release and start mode=release",
+        description="Publish a rehearsed commit: tag, draft release, release run.",
+    )
+    tagger.add_argument(
+        "-c", "--commit", required=True, metavar="SHA", help="the full frozen SHA"
+    )
+    return parser
+
+
+COMMANDS = {
+    "copy-back": cmd_copy_back,
+    "freeze": cmd_freeze,
+    "plan": cmd_plan,
+    "proof": cmd_proof,
+    "tag": cmd_tag,
+}
+
+
+def main(argv: Sequence[str] | None = None, services: Services | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    services = services or Services(repo_name=args.repo)
+    try:
+        repo = Repo(repo_root(args.directory))
+        if not args.no_fetch:
+            repo.fetch()
+        report = COMMANDS[args.command](args, repo, services)
+    except CutRefused as exc:
+        print(f"release_cut: refused: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    except (CutError, ReleaseTransportError) as exc:
+        print(f"release_cut: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if args.json:
+        print(json.dumps(asdict(report), indent=2))
+    else:
+        color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+        print(render(report, color=color))
+    return EXIT_REFUSED if report.problems else EXIT_OK
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

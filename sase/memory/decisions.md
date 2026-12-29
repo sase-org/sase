@@ -138,31 +138,34 @@ what it costs, and the condition that would reopen it.
     - Verdict receipts are proof for host completion, never execution skip or reuse;
       reuse waits for measured content-equivalent repeat opportunity plus a hermeticity
       proof.
-32. **Rosters Load On Demand** (`rosters-load-on-demand`)
+32. **Releases Ship A Frozen Commit** (`frozen-commit-releases`)
+    - A sase release tests and publishes one frozen commit, and only its version bump is
+      copied back to master.
+33. **Rosters Load On Demand** (`rosters-load-on-demand`)
     - A web descriptor can replace its generated roster with an audited read pointer and
       declare when agents must read that roster.
-33. **Running Agents Follow The Live Bead** (`live-bead-not-snapshot`)
+34. **Running Agents Follow The Live Bead** (`live-bead-not-snapshot`)
     - _[partly superseded by `canceled-bead-stops-agents`]_ A running agent is judged
       against its bead as it is now, not as it was at launch; it must read each change
       before it finishes.
-34. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
+35. **Size Aliases Descend The Effort Ladder** (`size-alias-effort-ladder`)
     - Built-in size aliases run a model at xhigh on its first appearance from @xlarge
       down and one rung lower on each reappearance; every alias should span more than
       one provider.
-35. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
+36. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
     - The repo commits the full runtime AGENTS.md projection plus a CLAUDE.md copy,
       checked by CI; SASE runs still get per-invocation bundles, and agy, Qwen, and
       OpenCode stay on native AGENTS.md discovery.
-36. **The Rust Core Is Required** (`rust-core-required`)
+37. **The Rust Core Is Required** (`rust-core-required`)
     - Shared backend behavior lives in sase-core with no Python fallback and no env-var
       backend switch.
-37. **Triage Annotates; It Never Changes an Exit Code**
+38. **Triage Annotates; It Never Changes an Exit Code**
     (`triage-annotates-does-not-change-exit-codes`) - KNOWN needs an independent
     witness; triage classifies failure evidence without changing command outcomes.
-38. **Usage Pacing Lets Smaller Tasks Borrow a Large Model** (`usage-pacing`)
+39. **Usage Pacing Lets Smaller Tasks Borrow a Large Model** (`usage-pacing`)
     - With pacing enabled, spare weekly allowance lets @medium and @small borrow an
       @large entry at its configured effort when the agent starts.
-39. **Verification Is Two-Speed** (`two-speed-verification`)
+40. **Verification Is Two-Speed** (`two-speed-verification`)
     - _[superseded by `check-full-is-explicit`]_ just check is the agent default and
       just check-full gates landing, because host capacity is the constraint, not test
       speed.
