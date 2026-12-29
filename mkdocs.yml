@@ -407,6 +407,7 @@ nav:
           - Architecture: contribute/architecture.md
           - Rust backend: contribute/rust-backend.md
           - Fakey testing provider: contribute/fakey.md
+          - Prove reboot recovery: contribute/reboot-proof.md
       - Operations and runtime:
           - LLM invocation internals: contribute/llm-invocation.md
           - Instruction bundle internals: contribute/instruction-bundle-internals.md

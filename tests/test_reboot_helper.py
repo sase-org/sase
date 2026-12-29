@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import os
 import socket
@@ -269,6 +270,13 @@ def test_fixed_command_only_varies_in_noninteractive_flag(interactive: bool) -> 
         + helper._WAIT_FOR_GO
         + "os.execve(reboot, [reboot], {})\n",
     )
+
+
+def test_sudo_gets_a_fixed_environment_that_is_not_empty() -> None:
+    # No test may run sudo. The real one died of an empty environment before it
+    # asked for a password, as tools/reboot_vm_proof found out.
+    assert helper._SUDO_ENV == {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+    assert "env=_SUDO_ENV," in inspect.getsource(start_reboot_helper)
 
 
 def _forbid_spawn(*args: object, **kwargs: object) -> NoReturn:

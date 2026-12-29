@@ -92,6 +92,8 @@ class Reader:
         from sase.agent.cut_off import turn_is_gone
 
         running = running or read_turn_records(turn.turn_dir)
+        if (gate := _look_at_gate(turn, running)) is not None:
+            return gate
         is_gone = turn_is_gone(turn.turn_dir)
         if launched is None:
             launched = (
@@ -373,6 +375,22 @@ def _read_hijacks() -> list[_Json] | None:
     return [
         record for record in records if record.get("state") in ACTIVE_CUSTODY_STATES
     ]
+
+
+def _look_at_gate(turn: Turn, running: TurnRecords) -> Look | None:
+    """Look at an approval or a question that is open or over.
+
+    Neither has a process to lose. One that is being carried out does, and whoever
+    does that is not known here.
+    """
+    if running.is_question:
+        facts: _Json = {"work": "question"}
+    elif running.is_gate and running.ended:
+        facts = {"work": "agent", "liveness": "dead", "finished": True}
+    else:
+        return None
+    facts |= {"key": turn.turn_dir, "remote": running.is_remote}
+    return Look(turn, running.text("name"), facts, {})
 
 
 def _pause(row: Mapping[str, Any], hijacked: bool | None) -> str:

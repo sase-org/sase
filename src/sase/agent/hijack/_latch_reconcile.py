@@ -25,6 +25,19 @@ def _string(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _is_latch(record: Mapping[str, Any]) -> bool:
+    """Whether *record* is a latch that waits for its boundary or already won it.
+
+    An immediate stop is ``stopping`` as well, without ever being latched. Whoever
+    stops the agent is still at work on it, such as a restart that pauses it, or
+    the sweep repairs it by its own rule.
+    """
+    state = str(record.get("state") or "")
+    return state == "latched" or (
+        state == "stopping" and record.get("latched_at") is not None
+    )
+
+
 def reconcile_latched_records(
     *,
     log_fn: Callable[[str, str | None], None] | None = None,
@@ -37,9 +50,8 @@ def reconcile_latched_records(
     for record in records:
         if not isinstance(record, dict):
             continue
-        if str(record.get("state") or "") not in {"latched", "stopping"}:
-            continue
-        _reconcile_record(record, log_fn=log_fn)
+        if _is_latch(record):
+            _reconcile_record(record, log_fn=log_fn)
 
 
 def _reconcile_record(
@@ -93,9 +105,9 @@ def _reconcile_under_adoption_lock(
     current = ledger.load_record(hijack_id)
     if current is None or str(current.get("target_key") or "") != target_key:
         return
-    state = str(current.get("state") or "")
-    if state not in {"latched", "stopping"}:
+    if not _is_latch(current):
         return
+    state = str(current.get("state") or "")
     project_file = _string(current.get("project_file"))
     owner, owner_state = owner_observation(current)
     if owner_state != "dead":

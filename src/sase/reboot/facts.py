@@ -96,16 +96,10 @@ def judge_live_turns(
     for group in processes:
         running = group[-1]
         turn = turn_of_process(group)
-        if running.is_question:
-            facts = {
-                "key": turn.turn_dir,
-                "work": "question",
-                "remote": running.is_remote,
-            }
-            looks.append(Look(turn, running.text("name"), facts, {}))
-            continue
         look = reader.look_at(turn, running=running, launched=group[0])
-        if look.facts["liveness"] != "dead" and not look.facts["finished"]:
+        if running.is_question or (
+            look.facts["liveness"] != "dead" and not look.facts["finished"]
+        ):
             looks.append(look)
     _add_canceled_beads(looks, local_only=True)
     verdicts = judge_before_restart([look.facts for look in looks])

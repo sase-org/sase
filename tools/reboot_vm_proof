@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Restart a real machine with agents in every state, and check what comes back.
+
+This boots disposable QEMU machines with systemd and this checkout of SASE. Each one
+goes down in its own way with an agent in every state: ``sase reboot``, a plain
+reboot (and another right after it), and a power cut. A fourth one gives up at the
+password prompt of ``sase reboot``. The table at the end says what SASE kept of its
+promise, row by row.
+
+It is opt-in and no part of any check: the machines take many minutes, most of all
+where this user may not use ``/dev/kvm``. They never reach the network or this machine.
+Building the base image for the first time does need the network.
+
+    .venv/bin/python tools/reboot_vm_proof
+    .venv/bin/python tools/reboot_vm_proof --run planned --keep
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _reboot_vm_machine import (  # noqa: E402
+    Machine,
+    base_image,
+    missing_programs,
+    sase_image,
+)
+from _reboot_vm_runs import RUNS, Report, run  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "-c", "--cpus", type=int, default=10, help="processors of each machine"
+    )
+    parser.add_argument(
+        "-k", "--keep", action="store_true", help="keep the disks of the machines"
+    )
+    parser.add_argument(
+        "-r", "--run", action="append", choices=RUNS, help="only this run (repeatable)"
+    )
+    args = parser.parse_args()
+    if missing := missing_programs():
+        print(f"Install these first: {', '.join(missing)}", file=sys.stderr)
+        return 2
+
+    # Whatever else this machine does comes first.
+    os.nice(5)
+    started = time.monotonic()
+    root = Path(tempfile.mkdtemp(prefix="sase-reboot-vm-"))
+    print(f"Logs and results: {root}", flush=True)
+    base, sase = base_image(), sase_image(root)
+    machines = [
+        Machine(name, root, base, sase, cpus=args.cpus)
+        for name in dict.fromkeys(args.run or RUNS)
+    ]
+    try:
+        with ThreadPoolExecutor(len(machines)) as pool:
+            reports = list(pool.map(run, machines))
+    finally:
+        for machine in machines:
+            machine.close(keep=args.keep)
+        if not args.keep:
+            sase.unlink()
+    (root / "results.json").write_text(
+        json.dumps([asdict(report) for report in reports], indent=2, default=str)
+    )
+    table = _table(reports)
+    (root / "results.md").write_text(table)
+    print(f"\n{table}\nTook {(time.monotonic() - started) / 60:.0f} minutes.")
+    return int(not all(report.passed for report in reports))
+
+
+def _table(reports: list[Report]) -> str:
+    lines = ["| When | What | Result |", "| --- | --- | --- |"]
+    for report in reports:
+        lines += [
+            f"| {check['stage']} | {check['what']} "
+            f"| {'passed' if check['passed'] else '**FAILED**'} |"
+            for check in report.checks
+        ]
+        if report.error:
+            lines.append(f"| {report.run} | it ran to the end | **FAILED** |")
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

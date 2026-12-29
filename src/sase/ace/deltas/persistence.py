@@ -9,6 +9,7 @@ from ..patch import (
     write_patch_atomic,
 )
 from ..patch.deltas_format import format_deltas_field
+from ..patch.locking import read_patch_lines
 from ..patch.section_order import (
     PATCH_SECTION_ORDER,
     PROJECT_SPEC_SECTION_HEADERS,
@@ -136,8 +137,7 @@ def update_patch_deltas_field(
     """
     try:
         with patch_lock(project_file):
-            with open(project_file, encoding="utf-8") as f:
-                lines = f.readlines()
+            lines = read_patch_lines(project_file)
             updated = apply_deltas_update(lines, patch_name, deltas)
             write_patch_atomic(
                 project_file,

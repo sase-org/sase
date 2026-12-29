@@ -431,6 +431,19 @@ def patch_lock(
         os.close(fd)
 
 
+def read_patch_lines(project_file: str) -> list[str]:
+    """Return the lines of a ProjectSpec file, each with its newline.
+
+    The last line of a file may lack one. Whatever is then inserted after it
+    would become a part of it, and damage that entry as well as the new one.
+    """
+    with open(project_file, encoding="utf-8") as f:
+        lines = f.readlines()
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    return lines
+
+
 def write_patch_atomic(
     project_file: str,
     content: str,

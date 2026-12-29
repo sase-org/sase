@@ -341,6 +341,7 @@
 - [sase tui Performance Runbook](contribute/perf-runbook.md) — This runbook explains how to capture and compare performance data for sase's TUI, the sase tui terminal user interface.
 - [Plugin API](contribute/plugin-api.md) — Contributor contract for discovering and writing SASE plugins.
 - [Reader testing](contribute/reader-testing.md) — How to run an observed reader round and turn the results into doc changes.
+- [Prove reboot recovery](contribute/reboot-proof.md) — Restart disposable virtual machines and check what SASE brings back.
 - [Release Safety and Recovery](contribute/release-safety.md) — How to recover a broken family release: yank then fix forward, core backfill, and the safety nets that catch the next one.
 - [Release train](contribute/release-train.md) — Every sase release is a sealed candidate built once at its tag: the wheel and sdist plus an exact sase-core-rs with its full file set and digests.
 - [Rust Backend (sase_core_rs)](contribute/rust-backend.md) — A subset of sase's core APIs is served by a Rust extension distributed as sase-core-rs on PyPI and built from the sibling sase-core repo.

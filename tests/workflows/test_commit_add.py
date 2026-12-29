@@ -394,3 +394,17 @@ def test_add_proposed_commit_entry_with_plan_path(tmp_path: Path) -> None:
         assert "      | PLAN: ~/.sase/plans/plan_bar.md" in content
     finally:
         os.unlink(temp_path)
+
+
+@pytest.mark.parametrize("last_field", ["STATUS: WIP", "PR: 12"])
+def test_add_commit_entry_keeps_a_last_line_without_newline(
+    tmp_path: Path, last_field: str
+) -> None:
+    project_file = tmp_path / "proj.sase"
+    project_file.write_text(f"NAME: feature\nDESCRIPTION:\n  Hello\n{last_field}")
+
+    assert add_commit_entry(str(project_file), "feature", "fix: do the work")
+
+    lines = project_file.read_text().splitlines()
+    assert last_field in lines
+    assert {"STITCHES:", "  (1) fix: do the work", "TIMESTAMPS:"} <= set(lines)

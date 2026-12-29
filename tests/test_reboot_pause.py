@@ -15,6 +15,7 @@ import pytest
 
 from sase.agent._user_kill_intent import user_kill_intent_path
 from sase.agent.hijack import ledger
+from sase.agent.hijack._latch_reconcile import reconcile_latched_records
 from sase.agent.user_kill import AgentTerminationResult
 from sase.core.machine_restart_facade import (
     begin_planned_restart,
@@ -120,6 +121,27 @@ def _agree(machine: Machine, turn: Turn) -> None:
             ],
             turns=[turn],
         )
+
+
+def test_a_cleanup_in_the_middle_of_a_pause_keeps_out_of_it(
+    machine: Machine, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cleanup starts when a runner dies, and every pause makes one die."""
+    turn = _turn(agents)
+    _plan(machine, turn, monkeypatch)
+    read_back = pause.recheck_pause_save
+    seen: list[str] = []
+
+    def clean_up_meanwhile(record: dict[str, Any]) -> dict[str, Any] | None:
+        reconcile_latched_records(log_fn=lambda message, _style: seen.append(message))
+        assert ledger.load_record(record["hijack_id"]) == record
+        return read_back(record)
+
+    monkeypatch.setattr(pause, "recheck_pause_save", clean_up_meanwhile)
+    paused = pause_turn(machine.store, "planned", turn)
+
+    assert paused.custody and paused.work_saved, paused
+    assert seen == []
 
 
 def test_planned_pause_and_same_boot_cancel(

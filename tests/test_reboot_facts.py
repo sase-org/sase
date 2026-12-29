@@ -450,3 +450,36 @@ def test_a_bead_that_nobody_can_look_up_blocks_a_start(
     # Cancels stop nobody if the user turned that off.
     world.stops_agents(False)
     assert _verdict(machine, turn) == _verdict(machine, unknown) == START
+
+
+# --- Approvals and questions ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("gate", "verdict"),
+    [
+        ({"gate_state": "pending"}, ("unchanged", "waiting_for_answer", None)),
+        # Somebody answered while a planned restart waited for others.
+        (
+            {"gate_state": "answered", "files": {"done.json": {"outcome": "answered"}}},
+            ("unchanged", "finished", None),
+        ),
+        ({"gate_state": "answered"}, ("needs_user", "missing_fact", "work")),
+    ],
+    ids=["open", "over", "being-carried-out"],
+)
+def test_a_planned_restart_leaves_a_question_as_it_is(
+    machine: Machine,
+    agents: Agents,
+    gate: dict[str, Any],
+    verdict: tuple[str, str, str | None],
+) -> None:
+    options = {"turn_kind": "gate", "agent_session_role": "gate", **gate}
+    question = agents.agent(
+        "asker--gate", pid=None, workspace=None, saved_start=False, **options
+    )
+    agents.waiting("waiter")
+    machine.boot("b")
+    machine.scan()
+
+    assert _verdict(machine, question) == verdict

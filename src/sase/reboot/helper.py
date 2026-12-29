@@ -47,6 +47,9 @@ _PROGRAM = (
 _READY = b"ready\n"
 _GO = b"go\n"
 _AUTH_SECONDS = 120.0
+# Sudo 1.9.16 crashes before it asks for a password if it has no environment at all.
+# Nothing of the caller gets in, and the program behind sudo starts isolated anyway.
+_SUDO_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 
 
 class RebootHelperError(RuntimeError):
@@ -111,7 +114,7 @@ def start_reboot_helper() -> RebootHelper:
                 bufsize=0,
                 close_fds=True,
                 cwd="/",
-                env={},
+                env=_SUDO_ENV,
             )
             return _PipeHelper(process, terminal)
     except BaseException as exc:

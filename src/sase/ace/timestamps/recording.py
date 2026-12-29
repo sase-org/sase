@@ -3,7 +3,11 @@
 import re
 import sys
 
-from sase.ace.patch.locking import patch_lock, write_patch_atomic
+from sase.ace.patch.locking import (
+    patch_lock,
+    read_patch_lines,
+    write_patch_atomic,
+)
 from sase.ace.patch.storage import is_record_separator_line
 from sase.core.time import generate_timestamp
 
@@ -48,8 +52,7 @@ def add_timestamp_entry_atomic(
 
     try:
         with patch_lock(project_file):
-            with open(project_file, encoding="utf-8") as f:
-                lines = f.readlines()
+            lines = read_patch_lines(project_file)
 
             insert_idx = _find_timestamps_insert_point(lines, cl_name)
             if insert_idx is None:

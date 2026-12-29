@@ -4,6 +4,7 @@ import os
 import re
 
 from sase.ace.patch import patch_lock, write_patch_atomic
+from sase.ace.patch.locking import read_patch_lines
 from sase.ace.patch.section_order import PROJECT_SPEC_SECTION_HEADERS
 from sase.ace.patch.storage import (
     DEFAULT_STITCH_SECTION_HEADER,
@@ -219,8 +220,7 @@ def add_proposed_commit_entry(
     """
     try:
         with patch_lock(project_file):
-            with open(project_file, encoding="utf-8") as f:
-                lines = f.readlines()
+            lines = read_patch_lines(project_file)
 
             # Get the last regular commit number and next proposal letter
             base_number = _get_last_regular_commit_number(lines, cl_name)
@@ -373,8 +373,7 @@ def add_commit_entry_with_id(
     """
     try:
         with patch_lock(project_file):
-            with open(project_file, encoding="utf-8") as f:
-                lines = f.readlines()
+            lines = read_patch_lines(project_file)
 
             # Find the Patch and determine where to add the commit entry
             in_target_patch = False

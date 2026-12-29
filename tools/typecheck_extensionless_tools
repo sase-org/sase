@@ -47,6 +47,9 @@ PYTHON_SHEBANG_RE = re.compile(rb"(^|[/\s])python(?:\d+(?:\.\d+)*)?(\s|$)")
 #: other ``_*.py`` helper in ``tools/``.
 EXTRA_TYPED_HELPERS = (
     "_check_rebase_imports.py",
+    "_reboot_vm_guest.py",
+    "_reboot_vm_machine.py",
+    "_reboot_vm_runs.py",
     "_release_core.py",
     "_sase_install_core.py",
     "_sase_install_env.py",

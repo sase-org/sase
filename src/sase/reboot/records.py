@@ -80,9 +80,14 @@ class TurnRecords:
         )
 
     @property
+    def is_gate(self) -> bool:
+        """Whether this is an approval or a question, in any state."""
+        return self._is_a("gate")
+
+    @property
     def is_question(self) -> bool:
         """A pending gate needs no running process to survive a restart."""
-        return self._is_a("gate") and self.text("gate_state") == "pending"
+        return self.is_gate and self.text("gate_state") == "pending"
 
     @property
     def has_other_owner(self) -> bool:
@@ -91,7 +96,7 @@ class TurnRecords:
         Gates carry on after a restart through their own machinery, and so do
         monitors whose command never started.
         """
-        return self._is_a("gate") or (self._is_a("monitor") and not self.is_command)
+        return self.is_gate or (self._is_a("monitor") and not self.is_command)
 
     def _is_a(self, kind: str) -> bool:
         from sase.plan_chain import agent_session_role_value, turn_kind_value
