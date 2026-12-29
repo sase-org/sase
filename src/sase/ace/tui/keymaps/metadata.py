@@ -42,6 +42,7 @@ _BINDING_META: list[tuple[str, str, bool]] = [
     ("start_checkout_mode", "Checkout Mode", False),
     ("refresh", "Refresh", False),
     ("agents_retry", "Retry", False),
+    ("continue_paused_agents", "Continue Paused Agents", False),
     ("artifacts_copy_reference", "Copy Reference", False),
     ("agents_copy_reference", "Copy Agent Reference", False),
     ("artifacts_link_marked", "Link Marked Artifact", False),

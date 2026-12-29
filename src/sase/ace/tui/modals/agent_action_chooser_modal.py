@@ -86,6 +86,7 @@ class AgentActionChooserModal(ModalScreen[str | None]):
         *,
         title: str,
         initial_index: int | None = None,
+        preselect: bool = True,
         primary_result: str | None = None,
         header: RenderableType | None = None,
         title_badge: str | None = None,
@@ -100,7 +101,10 @@ class AgentActionChooserModal(ModalScreen[str | None]):
         self._choices = normalized
         self._title_text = title
         selected_index = 0 if initial_index is None else initial_index
-        self._selected = max(0, min(selected_index, len(normalized) - 1))
+        # Without a selection Enter does nothing until the person moves.
+        self._selected: int | None = (
+            max(0, min(selected_index, len(normalized) - 1)) if preselect else None
+        )
         self._primary_result = primary_result
         self._header = header
         self._title_badge = title_badge
@@ -164,8 +168,8 @@ class AgentActionChooserModal(ModalScreen[str | None]):
         return f"⏎ again → {self.primary_label} · or press a key"
 
     @property
-    def selected_index(self) -> int:
-        """Return the currently highlighted row index."""
+    def selected_index(self) -> int | None:
+        """Return the highlighted row index, or ``None`` before the first move."""
         return self._selected
 
     def display_key(self, index: int) -> str:
@@ -420,7 +424,8 @@ class AgentActionChooserModal(ModalScreen[str | None]):
         self._dismiss_once(None)
 
     def action_select_current(self) -> None:
-        self._select_index(self._selected)
+        if self._selected is not None:
+            self._select_index(self._selected)
 
     def action_cursor_down(self) -> None:
         self._move(1)
@@ -429,7 +434,10 @@ class AgentActionChooserModal(ModalScreen[str | None]):
         self._move(-1)
 
     def _move(self, delta: int) -> None:
-        self._selected = (self._selected + delta) % len(self._choices)
+        start = self._selected
+        if start is None:
+            start = -1 if delta > 0 else 0
+        self._selected = (start + delta) % len(self._choices)
         self._refresh()
 
     def _select_index(self, index: int) -> None:
@@ -475,7 +483,8 @@ class AgentActionChooserModal(ModalScreen[str | None]):
             for old, new in zip(self._choices, normalized, strict=True)
         ):
             raise ValueError("updated chooser choices must preserve result order")
-        previous_selected_result = self._choices[self._selected].result
+        if selected_result is None and self._selected is not None:
+            selected_result = self._choices[self._selected].result
         self._choices = normalized
         self._key_to_index = self._assign_keys(normalized)
         if primary_result is not None or self._primary_result is not None:
@@ -484,7 +493,7 @@ class AgentActionChooserModal(ModalScreen[str | None]):
             (
                 index
                 for index, choice in enumerate(normalized)
-                if choice.result == (selected_result or previous_selected_result)
+                if choice.result == selected_result
             ),
             self._selected,
         )

@@ -5821,6 +5821,23 @@ AgentActionChooserModal.hijack-recovery #agent-action-header {
     text-overflow: ellipsis;
 }
 
+/* The reason and any warning come before the two usual lines. The choices
+   scroll if that takes too much, so that the key hints stay in view. */
+AgentActionChooserModal.hijack-recovery.reboot-pause #agent-action-container {
+    height: 96%;
+    max-height: 26;
+}
+
+AgentActionChooserModal.hijack-recovery.reboot-pause #agent-action-list {
+    height: 1fr;
+}
+
+AgentActionChooserModal.hijack-recovery.reboot-pause #agent-action-header {
+    height: auto;
+    max-height: 7;
+    text-wrap: wrap;
+}
+
 AgentActionChooserModal.hijack-recovery #agent-action-guidance {
     margin-bottom: 0;
 }

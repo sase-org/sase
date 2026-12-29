@@ -61,6 +61,7 @@ DEFAULT_BINDINGS: list[BindingType] = [
     # Note: "!" binding removed - use "A" then "@" to mark ready to mail
     Binding("R", "refresh", "Refresh", show=False),
     Binding("R", "agents_retry", "Retry", show=False),
+    Binding("b", "continue_paused_agents", "Continue Paused Agents", show=False),
     Binding("Y", "sync", "Sync", show=False),
     Binding("slash", "edit_query", "Edit Query", show=False),
     Binding("ctrl+r", "search_reverse", "Reverse Search Order", show=False),

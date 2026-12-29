@@ -167,6 +167,7 @@ def main_sections(km: KeymapRegistry) -> Sections:
                 (d(a.start_last_vcs_macro_in_editor), "Edit last VCS macro"),
                 (d(a.restore_prompt_stash), "Restore stashed prompt"),
                 (d(a.agents_retry), "Retry local or remote agent"),
+                (d(a.continue_paused_agents), "Continue reboot-paused agents"),
                 (
                     d(a.accept_proposal),
                     "Toggle %auto / answer local or remote attention",

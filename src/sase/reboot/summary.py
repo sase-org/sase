@@ -48,6 +48,11 @@ class RestartSummary:
     seen: bool = False
 
     @property
+    def continuable(self) -> int:
+        """How many agents one key would continue now."""
+        return sum(agent.continues_in_bulk for _, agent in self.rows)
+
+    @property
     def visible(self) -> bool:
         if self.kind == "none":
             return False

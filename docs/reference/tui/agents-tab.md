@@ -71,6 +71,9 @@ The line above the panels tracks [reboot recovery](../automation/reboot-recovery
 on this machine. **Still looking** means more agents may appear. Click the line for
 Details or press [`,b`](agents-tab-modes.md#leader-mode-prefix-1) even after it disappears.
 
+`b` (footer `bring back N`) continues the agents a reboot paused on this machine, except
+those with [unfinished or unsaved work](../automation/reboot-recovery.md#paused-workspaces).
+
 ## Navigation {#navigation-1}
 
 | Key                       | Action                                                                                                                                                           |

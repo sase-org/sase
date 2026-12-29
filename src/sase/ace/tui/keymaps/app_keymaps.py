@@ -116,6 +116,7 @@ class AppKeymaps:
     agents_filters: str
     agents_refresh: str
     agents_retry: str
+    continue_paused_agents: str
     connect_agent_machine: str
     setup_agent_machine: str
     retry_remote_agent: str

@@ -22,8 +22,8 @@ when recovery finishes and everyone is back. If any agents need review, opening 
 acknowledges the result. Pauses stay visible until resolved.
 
 When SASE calls off a planned restart, the line tracks how many agents continued. The
-final reason stays visible until you open Details or `sase reboot` prints the completed
-rollback.
+final reason stays visible until you open Details, or until the reboot screen or
+`sase reboot` shows the completed rollback.
 
 Restarting the [service host](../agents/service-host.md) alone leaves detached agents
 running. For failures during a live software update, see
@@ -159,10 +159,11 @@ deadline measured from the pause.
 workspace. This row appears under **Stopped** and uses no runner slot. A personal
 [hijack](../agents/agent-sessions.md#hijack-recovery) shows **⏏ HIJACKED**.
 
-After an unexpected restart, SASE waits for you by default. Run `sase reboot status` to
-inspect the pause and `sase reboot resume NAME` to continue. An agreed pause can
-continue automatically once the saved work is verified. To opt into the same behavior
-after an unexpected restart, set
+After an unexpected restart, SASE waits for you by default. On the Agents tab, press `b`
+(footer **bring back N**) to continue every paused agent that needs no review. In a
+shell, run `sase reboot status` to inspect the pause and `sase reboot resume NAME` to
+continue. An agreed pause can continue automatically once the saved work is verified. To
+opt into the same behavior after an unexpected restart, set
 [`reboot.continue_after_unplanned`](../config/runtime.md#reboot-continue_after_unplanned)
 to `true`. A failed snapshot or interrupted commit always needs your review. Later
 restarts preserve a pause that already awaits your decision.
@@ -182,8 +183,14 @@ unsaved work or an unfinished commit before resuming.
 
 | Request                    | Effect                                                                                                                |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `b` on the Agents tab      | Requests each eligible pause on this machine that has no warning. Also works in Details (`,b`).                       |
 | `sase reboot resume NAME`  | Requests a new turn in the same workspace. Takes the exact name from `sase reboot status`, including any turn suffix. |
-| `sase reboot resume --all` | Requests each eligible pause on this machine once and reports skipped pauses.                                         |
+| `sase reboot resume --all` | Requests each eligible pause on this machine once, including those with a warning, and reports skipped pauses.        |
+
+`b` never continues an agent with an unfinished commit or unsaved work. The count leaves
+it out, and Details shows the warning and the command to continue it yourself. The
+request runs in the background, even if you close the TUI. A message then says how many
+agents continued, are waiting and why, or were refused.
 
 The scheduler retries a **deferred** request as prerequisites become available.
 `sase reboot status` shows the reason and whether to keep waiting.

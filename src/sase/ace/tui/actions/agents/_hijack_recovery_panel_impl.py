@@ -13,6 +13,8 @@ from typing import Any
 
 from rich.text import Text
 
+from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
+
 from ...models.agent import Agent
 from ...modals.agent_action_chooser_modal import (
     AgentActionChoice,
@@ -31,6 +33,13 @@ from ._hijack_recovery_formatting import (
     text_value,
 )
 from ._hijack_recovery_preview import schedule_preview
+from ._hijack_recovery_reboot import (
+    CONTINUE_RESULT,
+    RebootPause,
+    is_reboot_pause,
+    pause_wording,
+    reboot_pause,
+)
 
 log = logging.getLogger(__name__)
 
@@ -52,25 +61,8 @@ def open_hijack_recovery_panel(app: Any, agent: Agent) -> None:
         app.notify("Recovery record has no hijack id", severity="error")
         return
 
-    choices = _initial_choices(app, agent, record)
-    initial_primary = (
-        f"{RESULT_PREFIX}escalate"
-        if any(choice.result == f"{RESULT_PREFIX}escalate" for choice in choices)
-        else ""
-    )
-    modal = AgentActionChooserModal(
-        choices,
-        title=f"⏏ Recover {agent.presented_agent_name or agent.agent_name or agent.cl_name}",
-        title_badge=_title_badge(agent, record),
-        header=_header_from_record(record),
-        section_subtitles={
-            "hijack_keep": _keep_subtitle(record),
-        },
-        primary_result=initial_primary,
-        initial_index=0,
-        arm_delay_seconds=0.3,
-        footer_text="j/k move · ⏎ select · Esc decide later",
-    )
+    pause = reboot_pause(app, record)
+    modal = _recovery_modal(app, agent, record, pause)
     identity = tuple(agent.identity)
 
     def _on_choice(result: str | None) -> None:
@@ -128,7 +120,43 @@ def open_hijack_recovery_panel(app: Any, agent: Agent) -> None:
         )
 
     app.push_screen(modal, _on_choice)
-    schedule_preview(app, modal, record)
+    schedule_preview(app, modal, record, pause)
+
+
+def _recovery_modal(
+    app: Any, agent: Agent, record: Mapping[str, Any], pause: RebootPause | None
+) -> AgentActionChooserModal:
+    choices = _initial_choices(app, agent, record)
+    results = [choice.result for choice in choices]
+    name = agent.presented_agent_name or agent.agent_name or agent.cl_name
+    header = _header_from_record(record)
+    title = f"⏏ Recover {name}"
+    primary = f"{RESULT_PREFIX}escalate"
+    initial_index: int | None = 0
+    if pause is not None:
+        header = pause.header(header)
+        # A released hold has nothing left to continue.
+        verb = "Continue" if CONTINUE_RESULT in results else "Recover"
+        title = f"{REBOOT_PAUSED_STATUS.split()[0]} {verb} {name}"
+        primary = CONTINUE_RESULT if pause.suggest_continue else ""
+        initial_index = results.index(primary) if primary in results else None
+    modal = AgentActionChooserModal(
+        choices,
+        title=title,
+        title_badge=_title_badge(agent, record),
+        header=header,
+        section_subtitles={
+            "hijack_keep": _keep_subtitle(record),
+        },
+        primary_result=primary if primary in results else "",
+        initial_index=initial_index,
+        preselect=initial_index is not None,
+        arm_delay_seconds=0.3,
+        footer_text="j/k move · ⏎ select · Esc decide later",
+    )
+    if pause is not None:
+        modal.add_class("reboot-pause")
+    return modal
 
 
 def _is_monitor_record(record: Mapping[str, Any]) -> bool:
@@ -218,7 +246,7 @@ def _initial_choices(
                 "view",
                 "hijack_other",
                 "View diff",
-                "changes in the pager · stays hijacked",
+                pause_wording("changes in the pager · stays hijacked", record),
                 "±",
                 _RELEASE_STYLE,
                 "v",
@@ -230,7 +258,7 @@ def _initial_choices(
                 "shell",
                 "hijack_other",
                 "Shell",
-                shell_detail,
+                pause_wording(shell_detail, record),
                 "$",
                 _RELEASE_STYLE,
                 "t",
@@ -322,7 +350,7 @@ def _initial_monitor_choices(
                 "view",
                 "hijack_other",
                 "View",
-                "changes in the pager · stays hijacked",
+                pause_wording("changes in the pager · stays hijacked", record),
                 "±",
                 _RELEASE_STYLE,
                 "v",
@@ -334,7 +362,7 @@ def _initial_monitor_choices(
                 "shell",
                 "hijack_other",
                 "Shell",
-                shell_detail,
+                pause_wording(shell_detail, record),
                 "$",
                 _RELEASE_STYLE,
                 "t",
@@ -427,7 +455,7 @@ def _title_badge(agent: Agent, record: Mapping[str, Any]) -> str:
     workspace_num = record.get("workspace_num") or getattr(
         agent, "effective_workspace_num", None
     )
-    badge = agent.display_status
+    badge = REBOOT_PAUSED_STATUS if is_reboot_pause(record) else agent.display_status
     if isinstance(workspace_num, int) and workspace_num > 0:
         badge += f" · ws #{workspace_num}"
     if str(record.get("state") or "") == "expired" or getattr(
@@ -473,7 +501,7 @@ def _header_from_record(record: Mapping[str, Any]) -> Text:
     if run_duration:
         first_parts.append(f"ran {run_duration}")
     if hijacked_age:
-        first_parts.append(f"hijacked {hijacked_age}")
+        first_parts.append(pause_wording(f"hijacked {hijacked_age}", record))
     header = Text(" · ".join(first_parts) + "\n")
     files, insertions, deletions = diff_totals(record)
     second_parts = []

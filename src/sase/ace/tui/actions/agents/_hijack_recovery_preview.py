@@ -15,6 +15,7 @@ from ...modals.agent_action_chooser_modal import (
 from rich.text import Text
 
 from ._hijack_recovery_formatting import RESULT_PREFIX, int_value, text_value
+from ._hijack_recovery_reboot import RebootPause, pause_wording
 
 _PREVIEW_CACHE_MAX = 64
 _preview_lock = threading.Lock()
@@ -25,6 +26,7 @@ def schedule_preview(
     app: Any,
     modal: AgentActionChooserModal,
     record: Mapping[str, Any],
+    pause: RebootPause | None = None,
 ) -> None:
     async def _load() -> None:
         try:
@@ -53,7 +55,10 @@ def schedule_preview(
             return
         choices = _apply_preview(modal.choices, preview)
         primary = None
-        for action_name in ("escalate", "continue", "rerun"):
+        candidates: tuple[str, ...] = ("escalate", "continue", "rerun")
+        if pause is not None:
+            candidates = ("continue",) if pause.suggest_continue else ()
+        for action_name in candidates:
             action = preview.action(action_name)
             if preview.state == "held" and action is not None and action.available:
                 primary = f"{RESULT_PREFIX}{action_name}"
@@ -61,14 +66,15 @@ def schedule_preview(
         if primary is None:
             primary = ""
         selected = None
-        if modal.choices and modal.selected_index == 0:
+        if pause is None and modal.choices and modal.selected_index == 0:
             selected = primary
         modal.update_choices(
             choices,
             primary_result=primary,
             selected_result=selected,
         )
-        modal.update_header(_preview_header(preview.header, record))
+        header = _preview_header(preview.header, record)
+        modal.update_header(pause.header(header) if pause is not None else header)
 
     from ...util.pump_tasks import spawn_pump_free_task
 
@@ -196,7 +202,7 @@ def _preview_header(
     if run_duration:
         parts.append(f"ran {run_duration}")
     if age:
-        parts.append(f"hijacked {age}")
+        parts.append(pause_wording(f"hijacked {age}", record or {}))
     result = Text(" · ".join(parts) + "\n")
     files = int_value(header.get("files_changed"))
     insertions = int_value(header.get("insertions"))

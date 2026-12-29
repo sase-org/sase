@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
+from collections.abc import Sequence
 
 from sase.reboot.operation_models import Choice, Question, Topic
 
@@ -17,6 +19,36 @@ GROUP_LABELS = {
     "needs_user": "needs you afterwards",
     "unsaved": "not saved",
 }
+
+
+_RESUME_LABELS = {
+    "back": "continued",
+    "starting": "starting",
+    "deferred": "waiting",
+    "not_started": "waiting",
+    "left": "refused",
+    "failed": "failed",
+}
+
+
+def format_resume_outcomes(outcomes: Sequence[tuple[str, str | None]]) -> str:
+    """Sum up one bulk request, from the outcome and the note of each agent."""
+    counts = Counter(_RESUME_LABELS[outcome] for outcome, _ in outcomes)
+    parts = []
+    for label in dict.fromkeys(_RESUME_LABELS.values()):
+        if not counts[label]:
+            continue
+        part = f"{counts[label]} {label}"
+        if label == "waiting":
+            reasons = dict.fromkeys(
+                note
+                for outcome, note in outcomes
+                if note and _RESUME_LABELS[outcome] == label
+            )
+            if reasons:
+                part += f" ({'; '.join(reasons)})"
+        parts.append(part)
+    return " · ".join(parts) or "No paused agent can be continued now."
 
 
 def format_remaining(seconds: float | None) -> str:

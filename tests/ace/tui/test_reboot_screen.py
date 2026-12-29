@@ -256,6 +256,27 @@ async def test_cancel_question(
         assert "update-tests" not in app.body()
 
 
+@pytest.mark.parametrize("finished", [True, False])
+async def test_unfinished_rollback_stays_on_the_agents_tab(
+    app: ScreenApp, monkeypatch: pytest.MonkeyPatch, finished: bool
+) -> None:
+    result = RebootResult(
+        Outcome.CANCELED,
+        "You called it off.",
+        started=True,
+        rollback=Rollback(finished=finished),
+        restart_id="planned",
+    )
+    monkeypatch.setattr(_reboot_session, "run_reboot", lambda *a, **kw: result)
+    async with app.run_test() as pilot:
+        app.action_reboot()
+        await wait_for(pilot, lambda: "5 working" in app.body())
+        await pilot.press("y")
+        await wait_for(pilot, lambda: "Reboot canceled" in app.body())
+        assert ("accounted for" in app.body()) == finished
+    assert app.acknowledged == (["planned"] if finished else [])
+
+
 async def test_failed_draft_save_stops_before_engine(app: ScreenApp) -> None:
     app.fail_save = True
     async with app.run_test() as pilot:

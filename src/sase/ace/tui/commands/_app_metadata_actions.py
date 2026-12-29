@@ -329,6 +329,13 @@ ACTION_COMMAND_META: tuple[AppCommandMeta, ...] = (
         ("metadata", "metadata panel", "pager"),
     ),
     (
+        "continue_paused_agents",
+        "Continue all agents paused by a reboot",
+        "Agents",
+        AGENTS_ONLY,
+        ("bring back", "resume", "reboot", "restart"),
+    ),
+    (
         "toggle_attempt_view",
         "Toggle attempt view",
         "Agents",

@@ -79,7 +79,7 @@ def check_artifacts_availability(
         return app.current_tab == ARTIFACTS_TAB
     if action == "agents_copy_reference":
         return False
-    if action == "show_diff" and app.current_tab != ARTIFACTS_TAB:
+    if action in {"rebase", "show_diff"} and app.current_tab != ARTIFACTS_TAB:
         return False
     if action == "open_artifact_files" and app.current_tab != "agents":
         return False

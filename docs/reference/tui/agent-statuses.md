@@ -30,7 +30,7 @@ Running bucket when it handed off to a successor.
 | ----------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | **RUNNING**       | Gold                          | Agent subprocess is executing                                                                                    |
 | **HIJACKED** | Pink | Stopped, workspace held; settles as `ESCALATED`/`CONTINUED` ([panel](agents-tab-modes.md#hijack-recovery-panel)) |
-| **⏻ PAUSED · reboot** | Pink | [Workspace held after a reboot](../automation/reboot-recovery.md#paused-workspaces). The stopped turn uses no runner slot. |
+| **⏻ PAUSED · reboot** | Pink | [Workspace held after a reboot](../automation/reboot-recovery.md#paused-workspaces). The stopped turn uses no runner slot. `b` continues all that need no review, `Enter` opens one. |
 | **HIJACK PENDING** | Pink overlay | Latch accepted; applies after finalizer, staged handoff, or pending monitor follow-up settlement |
 | **QUEUED**        | Cornflower blue               | Cleared dependency, bead, and time waits; parked for runner capacity                                             |
 | **WAITING**       | Amethyst/purple               | Paused on a dependency, bead, or time wait; `?N` marks unknown targets; matching bead tokens follow agent tokens |

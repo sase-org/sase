@@ -219,6 +219,24 @@ async def test_open_details_marks_only_this_restart_seen(
     assert read_restart_summary().visible
 
 
+async def test_a_cancellation_shown_by_the_reboot_screen_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    machine = Machine(monkeypatch)
+    machine.restart("a")
+    _cancel(machine, "first")
+    app = _App()
+    async with app.run_test():
+        await app._refresh_reboot()
+        assert app.query_one(RebootLine).display
+        app.acknowledge_reboot("first")
+        await app.wait_refresh()
+        assert not app.query_one(RebootLine).display
+        _cancel(machine, "second")
+        await app._refresh_reboot()
+        assert app.query_one(RebootLine).display
+
+
 async def test_tick_probes_without_reading_and_retries_a_bad_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

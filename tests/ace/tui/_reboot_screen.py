@@ -51,6 +51,13 @@ class ScreenApp(AxeQuitMixin, App[None]):
     draft_saved = False
     fail_save = False
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.acknowledged: list[str] = []
+
+    def acknowledge_reboot(self, restart_id: str) -> None:
+        self.acknowledged.append(restart_id)
+
     async def stash_reboot_draft(self) -> None:
         if self.fail_save:
             raise OSError("private draft contents")

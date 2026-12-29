@@ -84,6 +84,8 @@ async def test_password_handoff(
         assert signal.getsignal(signal.SIGINT) is original
         await pilot.press("escape")
         assert app.active_reboot is None
+    # Nothing was recorded, so there is nothing to acknowledge.
+    assert not app.acknowledged
     assert ("helper" in machine.log) == (trouble != "terminal")
     assert ("resumed" in machine.log) == (trouble != "terminal")
     assert not machine.helper.orders and not work.txn.provider_calls
@@ -110,6 +112,10 @@ async def test_new_risk_during_preview(machine: World, work: Paused, stop: str) 
             await wait_for(pilot, lambda: "Reboot canceled" in app.body())
         # Otherwise leave the app with the question still open.
     assert machine.record_state() == "canceled"
+    record = work.machine.state().record
+    assert record
+    # Only what the screen has shown counts as seen.
+    assert app.acknowledged == ([] if stop == "unmount" else [record["restart_id"]])
     assert not machine.helper.orders and not machine.holds()
     assert work.row()["state"] in {"listed", "back"}
 
@@ -142,5 +148,6 @@ async def test_pause_cancels_and_continues_agent(
         finally:
             release.set()
         await wait_for(pilot, lambda: "1 continued" in app.body(), timeout=15)
+        assert len(app.acknowledged) == 1
     assert not machine.helper.orders and not machine.holds()
     assert work.row()["state"] == "back" and len(work.txn.provider_calls) == 1

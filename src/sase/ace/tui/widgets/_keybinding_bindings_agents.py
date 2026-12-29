@@ -76,6 +76,7 @@ class AgentBindingsMixin:
         agent_tab_strip_visible: bool = False,
         deck_zoomed: bool = False,
         node_rail: bool = False,
+        continuable_pause_count: int = 0,
     ) -> list[tuple[str, str]]:
         """Compute conditional bindings for Agents tab.
 
@@ -240,6 +241,8 @@ class AgentBindingsMixin:
             bindings.append((self._kd("zoom_panel"), "restore"))
         if node_rail:
             bindings.append((self._kd("toggle_node_panel"), "expand nodes"))
+
+        bindings.extend(self._continue_paused_binding(continuable_pause_count))
 
         if agent is None:
             # Even with no selected agent, show app-state bindings
@@ -535,6 +538,12 @@ class AgentBindingsMixin:
 
         return bindings
 
+    def _continue_paused_binding(self, count: int) -> list[tuple[str, str]]:
+        """About this machine, so neither the row nor the view matters."""
+        if not count or is_unbound_key(self._kr().app.continue_paused_agents):
+            return []
+        return [(self._kd("continue_paused_agents"), f"bring back {count}")]
+
     def _compute_archive_bindings(
         self,
         *,
@@ -547,6 +556,7 @@ class AgentBindingsMixin:
         deck_view_lock_available: bool = False,
         deck_view_locked: bool = False,
         deck_cards_spread: bool = False,
+        continuable_pause_count: int = 0,
     ) -> list[tuple[str, str]]:
         """Compute conditional bindings for the Agents Archive view.
 
@@ -557,6 +567,7 @@ class AgentBindingsMixin:
         applied by the shared footer layout.
         """
         bindings: list[tuple[str, str]] = []
+        bindings.extend(self._continue_paused_binding(continuable_pause_count))
         if has_selection:
             bindings.append((self._kd("act_on_agent"), "restore…"))
             bindings.append((self._kd("toggle_mark"), "mark"))

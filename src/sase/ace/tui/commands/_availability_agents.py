@@ -87,6 +87,9 @@ def agents_available(spec: CommandSpec, ctx: CommandContext) -> bool:
     } or spec.id.startswith("saved_query."):
         return ctx.agents_archive_active
 
+    if spec.id == "app.continue_paused_agents":
+        return ctx.continuable_pause_count > 0
+
     agent = ctx.agent
     if ctx.agents_archive_active and spec.id == "app.open_artifact_files":
         return agent is not None

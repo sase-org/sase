@@ -321,6 +321,13 @@ workspace and model, plus the run duration, time since the stop, diff totals, an
 tool when recorded. Model choices initially show `computing…`. Unavailable choices show
 the reason.
 
+For a reboot pause, the panel is titled `⏻ Continue` and says which restart interrupted
+the agent. **Continue** is preselected instead of **Escalate**. If the pause has a
+warning about an unfinished commit or unsaved work, or its restart record is
+unavailable, nothing is preselected and `Enter` does nothing until you pick a row. To
+continue every pause without a warning, press
+[`b`](../automation/reboot-recovery.md#paused-workspaces) on the Agents tab.
+
 Operations show `HIJACKING…` while stopping and `RECOVERING…` during recovery. Once
 the hold expires, the row reads `⏏ HIJACKED · workspace released`. After a successful
 continuation, the previous turn reads `CONTINUED` in grey if the model stayed the

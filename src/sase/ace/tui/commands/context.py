@@ -325,6 +325,12 @@ def _stranded_agent_count(app: AceApp) -> int:  # type: ignore[no-untyped-def]
     )
 
 
+def _continuable_pause_count(app: AceApp) -> int:  # type: ignore[no-untyped-def]
+    from sase.ace.tui.actions.event_refresh._reboot import continuable_pauses
+
+    return continuable_pauses(app)
+
+
 def _unread_completed_agent_count(app: AceApp) -> int:  # type: ignore[no-untyped-def]
     agents = getattr(app, "_agents", [])
     unread_ids: set[object] = getattr(app, "_unread_completed_agent_ids", set())
@@ -539,6 +545,7 @@ def extract_command_context(app: AceApp) -> CommandContext:  # type: ignore[no-u
         completed_agent_count=completed,
         stopped_agent_count=stopped,
         stranded_agent_count=stranded,
+        continuable_pause_count=_continuable_pause_count(app),
         unread_completed_agent_count=unread_completed,
         has_live_launch_record=_has_live_launch_record(app),
         runner_count=_runner_count(app),

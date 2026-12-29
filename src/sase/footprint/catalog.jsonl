@@ -1,4 +1,4 @@
-{"count": 3899, "rev": "1b53dbdab59d", "schema": "sase.footprint.catalog/1"}
+{"count": 3901, "rev": "ab651c40a89b", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2227,6 +2227,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.app.collapse_all_panel_folds", "kind": "config", "label": "Collapse all panel folds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.collapse_panel_folds", "kind": "config", "label": "Collapse panel folds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.connect_agent_machine", "kind": "config", "label": "Connect agent machine", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.app.continue_paused_agents", "kind": "config", "label": "Continue paused agents", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.copy_tab_content", "kind": "config", "label": "Copy tab content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.cycle_artifacts_description", "kind": "config", "label": "Cycle artifacts description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.app.cycle_artifacts_split", "kind": "config", "label": "Cycle artifacts split", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3229,6 +3230,7 @@
 {"area": "tui.app", "id": "tui:app.collapse_all_panel_folds", "kind": "action", "label": "Collapse or restore folds in every tribe panel", "ns": "tui", "parent": null, "src": "ace/action:collapse_all_panel_folds"}
 {"area": "tui.app", "id": "tui:app.collapse_panel_folds", "kind": "action", "label": "Collapse or restore tribe panel folds", "ns": "tui", "parent": null, "src": "ace/action:collapse_panel_folds"}
 {"area": "tui.app", "id": "tui:app.connect_agent_machine", "kind": "action", "label": "Agents: show remote machine status", "ns": "tui", "parent": null, "src": "ace/action:connect_agent_machine"}
+{"area": "tui.app", "id": "tui:app.continue_paused_agents", "kind": "action", "label": "Continue all agents paused by a reboot", "ns": "tui", "parent": null, "src": "ace/action:continue_paused_agents"}
 {"area": "tui.app", "id": "tui:app.copy_tab_content", "kind": "action", "label": "Enter copy mode", "ns": "tui", "parent": null, "src": "ace/action:copy_tab_content"}
 {"area": "tui.app", "id": "tui:app.cycle_artifacts_description", "kind": "action", "label": "Cycle Artifacts pane description", "ns": "tui", "parent": null, "src": "ace/action:cycle_artifacts_description"}
 {"area": "tui.app", "id": "tui:app.cycle_artifacts_split", "kind": "action", "label": "Widen Artifacts list panel", "ns": "tui", "parent": null, "src": "ace/action:cycle_artifacts_split"}

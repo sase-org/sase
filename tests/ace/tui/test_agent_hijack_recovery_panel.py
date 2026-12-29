@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from textual.app import App
+
+from sase.ace.testing.wait import wait_for
 from sase.ace.tui.actions.agents import (
     _hijack_recovery_panel as panel,
     _hijack_recovery_panel_impl as panel_helpers,
     _hijack_recovery_preview as preview_helpers,
 )
 from sase.ace.tui.actions.agent_durable import submit_agent_recovery
+from sase.ace.tui.actions.agents._hijack_recovery_actions import submit_recovery_action
+from sase.ace.tui.actions.agents._hijack_recovery_reboot import (
+    pause_wording,
+    reboot_pause,
+)
+from sase.ace.tui.modals.agent_action_chooser_modal import AgentActionChooserModal
 from sase.ace.tui.models.agent import Agent, AgentType
+from sase.ace.tui.widgets import reboot_line
+
+from ._reboot_fixtures import NOW, status, summary
 
 
 def _agent(
@@ -481,3 +495,196 @@ def test_x_dismiss_uses_snapshot_gated_recovery_proc(
     assert submitted[0]["action"] == "dismiss"
     assert submitted[0]["expected_revision"] == 4
     assert submitted[0]["hijack_id"] == "h-123"
+
+
+# --- A restart paused the agent ----------------------------------------------
+
+
+def _reboot_agent(**record: Any) -> Agent:
+    agent = _agent()
+    assert agent.hijack_record is not None
+    agent.hijack_record.update(origin="reboot", restart_id="boot-b", **record)
+    # The row status can be older than the record.
+    agent.paused_for_reboot = False
+    return agent
+
+
+def _reboot_app(monkeypatch: Any, **status_fields: Any) -> _App:
+    monkeypatch.setattr(reboot_line, "local_now", lambda: NOW)
+    app = _App()
+    row = replace(
+        status(
+            "sase-demo.1", "paused", "was cut off", action="resume", command="resume"
+        ),
+        **status_fields,
+    )
+    view = summary("settled", row)
+    app._reboot_summary = replace(  # type: ignore[attr-defined]
+        view, rows=(("/tmp/agent-artifacts", row),)
+    )
+    return app
+
+
+def _modal(app: _App, agent: Agent) -> AgentActionChooserModal:
+    record = dict(agent.hijack_record or {})
+    return panel_helpers._recovery_modal(app, agent, record, reboot_pause(app, record))
+
+
+def _selected(modal: AgentActionChooserModal) -> str | None:
+    index = modal.selected_index
+    return None if index is None else modal.choices[index].label
+
+
+def _all_text(modal: AgentActionChooserModal) -> str:
+    parts = [modal._title_text, modal._title_badge or "", str(modal._header)]
+    parts += [choice.detail or "" for choice in modal.choices]
+    return "\n".join(parts)
+
+
+def test_reboot_pause_suggests_continue_and_says_why(monkeypatch: Any) -> None:
+    modal = _modal(_reboot_app(monkeypatch), _reboot_agent())
+    assert modal._title_text == "⏻ Continue sase-demo.1"
+    assert modal._title_badge == "⏻ PAUSED · reboot · ws #4"
+    text = _all_text(modal)
+    assert "athena restarted at 10:37 while this agent was working." in text
+    assert "stays paused" in text and "hijack" not in text.lower()
+    assert _selected(modal) == "Continue" and modal.primary_label == "Continue"
+    # Every way out is still there.
+    assert [c.hotkey for c in modal.choices] == list("ucirevtdp")
+
+
+@pytest.mark.parametrize(
+    ("fields", "warning"),
+    [
+        ({"finishing": True}, "Check for an unfinished commit"),
+        ({"save_state": "failed", "save_reason": "disk full"}, "disk full"),
+    ],
+)
+def test_a_warning_is_shown_and_nothing_is_suggested(
+    monkeypatch: Any, fields: dict[str, Any], warning: str
+) -> None:
+    modal = _modal(_reboot_app(monkeypatch, **fields), _reboot_agent())
+    assert warning in str(modal._header)
+    assert _selected(modal) is None
+    assert modal.guidance_text == "Esc decide later · or press a key"
+
+
+def test_without_the_restart_record_nothing_is_suggested(monkeypatch: Any) -> None:
+    agent = _reboot_agent(save_result={"state": "failed", "reason": "disk full"})
+    modal = _modal(_App(), agent)
+    assert "paused for an earlier restart of this machine" in str(modal._header)
+    assert "disk full" in str(modal._header)
+    assert _selected(modal) is None and modal._title_text.startswith("⏻ Continue")
+
+
+def test_called_off_and_older_restarts_are_told_apart(monkeypatch: Any) -> None:
+    app = _reboot_app(monkeypatch)
+    view = app._reboot_summary  # type: ignore[attr-defined]
+    app._reboot_summary = replace(view, kind="called_off")  # type: ignore[attr-defined]
+    assert "for a reboot of athena that was called off" in str(
+        _modal(app, _reboot_agent())._header
+    )
+    app._reboot_summary = replace(view, restart_id="boot-c")  # type: ignore[attr-defined]
+    assert "for an earlier restart of athena" in str(
+        _modal(app, _reboot_agent())._header
+    )
+
+
+def test_a_released_reboot_pause_has_nothing_to_continue(monkeypatch: Any) -> None:
+    modal = _modal(_reboot_app(monkeypatch), _reboot_agent(state="expired"))
+    assert modal._title_text == "⏻ Recover sase-demo.1"
+    assert _selected(modal) is None
+
+
+def test_personal_and_unclear_hijacks_look_as_before(monkeypatch: Any) -> None:
+    app = _reboot_app(monkeypatch)
+    for origin in (
+        {},
+        {"origin": "person"},
+        {"origin": "reboot"},  # It does not name a restart.
+        {"origin": "person", "restart_id": "boot-b"},
+    ):
+        agent = _agent()
+        assert agent.hijack_record is not None
+        agent.hijack_record.update(origin, hijacked_at="2026-05-09T10:00:00+00:00")
+        modal = _modal(app, agent)
+        assert modal._title_text == "⏏ Recover sase-demo.1"
+        assert modal._title_badge == "HIJACKED · ws #4"
+        assert _selected(modal) == "Escalate" and modal.primary_label == "Escalate"
+        text = _all_text(modal)
+        assert "stays hijacked" in text and "hijacked " in str(modal._header)
+        assert "restarted" not in text
+
+
+@pytest.mark.parametrize("warned", [False, True])
+async def test_enter_follows_the_suggestion(monkeypatch: Any, warned: bool) -> None:
+    """The preview arrives later and must not suggest something else."""
+    preview = SimpleNamespace(
+        state="held",
+        header={"model_display": "claude/opus@high", "hijacked_ago": "3m ago"},
+        action=lambda name: (
+            SimpleNamespace(
+                label=name.title(),
+                detail="",
+                target="claude/opus@high",
+                available=True,
+                reason=None,
+            )
+            if name in {"escalate", "continue"}
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        preview_helpers, "_cached_preview_for_record", lambda record: preview
+    )
+    host = _reboot_app(monkeypatch, finishing=warned)
+    record = dict(_reboot_agent().hijack_record or {})
+    pause = reboot_pause(host, record)
+    modal = panel_helpers._recovery_modal(host, _reboot_agent(), record, pause)
+    modal._arm_delay_seconds = 0.0
+    chosen: list[str | None] = []
+    app: App[None] = App()
+    async with app.run_test() as pilot:
+        app.push_screen(modal, chosen.append)
+        await pilot.pause()
+        preview_helpers.schedule_preview(app, modal, record, pause)
+        await wait_for(pilot, lambda: not modal.choices[1].pending)
+        header = str(modal._header)
+        assert "paused 3m ago" in header and "athena restarted" in header
+        assert ("unfinished commit" in header) == warned
+        await pilot.press("enter")
+        await pilot.pause()
+        assert chosen == ([] if warned else ["hijack:continue"])
+        if warned:
+            await pilot.press("j", "j", "enter")
+            await pilot.pause()
+            assert chosen == ["hijack:continue"]
+
+
+def test_toasts_keep_the_words_of_whoever_stopped_the_agent() -> None:
+    reboot = {"origin": "reboot", "restart_id": "boot-b"}
+    for text, expected in (
+        ("The hijack was already resolved.", "The pause was already resolved."),
+        ("Hijack recovery did not complete.", "Pause recovery did not complete."),
+        ("No prompt; stays hijacked", "No prompt; stays paused"),
+        ("Started fix-hijack--2 in place", "Started fix-hijack--2 in place"),
+    ):
+        assert pause_wording(text, reboot) == expected
+        assert pause_wording(text, {"origin": "person"}) == text
+
+
+def test_completion_toast_of_a_reboot_pause(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        "sase.ace.tui.actions.agents._roster_generation.notify_roster_status_mutation",
+        lambda _app: None,
+    )
+    app = _App()
+    agent = _reboot_agent()
+    record = dict(agent.hijack_record or {})
+    assert submit_recovery_action(app, agent, record, action="continue")
+    app.submissions[0]["on_complete"](
+        SimpleNamespace(
+            success=False, payload=None, message="Hijack recovery did not complete."
+        )
+    )
+    assert app.notifications == [("Pause recovery did not complete.", "error")]

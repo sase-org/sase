@@ -7,6 +7,7 @@ from typing import Any
 
 from ...models.agent import Agent
 from ._hijack_recovery_formatting import int_value
+from ._hijack_recovery_reboot import pause_wording
 
 
 def dismiss_hijacked_agent(app: Any, agent: Agent) -> bool:
@@ -58,7 +59,7 @@ def submit_recovery_action(
             if completion.success
             else f"Recovery {action} failed"
         )
-        app.notify(message, severity=severity)
+        app.notify(pause_wording(message, record), severity=severity)
         refresh_source = payload.get("schedule_agents_refresh_source")
         refresh = getattr(app, "_schedule_agents_async_refresh", None)
         if isinstance(refresh_source, str) and callable(refresh):

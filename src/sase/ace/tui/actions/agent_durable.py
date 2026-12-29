@@ -23,6 +23,7 @@ from sase.ops.names import (
     AGENT_REVERT,
     MACHINE_AGENT_ACTION,
     MACHINE_ATTENTION_ACTION,
+    REBOOT_RESUME,
     RUN_LAUNCH,
 )
 
@@ -276,6 +277,34 @@ def submit_provider_drain(
     return submitted is not None
 
 
+def submit_reboot_resume(
+    app: Any,
+    *,
+    on_complete: Callable[[TrackedProcCompletion[Any]], None] | None = None,
+) -> bool:
+    """Submit ``sase reboot resume --all`` through the durable adapter.
+
+    The request leaves out unfinished commits and unsaved work, which a person
+    can include on the command line.
+    """
+    payload = {"leave_warned": True}
+    submitted = app._submit_durable_proc(
+        sase_command_argv("reboot", "resume", "--all"),
+        operation=REBOOT_RESUME,
+        request=payload,
+        request_fingerprint=operation_fingerprint(REBOOT_RESUME, payload),
+        concurrency_keys=("reboot-resume",),
+        proc_type="reboot-resume",
+        display_name="Continue paused agents",
+        cwd=Path.home(),
+        duplicate_message="The paused agents are already being continued",
+        on_complete=on_complete,
+        reload_on_complete=False,
+        notify_on_complete=False,
+    )
+    return submitted is not None
+
+
 def submit_agent_cleanup(
     app: Any,
     *,
@@ -376,5 +405,6 @@ __all__ = [
     "submit_machine_agent_action",
     "submit_machine_attention_action",
     "submit_provider_drain",
+    "submit_reboot_resume",
     "submit_agent_revert",
 ]

@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ...models.agent_hoods import agent_owns_sase_agent
+from ..event_refresh._reboot import continuable_pauses
 from ._display_helpers import TabName
 from ._panel_fold_intent import effective_panel_collapses
 
@@ -159,6 +160,7 @@ class AgentFooterDisplayMixin:
             deck_view_lock_available=deck_view_lock_available,
             deck_view_locked=deck_view_locked,
             deck_cards_spread=deck_cards_spread,
+            continuable_pause_count=continuable_pauses(self),
         )
 
     def _apply_agent_footer_update(
@@ -657,6 +659,7 @@ class AgentFooterDisplayMixin:
                 agent_tab_strip_visible=_tab_strip_visible,
                 deck_zoomed=deck_zoomed,
                 node_rail=node_rail,
+                continuable_pause_count=continuable_pauses(self),
             )
 
     def _refresh_agent_footer_bindings_only(self) -> None:

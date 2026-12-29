@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from dataclasses import asdict
 from typing import Any
@@ -22,6 +23,7 @@ from sase.main._reboot_terminal import (
 )
 from sase.reboot.errors import RebootStoreError
 from sase.reboot.operation import run_reboot
+from sase.reboot.presentation import format_resume_outcomes
 from sase.reboot.state import RebootState
 from sase.reboot.status import AgentStatus, agent_statuses, diagnostic, next_step
 from sase.reboot.store import RebootStore
@@ -107,6 +109,8 @@ def _handle_subcommand(
             _json(None, {}, error=error)
         else:
             print(error, file=sys.stderr)
+            if args.reboot_subcommand == "resume":
+                _emit_resume_result(False, error)
         return 1
 
     if args.reboot_subcommand == "status":
@@ -228,17 +232,28 @@ def _resume(
         return 1
     if not targets:
         print("No paused agents to resume.")
+        _emit_resume_result(True, format_resume_outcomes([]))
         return 0
 
+    # The TUI's key counts and continues only what needs no look first. It has
+    # already said so, and an agent that it leaves alone is not a failure.
+    leave_warned = wanted is None and _leaves_warned()
     readiness = Readiness()
     failed = False
+    outcomes: list[tuple[str, str | None]] = []
     for key, agent, hold in targets:
         if agent.action != "resume":
             label = "refused" if wanted is not None else "skipped"
             print(
                 f"{agent.name} · {label} — {agent.status.replace('_', ' ')}. {agent.text}"
             )
-            failed = True
+            failed |= not leave_warned
+            continue
+        if leave_warned and not agent.continues_in_bulk:
+            print(
+                f"{agent.name} · skipped — {' '.join(agent.warnings)} "
+                f"Then run {agent.command}"
+            )
             continue
         for warning in agent.warnings:
             print(f"{agent.name} · {warning}", flush=True)
@@ -246,6 +261,7 @@ def _resume(
             result = continue_turn(store, key, resume=hold, readiness=readiness)
         except Exception:  # One broken hold must not prevent the rest of a batch.
             print(f"{agent.name} · failed — check sase reboot status before retrying.")
+            outcomes.append(("failed", None))
             failed = True
             continue
         label = {
@@ -257,5 +273,33 @@ def _resume(
         }[result.outcome]
         note = diagnostic(result.note)
         print(f"{agent.name} · {label}" + (f" — {note}" if note else ""))
+        outcomes.append((result.outcome, note))
         failed |= result.outcome == "left"
+    _emit_resume_result(not failed, format_resume_outcomes(outcomes))
     return int(failed)
+
+
+def _leaves_warned() -> bool:
+    from sase.ops.cli import load_request
+    from sase.ops.models import OPERATION_ENV
+    from sase.ops.names import REBOOT_RESUME
+
+    return (
+        os.environ.get(OPERATION_ENV) == REBOOT_RESUME
+        and load_request(REBOOT_RESUME).payload.get("leave_warned") is True
+    )
+
+
+def _emit_resume_result(success: bool, message: str) -> None:
+    """Answer the TUI. Inside any other proc, its result file is not ours."""
+    from sase.ops.cli import emit_operation_result
+    from sase.ops.models import OPERATION_ENV
+    from sase.ops.names import REBOOT_RESUME
+
+    if os.environ.get(OPERATION_ENV) == REBOOT_RESUME:
+        emit_operation_result(
+            operation=REBOOT_RESUME,
+            success=success,
+            message=message,
+            error=None if success else message,
+        )

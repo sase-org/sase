@@ -32,7 +32,7 @@ from sase.reboot.replay import settle_launches
 from sase.reboot.returns import ReturnResult
 from sase.reboot.successor import continue_turn
 from tests._agent_hijack_recovery_transaction_support import Transaction, parent_done
-from tests._reboot_helpers import Agents, Machine, change_json
+from tests._reboot_helpers import PROJECT, Agents, Machine, change_json
 from tests.workspace_provider.test_rescue._helpers import init_repo, redirect_state
 
 
@@ -41,11 +41,30 @@ class Interrupted(BaseException):
 
 
 class Paused:
-    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        redirect_state(root, monkeypatch)
-        self.machine = machine = Machine(monkeypatch)
-        machine.restart("a")
-        self.txn = txn = Transaction(monkeypatch, root, create_hold=False)
+    def __init__(
+        self,
+        root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        beside: Paused | None = None,
+        session: str = "acme",
+        project: str = PROJECT,
+    ) -> None:
+        """With *beside* it works in *project* on the machine of that agent."""
+        if beside is None:
+            redirect_state(root, monkeypatch)
+            self.machine = Machine(monkeypatch)
+            self.machine.restart("a")
+        else:
+            root.mkdir()
+            self.machine = beside.machine
+        machine = self.machine
+        self.txn = txn = Transaction(
+            monkeypatch, root, create_hold=False, session=session
+        )
+        if beside is not None:
+            txn.state_root = beside.txn.state_root
+            monkeypatch.setenv("SASE_HOME", str(txn.state_root))
         monkeypatch.setattr("sase.agent.bead_cancel.cancel_stops_agents", lambda: False)
         monkeypatch.setattr(Readiness, "of_provider", lambda self, provider: None)
         monkeypatch.setattr(Readiness, "of_beads", lambda self, project: None)
@@ -54,7 +73,8 @@ class Paused:
         meta = read_record(txn.parent / "agent_meta.json")
         directory = Agents(machine, root).working(
             **meta,
-            agent_session="acme",
+            project=project,
+            agent_session=session,
             llm_provider="claude",
             model="opus",
             effort="high",
@@ -75,9 +95,16 @@ class Paused:
 
     def pause(self, *, opt_in: bool = False) -> None:
         self.machine.restart("b")
+        self.hold_after_boot(opt_in=opt_in)
+        with self.machine.store.change("boot-b") as change:
+            change.retire_boots()
+            if not opt_in:
+                change.advance([{"event": "settled"}])
+
+    def hold_after_boot(self, *, opt_in: bool = False, saved: bool = True) -> None:
         self.txn.token = process_identity_token(self.txn.pid)
         paused = pause_turn(self.machine.store, "boot-b", self.turn)
-        assert paused.hold and paused.hijack_id and paused.work_saved, paused
+        assert paused.hold and paused.hijack_id and paused.work_saved is saved, paused
         self.txn.hijack_id = paused.hijack_id
         self.hold = paused.hold
         state = self.machine.state()
@@ -87,10 +114,6 @@ class Paused:
         )
         decision = judge_restart_hold(state.record, observed)
         self.machine.advance({"event": "agent_decided", "verdict": decision["verdict"]})
-        with self.machine.store.change("boot-b") as change:
-            change.retire_boots()
-            if not opt_in:
-                change.advance([{"event": "settled"}])
 
     def row(self) -> dict[str, Any]:
         return self.machine.state().agent_row(self.key)

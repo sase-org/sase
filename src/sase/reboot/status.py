@@ -75,6 +75,12 @@ class AgentStatus:
     def warnings(self) -> list[str]:
         return pause_warnings(self.finishing, self.save_state, self.save_reason)
 
+    @property
+    def continues_in_bulk(self) -> bool:
+        """Whether one key may continue it with all the others. With a warning, a
+        person looks at it first."""
+        return self.action == "resume" and not self.warnings
+
     def inspect(self, reason: str, text: str) -> AgentStatus:
         return replace(
             self,

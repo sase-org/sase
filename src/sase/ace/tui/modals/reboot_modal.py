@@ -226,6 +226,9 @@ class RebootModal(ModalScreen[None]):
         cast("AceApp", self.app).active_reboot = None
         self.query_one(VerticalScroll).scroll_home(animate=False)
         self._display(result_text(result), close_keys())
+        if result.restart_id and result.rollback and result.settled:
+            # It is all said here. The Agents tab need not repeat it.
+            cast("AceApp", self.app).acknowledge_reboot(result.restart_id)
 
     async def on_unmount(self) -> None:
         if session := self._session:

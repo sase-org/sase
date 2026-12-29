@@ -228,6 +228,13 @@ def check_agents_availability(
 
         if action in ARCHIVE_LIVE_ONLY_ACTIONS:
             return True
+    if action == "continue_paused_agents":
+        # About this machine, whatever row is selected.
+        if app.current_tab != "agents" or _prompt_input_owns_keys(app):
+            return False
+        from .actions.event_refresh._reboot import continuable_pauses
+
+        return continuable_pauses(app) > 0
     selected_agent = _selected_agent(app) if app.current_tab == "agents" else None
     selected_agent_remote = bool(
         selected_agent is not None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
@@ -17,8 +18,11 @@ from sase.ace.tui.actions.agents import (
     _hijack_recovery_panel_impl as panel_helpers,
     _hijack_recovery_preview as preview_helpers,
 )
+from sase.ace.tui.actions.agents._hijack_recovery_reboot import reboot_pause
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.modals.agent_action_chooser_modal import AgentActionChooserModal
+from sase.ace.tui.widgets import reboot_line
+from tests.ace.tui._reboot_fixtures import NOW, status, summary
 from tests.ace.tui.visual._ace_png_snapshot_helpers import wait_for_visual_idle
 from tests.ace.tui.visual.png_diff import AcePngSnapshotFixture
 
@@ -372,6 +376,44 @@ async def test_agent_hijack_panel_long_name_png_snapshot(
         resolved=True,
         long_name=True,
     )
+
+
+@pytest.mark.parametrize("case", ("continue", "warning"))
+async def test_reboot_pause_panel_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    monkeypatch.setattr(reboot_line, "local_now", lambda: NOW)
+    record = {**_record(), "origin": "reboot", "restart_id": "boot-b"}
+    agent = _agent(record)
+    row = status(
+        "visual-recovery",
+        "paused",
+        action="resume",
+        finishing=case == "warning",
+        save_state="failed" if case == "warning" else "verified",
+        save_reason="the snapshot could not be read back"
+        if case == "warning"
+        else None,
+    )
+    host = SimpleNamespace(
+        _resolve_agent_cl_name=lambda _agent: "visual-recovery",
+        _reboot_summary=replace(
+            summary("settled", row), rows=((record["artifacts_dir"], row),)
+        ),
+    )
+    pause = reboot_pause(host, record)
+    modal = panel_helpers._recovery_modal(host, agent, record, pause)
+    monkeypatch.setattr(
+        preview_helpers, "_cached_preview_for_record", lambda _record: _preview()
+    )
+    async with AcePage(size=(80, 24)) as page:
+        page.app.push_screen(modal, lambda _result: None)
+        await page.expect_modal("AgentActionChooserModal")
+        preview_helpers.schedule_preview(page.app, modal, record, pause)
+        await page.wait_for(lambda _screen: not modal.choices[0].pending)
+        await wait_for_visual_idle(page)
+        name = f"reboot_recovery_{case}_80x24"
+        ace_png_visual.assert_page_png(page, name, title=f"ACE {name}")
 
 
 _INSTRUCT_BAR_TEXT = (

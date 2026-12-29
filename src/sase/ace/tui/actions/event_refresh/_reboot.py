@@ -10,10 +10,17 @@ from typing import Any
 from sase.reboot.status import AgentStatus
 from sase.reboot.summary import RestartSummary, read_restart_summary
 
+from ...keymaps.display import leader_key_display
 from ...modals.reboot_details import RebootDetailsModal
 from ...util.pump_tasks import spawn_pump_free_task
 from ...widgets.reboot_line import RebootLine
 from ._surface_tokens import SurfaceToken, probe_reboot_token, surface_token_drifted
+
+
+def continuable_pauses(app: Any) -> int:
+    """How many paused agents of this machine one key can continue. No I/O."""
+    summary = getattr(app, "_reboot_summary", None)
+    return summary.continuable if isinstance(summary, RestartSummary) else 0
 
 
 class RebootReturnMixin:
@@ -74,10 +81,41 @@ class RebootReturnMixin:
         self._reboot_summary = summary
         # The active screen may be a modal. The line lives on the base screen.
         self.screen_stack[0].query_one(RebootLine).show_summary(summary)
+        if summary.continuable != (previous.continuable if previous else 0):
+            self._refresh_agent_footer_bindings_only()
         if isinstance(self.screen, RebootDetailsModal) and (
             previous is None or summary != replace(previous, seen=True)
         ):
             self.screen.show_summary(summary)
+
+    def acknowledge_reboot(self: Any, restart_id: str) -> None:
+        """The reboot screen has shown how *restart_id* was called off."""
+
+        async def mark() -> None:
+            # If this fails, the line only repeats what the screen said.
+            await asyncio.to_thread(_mark_seen, restart_id)
+            await self._refresh_reboot()
+
+        spawn_pump_free_task(
+            self, mark(), name="reboot-seen", registry_attr="_reboot_tasks"
+        )
+
+    def action_continue_paused_agents(self: Any) -> None:
+        """Continue every agent that a restart paused and that has no warning."""
+        if not continuable_pauses(self):
+            return
+        from ..agent_durable import submit_reboot_resume
+
+        def done(completion: Any) -> None:
+            message, severity = completion.message, "information"
+            if not completion.success:
+                key = leader_key_display(self._keymap_registry, "reboot_details")
+                message, severity = f"{message} · {key} Details", "warning"
+            self.notify(message, title="Paused agents", severity=severity)
+            self._schedule_reboot_refresh()
+            self._schedule_agents_async_refresh(source="reboot_resume")
+
+        submit_reboot_resume(self, on_complete=done)
 
     def action_show_reboot_details(self: Any) -> None:
         self.push_screen(RebootDetailsModal(), self._jump_from_reboot)

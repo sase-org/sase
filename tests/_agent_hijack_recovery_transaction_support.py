@@ -83,7 +83,9 @@ class Transaction:
         *,
         provider_probe: list[dict[str, Any]] | None = None,
         create_hold: bool = True,
+        session: str = "acme",
     ) -> None:
+        self.session = session
         self.monkeypatch = monkeypatch
         self.root = tmp_path
         # Share the reboot fixture's home. Patching paths.sase_subdir leaks
@@ -171,7 +173,7 @@ class Transaction:
         (self.parent / "agent_meta.json").write_text(
             json.dumps(
                 {
-                    "name": "acme--3",
+                    "name": f"{self.session}--3",
                     "bead_id": "sase-1",
                     "goal_id": "goal-1",
                     "chat_path": str(self.parent / "chat.md"),
@@ -206,7 +208,7 @@ class Transaction:
                 (
                     "# Project: proj",
                     "RUNNING:",
-                    "  #3 | 111 | ace(run)-20261105_000000 | acme--3 | "
+                    f"  #3 | 111 | ace(run)-20261105_000000 | {self.session}--3 | "
                     "20261105000000 | PINNED",
                     "",
                 )
@@ -218,9 +220,9 @@ class Transaction:
         return {
             "schema_version": 1,
             "hijack_id": "h-123",
-            "agent_name": "acme--3",
+            "agent_name": f"{self.session}--3",
             "artifacts_dir": str(self.parent),
-            "session": "acme",
+            "session": self.session,
             "project_file": str(self.project_file),
             "workspace_num": 3,
             "workspace_dir": str(self.workspace_dir),
@@ -249,7 +251,7 @@ class Transaction:
         (successor_dir / "agent_meta.json").write_text(
             json.dumps(
                 {
-                    "name": "acme--4",
+                    "name": f"{self.session}--4",
                     "pid": self.pid,
                     "process_identity": self.token,
                     "bead_id": self.child_bead,
@@ -273,7 +275,7 @@ class Transaction:
             to_pid=self.pid,
             new_workflow="ace(run)-20261105_000001",
             new_artifacts_timestamp="20261105000001",
-            cl_name="acme--4",
+            cl_name=f"{self.session}--4",
             caller_tag="recovery-transaction-test",
         )
         assert result.success, f"claim transfer failed: {result.error}"
@@ -297,7 +299,7 @@ class Transaction:
                 observation = collect_bootstrap_observation(
                     child_artifacts_dir=str(successor_dir),
                     parent_artifacts_dir=parent_artifacts_dir,
-                    successor_name="acme--4",
+                    successor_name=f"{self.session}--4",
                     process_token=self.token,
                     project=str(kwargs["project_name"]),
                     workspace_num=int(kwargs["workspace_num"]),
@@ -344,7 +346,7 @@ class Transaction:
         assert kwargs["workspace_num"] == 3
         assert kwargs["workspace_dir"] == str(self.workspace_dir)
         assert kwargs["descriptor"]["launch_identity"]
-        assert kwargs["descriptor"]["reserved_successor_name"] == "acme--4"
+        assert kwargs["descriptor"]["reserved_successor_name"] == f"{self.session}--4"
         assert kwargs["extra_env"][RECOVERY_STRICT_ENV] == "1"
         assert kwargs["plan"].parent_artifacts_dir == str(self.session_root)
         assert kwargs["plan"].predecessor_artifacts_dir == str(self.parent)
@@ -360,13 +362,13 @@ class Transaction:
         self._write_child(successor_dir)
         self._run_gate(kwargs, successor_dir)
         return SimpleNamespace(
-            agent_name="acme--4",
+            agent_name=f"{self.session}--4",
             pid=self.pid,
             artifacts_dir=str(successor_dir),
             workspace_num=3,
             workspace_dir=str(self.workspace_dir),
             workflow_name="ace(run)-20261105_000001",
-            cl_name="acme--4",
+            cl_name=f"{self.session}--4",
             timestamp="20261105000001",
         )
 
@@ -416,16 +418,16 @@ class Transaction:
     def session_plan(self) -> AgentSessionAttachLaunchPlan:
         """The real attach plan a live ``acme`` session would resolve."""
         return AgentSessionAttachLaunchPlan(
-            parent_arg="acme",
+            parent_arg=self.session,
             suffix_arg="@",
-            parent_name="acme--0",
-            parent_base="acme",
+            parent_name=f"{self.session}--0",
+            parent_base=self.session,
             parent_timestamp="20261105000000",
             parent_artifacts_dir=str(self.session_root),
             role_suffix="--4",
-            agent_name="acme--4",
+            agent_name=f"{self.session}--4",
             agent_session_role="feedback",
-            parent_agent_session_member_name="acme--0",
+            parent_agent_session_member_name=f"{self.session}--0",
             parent_agent_session_role_suffix="--0",
             parent_needs_rename=False,
             parent_project_name="proj",
@@ -434,7 +436,7 @@ class Transaction:
     def recover(self, **kwargs: Any) -> Any:
         params: dict[str, Any] = {"action": "continue", "deps": self.deps()}
         params.update(kwargs)
-        return recover_hijacked_agent("acme--3", **params)
+        return recover_hijacked_agent(f"{self.session}--3", **params)
 
     def record(self) -> dict[str, Any]:
         current = ledger_module.load_record(self.hijack_id)

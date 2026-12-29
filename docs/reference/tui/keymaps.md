@@ -48,6 +48,7 @@ These are the bundled defaults for configurable TUI actions. The key and action 
 | `c` | Checkout Mode | `ace.keymaps.app.start_checkout_mode` |
 | `R` | Refresh | `ace.keymaps.app.refresh` |
 | `R` | Retry | `ace.keymaps.app.agents_retry` |
+| `b` | Continue Paused Agents | `ace.keymaps.app.continue_paused_agents` |
 | `y` | Copy Reference | `ace.keymaps.app.artifacts_copy_reference` |
 | `y` | Copy Agent Reference | `ace.keymaps.app.agents_copy_reference` |
 | `Unbound` | Link Marked Artifact | `ace.keymaps.app.artifacts_link_marked` |

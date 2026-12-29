@@ -19,8 +19,10 @@ safety net (history ``cancelled=True``) so no draft is lost.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from ._hijack_recovery_reboot import pause_wording
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ class _HijackPromptBarContext:
     project_file: str
     display_name: str
     session_id: str | None = None
+    record: dict[str, Any] = field(default_factory=dict)
 
 
 def _guidance_cursor_for_prompt(text: str) -> tuple[int, int]:
@@ -106,7 +109,9 @@ def open_hijack_instruct_bar(app: Any, agent: Any, record: dict[str, Any]) -> No
         current = _reresolve(app, identity) or agent
         if not text:
             app.notify(
-                "Could not build the continuation prompt; stays hijacked",
+                pause_wording(
+                    "Could not build the continuation prompt; stays hijacked", record
+                ),
                 severity="warning",
             )
             return
@@ -124,7 +129,9 @@ def open_hijack_instruct_bar(app: Any, agent: Any, record: dict[str, Any]) -> No
         resolver,
         _on_resolved,
         worker_name="hijack-instruct-prompt",
-        failure_message="Could not build the continuation prompt; stays hijacked",
+        failure_message=pause_wording(
+            "Could not build the continuation prompt; stays hijacked", record
+        ),
     )
 
 
@@ -153,7 +160,7 @@ def open_hijack_edit_bar(app: Any, agent: Any, record: dict[str, Any]) -> None:
         current = _reresolve(app, identity) or agent
         if not text:
             app.notify(
-                "No prompt found for this agent; stays hijacked",
+                pause_wording("No prompt found for this agent; stays hijacked", record),
                 severity="warning",
             )
             return
@@ -171,7 +178,9 @@ def open_hijack_edit_bar(app: Any, agent: Any, record: dict[str, Any]) -> None:
         _resolver,
         _on_resolved,
         worker_name="hijack-edit-prompt",
-        failure_message="Unable to prepare agent relaunch prompt; stays hijacked",
+        failure_message=pause_wording(
+            "Unable to prepare agent relaunch prompt; stays hijacked", record
+        ),
     )
 
 
@@ -304,6 +313,7 @@ def _mount_hijack_bar(
         project_file=project_file,
         display_name=f"Recover {display_name}",
         session_id=session.session_id,
+        record=record,
     )
     bar_kwargs: dict[str, Any] = {"initial_value": humanized, "id": "prompt-input-bar"}
     if initial_cursor is not None:
@@ -402,7 +412,7 @@ def handle_hijack_prompt_submitted(app: Any, prompt_text: str) -> bool:
             if success
             else f"Recovery {hijack_action} failed"
         )
-        app.notify(message, severity=severity)
+        app.notify(pause_wording(message, context.record), severity=severity)
         refresh_source = payload.get("schedule_agents_refresh_source")
         refresh_fn = getattr(app, "_schedule_agents_async_refresh", None)
         if isinstance(refresh_source, str) and callable(refresh_fn):

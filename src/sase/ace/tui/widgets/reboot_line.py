@@ -15,6 +15,15 @@ from .._app_watchers_footprint import note_picker_command
 from ..keymaps.display import leader_key_display
 
 
+def restart_time(booted_at: float | None) -> str:
+    """The clock time today, with the date on any other day."""
+    boot = parse_local(booted_at)
+    if boot is None:
+        return ""
+    fmt = "%H:%M" if boot.date() == local_now().date() else "%Y-%m-%d %H:%M"
+    return boot.strftime(fmt)
+
+
 def restart_headline(summary: RestartSummary) -> str:
     match summary.kind:
         case "error":
@@ -25,12 +34,7 @@ def restart_headline(summary: RestartSummary) -> str:
             return f"{summary.host} is about to restart"
         case "called_off":
             return f"Reboot of {summary.host} was called off"
-    boot = parse_local(summary.booted_at)
-    label = f"{summary.host} restarted"
-    if boot is None:
-        return label
-    fmt = "%H:%M" if boot.date() == local_now().date() else "%Y-%m-%d %H:%M"
-    return f"{label} {boot.strftime(fmt)}"
+    return f"{summary.host} restarted {restart_time(summary.booted_at)}".rstrip()
 
 
 def _restart_line(summary: RestartSummary, key: str, width: int) -> Text:

@@ -48,6 +48,7 @@ class KeybindingModesMixin:
             deck_view_lock_available: bool = False,
             deck_view_locked: bool = False,
             deck_cards_spread: bool = False,
+            continuable_pause_count: int = 0,
         ) -> list[tuple[str, str]]: ...
 
         def _compute_agent_bindings(
@@ -98,6 +99,7 @@ class KeybindingModesMixin:
             agent_tab_strip_visible: bool = False,
             deck_zoomed: bool = False,
             node_rail: bool = False,
+            continuable_pause_count: int = 0,
         ) -> list[tuple[str, str]]: ...
 
         def _compute_axe_bindings(
@@ -199,6 +201,7 @@ class KeybindingModesMixin:
         agent_tab_strip_visible: bool = False,
         deck_zoomed: bool = False,
         node_rail: bool = False,
+        continuable_pause_count: int = 0,
     ) -> None:
         """Update bindings for Agents tab."""
         bindings = self._compute_agent_bindings(
@@ -247,6 +250,7 @@ class KeybindingModesMixin:
             agent_tab_strip_visible=agent_tab_strip_visible,
             deck_zoomed=deck_zoomed,
             node_rail=node_rail,
+            continuable_pause_count=continuable_pause_count,
         )
         self._update_display(bindings)
 
@@ -262,6 +266,7 @@ class KeybindingModesMixin:
         deck_view_lock_available: bool = False,
         deck_view_locked: bool = False,
         deck_cards_spread: bool = False,
+        continuable_pause_count: int = 0,
     ) -> None:
         """Update bindings for the Agents Archive view (read-only)."""
         bindings = self._compute_archive_bindings(
@@ -274,6 +279,7 @@ class KeybindingModesMixin:
             deck_view_lock_available=deck_view_lock_available,
             deck_view_locked=deck_view_locked,
             deck_cards_spread=deck_cards_spread,
+            continuable_pause_count=continuable_pause_count,
         )
         self._update_display(bindings)
 

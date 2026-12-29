@@ -54,6 +54,7 @@ MACHINE_ATTENTION_ACTION = "machine.attention-action"
 MONITOR_STOP = "monitor.stop"
 PROC_KILL = "proc.kill"
 TOOL_STOP = "tool.stop"
+REBOOT_RESUME = "reboot.resume"
 RUN_LAUNCH = "run.launch"
 SASE_UPDATE = "sase.update"
 SUDO_FINALIZE = "sudo.finalize"
@@ -100,6 +101,7 @@ __all__ = [
     "PROJECT_ADD",
     "PROJECT_CREATE",
     "PROC_KILL",
+    "REBOOT_RESUME",
     "RUN_LAUNCH",
     "SASE_UPDATE",
     "SUDO_FINALIZE",
