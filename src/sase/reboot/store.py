@@ -49,6 +49,25 @@ class RebootStore:
         """The machine this store describes, even before the first write."""
         return self._host
 
+    @property
+    def seen_path(self) -> Path:
+        """Keep UI acknowledgments outside the recovery job's *.json inputs."""
+        return self.path.with_suffix(".seen")
+
+    def has_seen(self, restart_id: str) -> bool:
+        try:
+            return self.seen_path.read_text(encoding="utf-8") == restart_id
+        except (OSError, UnicodeError):
+            return False
+
+    def mark_seen(self, restart_id: str) -> bool:
+        """Acknowledge only the result shown. A write failure leaves it visible."""
+        try:
+            write_text_atomic(self.seen_path, restart_id)
+        except OSError:
+            return False
+        return True
+
     def current_boot(self) -> Boot:
         """Identify the running boot without observing it in the store."""
         booted_at = current_boot_time_utc()

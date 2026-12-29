@@ -15,6 +15,16 @@ this machine and outstanding pauses from earlier restarts. It indicates when to 
 inspect a run, or resume it. More agents may appear if the scan is incomplete. Reading
 the status starts no work.
 
+On the [Agents tab](../tui/agents-tab.md#after-a-restart), press `,b` for the same
+results. The count includes interrupted commands and outstanding turns from earlier
+restarts. It excludes work that stayed stopped or was left alone. The line disappears
+when recovery finishes and everyone is back. If any agents need review, opening Details
+acknowledges the result. Pauses stay visible until resolved.
+
+When SASE calls off a planned restart, the line tracks how many agents continued. The
+final reason stays visible until you open Details or `sase reboot` prints the completed
+rollback.
+
 Restarting the [service host](../agents/service-host.md) alone leaves detached agents
 running. For failures during a live software update, see
 [Agent auto-restart](../agent-auto-restart.md).

@@ -516,7 +516,7 @@ class _Operation:
         self._disarm()
         result = RebootResult(stop.outcome, stop.reason, stop.problems)
         if stop.outcome is Outcome.RESTARTED:
-            return replace(result, started=True)
+            return replace(result, started=True, restart_id=self._id)
         try:
             state = self._store.read()
             if state is None or state.record_of(self._id) is None:
@@ -532,7 +532,7 @@ class _Operation:
         except (Exception, KeyboardInterrupt):
             # What is saved lets the recovery job go on.
             _log.warning("Cannot call off the restart", exc_info=True)
-        return replace(result, started=True)
+        return replace(result, started=True, restart_id=self._id)
 
     def _roll_back(self, reason: str) -> Rollback:
         deadline = self._deps.monotonic() + _ROLLBACK_SECONDS

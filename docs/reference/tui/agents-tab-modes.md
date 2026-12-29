@@ -155,6 +155,12 @@ Repeated `,j` presses cycle through stranded rows from newest to oldest, then wr
 It toasts only when all three tiers miss. Help is not a leader command: press the
 app-level `?` to open the Help modal.
 
+Press `,b` or choose **Show what came back after the reboot** in the command palette
+to see this machine's latest restart. Details groups agents by outcome, with reasons,
+warnings and workspace deadlines. Use `j` and `k` to move, `Enter` to jump to the selected
+turn, or `Esc` to close. If the turn is no longer loaded, the TUI shows its command.
+The selection follows the same turn as recovery progresses.
+
 Here, "stopped" means a row in the Agents header's **Stopped** bucket, such as a pending
 `PLAN`, `TALE`, `EPIC`, `QUESTION`, or custom gate awaiting user action. Terminal rows
 such as `DONE`, `FAILED`, and `PLAN DONE` are excluded from the stopped-agent jump.

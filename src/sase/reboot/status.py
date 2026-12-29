@@ -22,8 +22,8 @@ from sase.reboot.state import RebootState, Turn
 
 type _Json = dict[str, Any]
 
-_BEFORE_BOOT = frozenset({"preparing", "pausing", "rebooting"})
-_CALLED_OFF = frozenset({"canceling", "canceled"})
+BEFORE_BOOT = frozenset({"preparing", "pausing", "rebooting"})
+CALLED_OFF = frozenset({"canceling", "canceled"})
 
 
 def diagnostic(value: str | None) -> str | None:
@@ -141,7 +141,7 @@ def _agent(
     if hold:
         restart_id = hold["restart_id"]
     agent = _from_row(row, name, restart_id)
-    called_off = state.record["state"] in _CALLED_OFF
+    called_off = state.record["state"] in CALLED_OFF
     if called_off and row["state"] == "listed":
         return replace(agent, status="unchanged", text="The restart never stopped it.")
     if called_off and row["state"] in {"pausing", "paused"} and row.get("note"):
@@ -149,7 +149,7 @@ def _agent(
         return agent.inspect("unfinished_pause", "Its pause could not be undone yet.")
     if not hold or row["state"] in {"back", "left_alone"}:
         return agent
-    if row["state"] == "held" and state.record["state"] in _BEFORE_BOOT:
+    if row["state"] == "held" and state.record["state"] in BEFORE_BOOT:
         return replace(
             agent,
             status="paused",

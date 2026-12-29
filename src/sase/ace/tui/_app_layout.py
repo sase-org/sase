@@ -11,6 +11,7 @@ from textual.widgets import Static
 
 from .models.agent_live_query_engine import agents_live_query_profile
 from .tab_order import SERVICES_TAB
+from .widgets.reboot_line import RebootLine
 from ._patch_list_layout import (
     CL_LIST_MAX_PANEL_WIDTH,
     CL_LIST_MIN_PANEL_WIDTH,
@@ -140,6 +141,7 @@ class AppLayoutMixin:
                         fill_width=False,
                     )
                     yield Static("", id="agents-fleet-status")
+                yield RebootLine(id="reboot-line")
                 with Horizontal(id="agents-content"):
                     with Vertical(id="agent-list-container"):
                         yield AgentList(id="agent-list-panel")

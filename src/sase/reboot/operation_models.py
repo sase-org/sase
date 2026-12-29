@@ -133,6 +133,9 @@ class RebootResult:
     rollback: Rollback | None = None
     """What became of the paused agents. ``None`` if nothing could be found out."""
 
+    restart_id: str | None = None
+    """The exact recorded operation, for acknowledging a shown cancellation."""
+
     @property
     def settled(self) -> bool:
         """Whether nothing is left to do. If not, the recovery job goes on."""

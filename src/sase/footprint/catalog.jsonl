@@ -1,4 +1,4 @@
-{"count": 3892, "rev": "899bb63e47a5", "schema": "sase.footprint.catalog/1"}
+{"count": 3895, "rev": "ae631e502919", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2606,6 +2606,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.prompt_history", "kind": "config", "label": "Prompt history", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.prompt_history_cancelled", "kind": "config", "label": "Prompt history cancelled", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.prompt_history_edit_first", "kind": "config", "label": "Prompt history edit first", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.reboot_details", "kind": "config", "label": "Reboot details", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.repeat_last", "kind": "config", "label": "Repeat last", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.revert_agent", "kind": "config", "label": "Revert agent", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.review_mentors", "kind": "config", "label": "Review mentors", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3512,6 +3513,7 @@
 {"area": "tui.leader", "id": "tui:leader.prompt_history", "kind": "mode_key", "label": "Prompt history", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.prompt_history_cancelled", "kind": "mode_key", "label": "Prompt history (cancelled)", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.prompt_history_edit_first", "kind": "mode_key", "label": "Edit first prompt history entry", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
+{"area": "tui.leader", "id": "tui:leader.reboot_details", "kind": "mode_key", "label": "Show what came back after the reboot", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.repeat_last", "kind": "mode_key", "label": "Repeat last leader command", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.revert_agent", "kind": "mode_key", "label": "Revert agent + opened repos", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.review_mentors", "kind": "mode_key", "label": "Review mentor results", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
@@ -3823,6 +3825,7 @@
 {"area": "modals", "id": "view:modal.provider_usage", "kind": "modal", "label": "Provider usage dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_usage_modal.py:ProviderUsageModal"}
 {"area": "modals", "id": "view:modal.question_copy", "kind": "modal", "label": "Question copy dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/question_copy_modal.py:QuestionCopyModal"}
 {"area": "modals", "id": "view:modal.quit_options", "kind": "modal", "label": "Quit options dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/quit_options_modal.py:QuitOptionsModal"}
+{"area": "modals", "id": "view:modal.reboot_details", "kind": "modal", "label": "Reboot details dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/reboot_details.py:RebootDetailsModal"}
 {"area": "modals", "id": "view:modal.recursive_file_finder", "kind": "modal", "label": "Recursive file finder dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/recursive_finder_modal.py:RecursiveFileFinderModal"}
 {"area": "modals", "id": "view:modal.refresh_panel", "kind": "modal", "label": "Refresh panel dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/refresh_panel_modal.py:RefreshPanelModal"}
 {"area": "modals", "id": "view:modal.remote_attention", "kind": "modal", "label": "Remote attention dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/remote_attention_modal.py:RemoteAttentionModal"}

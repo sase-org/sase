@@ -167,6 +167,7 @@ class LeaderModeKeymaps(ModeKeymaps):
             "run_cmd": "exclamation_mark",
             "runners": "R",
             "capacity_inspector": "l",
+            "reboot_details": "b",
             "revert_agent": "r",
             "kill_mentors": "M",
             "review_mentors": "C",

@@ -54,6 +54,7 @@ _LEADER_LABELS: dict[str, str] = {
     "run_cmd": "Run background command",
     "runners": "Show runners",
     "capacity_inspector": "Show capacity inspector",
+    "reboot_details": "Show what came back after the reboot",
     "revert_agent": "Revert agent + opened repos",
     "add_bead_note": "Add a bead note",
     "kill_mentors": "Kill mentor workflows",
@@ -109,6 +110,7 @@ _LEADER_ALIASES: dict[str, tuple[str, ...]] = {
 _LEADER_TABS: dict[str, tuple[CommandTab, ...]] = {
     "search_forward": AGENTS_ONLY,
     "capacity_inspector": AGENTS_ONLY,
+    "reboot_details": AGENTS_ONLY,
     "run_cmd": CL_ONLY,
     "kill_mentors": CL_ONLY,
     "review_mentors": CL_ONLY,

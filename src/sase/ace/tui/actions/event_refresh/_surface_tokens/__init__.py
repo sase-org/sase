@@ -21,6 +21,7 @@ from ._models import SurfaceToken, SurfaceTokenRoots, SurfaceTokenSnapshot
 from ._probe import (
     live_surface_token_roots,
     probe_procs_token,
+    probe_reboot_token,
     probe_runner_capacity_token,
     probe_surface_tokens,
     probe_tool_runs_token,
@@ -36,6 +37,7 @@ __all__ = [
     "axe_token_consumer_drifted",
     "live_surface_token_roots",
     "probe_procs_token",
+    "probe_reboot_token",
     "probe_runner_capacity_token",
     "probe_surface_tokens",
     "probe_tool_runs_token",

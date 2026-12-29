@@ -81,7 +81,26 @@ def live_surface_token_roots(*, beads_dir: Path | None = None) -> SurfaceTokenRo
         service_status_path=service_status_path(),
         tool_run_store_path=_tool_run_store,
         tool_run_wal_path=_tool_run_wal,
+        reboot_paths=_reboot_paths(),
     )
+
+
+def _reboot_paths() -> tuple[Path, ...]:
+    from sase.agent.hijack.ledger import LEDGER_DIRNAME
+    from sase.core.paths import sase_subdir
+    from sase.reboot.store import RebootStore
+
+    store = RebootStore()
+    return store.path, store.seen_path, sase_subdir(LEDGER_DIRNAME)
+
+
+def probe_reboot_token(paths: tuple[Path, ...] | None = None) -> SurfaceToken:
+    """Atomic ledger replacements change the directory even on a settled boot."""
+    parts: list[_PathMeta] = []
+    ok = True
+    for path in _reboot_paths() if paths is None else paths:
+        ok = _extend_stat(parts, path, ok=ok)
+    return _token("reboot", parts, ok=ok)
 
 
 def probe_tool_runs_token(
@@ -137,6 +156,7 @@ def probe_surface_tokens(
             beads_dir=resolved.beads_dir,
         ),
         procs=probe_procs_token(resolved.procs_path),
+        reboot=probe_reboot_token(resolved.reboot_paths),
         tool_runs=probe_tool_runs_token(
             resolved.tool_run_store_path,
             resolved.tool_run_wal_path,
@@ -478,6 +498,7 @@ def _project_spec_filenames(project_name: str) -> tuple[str, ...]:
 __all__ = [
     "live_surface_token_roots",
     "probe_procs_token",
+    "probe_reboot_token",
     "probe_runner_capacity_token",
     "probe_surface_tokens",
     "probe_tool_runs_token",

@@ -65,6 +65,12 @@ field (exact match, or `main` for the default tab).
 `WAITING` rows label a sole agent target when no other waits compete (for example,
 `WAITING ▶ 1ks`).
 
+## After a restart
+
+The line above the panels tracks [reboot recovery](../automation/reboot-recovery.md)
+on this machine. **Still looking** means more agents may appear. Click the line for
+Details or press [`,b`](agents-tab-modes.md#leader-mode-prefix-1) even after it disappears.
+
 ## Navigation {#navigation-1}
 
 | Key                       | Action                                                                                                                                                           |

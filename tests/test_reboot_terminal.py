@@ -309,7 +309,10 @@ def test_noninteractive_requires_deliberate_yes_and_still_cancels_on_questions(
     second.on_authentication = lambda: second.others.append(other("late-risk", "risk"))
     assert _cli("-y", world=second, tty_path="/nonexistent/tty") == 130
     assert "late-risk" in capsys.readouterr().err
-    assert second.helper.orders == 0 and second.record_state() == "canceled"
+    assert second.helper.orders == 0
+    record = second.machine.state().record
+    assert second.record_state() == "canceled"
+    assert record and second.machine.store.has_seen(record["restart_id"])
 
 
 def test_dry_run_with_action_flags_never_invokes_operation(
@@ -639,6 +642,7 @@ def test_partial_recovery_exits_3_and_never_leaks_private_paths(
         sender.join(timeout=10)
     assert code == 3
     err = capsys.readouterr().err
+    assert not world.machine.store.seen_path.exists()
     assert "Recovery is incomplete" in err
     assert "claude is offline" in err
     assert "sase reboot status" in err

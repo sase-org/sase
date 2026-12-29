@@ -175,6 +175,10 @@ def mode_sections(km: KeymapRegistry) -> Sections:
                     "Capacity inspector",
                 ),
                 (
+                    key_sequence_display(lm.prefix, sk(lm.keys, "reboot_details")),
+                    "What came back after the reboot",
+                ),
+                (
                     key_sequence_display(
                         lm.prefix, sk(lm.keys, "collapse_fold_by_hint")
                     ),

@@ -478,6 +478,7 @@ class KeybindingModesMixin:
         if current_tab == "agents":
             bindings.append((k("search_forward"), "metadata search"))
             bindings.append((k("capacity_inspector"), "capacity inspector"))
+            bindings.append((k("reboot_details"), "reboot details"))
         if current_tab == "artifacts":
             if has_comments:
                 bindings.append((k("clear_comments"), "clear comments"))

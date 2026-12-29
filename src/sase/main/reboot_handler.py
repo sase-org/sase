@@ -62,6 +62,8 @@ def handle_reboot_command(
             deps=deps,
         )
         ui.render_result(result)
+        if result.restart_id and result.rollback and result.settled:
+            (store or RebootStore()).mark_seen(result.restart_id)
     return exit_code_for_result(result)
 
 

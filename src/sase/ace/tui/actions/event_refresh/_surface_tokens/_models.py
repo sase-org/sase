@@ -44,6 +44,7 @@ class SurfaceTokenSnapshot:
     procs: SurfaceToken
     tool_runs: SurfaceToken | None = None
     runner_capacity: SurfaceToken | None = None
+    reboot: SurfaceToken | None = None
 
     def token_for(self, surface: str) -> SurfaceToken:
         """Return the token for *surface*."""
@@ -74,6 +75,7 @@ class SurfaceTokenRoots:
     service_status_path: Path | None = None
     tool_run_store_path: Path | None = None
     tool_run_wal_path: Path | None = None
+    reboot_paths: tuple[Path, ...] = ()
 
 
 __all__ = [

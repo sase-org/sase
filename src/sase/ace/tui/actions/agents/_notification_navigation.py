@@ -284,7 +284,7 @@ def _normalized_artifact_dir(path: str) -> str:
 
 
 def navigate_to_named_agent(
-    app: object, name: str, *, artifact_dir: str | None = None
+    app: object, name: str, *, artifact_dir: str | None = None, exact_turn: bool = False
 ) -> bool:
     """Navigate to a named agent in the Agents tab.
 
@@ -299,6 +299,8 @@ def navigate_to_named_agent(
         app: The AceApp instance.
         name: Agent name or monitor id from the capacity inspector.
         artifact_dir: Optional artifacts directory from the same row.
+        exact_turn: Only jump to this directory. The caller handles a miss
+            (a name may now point to a different turn).
 
     Returns:
         True if the agent was found and selected.
@@ -316,6 +318,8 @@ def navigate_to_named_agent(
             return _normalized_artifact_dir(str(raw)) == _wanted
 
         target = resolve_loaded_agent(app, _matches_artifact_dir)
+    if target is None and exact_turn:
+        return False
     if target is None:
         target = resolve_loaded_agent(app, lambda agent: agent.agent_name == name)
     if target is None:

@@ -125,6 +125,7 @@ class StartupLoadsCoreMixin:
         self._schedule_deferred_mount_state_loads()
         self._start_startup_agents_surface()
         self._start_startup_axe_surface()
+        self._schedule_reboot_refresh()
         self._schedule_deferred_startup_maintenance(reason=reason)
         self._flush_deferred_agents_post_roster_work(reason=reason)
         self._flush_deferred_monitor_reconcile()

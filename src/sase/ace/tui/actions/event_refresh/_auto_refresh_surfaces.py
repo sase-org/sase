@@ -15,6 +15,7 @@ from ._constants import (
     FULL_SANITY_REFRESH_SECONDS,
 )
 from ._freshness import note_surface_refreshed
+from ._reboot import RebootReturnMixin
 from ._watcher import EventWatcherRefreshMixin
 from ._auto_refresh_surface_axe import EventAutoRefreshAxeSurfaceMixin
 from ._auto_refresh_surface_agents import EventAutoRefreshAgentSurfaceMixin
@@ -27,6 +28,7 @@ class EventAutoRefreshSurfacesMixin(
     EventAutoRefreshPatchSurfaceMixin,
     EventAutoRefreshAttentionMixin,
     EventAutoRefreshTokenMixin,
+    RebootReturnMixin,
     EventWatcherRefreshMixin,
 ):
     """Mixin for auto-refresh surface selection and loading."""
@@ -242,6 +244,10 @@ class EventAutoRefreshSurfacesMixin(
 
         if refresh_counters is not None:
             refresh_counters["startup_hold"] = False
+
+        if current_tokens is not None and current_tokens.reboot is not None:
+            if await self._refresh_reboot(current_tokens.reboot):
+                reloaded.append("reboot")
 
         from sase.project_display_names import (
             project_display_snapshot_is_warm,
