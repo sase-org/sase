@@ -254,6 +254,41 @@ checkpoint only if the workers have access to it. A
 [detached store with a remote](bead-work.md#task-launches) requires publication before
 launch.
 
+### Taking over another agent's bead
+
+A launch can name a bead that another agent already has. SASE lets the new agent take
+the bead over only when it can prove that the earlier agent is dead. It applies the
+first of these rules that fits:
+
+| The bead                                                           | What happens                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| is closed                                                          | An explicit launch attaches to it, as described above.                   |
+| has no agent, or already belongs to this agent or its session      | It is claimed as usual.                                                  |
+| has finished work that could not be committed                      | The launch is refused, because that work is still at risk.               |
+| has an agent that runs, waits, asks, hands over, or is hijacked    | The launch is refused. Stop that agent first; there is no force option.  |
+| has an agent that ended less than two minutes ago                  | The launch is refused, and the message says how many seconds are left.   |
+| has an agent whose end is unproven, or that ran on another machine | The launch is refused. Release the bead once you know the agent is gone. |
+| has an agent that is proven dead                                   | The new agent takes the bead over.                                       |
+
+SASE checks this twice: before the launch takes a workspace, and again when the runner
+claims the bead. The second check reads a fresh copy of the bead store and lets one
+claim at a time have the bead, so two launches at once start only one agent. If the bead
+has changed in between, the runner refuses to start.
+
+A refusal starts nothing else in the agent's place. It names the agent that has the
+bead, what that agent is doing, and the command to run next. For finished work that
+could not be committed, it says where the work is and gives two commands: one continues
+in the earlier agent's session, and the other gives the work up.
+
+After a takeover, the bead has a `BEAD TAKEOVER:` note that names both agents and says
+where the earlier agent's saved work is. The new agent's prompt starts with the same
+facts. An automatic restart never takes a bead over, so an agent that lost its bead
+cannot get it back by restarting.
+
+These launches do not follow the table, because they settle who owns the bead
+themselves: [`sase bead work`](bead-work.md), and the automatic recovery of a
+[stranded bead](#stranded-beads).
+
 ## Stranded beads
 
 A bead is stranded when nothing will resume it. The usual case is `in_progress` work

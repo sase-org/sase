@@ -140,8 +140,12 @@ def active_relaunch_held_beads(
     *,
     now: float | None = None,
     prune: bool = True,
+    own_launch_proc_id: str | None = None,
 ) -> frozenset[str]:
     """Return bead IDs with an active relaunch hold in *project*.
+
+    A launch passes its own proc as *own_launch_proc_id*, because the hold that
+    was taken for it must not keep it away from the bead.
 
     Readers call this once per snapshot; files whose targets are all
     inactive (or unreadable) are unlinked when *prune* is true. Never
@@ -218,6 +222,8 @@ def active_relaunch_held_beads(
                 ):
                     continue
                 any_active = True
+                if own_launch_proc_id and own_launch_proc_id in target.launch_proc_ids:
+                    continue
                 if target.project == clean_project:
                     held.add(target.bead_id)
             if prune and not any_active:

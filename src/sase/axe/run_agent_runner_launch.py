@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from sase.agent.bead_cancel import CANCELED_START_OUTCOME
+from sase.agent.bead_takeover import consume_bead_takeover_permission
 from sase.axe.agent_meta import overlay_live_auto_keys
 from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.axe.clan_summary_script import (
@@ -50,6 +51,7 @@ from sase.axe.run_agent_runner_setup import (
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.source_skew import preload_post_gate_modules
 from sase.bead.claims import clear_bead_claim_marker
+from sase.bead.takeover_messages import takeover_notice
 from sase.dev_update.code_swap_lock import code_swap_advisory_reader_lock
 from sase.history.multi_agent_prompt import MULTI_AGENT_PROMPT_FILE_ENV
 from sase.sdd.store import SddTransientMaterializationError
@@ -266,31 +268,27 @@ def _promote_bead_claim(
         raw_incident_id = lineage.get("incident_id")
         if isinstance(raw_incident_id, str) and raw_incident_id.strip():
             strand_escalation_incident_id = raw_incident_id.strip()
-    if bootstrap.force_reuse_bead_association is None:
-        issue = claim_bead_for_agent_launch(
-            agent_name=state.agent_name,
-            bead_id=bead_id,
-            workspace_dir=state.workspace_dir,
-            workspace_num=state.workspace_num,
-            artifacts_dir=state.artifacts_dir,
-            session_owner=session_owner,
-            strand_escalation_incident_id=strand_escalation_incident_id,
-            submitted_at=submitted_at,
-            run_id=run_id,
-        )
-    else:
-        issue = claim_bead_for_agent_launch(
-            agent_name=state.agent_name,
-            bead_id=bead_id,
-            workspace_dir=state.workspace_dir,
-            workspace_num=state.workspace_num,
-            artifacts_dir=state.artifacts_dir,
-            force_reuse_prior_owner=(bootstrap.force_reuse_bead_association.owner_name),
-            session_owner=session_owner,
-            strand_escalation_incident_id=strand_escalation_incident_id,
-            submitted_at=submitted_at,
-            run_id=run_id,
-        )
+    association = bootstrap.force_reuse_bead_association
+    notices: list[str] = []
+    issue = claim_bead_for_agent_launch(
+        agent_name=state.agent_name,
+        bead_id=bead_id,
+        workspace_dir=state.workspace_dir,
+        workspace_num=state.workspace_num,
+        artifacts_dir=state.artifacts_dir,
+        project_name=state.project_name,
+        force_reuse_prior_owner=(
+            None if association is None else association.owner_name
+        ),
+        session_owner=session_owner,
+        strand_escalation_incident_id=strand_escalation_incident_id,
+        takeover=consume_bead_takeover_permission(os.environ, bead_id),
+        on_takeover=lambda check: notices.append(takeover_notice(check)),
+        submitted_at=submitted_at,
+        run_id=run_id,
+    )
+    for notice in notices:
+        state.prompt = f"{notice}\n\n{state.prompt}"
     if issue.status.value == "closed":
         bootstrap.agent_meta["bead_launch_disposition"] = "closed_attached"
         bootstrap.agent_meta["bead_launch_prior_closed_at"] = issue.closed_at

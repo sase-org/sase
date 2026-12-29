@@ -216,15 +216,19 @@ class TestDeferredWorkspaceFlow:
             assert_run_started_at()
             submitted_at = kwargs.pop("submitted_at")
             assert submitted_at == SUBMITTED_AT
+            assert callable(kwargs.pop("on_takeover"))
             assert kwargs == {
                 "agent_name": "test-agent",
                 "bead_id": "sase-8f.2",
                 "workspace_dir": str(real_ws),
                 "workspace_num": 3,
                 "artifacts_dir": artifacts_dir,
+                "project_name": tmp_path.name,
                 "run_id": "20260316_120000",
+                "force_reuse_prior_owner": None,
                 "session_owner": None,
                 "strand_escalation_incident_id": None,
+                "takeover": None,
             }
             events.append("claim-bead")
             return SimpleNamespace(status=Status.IN_PROGRESS)

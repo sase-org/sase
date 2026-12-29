@@ -55,6 +55,7 @@ def test_promote_closed_bead_records_context_metadata_and_notice(
         artifacts_timestamp="260616_120001",
         workspace_dir=str(tmp_path),
         workspace_num=12,
+        project_name="proj",
         artifacts_dir=str(tmp_path / "artifacts"),
         prompt="Continue the assigned work.",
         held_bead_claim=object(),
@@ -83,10 +84,8 @@ def test_promote_closed_bead_records_context_metadata_and_notice(
     for call in claim.call_args_list:
         assert call.kwargs["submitted_at"] == state.launch_submitted_at
         assert call.kwargs["run_id"] == "260616_120001"
-        if force_reuse:
-            assert call.kwargs["force_reuse_prior_owner"] == "prior-owner"
-        else:
-            assert "force_reuse_prior_owner" not in call.kwargs
+        prior_owner = "prior-owner" if force_reuse else None
+        assert call.kwargs["force_reuse_prior_owner"] == prior_owner
     assert state.prompt == f"{notice}\n\nContinue the assigned work."
     assert bootstrap.agent_meta["bead_launch_disposition"] == "closed_attached"
     assert bootstrap.agent_meta["bead_launch_prior_closed_at"] == issue.closed_at
@@ -106,6 +105,7 @@ def test_promote_open_bead_does_not_add_closed_notice_or_metadata(
         artifacts_timestamp="260616_120001",
         workspace_dir=str(tmp_path),
         workspace_num=12,
+        project_name="proj",
         artifacts_dir=str(tmp_path / "artifacts"),
         prompt="Continue the assigned work.",
         held_bead_claim=None,
@@ -152,6 +152,7 @@ def test_promote_legacy_closed_launch_does_not_infer_submission_from_launch_id(
         artifacts_timestamp="260616_120001",
         workspace_dir=str(tmp_path),
         workspace_num=12,
+        project_name="proj",
         artifacts_dir=str(tmp_path / "artifacts"),
         prompt="Continue the assigned work.",
         held_bead_claim=None,
@@ -185,6 +186,7 @@ def test_promote_forwards_session_owner_and_strand_incident(tmp_path) -> None:
         artifacts_timestamp="260616_120001",
         workspace_dir=str(tmp_path),
         workspace_num=12,
+        project_name="proj",
         artifacts_dir=str(tmp_path / "artifacts"),
         prompt="Continue the assigned work.",
         held_bead_claim=None,

@@ -230,7 +230,9 @@ directives are not launch aliases. Using either as a top-level directive now rai
 migration error that points to `%id` / `%i` and, for clan membership, the
 `%id(<id>, clan=<clan>)` form. `%id`'s `bead=` keyword may name a closed bead; the
 launch attaches without reopening it. See
-[Bead Claim Lifecycle](../work-units/bead-lifecycles.md#bead-claim-lifecycle).
+[Bead Claim Lifecycle](../work-units/bead-lifecycles.md#bead-claim-lifecycle). It may
+also name a bead that another agent has, but the launch is refused unless that agent is
+[proven dead](../work-units/bead-lifecycles.md#taking-over-another-agents-bead).
 
 The retired `%tribe` and `%t` directives also raise a migration error. Use
 `%id(<id>, tribe=<tribe>)`, `%id(tribe=<tribe>)` / `#tribe:<tribe>`, or

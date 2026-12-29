@@ -143,6 +143,10 @@ def execute_launch_plan(
             pending_agent_session_parents=pending_siblings,
         )
         env = dict(prepared_env or {})
+        if not slot_ctx.is_home_mode:
+            from sase.agent.bead_takeover import refuse_or_stamp_takeover
+
+            env = refuse_or_stamp_takeover(slot_ctx.project_name, slot.prompt, env)
         agent_session_attach_plan = load_agent_session_attach_plan_from_env(env)
         local_macros_file = (
             None if slot_local_macros_file is None else slot_local_macros_file(slot)

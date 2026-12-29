@@ -30,6 +30,8 @@ Already-audited inputs that need no behavior change:
 - ``SASE_AUTO_RESTART_PROVENANCE``: inherited through the environment across
   the re-exec (never popped in bootstrap) and preserved as the
   ``auto_restart`` metadata key.
+- ``SASE_AGENT_BEAD_TAKEOVER``: stays in the environment until the runner claims
+  its bead, which is after the wait.
 - ``SASE_AGENT_GENERATED_NAME``: lost, but harmless. The refreshed claim
   targets a name already owned by the same artifacts dir, and
   ``claim_registered_name()`` accepts same-owner claims regardless of

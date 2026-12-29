@@ -24,7 +24,7 @@ from sase.finalizers.declaration_manifest import (
     load_latest_finalizer_submission,
 )
 
-_SETTLE_GRACE_SECONDS = 120.0
+SETTLE_GRACE_SECONDS = 120.0
 
 
 def empty_payload(moment: float) -> dict[str, Any]:
@@ -32,7 +32,7 @@ def empty_payload(moment: float) -> dict[str, Any]:
     return {
         "schema_version": STRANDED_WORK_WIRE_SCHEMA_VERSION,
         "now": moment,
-        "settle_grace_seconds": _SETTLE_GRACE_SECONDS,
+        "settle_grace_seconds": SETTLE_GRACE_SECONDS,
         "beads": [],
     }
 
@@ -42,8 +42,14 @@ def payload_for_snapshot(
     moment: float,
     candidates: list[Issue],
     context: list[Issue],
+    *,
+    own_launch_proc_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build reducer input for one snapshot's candidate and context rows."""
+    """Build reducer input for one snapshot's candidate and context rows.
+
+    *own_launch_proc_id* is the proc of a launch that asks for itself: its own
+    relaunch hold does not count.
+    """
     candidates = [issue for issue in candidates if not scheduler_managed(issue)]
     sessions = session_record_cache(
         project,
@@ -52,7 +58,9 @@ def payload_for_snapshot(
     try:
         from sase.bead.relaunch_hold import active_relaunch_held_beads
 
-        held_beads = active_relaunch_held_beads(project, now=moment)
+        held_beads = active_relaunch_held_beads(
+            project, now=moment, own_launch_proc_id=own_launch_proc_id
+        )
     except Exception:  # noqa: BLE001 - hold failures never break collection.
         held_beads = frozenset()
     beads = [
@@ -68,7 +76,7 @@ def payload_for_snapshot(
     return {
         "schema_version": STRANDED_WORK_WIRE_SCHEMA_VERSION,
         "now": moment,
-        "settle_grace_seconds": _SETTLE_GRACE_SECONDS,
+        "settle_grace_seconds": SETTLE_GRACE_SECONDS,
         "beads": beads,
     }
 

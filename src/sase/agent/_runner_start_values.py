@@ -17,6 +17,8 @@ ValueKind = Literal["text", "flag", "integer", "object", "array", "path"]
 #: Values that a runner still reads after its boot.
 SAVED_LAUNCH_VALUES: Mapping[str, ValueKind] = {
     "SASE_AGENT_AUTO_DISMISS": "text",
+    # The claim checks this permission again, so a second boot may bring it along.
+    "SASE_AGENT_BEAD_TAKEOVER": "object",
     "SASE_AGENT_DEFERRED_TARGET_WORKSPACE_DIR": "path",
     "SASE_AGENT_DEFERRED_TARGET_WORKSPACE_NUM": "integer",
     "SASE_AGENT_PINNED_WORKSPACE_FALLBACK": "text",

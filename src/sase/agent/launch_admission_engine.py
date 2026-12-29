@@ -22,6 +22,7 @@ from sase.agent.launch_admission_runtime import (
     resolve_wait_facts,
 )
 from sase.agent.bead_cancel import BeadCanceledError
+from sase.agent.bead_takeover import BeadTakeoverRefusedError
 from sase.agent.launch_admission_beads import record_unit_launch_beads
 from sase.agent.launch_admission_clans import record_declared_clan_tribes
 from sase.agent.launch_admission_engine_cancel import AdmissionCancelMixin
@@ -297,6 +298,9 @@ class AdmissionEngine(AdmissionCancelMixin):
                     # The refusal comes before the spawn, so nothing runs.
                     ok, identity, message, spawned = False, None, str(exc), []
                     extra = {"cancelled_before_dispatch": True}
+                except BeadTakeoverRefusedError as exc:
+                    ok, identity, message, spawned = False, None, str(exc), []
+                    extra = {}
             self.results.extend(spawned)
             self._reap_spawned_runners()
             if not ok and extra.get("dependency_failed_before_dispatch") is True:

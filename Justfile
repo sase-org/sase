@@ -626,6 +626,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # sase-26h.1.7 prints the comparison of observing jobs (sase standing check
 # --observed) through the three standing_observe rows and drops them.
+# dev-3m.1.5 exports the claim for a running agent, which sase-bob calls once
+# dev-3m.1.7 lands; that phase swaps the dev-3m.1.7 rows for sase-bob pragmas.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -638,6 +640,8 @@ _lint-symvision *args: _setup
         --epic-symbol 'sase-26h.1.7(ObservedDifference)' \
         --epic-symbol 'sase-26h.1.7(observed_differences)' \
         --epic-symbol 'sase-26h.1.7(read_observed)' \
+        --epic-symbol 'dev-3m.1.7(RunningBeadClaim)' \
+        --epic-symbol 'dev-3m.1.7(claim_bead_for_running_agent)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
