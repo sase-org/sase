@@ -14,8 +14,8 @@ from sase.workspace_provider import (
 )
 from sase.macro.vcs_project_completion import (
     VcsProjectEntry,
-    build_vcs_project_completion_entries,
     filter_vcs_project_entries,
+    peek_vcs_project_completion_entries,
     vcs_project_catalog_signature,
 )
 
@@ -162,7 +162,8 @@ class VcsRefTrigger:
         return (self.ref_start, self.ref_end)
 
 
-_NAMESPACE_CACHE: dict[tuple[str, object], tuple[VcsNamespaceEntry, ...]] = {}
+# Workflow name -> (catalog signature, namespaces), latest build only.
+_NAMESPACE_CACHE: dict[str, tuple[object, tuple[VcsNamespaceEntry, ...]]] = {}
 
 
 def load_vcs_ref_completion_config(
@@ -296,32 +297,18 @@ def apply_vcs_ref_selection(
     return f"{before}{selected_ref}{suffix}{after}"
 
 
-def build_vcs_ref_candidates(
-    workflow: str,
-    projects_dir: Path | str | None = None,
-    *,
-    use_cache: bool = True,
-    config: _VcsRefCompletionConfig | None = None,
-) -> list[VcsRefCandidate]:
-    """Return ordered project, Patch, and namespace candidates."""
-    settings = config or load_vcs_ref_completion_config()
-    if not settings.enabled:
-        return []
+def peek_vcs_ref_candidates(workflow: str) -> list[VcsRefCandidate] | None:
+    """Return *workflow*'s projects, Patches, and namespaces, or ``None`` if cold.
 
-    entries = [
-        entry
-        for entry in build_vcs_project_completion_entries(
-            projects_dir,
-            use_cache=use_cache,
-        )
-        if entry.vcs_prefix == workflow
-    ]
-    namespaces = _list_cached_namespaces(
-        workflow,
-        projects_dir,
-        use_cache=use_cache,
-    )
-    return [*entries, *namespaces]
+    Keystroke paths use this. It never rebuilds a catalog; a worker does that.
+    """
+    if not load_vcs_ref_completion_config().enabled:
+        return []
+    entries = peek_vcs_project_completion_entries()
+    if entries is None:
+        return None
+    _, namespaces = _NAMESPACE_CACHE.get(workflow, (None, ()))
+    return [*(entry for entry in entries if entry.vcs_prefix == workflow), *namespaces]
 
 
 def vcs_ref_namespaces_by_workflow(
@@ -359,14 +346,13 @@ def _list_cached_namespaces(
     )
     signature = vcs_project_catalog_signature(projects_root)
     if use_cache and signature is not None:
-        key = (workflow, signature)
-        cached = _NAMESPACE_CACHE.get(key)
-        if cached is not None:
-            return cached
+        cached = _NAMESPACE_CACHE.get(workflow)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
 
     entries = tuple(list_ref_namespaces(workflow).entries)
     if use_cache and signature is not None:
-        _NAMESPACE_CACHE[(workflow, signature)] = entries
+        _NAMESPACE_CACHE[workflow] = (signature, entries)
     return entries
 
 
@@ -404,9 +390,9 @@ __all__ = [
     "VcsRefSeparator",
     "VcsRefTrigger",
     "apply_vcs_ref_selection",
-    "build_vcs_ref_candidates",
     "filter_vcs_ref_candidates",
     "find_vcs_ref_trigger",
     "load_vcs_ref_completion_config",
+    "peek_vcs_ref_candidates",
     "vcs_ref_namespaces_by_workflow",
 ]

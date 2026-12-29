@@ -18,7 +18,10 @@ from sase.core.project_lifecycle_wire import (
     PROJECT_LIFECYCLE_WIRE_SCHEMA_VERSION,
     ProjectRecordWire,
 )
+from sase import workspace_provider
+from sase.core import project_lifecycle_facade
 from sase.macro import vcs_project_completion as vpc
+from sase.project_tags import catalog as tag_catalog
 from sase.macro.vcs_project_completion import VcsProjectEntry
 
 
@@ -35,12 +38,14 @@ def clear_vcs_project_completion_cache() -> Iterator[None]:
     ordering itself is covered by dedicated tests.
     """
     vpc._clear_vcs_project_completion_cache()
+    tag_catalog._clear_project_tag_catalog_cache()
     with (
         patch.object(vpc, "_current_catalog_key", return_value=None),
         patch.object(vpc, "_mru_catalog_rank", return_value={}),
     ):
         yield
     vpc._clear_vcs_project_completion_cache()
+    tag_catalog._clear_project_tag_catalog_cache()
 
 
 def _record(
@@ -72,7 +77,7 @@ def _record(
 
 
 def _patch_catalog(records, workflow_types, display_names=None):
-    """Patch the builder's project enumeration + provider lookups."""
+    """Patch the tag catalog's project enumeration + provider lookups."""
     display_names = display_names or {}
 
     def _detect(project_file: str) -> str:
@@ -85,10 +90,14 @@ def _patch_catalog(records, workflow_types, display_names=None):
         raise ValueError(f"unknown project file {project_file}")
 
     return (
-        patch.object(vpc, "list_project_records", return_value=records),
-        patch.object(vpc, "detect_workflow_type", side_effect=_detect),
         patch.object(
-            vpc, "get_display_name", side_effect=lambda wt: display_names.get(wt)
+            project_lifecycle_facade, "list_project_records", return_value=records
+        ),
+        patch.object(workspace_provider, "detect_workflow_type", side_effect=_detect),
+        patch.object(
+            workspace_provider,
+            "get_display_name",
+            side_effect=lambda wt: display_names.get(wt),
         ),
     )
 

@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from sase.macro import vcs_project_completion as vpc
+from sase.project_tags import catalog as tag_catalog
 from sase.macro.vcs_project_completion import build_vcs_project_completion_entries
 from tests._macro_vcs_project_completion_helpers import (
     _REAL_MRU_CATALOG_RANK,
@@ -39,6 +40,7 @@ def test_clear_cache_forces_rebuild(tmp_path) -> None:
     with list_p as list_mock, detect_p, display_p:
         build_vcs_project_completion_entries(projects_dir=tmp_path)
         vpc._clear_vcs_project_completion_cache()
+        tag_catalog._clear_project_tag_catalog_cache()
         build_vcs_project_completion_entries(projects_dir=tmp_path)
 
     assert list_mock.call_count == 2
@@ -85,7 +87,7 @@ def test_cache_invalidates_when_project_spec_mtime_changes(tmp_path) -> None:
         list_p as list_mock,
         detect_p,
         display_p,
-        patch.object(vpc, "iter_patch_project_files", return_value=[spec_file]),
+        patch("sase.ace.patch.iter_patch_project_files", return_value=[spec_file]),
         patch.object(
             vpc, "_iter_enabled_project_patches", side_effect=patch_versions
         ) as patch_mock,
@@ -128,9 +130,10 @@ def test_cache_invalidates_when_mru_store_changes(
     monkeypatch.setattr(mru_module, "_resolvable_vcs_ref_index", lambda: None)
 
     with (
-        list_p as list_mock,
+        list_p,
         detect_p,
         display_p,
+        patch.object(vpc, "_build_entries", wraps=vpc._build_entries) as build_mock,
         # Exercise the real recency rank; the module fixture stubs it.
         patch.object(vpc, "_mru_catalog_rank", _REAL_MRU_CATALOG_RANK),
     ):
@@ -140,7 +143,7 @@ def test_cache_invalidates_when_mru_store_changes(
             first = build_vcs_project_completion_entries(projects_dir=tmp_path)
             second = build_vcs_project_completion_entries(projects_dir=tmp_path)
         assert second == first
-        assert list_mock.call_count == 1
+        assert build_mock.call_count == 1
         assert [entry.name for entry in first] == ["sase", "bob"]
         assert [entry.current for entry in first] == [True, False]
         # Rewrite the store the way `sase project set-current` does.
@@ -157,4 +160,4 @@ def test_cache_invalidates_when_mru_store_changes(
             third = build_vcs_project_completion_entries(projects_dir=tmp_path)
         assert [entry.name for entry in third] == ["bob", "sase"]
         assert [entry.current for entry in third] == [True, False]
-        assert list_mock.call_count == 2
+        assert build_mock.call_count == 2

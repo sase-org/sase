@@ -15,7 +15,12 @@ from sase.ace.tui.widgets._file_completion_workers import FileCompletionWorkerMi
 class _WorkerWidget(FileCompletionWorkerMixin):
     """Minimal widget surface for worker-result routing tests."""
 
+    is_mounted = True
+
     def __init__(self) -> None:
+        self._vcs_project_catalog_inflight = True
+        self._vcs_project_menu_missed = False
+        self._file_completion_active = False
         self.calls: list[str] = []
         self.posted: list[object] = []
         self.super_calls: list[str] = []
@@ -38,17 +43,33 @@ def _catalog_worker_event(state: WorkerState) -> SimpleNamespace:
     )
 
 
-def test_catalog_worker_success_rehighlights_editor_and_announces() -> None:
-    """The prompt editor rebuilds highlights when the catalog worker lands."""
+def test_catalog_worker_success_rehighlights_editor_and_announces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prompt editor rebuilds highlights when a new catalog lands."""
+    from sase.ace.tui.widgets import _file_completion_workers as workers
+
     widget = _WorkerWidget()
 
-    FileCompletionWorkerMixin._prompt_worker_hook(
-        widget, _catalog_worker_event(WorkerState.SUCCESS)
-    )
+    def land(signature: str) -> None:
+        monkeypatch.setattr(
+            workers, "peek_project_tag_catalog_signature", lambda: signature
+        )
+        FileCompletionWorkerMixin._prompt_worker_hook(
+            widget, _catalog_worker_event(WorkerState.SUCCESS)
+        )
 
+    land("sig-1")
     assert widget.calls == ["highlight", "refresh"]
     assert len(widget.posted) == 1
     assert isinstance(widget.posted[0], ProjectTagCatalogWarmed)
+    assert not widget._vcs_project_catalog_inflight
+
+    # Opening a menu refreshes the catalog too, usually finding nothing new.
+    land("sig-1")
+    assert widget.calls == ["highlight", "refresh"]
+    land("sig-2")
+    assert widget.calls == ["highlight", "refresh"] * 2
 
 
 def test_catalog_worker_error_leaves_editor_alone() -> None:
@@ -61,6 +82,7 @@ def test_catalog_worker_error_leaves_editor_alone() -> None:
 
     assert widget.calls == []
     assert widget.posted == []
+    assert not widget._vcs_project_catalog_inflight
 
 
 def test_warmed_message_refreshes_once_per_snapshot(

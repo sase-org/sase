@@ -8,13 +8,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sase.completion.candidates.catalog_support import (
     dedupe,
     project_records_and_snapshot,
 )
 from sase.completion.candidates.protocol import Candidate
+
+if TYPE_CHECKING:
+    from sase.core.project_lifecycle_wire import ProjectRecordWire
 
 
 def _read_json_object(path: Path) -> dict[str, object] | None:
@@ -119,19 +125,39 @@ def patch_source_path(_project: str | None) -> Path | None:
 
 
 def project_tag_source_path(_project: str | None) -> Path | None:
-    """Return the cache-invalidation path for project tag candidates."""
-    from sase.core.paths import sase_projects_dir
+    """Return the newest of the paths project tag candidates come from.
 
-    return sase_projects_dir()
+    Those are the projects directory and the user's config files. The config
+    directory itself stands in for a deleted overlay. This runs on every cached
+    completion, so it stats files without importing the config package.
+    """
+    from sase.core.paths import machine_name_path, sase_projects_dir, user_config_dir
+
+    config_dir = user_config_dir()
+    paths = (
+        sase_projects_dir(),
+        config_dir,
+        *config_dir.glob("sase*.yml"),
+        machine_name_path(),
+    )
+    return max(paths, key=_mtime_ns)
+
+
+def _mtime_ns(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
 
 
 def project_tag_candidates(_project: str | None) -> list[Candidate]:
-    """Return taggable enabled project names for ``+<project>`` completion.
+    """Return project names for ``+<project>`` completion.
 
     Values are bare project names (the shell re-adds the ``+`` marker as
-    the completion prefix), sorted case-insensitively. Only launchable,
-    non-system projects whose display name is in the tag grammar are
-    offered; ``home`` is never offered, matching the TUI menu.
+    the completion prefix). Enabled projects come first, then configured
+    projects this machine has not set up, each sorted case-insensitively.
+    Only launchable, non-system projects whose display name is in the tag
+    grammar are offered; ``home`` is never offered, matching the TUI menu.
 
     This stays off provider detection (and the ``sase.macro`` /
     ``sase.workspace_provider`` packages) so the ``completion candidates``
@@ -144,21 +170,78 @@ def project_tag_candidates(_project: str | None) -> list[Candidate]:
     from sase.core.project_lifecycle_wire import effective_project_name
     from sase.project_tags.catalog import is_project_tag_name
 
-    records = list_project_records(sase_projects_dir(), "enabled")
-    names: list[str] = []
-    for record in records:
-        if not getattr(record, "is_project", True):
-            continue
-        if getattr(record, "system_managed", False):
-            continue
-        if getattr(record, "state", "enabled") != "enabled":
-            continue
-        if not getattr(record, "launchable", True):
-            continue
-        display = effective_project_name(record)
-        if is_project_tag_name(display):
-            names.append(display)
-    return dedupe(Candidate(name, "") for name in sorted(names, key=str.casefold))
+    records = [
+        record
+        for record in list_project_records(
+            sase_projects_dir(), ("enabled", "disabled"), include_home=False
+        )
+        if record.is_project and not record.system_managed
+    ]
+    names = [
+        name
+        for record in records
+        if record.state == "enabled" and record.launchable
+        for name in (effective_project_name(record),)
+        if is_project_tag_name(name)
+    ]
+    try:
+        missing = _names_not_set_up(records)
+    except Exception:  # noqa: BLE001 - broken config keeps registered projects.
+        missing = []
+    return dedupe(
+        [
+            *(Candidate(name) for name in sorted(names, key=str.casefold)),
+            *(
+                Candidate(name, "not set up")
+                for name in sorted(missing, key=str.casefold)
+            ),
+        ]
+    )
+
+
+def _names_not_set_up(records: list[ProjectRecordWire]) -> list[str]:
+    """Return configured project names that no record here appears to cover.
+
+    Only the providers can match repositories exactly. This compares names and
+    directory keys instead, and leaves out anything doubtful. A launch checks
+    the full match.
+    """
+    from sase.config._sources import load_project_config
+    from sase.core.project_lifecycle_wire import effective_project_name
+    from sase.project_tags.catalog import is_project_tag_name
+
+    config, _sources = load_project_config()
+    specs = config.get("projects") or {}
+    keys = [record.project_name.casefold() for record in records]
+    taken = {
+        name.casefold()
+        for record in records
+        for name in (effective_project_name(record), *record.aliases)
+    } | {"home", *keys}
+    folded = Counter(str(name).casefold() for name in specs)
+    return [
+        name
+        for name, spec in specs.items()
+        if isinstance(name, str)
+        and is_project_tag_name(name)
+        and name.casefold() not in taken
+        and folded[name.casefold()] == 1
+        and isinstance(spec, dict)
+        and isinstance(repo := spec.get("repo"), str)
+        and repo.strip()
+        and not _has_repo_key(repo, keys)
+    ]
+
+
+def _has_repo_key(repo: str, keys: list[str]) -> bool:
+    """Return whether a directory key such as ``gh_owner__repo`` names *repo*."""
+    provider, _, rest = repo.strip().casefold().rpartition(":")
+    owner, _, name = rest.strip("/").removesuffix(".git").rpartition("/")
+    if not owner or provider == "git":
+        return name in keys
+    # A second checkout of one repository gets a numbered key.
+    slug = re.escape(f"_{owner.rsplit('/', 1)[-1]}__{name}")
+    return any(re.search(rf"{slug}(-\d+)?$", key) for key in keys)
 
 
 def patch_candidates(project: str | None) -> list[Candidate]:

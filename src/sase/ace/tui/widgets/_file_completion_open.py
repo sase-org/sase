@@ -37,7 +37,6 @@ from sase.ace.tui.widgets.placeholder_completion import (
 )
 from sase.ace.tui.widgets.vcs_project_completion import (
     VCS_PROJECT_COMPLETION_KIND,
-    build_no_active_projects_placeholder,
     vcs_project_completion_candidates,
 )
 from sase.ace.tui.widgets.vcs_ref_completion import (
@@ -140,15 +139,22 @@ class FileCompletionOpenMixin(FileCompletionTabMixin):
         bar = self._find_prompt_bar()
         if bar is not None and getattr(bar, "_mode", "prompt") != "prompt":
             return False
+        if self._get_vcs_project_trigger() is None:
+            return False
+        self._refresh_vcs_project_catalog()
+        return self._open_vcs_project_menu()
+
+    def _open_vcs_project_menu(self) -> bool:
+        """Open the ``+`` menu from the catalog already in memory."""
         trigger = self._get_vcs_project_trigger()
         if trigger is None:
             return False
-
+        self._vcs_project_menu_missed = False
         candidates, catalog_empty = vcs_project_completion_candidates(trigger.query)
         if catalog_empty:
-            candidates = [build_no_active_projects_placeholder()]
+            candidates = [self._empty_vcs_project_row()]
         elif not candidates:
-            self._clear_file_completion()
+            self._close_vcs_menu_without_match()
             return True
 
         self._completion_kind = VCS_PROJECT_COMPLETION_KIND
@@ -203,10 +209,17 @@ class FileCompletionOpenMixin(FileCompletionTabMixin):
         bar = self._find_prompt_bar()
         if bar is not None and getattr(bar, "_mode", "prompt") != "prompt":
             return False
+        if self._get_vcs_ref_trigger() is None:
+            return False
+        self._refresh_vcs_project_catalog()
+        return self._open_vcs_ref_menu(force=force)
+
+    def _open_vcs_ref_menu(self, *, force: bool = False) -> bool:
+        """Open the ref-root menu from the catalog already in memory."""
         trigger = self._get_vcs_ref_trigger()
         if trigger is None:
             return False
-
+        self._vcs_project_menu_missed = False
         candidates, source_empty, has_namespaces = vcs_ref_completion_candidates(
             trigger.workflow,
             trigger.query,
@@ -214,11 +227,11 @@ class FileCompletionOpenMixin(FileCompletionTabMixin):
         self._vcs_ref_completion_has_namespaces = has_namespaces
         if source_empty:
             if not force:
-                self._clear_file_completion()
+                self._close_vcs_menu_without_match()
                 return True
             candidates = [build_no_known_refs_placeholder()]
         elif not candidates:
-            self._clear_file_completion()
+            self._close_vcs_menu_without_match()
             return True
 
         self._completion_kind = VCS_REF_COMPLETION_KIND

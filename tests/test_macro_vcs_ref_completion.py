@@ -16,10 +16,10 @@ from sase.macro.vcs_ref_completion import (
     VCS_REF_GOLDEN_VECTORS,
     _VcsRefCompletionConfig,
     apply_vcs_ref_selection,
-    build_vcs_ref_candidates,
     filter_vcs_ref_candidates,
     find_vcs_ref_trigger,
     load_vcs_ref_completion_config,
+    peek_vcs_ref_candidates,
     vcs_ref_namespaces_by_workflow,
 )
 
@@ -172,53 +172,38 @@ def _project(
     )
 
 
-def test_build_candidates_filters_projects_by_workflow_and_appends_namespaces() -> None:
+def test_peek_candidates_filters_projects_by_workflow_and_appends_namespaces(
+    tmp_path,
+) -> None:
     namespace = VcsNamespaceEntry("sase-org", description="2 active projects")
-
-    with (
-        patch.object(
-            vrf,
-            "build_vcs_project_completion_entries",
-            return_value=[
-                _project("dotfiles", workflow="git"),
-                _project("sase", workflow="gh"),
-                _project("ship-it", workflow="gh", kind="patch"),
-            ],
-        ),
-        patch.object(vrf, "_list_cached_namespaces", return_value=(namespace,)),
-    ):
-        result = build_vcs_ref_candidates(
-            "gh",
-            projects_dir="/tmp/projects",
-            use_cache=False,
-        )
-
-    assert result == [
+    entries = [
+        _project("dotfiles", workflow="git"),
         _project("sase", workflow="gh"),
         _project("ship-it", workflow="gh", kind="patch"),
-        namespace,
     ]
 
-
-def test_build_candidates_disabled_skips_catalog_and_namespaces() -> None:
     with (
+        patch.object(vrf, "peek_vcs_project_completion_entries", return_value=entries),
+        patch.object(vrf, "vcs_project_catalog_signature", return_value="sig"),
         patch.object(
-            vrf,
-            "build_vcs_project_completion_entries",
-            side_effect=AssertionError("project catalog should not be read"),
-        ),
-        patch.object(
-            vrf,
-            "_list_cached_namespaces",
-            side_effect=AssertionError("namespaces should not be read"),
-        ),
+            vrf, "list_ref_namespaces", return_value=VcsRefNamespaces((namespace,))
+        ) as listed,
     ):
-        result = build_vcs_ref_candidates(
-            "gh",
-            config=_VcsRefCompletionConfig(enabled=False),
-        )
+        assert peek_vcs_ref_candidates("gh") == entries[1:]
+        listed.assert_not_called()
+        vcs_ref_namespaces_by_workflow(["gh"], tmp_path)
+        assert peek_vcs_ref_candidates("gh") == [*entries[1:], namespace]
 
-    assert result == []
+
+def test_peek_candidates_tells_a_cold_catalog_from_a_disabled_one() -> None:
+    with patch.object(vrf, "peek_vcs_project_completion_entries", return_value=None):
+        assert peek_vcs_ref_candidates("gh") is None
+        with patch.object(
+            vrf,
+            "load_vcs_ref_completion_config",
+            return_value=_VcsRefCompletionConfig(enabled=False),
+        ):
+            assert peek_vcs_ref_candidates("gh") == []
 
 
 def test_filter_candidates_matches_project_aliases_and_namespace_names() -> None:
@@ -249,7 +234,6 @@ def test_namespace_cache_reuses_until_project_signature_changes(tmp_path) -> Non
         return responses.pop(0)
 
     with (
-        patch.object(vrf, "build_vcs_project_completion_entries", return_value=[]),
         patch.object(
             vrf,
             "vcs_project_catalog_signature",
@@ -257,9 +241,9 @@ def test_namespace_cache_reuses_until_project_signature_changes(tmp_path) -> Non
         ),
         patch.object(vrf, "list_ref_namespaces", side_effect=fake_list),
     ):
-        first = build_vcs_ref_candidates("gh", projects_dir=tmp_path)
-        second = build_vcs_ref_candidates("gh", projects_dir=tmp_path)
-        third = build_vcs_ref_candidates("gh", projects_dir=tmp_path)
+        first = vcs_ref_namespaces_by_workflow(["gh"], tmp_path)["gh"]
+        second = vcs_ref_namespaces_by_workflow(["gh"], tmp_path)["gh"]
+        third = vcs_ref_namespaces_by_workflow(["gh"], tmp_path)["gh"]
 
     assert [entry.name for entry in first] == ["first"]
     assert [entry.name for entry in second] == ["first"]

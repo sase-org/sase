@@ -24,7 +24,7 @@ from ._completion_helpers import (
 )
 
 _PROJECT_ENTRIES_PATH = (
-    "sase.ace.tui.widgets.vcs_project_completion.build_vcs_project_completion_entries"
+    "sase.ace.tui.widgets.vcs_project_completion.peek_vcs_project_completion_entries"
 )
 _MACRO_COLD_BUILD_PATH = (
     "sase.ace.tui.widgets.prompt_text_area.build_macro_assist_entries"

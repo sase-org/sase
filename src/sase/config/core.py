@@ -177,10 +177,11 @@ from sase.config.loading import load_yaml_file, merge_config_sources
 from sase.config.local_trust_enforcement import (
     effective_local_layer as _trusted_effective_local_layer,
 )
+from sase.core.paths import user_config_dir
 from sase.markdown_width import DEFAULT_MARKDOWN_PRINT_WIDTH
 
 
-CONFIG_DIR = Path("~/.config/sase").expanduser()
+CONFIG_DIR = user_config_dir()
 CHEZMOI_HOME = Path("~/.local/share/chezmoi/home").expanduser()
 
 

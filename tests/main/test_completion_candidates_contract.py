@@ -22,6 +22,7 @@ import pytest
 
 _SHIPPED_KINDS = (
     "project",
+    "project_tag",
     "bead",
     "repo",
     "workspace",

@@ -240,9 +240,13 @@ def test_the_composer_keeps_the_draft(
 
     warm = tag_catalog.load_project_tag_catalog()
     monkeypatch.setattr(tag_catalog, "_CATALOG_CACHE", ("test", warm))
-    app = MagicMock()
+    app = MagicMock(_prompt_context=object())
+    accept = MagicMock()
 
     assert LaunchPromptInputMixin._preflight_project_tags(app, prompt) is False
+    app.notify.assert_not_called()
+    LaunchPromptInputMixin._recheck_project_tags(app, prompt, None, accept)
+    accept.assert_not_called()
     ((shown,), options) = app.notify.call_args
     assert re.search(message, shown)
     assert options == {"severity": "error"}

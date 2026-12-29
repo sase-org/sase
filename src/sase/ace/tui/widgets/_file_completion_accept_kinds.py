@@ -37,7 +37,7 @@ from sase.ace.tui.widgets.macro_arg_assist import (
     macro_completion_skeleton,
 )
 from sase.core.completion_accept import CompletionAcceptMode
-from sase.project_tags import apply_project_tag_selection
+from sase.project_tags import apply_project_tag_selection, peek_project_tag_catalog
 from sase.workspace_provider import VcsNamespaceEntry, VcsRepoEntry
 from sase.macro.vcs_project_completion import VcsProjectEntry
 from sase.macro.vcs_ref_completion import apply_vcs_ref_selection
@@ -70,7 +70,11 @@ class FileCompletionAcceptKindsMixin(FileCompletionBaseMixin):
             return False
         old_text = self.text
         planned = apply_project_tag_selection(
-            old_text, trigger.span, selected.insertion, mode=mode
+            old_text,
+            trigger.span,
+            selected.insertion,
+            mode=mode,
+            catalog=peek_project_tag_catalog(),
         )
         self._notify_completion_accept(planned.message)
         if planned.status == "refused":

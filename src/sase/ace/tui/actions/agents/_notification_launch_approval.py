@@ -136,8 +136,12 @@ def _submit_launch_approval_task(
                 reload_on_complete=False,
                 notify_on_complete=False,
             )
-            if proc_info is not None:
-                return
+            if proc_info is not None and action == "approve":
+                from ..agent_workflow._launch_project_setup import (
+                    announce_approved_project_setup,
+                )
+
+                announce_approved_project_setup(app, response_dir)
             return
         except Exception:
             log.debug("Falling back to synchronous launch approval", exc_info=True)

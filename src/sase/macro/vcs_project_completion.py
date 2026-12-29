@@ -7,7 +7,8 @@ input widget (consuming the catalog directly) and the Rust macro LSP
 
 The public helpers are:
 
-* :func:`build_vcs_project_completion_entries` -- the enabled project/patch catalog.
+* :func:`build_vcs_project_completion_entries` -- the project/patch catalog.
+* :func:`peek_vcs_project_completion_entries` -- its last snapshot, from memory.
 * :func:`filter_vcs_project_entries` -- case-insensitive prefix filtering.
 * :class:`VcsProjectTrigger` -- the trigger value type shared with the
   core-backed :func:`sase.project_tags.find_project_tag_trigger`.
@@ -32,18 +33,20 @@ from sase.ace.patch import (
     parse_project_file,
 )
 from sase.core.paths import sase_projects_dir
-from sase.core.project_lifecycle_facade import list_project_records
 from sase.project_display_names import ProjectDisplaySnapshot, humanize_cl_name
-from sase.project_tags.catalog import build_targets, load_project_tag_catalog
-from sase.status_state_machine import remove_workspace_suffix
-from sase.workspace_provider import (
-    detect_workflow_type,
-    get_display_name,
-    get_workflow_names,
+from sase.project_tags.catalog import (
+    PROJECT_NOT_SET_UP,
+    ProjectTagCatalog,
+    load_project_tag_catalog,
+    project_tag_catalog_signature,
 )
+from sase.status_state_machine import remove_workspace_suffix
+from sase.workspace_provider import get_workflow_names
 
 # The system-managed project that must never appear as a completion candidate.
 _HOME_PROJECT_NAME = "home"
+
+_NOT_SET_UP_DESCRIPTION = "not set up here · first launch sets it up"
 
 _ACTIVE_PATCH_STATUSES = frozenset({"WIP", "Draft", "Ready", "Mailed"})
 
@@ -66,7 +69,7 @@ def _legacy_vcs_project_entry_kind(kind: str) -> str:
 
 @dataclass(frozen=True)
 class VcsProjectEntry:
-    """One enabled project or patch completion candidate.
+    """One project or patch completion candidate.
 
     Attributes:
         name: Project name (e.g. ``"sase"``) or patch name.
@@ -75,7 +78,8 @@ class VcsProjectEntry:
             (e.g. ``"#gh:sase"``).
         provider_display: Human-readable provider name (e.g. ``"GitHub"``),
             falling back to ``vcs_prefix`` when no display name is registered.
-        description: Project description, when available (empty otherwise).
+        description: Short note for the row, such as that the project is not
+            set up on this machine (empty otherwise).
         aliases: Alternate names the project can be matched by. Patches do
             not currently carry aliases.
         kind: ``"project"`` for project rows, ``"patch"`` for patch rows.
@@ -138,43 +142,20 @@ class VcsProjectTrigger:
 
 # --- Catalog ---------------------------------------------------------------
 
-# Module-level cache: ((spec signature, MRU signature), entries). Invalidated
-# by ProjectSpec file mtimes so project membership and patch edits are picked
-# up, and by the MRU store so the `current` badge and MRU order follow
+# Module-level cache: (tag catalog, MRU signature, entries). The tag catalog is
+# rebuilt when a ProjectSpec or the user's config changes, so holding the
+# snapshot itself covers project membership, configured projects, and Patch
+# edits. The MRU store covers the `current` badge and MRU order, which follow
 # `sase project set-current`. Explicitly clearable via
 # :func:`_clear_vcs_project_completion_cache`.
-_ENTRIES_CACHE: tuple[object, tuple[VcsProjectEntry, ...]] | None = None
-
-
-def _catalog_signature(projects_dir: Path) -> object | None:
-    """Return a cheap cache signature for *projects_dir*, or ``None``.
-
-    The catalog now includes patches, so a top-level projects-directory
-    ``stat`` would miss status/name edits inside ProjectSpec files. Use the
-    lifecycle-selected ProjectSpec files themselves as the cache key.
-    """
-    try:
-        project_files = iter_patch_project_files(
-            projects_dir=projects_dir,
-            include_states=("enabled",),
-            include_home=False,
-        )
-    except OSError:
-        return None
-
-    file_signatures: list[tuple[str, int, int]] = []
-    for project_file in project_files:
-        try:
-            stat = project_file.stat()
-        except OSError:
-            continue
-        file_signatures.append((str(project_file), stat.st_mtime_ns, stat.st_size))
-    return (str(projects_dir), tuple(sorted(file_signatures)))
+_ENTRIES_CACHE: (
+    tuple[ProjectTagCatalog, tuple[int, int] | None, tuple[VcsProjectEntry, ...]] | None
+) = None
 
 
 def vcs_project_catalog_signature(projects_dir: Path) -> object | None:
     """Return the cache signature used by the VCS project catalog."""
-    return _catalog_signature(projects_dir)
+    return project_tag_catalog_signature(projects_dir)
 
 
 def _mru_freshness_signature() -> tuple[int, int] | None:
@@ -240,26 +221,25 @@ def _mru_catalog_rank() -> dict[str, int]:
     return rank
 
 
-def _build_entries(projects_dir: Path) -> list[VcsProjectEntry]:
-    """Build the enabled project/patch completion catalog from *projects_dir*.
+def _build_entries(
+    projects_dir: Path, catalog: ProjectTagCatalog
+) -> list[VcsProjectEntry]:
+    """Build the project/patch completion rows from the shared tag *catalog*.
 
-    Project rows derive from the shared project-tag catalog
-    (:func:`build_targets`), so there is one source for tag resolution and
-    completion. Rows are ordered current-project-first, then MRU recency,
-    then name; patch rows follow. ``home`` is never offered as a row.
+    Enabled projects come first: the current project, then MRU recency, then
+    name. Configured projects this machine has not set up follow by name, and
+    Patch rows come last. ``home`` is never offered as a row.
     """
     project_entries: dict[str, VcsProjectEntry] = {}
+    not_set_up_entries: list[VcsProjectEntry] = []
     prefix_by_project: dict[str, tuple[str, str]] = {}
-    records = list_project_records(projects_dir, "enabled")
-    project_display_snapshot = ProjectDisplaySnapshot.from_records(records)
-    targets = build_targets(
-        records,
-        detect_workflow_type=detect_workflow_type,
-        get_display_name=get_display_name,
+    project_display_snapshot = ProjectDisplaySnapshot(
+        {target.key: target.name for target in catalog.targets}
     )
     current_key = _current_catalog_key()
-    for target in targets:
-        if target.state != "enabled" or not target.launchable:
+    for target in catalog.targets:
+        not_set_up = target.state == PROJECT_NOT_SET_UP
+        if not not_set_up and (target.state != "enabled" or not target.launchable):
             continue
         if target.key == _HOME_PROJECT_NAME:
             continue
@@ -272,13 +252,12 @@ def _build_entries(projects_dir: Path) -> list[VcsProjectEntry]:
         aliases = tuple(target.aliases)
         if display_name != target.key:
             aliases = (*aliases, target.key)
-        # Dedupe by storage project name (last record wins).
-        project_entries[target.key] = VcsProjectEntry(
+        entry = VcsProjectEntry(
             name=display_name,
             vcs_prefix=vcs_prefix,
             display_tag=f"#{vcs_prefix}:{display_name}",
             provider_display=target.provider_display,
-            description="",
+            description=_NOT_SET_UP_DESCRIPTION if not_set_up else "",
             aliases=aliases,
             kind="project",
             project=target.key,
@@ -286,8 +265,13 @@ def _build_entries(projects_dir: Path) -> list[VcsProjectEntry]:
             key=target.key,
             tag=target.tag or "",
             accent_index=target.accent_index,
-            current=(target.key == current_key),
+            current=(not not_set_up and target.key == current_key),
         )
+        if not_set_up:
+            not_set_up_entries.append(entry)
+            continue
+        # Dedupe by storage project name (last record wins).
+        project_entries[target.key] = entry
         prefix_by_project[target.key] = (vcs_prefix, target.provider_display)
 
     patch_entries: list[VcsProjectEntry] = []
@@ -320,7 +304,8 @@ def _build_entries(projects_dir: Path) -> list[VcsProjectEntry]:
         )
 
     # D7 row order: the current project first, then MRU recency, then
-    # alphabetical. Patch rows follow, grouped by owning project and name.
+    # alphabetical. Projects not set up here follow, then patch rows grouped by
+    # owning project and name.
     mru_rank = _mru_catalog_rank()
     fallback_rank = len(mru_rank) + 1
 
@@ -333,6 +318,7 @@ def _build_entries(projects_dir: Path) -> list[VcsProjectEntry]:
 
     return [
         *sorted(project_entries.values(), key=_project_sort_key),
+        *sorted(not_set_up_entries, key=lambda entry: entry.name.casefold()),
         *sorted(patch_entries, key=lambda entry: (entry.project, entry.name)),
     ]
 
@@ -342,17 +328,19 @@ def build_vcs_project_completion_entries(
     *,
     use_cache: bool = True,
 ) -> list[VcsProjectEntry]:
-    """Return ordered completion entries for launchable enabled projects and patches.
+    """Return ordered completion entries for launchable projects and patches.
 
-    Records that are system-managed, non-launchable, or whose workflow type
-    cannot be detected are excluded. Project rows are deduped by name and sorted
-    by name; active patch rows follow, grouped by owning project and name.
+    Records that are system-managed, disabled, non-launchable, or whose workflow
+    type cannot be detected are excluded. Configured projects that are not set
+    up on this machine follow the enabled ones, then active patch rows grouped
+    by owning project and name.
 
     Args:
         projects_dir: Projects root to enumerate. Defaults to the SASE projects
             directory.
         use_cache: When ``True`` (default), reuse a cached catalog while the
-            projects directory is unchanged. Pass ``False`` to force a rebuild.
+            ProjectSpecs and user config are unchanged. Pass ``False`` to force
+            a rebuild.
 
     Returns:
         A fresh list of :class:`VcsProjectEntry`.
@@ -360,28 +348,37 @@ def build_vcs_project_completion_entries(
     global _ENTRIES_CACHE  # noqa: PLW0603
 
     resolved = Path(projects_dir) if projects_dir is not None else sase_projects_dir()
-    signature = _catalog_signature(resolved)
-    freshness = (signature, _mru_freshness_signature())
+    catalog = load_project_tag_catalog(resolved, use_cache=use_cache)
+    mru_signature = _mru_freshness_signature()
 
-    if use_cache and signature is not None and _ENTRIES_CACHE is not None:
-        cached_freshness, cached_entries = _ENTRIES_CACHE
-        if cached_freshness == freshness:
+    if use_cache and _ENTRIES_CACHE is not None:
+        cached_catalog, cached_mru_signature, cached_entries = _ENTRIES_CACHE
+        if cached_catalog is catalog and cached_mru_signature == mru_signature:
             return list(cached_entries)
 
-    entries = _build_entries(resolved)
+    entries = _build_entries(resolved, catalog)
 
-    if use_cache and signature is not None:
-        _ENTRIES_CACHE = (freshness, tuple(entries))
+    if use_cache:
+        _ENTRIES_CACHE = (catalog, mru_signature, tuple(entries))
 
     return entries
+
+
+def peek_vcs_project_completion_entries() -> list[VcsProjectEntry] | None:
+    """Return the last built entries without checking freshness, or ``None``.
+
+    Never touches disk, so keystroke paths use this and leave the rebuild to a
+    worker that calls :func:`build_vcs_project_completion_entries`.
+    """
+    cached = _ENTRIES_CACHE
+    return None if cached is None else list(cached[2])
 
 
 def _clear_vcs_project_completion_cache() -> None:
     """Drop the cached project/patch-completion catalog.
 
     Test-only helper for resetting the module-level cache between cases; the
-    cache is otherwise invalidated automatically by the projects directory
-    mtime (see :func:`_catalog_signature`).
+    cache is otherwise invalidated automatically with the tag catalog.
     """
     global _ENTRIES_CACHE  # noqa: PLW0603
     _ENTRIES_CACHE = None
@@ -392,7 +389,7 @@ def vcs_project_catalog_payload(
 ) -> dict[str, object]:
     """Return the JSON-serializable ``vcs_project`` completion catalog.
 
-    Bundles the enabled-project entries (from
+    Bundles the project and patch entries (from
     :func:`build_vcs_project_completion_entries`) with the full set of known VCS
     workflow names and optional ref-root namespaces. The names let the
     out-of-process Rust LSP replace *any*
@@ -404,7 +401,8 @@ def vcs_project_catalog_payload(
     The v5 shape adds ``accent_palette`` (the Python-owned 18-color palette),
     ``project_tags`` (every tag-resolution target), and per-entry ``key``,
     ``tag``, ``accent_index``, and ``current`` fields. Entries are ordered
-    current-project-first, then MRU recency, then name; patch rows last.
+    current-project-first, then MRU recency, then name; configured projects not
+    set up here follow, and patch rows come last.
 
     Args:
         projects_dir: Projects root to enumerate. Defaults to the SASE projects
@@ -504,6 +502,7 @@ __all__ = [
     "VcsProjectTrigger",
     "build_vcs_project_completion_entries",
     "filter_vcs_project_entries",
+    "peek_vcs_project_completion_entries",
     "vcs_project_catalog_signature",
     "vcs_project_catalog_payload",
 ]

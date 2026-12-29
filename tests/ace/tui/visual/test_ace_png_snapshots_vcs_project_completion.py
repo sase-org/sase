@@ -1,9 +1,10 @@
 """ACE PNG visual snapshot for the ``+`` project completion menu (sase-4z.2).
 
 Pins how ``PromptInputBar`` renders the ``vcs_project`` completion panel: the
-``projects`` border title and one row per enabled project showing the
+``projects`` border title and one row per project showing the
 accent-colored ``+name`` tag (dim sigil, bold name), the dim
 ``provider · #wf:name`` detail, the description, and the ``current`` badge.
+A configured project that is not set up here has a neutral name.
 PR rows keep their ``[PR]`` badge. The bar is mounted over the running app
 so the full ``styles.tcss`` applies exactly as at runtime. Goldens live in
 ``tests/ace/tui/visual/snapshots/png/``.
@@ -82,6 +83,14 @@ _VCS_PROJECT_ROWS = [
         provider="Git",
         description="Personal chezmoi configuration",
         accent_index=2,
+    ),
+    # Configured, but this machine has not registered it.
+    _vcs_candidate(
+        "fleet",
+        vcs="gh",
+        provider="GitHub",
+        description="not set up here · first launch sets it up",
+        current=False,
     ),
 ]
 

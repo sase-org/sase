@@ -132,7 +132,7 @@ def _catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_visual_project_tag_catalog(monkeypatch)
     monkeypatch.setattr(
         "sase.ace.tui.widgets.vcs_project_completion."
-        "build_vcs_project_completion_entries",
+        "peek_vcs_project_completion_entries",
         lambda: list(_PROJECTS),
     )
     monkeypatch.setattr(

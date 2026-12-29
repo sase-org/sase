@@ -174,6 +174,11 @@ def prompt_stash_path() -> Path:
     return sase_home() / "prompt_stash.jsonl"
 
 
+def user_config_dir() -> Path:
+    """Return the directory holding the user's ``sase.yml`` and its overlays."""
+    return Path("~/.config/sase").expanduser()
+
+
 def machine_name_path() -> Path:
     """Return the path to the machine-local identity selector.
 

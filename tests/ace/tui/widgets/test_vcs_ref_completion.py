@@ -27,7 +27,7 @@ from sase.macro.vcs_repo_completion import VcsRepoFetchResult
 from ._completion_helpers import CompletionTestApp
 
 _WORKFLOW_NAMES_PATH = "sase.workspace_provider.get_workflow_names"
-_REF_ENTRIES_PATH = "sase.ace.tui.widgets.vcs_ref_completion.build_vcs_ref_candidates"
+_REF_ENTRIES_PATH = "sase.ace.tui.widgets.vcs_ref_completion.peek_vcs_ref_candidates"
 _REF_DISPLAY_PATH = "sase.ace.tui.widgets.vcs_ref_completion.get_display_name"
 _PEEK_REPO_PATH = (
     "sase.ace.tui.widgets._file_completion_open.peek_cached_repo_candidates"

@@ -9,8 +9,8 @@ from sase.workspace_provider import VcsNamespaceEntry, get_display_name
 from sase.macro.vcs_project_completion import VcsProjectEntry
 from sase.macro.vcs_ref_completion import (
     VcsRefCandidate,
-    build_vcs_ref_candidates,
     filter_vcs_ref_candidates,
+    peek_vcs_ref_candidates,
 )
 
 VCS_REF_COMPLETION_KIND = "vcs_ref"
@@ -39,8 +39,11 @@ def vcs_ref_completion_candidates(
     *,
     entries: list[VcsRefCandidate] | None = None,
 ) -> tuple[list[CompletionCandidate], bool, bool]:
-    """Return ``(candidates, source_empty, has_namespaces)`` for *query*."""
-    source = entries if entries is not None else build_vcs_ref_candidates(workflow)
+    """Return ``(candidates, source_empty, has_namespaces)`` for *query*.
+
+    Reads the last built snapshot only, like the ``+`` menu.
+    """
+    source = entries if entries is not None else peek_vcs_ref_candidates(workflow) or []
     has_namespaces = any(
         isinstance(candidate, VcsNamespaceEntry) for candidate in source
     )

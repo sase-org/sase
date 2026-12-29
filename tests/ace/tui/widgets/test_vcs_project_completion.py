@@ -25,7 +25,7 @@ from sase.macro.vcs_project_completion import VcsProjectEntry, VcsProjectEntryKi
 from ._completion_helpers import CompletionTestApp
 
 _ENTRIES_PATH = (
-    "sase.ace.tui.widgets.vcs_project_completion.build_vcs_project_completion_entries"
+    "sase.ace.tui.widgets.vcs_project_completion.peek_vcs_project_completion_entries"
 )
 _DISPLAY_NAME_PATH = (
     "sase.ace.tui.widgets._prompt_input_bar_completion_rows_vcs."

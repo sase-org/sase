@@ -41,7 +41,6 @@ from sase.ace.tui.widgets.prompt_word_completion import (
 )
 from sase.ace.tui.widgets.vcs_project_completion import (
     VCS_PROJECT_COMPLETION_KIND,
-    build_no_active_projects_placeholder,
     vcs_project_completion_candidates,
 )
 from sase.ace.tui.widgets.vcs_ref_completion import (
@@ -193,14 +192,12 @@ class FileCompletionRefreshMixin(FileCompletionAcceptMixin):
                 project_trigger.query
             )
             if catalog_empty:
-                self._file_completion_candidates = [
-                    build_no_active_projects_placeholder()
-                ]
+                self._file_completion_candidates = [self._empty_vcs_project_row()]
                 self._file_completion_index = 0
                 self._update_file_completion_panel(project_trigger.query)
                 return
             if not candidates:
-                self._clear_file_completion()
+                self._close_vcs_menu_without_match()
                 return
             previous = None
             if self._file_completion_candidates:
@@ -233,7 +230,7 @@ class FileCompletionRefreshMixin(FileCompletionAcceptMixin):
                 self._update_file_completion_panel(ref_trigger.query)
                 return
             if not candidates:
-                self._clear_file_completion()
+                self._close_vcs_menu_without_match()
                 return
             previous = None
             if self._file_completion_candidates:

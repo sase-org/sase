@@ -28,6 +28,8 @@ from sase.ace.tui.widgets.model_alias_completion import MODEL_ALIAS_COMPLETION_K
 from sase.ace.tui.widgets.model_explicit_completion import (
     MODEL_EXPLICIT_COMPLETION_KIND,
 )
+from sase.ace.tui.widgets.vcs_project_completion import VCS_PROJECT_COMPLETION_KIND
+from sase.ace.tui.widgets.vcs_ref_completion import VCS_REF_COMPLETION_KIND
 from sase.ace.tui.widgets.vcs_repo_completion import (
     VCS_REPO_COMPLETION_KIND,
     vcs_repo_completion_candidates,
@@ -39,6 +41,7 @@ from sase.macro.vcs_repo_completion import (
     VcsRepoTrigger,
     fetch_repo_candidates,
 )
+from sase.project_tags import peek_project_tag_catalog_signature
 
 if TYPE_CHECKING:
     from sase.ace.tui.widgets.prompt_commit_inventory import PromptCommitSnapshot
@@ -50,12 +53,15 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
     """Mixin providing background inventory loading and result routing."""
 
     _paced_catalog: ModelCompletionCatalogWorkerResult | None = None
+    _highlighted_tag_signature: object = None
 
     if TYPE_CHECKING:
         _file_completion_candidates: list[CompletionCandidate]
         _file_completion_index: int
         _file_completion_active: bool
         _completion_kind: str
+        _vcs_project_catalog_inflight: bool
+        _vcs_project_menu_missed: bool
         _vcs_repo_completion_key: tuple[str, str] | None
         _vcs_repo_completion_result: VcsRepoFetchResult | None
         _vcs_repo_completion_inflight: set[tuple[str, str]]
@@ -89,6 +95,8 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
 
         def _absolute_offset(self, location: tuple[int, int]) -> int: ...
         def _find_prompt_bar(self) -> Any: ...
+        def _open_vcs_project_menu(self) -> bool: ...
+        def _open_vcs_ref_menu(self, *, force: bool = False) -> bool: ...
         def _refresh_file_completion_from_cursor(self) -> None: ...
         def _update_file_completion_panel(self, token: str) -> None: ...
         def _macro_arg_assist_project_from_text(self) -> str | None: ...
@@ -270,8 +278,13 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
         Tags stay unstyled until the next edit because nothing reacts to
         the catalog worker finishing. The highlight map already keys on
         the catalog signature, so a rebuild plus repaint is enough; the
-        warmed announcement lets cold app surfaces refresh too.
+        warmed announcement lets cold app surfaces refresh too. A refresh
+        that found nothing new skips all of it.
         """
+        signature = peek_project_tag_catalog_signature()
+        if signature is not None and signature == self._highlighted_tag_signature:
+            return
+        self._highlighted_tag_signature = signature
         try:
             self._build_highlight_map()
         except Exception:  # noqa: BLE001 - stale widgets degrade silently.
@@ -286,6 +299,21 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
             self.post_message(ProjectTagCatalogWarmed())
         except Exception:  # noqa: BLE001 - stale widgets degrade silently.
             pass
+
+    def _show_refreshed_vcs_projects(self) -> None:
+        """Update an open project menu, or reopen one that had no match yet."""
+        missed, self._vcs_project_menu_missed = self._vcs_project_menu_missed, False
+        if not self.is_mounted:
+            return
+        if self._file_completion_active:
+            if self._completion_kind in (
+                VCS_PROJECT_COMPLETION_KIND,
+                VCS_REF_COMPLETION_KIND,
+            ):
+                self._refresh_file_completion_from_cursor()
+        elif missed and self._vim_mode == "insert":
+            if not self._open_vcs_project_menu():
+                self._open_vcs_ref_menu()
 
     def _prompt_worker_hook(self, event: Worker.StateChanged) -> None:
         """Handle completion inventory worker results."""
@@ -419,6 +447,13 @@ class FileCompletionWorkerMixin(FileCompletionDirectiveInventoryWorkerMixin):
             return
 
         if event.worker.group == "prompt-vcs-project-catalog":
+            if event.state in (
+                WorkerState.SUCCESS,
+                WorkerState.ERROR,
+                WorkerState.CANCELLED,
+            ):
+                self._vcs_project_catalog_inflight = False
+                self._show_refreshed_vcs_projects()
             if event.state == WorkerState.SUCCESS:
                 self._on_project_tag_catalog_worker_finished()
                 return

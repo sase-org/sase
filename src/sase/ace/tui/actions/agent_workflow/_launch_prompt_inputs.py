@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ...util.pump_tasks import spawn_pump_free_task
 from ._launch_hold_guard import LaunchHoldGuardMixin
 from ._launch_provider_guard import LaunchProviderGuardMixin
 from ._types import (
@@ -27,6 +30,7 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
     """Mixin resolving prompt placeholders before launch submission."""
 
     _prompt_context: PromptContext | None
+    _project_tag_recheck: object | None = None
 
     if TYPE_CHECKING:
 
@@ -287,20 +291,28 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         counted_prompt = prompt
         prompt = self._apply_launch_view_tab(prompt)
 
-        if not self._preflight_project_tags(prompt):
-            return
+        def accept() -> None:
+            launch = self._accept_resolved_launch(
+                prompt,
+                keep_bar=keep_bar,
+                owner_session_id=owner_session_id,
+                counted_prompt=counted_prompt,
+            )
+            if launch is not None:
+                if (
+                    submission_origin is not None
+                    and submission_origin.consume_on_accept
+                ):
+                    submission_origin.bar.consume_submitted_pane(submission_origin)
+                self._note_submitted_prompt_for_prediction(prompt)
+                self._preflight_dispatch_pending_launch(launch.launch_id)
 
-        launch = self._accept_resolved_launch(
-            prompt,
-            keep_bar=keep_bar,
-            owner_session_id=owner_session_id,
-            counted_prompt=counted_prompt,
-        )
-        if launch is not None:
-            if submission_origin is not None and submission_origin.consume_on_accept:
-                submission_origin.bar.consume_submitted_pane(submission_origin)
-            self._note_submitted_prompt_for_prediction(prompt)
-            self._preflight_dispatch_pending_launch(launch.launch_id)
+        # Any newer submit replaces one that is still being rechecked.
+        self._project_tag_recheck = None
+        if self._preflight_project_tags(prompt):
+            accept()
+        else:
+            self._recheck_project_tags(prompt, submission_origin, accept)
 
     def _apply_launch_view_tab(self, prompt: str) -> str:
         """Insert the view-inherited ``%tab`` for R1 launches.
@@ -326,12 +338,12 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             return prompt
 
     def _preflight_project_tags(self, prompt: str) -> bool:
-        """Reject D3 project-tag errors before the bar unmounts, if possible.
+        """Return whether *prompt*'s project tags pass the warm catalog (D3).
 
-        Validates against the warm tag catalog snapshot so the prompt stays
-        in the editor on error (an error toast names the problem). When the
-        catalog is cold, validation is skipped here and ``launch_query``
-        still enforces D3 before any unit spawns.
+        Reads memory only. The snapshot can be older than the user's last
+        config edit, so ``False`` calls for :meth:`_recheck_project_tags`, not
+        for an error. When the catalog is cold, validation is skipped here and
+        ``launch_query`` still enforces D3 before any unit spawns.
         """
         if "+" not in prompt:
             return True
@@ -346,12 +358,57 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
             return True
         try:
             validate_project_tags_with_catalog(prompt, catalog)
-        except ProjectTagError as exc:
-            self.notify(str(exc), severity="error")  # type: ignore[attr-defined]
+        except ProjectTagError:
             return False
         except Exception:  # noqa: BLE001 - launch_query still validates.
             return True
         return True
+
+    def _recheck_project_tags(
+        self,
+        prompt: str,
+        submission_origin: PromptSubmissionOrigin | None,
+        accept: Callable[[], None],
+    ) -> None:
+        """Check *prompt* against the files on disk, then *accept* or reject it.
+
+        The bar stays mounted meanwhile, so an error toast leaves the prompt in
+        the editor. A prompt edited or closed during the check is not launched.
+        """
+        session = current_prompt_session(self)
+        session_id = session.session_id if session is not None else None
+        draft = _composer_text(submission_origin)
+        self._project_tag_recheck = recheck = object()
+
+        def settle(problem: str | None) -> None:
+            if self._project_tag_recheck is not recheck or not prompt_session_is_live(
+                self, session_id
+            ):
+                return
+            self._project_tag_recheck = None
+            if problem is not None:
+                self.notify(problem, severity="error")  # type: ignore[attr-defined]
+            elif _composer_text(submission_origin) != draft:
+                self.notify(  # type: ignore[attr-defined]
+                    "The prompt changed while its project tags were checked. "
+                    "Submit it again to launch.",
+                    severity="warning",
+                )
+            else:
+                accept()
+
+        async def check_off_thread() -> None:
+            settle(await asyncio.to_thread(_project_tag_problem, prompt))
+
+        task = spawn_pump_free_task(
+            self,
+            check_off_thread(),
+            name="launch-project-tag-recheck",
+            registry_attr="_launch_tag_recheck_tasks",
+        )
+        if task is None:
+            # No running event loop means no UI to keep responsive.
+            settle(_project_tag_problem(prompt))
 
     def _note_submitted_prompt_for_prediction(self, prompt: str) -> None:
         """Feed an accepted launch prompt to the session prediction source.
@@ -389,6 +446,23 @@ class LaunchPromptInputMixin(LaunchProviderGuardMixin, LaunchHoldGuardMixin):
         if bar is not None:
             return
         self._prompt_context = None
+
+
+def _project_tag_problem(prompt: str) -> str | None:
+    """Return why *prompt*'s tags cannot launch, from a freshly checked catalog."""
+    from sase.project_tags import ProjectTagError, check_submitted_project_tags
+
+    try:
+        check_submitted_project_tags(prompt)
+    except ProjectTagError as exc:
+        return str(exc)
+    return None
+
+
+def _composer_text(submission_origin: PromptSubmissionOrigin | None) -> str | None:
+    """Return the text now in the composer that submitted, or ``None``."""
+    read = getattr(getattr(submission_origin, "bar", None), "current_prompt_text", None)
+    return read() if callable(read) else None
 
 
 def _submission_origin_is_live(

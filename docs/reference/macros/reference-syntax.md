@@ -358,7 +358,8 @@ re-enables a disabled project. A prompt forwarded through
 launch rejected by tag validation is kept in prompt history as a cancelled prompt, so
 you can recover and fix it. When sase's TUI already has its project catalog cached, it
 checks tags before the prompt editor closes: the error appears as a toast and the prompt
-stays in place for editing.
+stays in place for editing. Before showing that error it rereads your config, so a tag
+you just added works at once.
 
 **Completion.** sase's TUI and the macro LSP share one `+` project/Patch completion
 helper. Typing `+query` wherever a tag may start opens a picker of enabled launchable
@@ -367,7 +368,9 @@ tag may start at the beginning of the prompt or after whitespace (including a ne
 tab), `{`, or `|`, while `a+b`, `c++`, and `#+query` are not triggers. Project rows show
 `+name` in the project's accent color, with the provider and the `#<workflow>:<name>`
 reference as detail. sase's TUI also marks the current project. Rows are ordered current
-project first, then most recently launched, then by name, with Patch rows last.
+project first, then most recently launched, then by name.
+[Configured projects](../config/repositories.md#projects) that this machine has not set
+up follow, marked `not set up here · first launch sets it up`. Patch rows come last.
 Accepting a project row removes the `+query` token and places the project's tag (for
 example `+sase `), or `#<workflow>:<name> ` when the name does not fit tag syntax, at
 the earliest existing workspace target in the same `---` segment — or at that segment's

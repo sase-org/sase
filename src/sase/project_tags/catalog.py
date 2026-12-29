@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from sase.project_onboarding.configured import ConfiguredProject
 
 
+PROJECT_NOT_SET_UP = "not_set_up"
+"""State of a configured project this machine has not registered."""
+
 _TAG_NAME_RE = re.compile(r"[A-Za-z](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?")
 
 
@@ -82,13 +85,13 @@ class ProjectTagCatalog:
         return sorted(target.tag for target in self.targets if target.tag is not None)
 
 
-# Module-level cache: (signature, catalog). Invalidated by ProjectSpec file
-# mtimes so both project membership and provider detection are picked up, and
+# Module-level cache: (signature, catalog). Invalidated by ProjectSpec and user
+# config files so both project membership and provider detection are picked up, and
 # explicitly clearable via :func:`_clear_project_tag_catalog_cache`.
 _CATALOG_CACHE: tuple[object, ProjectTagCatalog] | None = None
 
 
-def _catalog_signature(projects_dir: Path) -> object | None:
+def project_tag_catalog_signature(projects_dir: Path) -> object | None:
     """Return a cheap cache signature covering tag targets, or ``None``."""
 
     from sase.ace.patch import iter_patch_project_files
@@ -263,7 +266,7 @@ def _build_catalog(projects_dir: Path) -> ProjectTagCatalog:
         if parsed is None:
             continue
         workflow = parsed.workflow_type
-        if project.status == "not_set_up":
+        if project.status == PROJECT_NOT_SET_UP:
             targets.append(
                 ProjectTagTarget(
                     key=project.project_key,
@@ -273,7 +276,7 @@ def _build_catalog(projects_dir: Path) -> ProjectTagCatalog:
                     workflow_type=workflow,
                     vcs_ref=f"#{workflow}:{parsed.ref}",
                     provider_display=get_display_name(workflow) or workflow,
-                    state="not_set_up",
+                    state=PROJECT_NOT_SET_UP,
                     launchable=False,
                 )
             )
@@ -317,7 +320,7 @@ def load_project_tag_catalog(
     global _CATALOG_CACHE  # noqa: PLW0603
 
     resolved = Path(projects_dir) if projects_dir is not None else sase_projects_dir()
-    signature = _catalog_signature(resolved)
+    signature = project_tag_catalog_signature(resolved)
 
     if (
         use_cache
@@ -384,6 +387,7 @@ def peek_project_tag_catalog_signature() -> object | None:
 
 
 __all__ = [
+    "PROJECT_NOT_SET_UP",
     "ProjectTagCatalog",
     "ProjectTagTarget",
     "build_targets",
@@ -392,4 +396,5 @@ __all__ = [
     "load_project_tag_catalog",
     "peek_project_tag_catalog",
     "peek_project_tag_catalog_signature",
+    "project_tag_catalog_signature",
 ]

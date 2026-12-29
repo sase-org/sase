@@ -30,7 +30,9 @@ token under the cursor:
   project name, project alias, or Patch name prefix. Project rows show `+name` in the
   project's accent color with a `provider · #<workflow>:<name>` detail (the current
   project's row adds a `current` badge), ordered current project first, then most
-  recently launched, then by name; Patch rows keep their `[PR]` badge. Accepting a
+  recently launched, then by name.
+  [Configured projects](../config/repositories.md#projects) not set up here come next;
+  Patch rows keep their `[PR]` badge. Accepting a
   project row places its `+<project>` tag (or `#<workflow>:<name>` for names outside tag
   syntax) at the earliest existing workspace target in that `---` segment, or at the
   segment's leading tag position when it has none — and a Patch row places

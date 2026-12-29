@@ -12,6 +12,7 @@ from sase.logs import new_error_id
 
 from ..failure_messages import notify_registered_error
 from ..proc_actions import TrackedProcCompletion
+from ._launch_project_setup import announce_prompt_project_setup
 
 if TYPE_CHECKING:
     from sase.agent.launch_types import AgentLaunchResult
@@ -114,6 +115,8 @@ class LaunchProcMixin:
             on_complete=self._on_launch_proc_complete,
             on_handle=on_handle,
         )
+        if proc_info is not None:
+            announce_prompt_project_setup(self, prompt)
         if proc_info is not None and submitted_prompt is not None:
             prompts = getattr(self, "_launch_submitted_prompts", None)
             if prompts is None:
