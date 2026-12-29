@@ -132,14 +132,14 @@ Resolve one or more memory selectors from project sase/memory/, falling back to 
 
 Options:
 
-| Option                         | Description                                                                                                                                 | Default    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `-a`, `--all-strands`          | Let a bare web selector print every strand body, even for a web whose roster loads on demand                                                | `false`    |
-| `-d N`, `--depth N`            | Cap link/mention closure recursion depth (default: unlimited); -d 0 prints only the requested selectors and lists every link as a reference | —          |
-| `-f FORMAT`, `--format FORMAT` | Output format (default: markdown) (choices: `json`, `markdown`, `rich`)                                                                     | `markdown` |
-| `-h`, `--help`                 | show this help message and exit                                                                                                             | —          |
-| `-p REF`, `--project REF`      | Project to resolve memory from (default: infer from current directory)                                                                      | —          |
-| `-r REASON`, `--reason REASON` | Non-empty reason for the audited memory read (required)                                                                                     | —          |
+| Option                         | Description                                                                                                                                                                                                                       | Default    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `-a`, `--all-strands`          | Let a bare web selector print every strand body, even for a web whose roster loads on demand                                                                                                                                      | `false`    |
+| `-d N`, `--depth N`            | Cap link/mention closure recursion depth (default: unlimited); -d 0 prints only the requested selectors and lists every link as a reference                                                                                       | —          |
+| `-f FORMAT`, `--format FORMAT` | Output format (default: markdown) (choices: `json`, `markdown`, `rich`)                                                                                                                                                           | `markdown` |
+| `-h`, `--help`                 | show this help message and exit                                                                                                                                                                                                   | —          |
+| `-p REF`, `--project REF`      | Read another project's own memory, core notes included and home notes excluded. REF is a project name, alias, or +name, or a repo this run opened, which is read from the opened checkout (default: infer from current directory) | —          |
+| `-r REASON`, `--reason REASON` | Non-empty reason for the audited memory read (required)                                                                                                                                                                           | —          |
 
 Arguments:
 
@@ -158,13 +158,13 @@ Resolve one or more memory selectors exactly like `sase memory read` — project
 
 Options:
 
-| Option                         | Description                                                                                                                                 | Default    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `-a`, `--all-strands`          | Let a bare web selector print every strand body, even for a web whose roster loads on demand                                                | `false`    |
-| `-d N`, `--depth N`            | Cap link/mention closure recursion depth (default: unlimited); -d 0 prints only the requested selectors and lists every link as a reference | —          |
-| `-f FORMAT`, `--format FORMAT` | Output format (default: markdown) (choices: `json`, `markdown`, `rich`)                                                                     | `markdown` |
-| `-h`, `--help`                 | show this help message and exit                                                                                                             | —          |
-| `-p REF`, `--project REF`      | Project to resolve memory from (default: infer from current directory)                                                                      | —          |
+| Option                         | Description                                                                                                                                                                                                                       | Default    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `-a`, `--all-strands`          | Let a bare web selector print every strand body, even for a web whose roster loads on demand                                                                                                                                      | `false`    |
+| `-d N`, `--depth N`            | Cap link/mention closure recursion depth (default: unlimited); -d 0 prints only the requested selectors and lists every link as a reference                                                                                       | —          |
+| `-f FORMAT`, `--format FORMAT` | Output format (default: markdown) (choices: `json`, `markdown`, `rich`)                                                                                                                                                           | `markdown` |
+| `-h`, `--help`                 | show this help message and exit                                                                                                                                                                                                   | —          |
+| `-p REF`, `--project REF`      | Read another project's own memory, core notes included and home notes excluded. REF is a project name, alias, or +name, or a repo this run opened, which is read from the opened checkout (default: infer from current directory) | —          |
 
 Arguments:
 

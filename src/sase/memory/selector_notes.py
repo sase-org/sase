@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+from sase.memory.commands import OWN_MEMORY_COMMANDS
 from sase.memory.link_resolve import (
     MemoryLinkTarget,
     MemoryNoteLinkTarget,
@@ -20,6 +21,7 @@ from sase.memory.paths import (
 from sase.memory.read_log import (
     MemoryReadError,
     MemoryReadPathError,
+    ValidatedMemoryPath,
     read_memory_content,
     validate_memory_read_path,
 )
@@ -37,13 +39,19 @@ from sase.memory.web import ScopedMemoryWeb
 
 
 def requested_note_keys(
-    items: list[NoteSelector], *, project_root: Path, home_root: Path
+    items: list[NoteSelector],
+    *,
+    project_root: Path,
+    home_root: Path | None,
+    context: NoteInlineContext,
 ) -> frozenset[str]:
     """Return identity keys for top-level note selectors in the batch."""
     keys: set[str] = set()
     for item in items:
         keys.update(
-            note_selector_keys(item, project_root=project_root, home_root=home_root)
+            note_selector_keys(
+                item, project_root=project_root, home_root=home_root, context=context
+            )
         )
     return frozenset(keys)
 
@@ -64,30 +72,51 @@ def _propagate_note_error(
     return wrapped
 
 
-def note_selector_keys(
-    item: NoteSelector, *, project_root: Path, home_root: Path
-) -> frozenset[str]:
-    """Return identity keys for one top-level note selector."""
+def _validated_note_path(
+    item: NoteSelector,
+    *,
+    project_root: Path,
+    home_root: Path | None,
+    context: NoteInlineContext | None,
+) -> ValidatedMemoryPath:
+    """Validate one note selector under the batch's core-note and hint rules."""
     try:
-        validated_path = validate_memory_read_path(
-            item.path, project_root=project_root, home_root=home_root
+        return validate_memory_read_path(
+            item.path,
+            project_root=project_root,
+            home_root=home_root,
+            allow_core=context is not None and context.allow_core,
+            commands=OWN_MEMORY_COMMANDS if context is None else context.commands,
         )
     except MemoryReadPathError as exc:
         raise _propagate_note_error(item, exc) from exc
+
+
+def note_selector_keys(
+    item: NoteSelector,
+    *,
+    project_root: Path,
+    home_root: Path | None,
+    context: NoteInlineContext,
+) -> frozenset[str]:
+    """Return identity keys for one top-level note selector."""
+    validated_path = _validated_note_path(
+        item, project_root=project_root, home_root=home_root, context=context
+    )
     return validated_note_keys(validated_path.canonical_path, validated_path.note)
 
 
 def note_selector_canonical_path(
-    item: NoteSelector, *, project_root: Path, home_root: Path
+    item: NoteSelector,
+    *,
+    project_root: Path,
+    home_root: Path | None,
+    context: NoteInlineContext,
 ) -> str:
     """Return the canonical path for one top-level note selector."""
-    try:
-        validated_path = validate_memory_read_path(
-            item.path, project_root=project_root, home_root=home_root
-        )
-    except MemoryReadPathError as exc:
-        raise _propagate_note_error(item, exc) from exc
-    return validated_path.canonical_path
+    return _validated_note_path(
+        item, project_root=project_root, home_root=home_root, context=context
+    ).canonical_path
 
 
 def validated_note_keys(canonical_path: str, note: MemoryNote) -> frozenset[str]:
@@ -114,7 +143,7 @@ def resolve_note_selector(
     item: NoteSelector,
     *,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
     project_name: str,
     notes: tuple[MemoryNote, ...],
     scoped_webs: tuple[ScopedMemoryWeb, ...],
@@ -123,16 +152,17 @@ def resolve_note_selector(
     note_inline_context: NoteInlineContext | None = None,
 ) -> ResolvedMemoryNote:
     """Resolve a flat-note selector and any eligible inline linked notes."""
-    try:
-        validated_path = validate_memory_read_path(
-            item.path, project_root=project_root, home_root=home_root
-        )
-    except MemoryReadPathError as exc:
-        raise _propagate_note_error(item, exc) from exc
-
+    validated_path = _validated_note_path(
+        item,
+        project_root=project_root,
+        home_root=home_root,
+        context=note_inline_context,
+    )
     content = read_memory_content(validated_path)
     children = discover_memory_notes(content.path.content_root)
-    resolved_home_root = home_root.expanduser().resolve(strict=False)
+    resolved_home_root = (
+        None if home_root is None else home_root.expanduser().resolve(strict=False)
+    )
     origin: Literal["home", "project"] = (
         "home" if content.path.content_root == resolved_home_root else "project"
     )
@@ -160,6 +190,11 @@ def resolve_note_selector(
         resolved_links=resolved.references,
         links=resolved.links,
         inline_notes=resolved.inline_notes,
+        commands=(
+            OWN_MEMORY_COMMANDS
+            if note_inline_context is None
+            else note_inline_context.commands
+        ),
     )
 
 
@@ -189,7 +224,7 @@ def _resolve_note_links(
     scoped_webs: tuple[ScopedMemoryWeb, ...],
     depth: int | None,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
     project_name: str,
     seen_note_paths: frozenset[str],
     note_inline_context: NoteInlineContext | None,
@@ -197,6 +232,11 @@ def _resolve_note_links(
     """Scan and resolve a flat note's authored links."""
     if source_note.link_reference == "none":
         return ResolvedNoteLinks(links=(), inline_notes=(), references=())
+    commands = (
+        OWN_MEMORY_COMMANDS
+        if note_inline_context is None
+        else note_inline_context.commands
+    )
     links: list[ResolvedMemoryNoteLink] = []
     inline_notes: list[ResolvedMemoryNote] = []
     references: list[MemoryLinkTarget] = []
@@ -224,7 +264,7 @@ def _resolve_note_links(
         if target is None:
             continue
         inline = depth != 0 and (link.inline or source_note.link_rendering == "inline")
-        if inline and always_reference_target(target):
+        if inline and always_reference_target(target, commands):
             inline = False
         kind: Literal["inline", "reference"] = "inline" if inline else "reference"
         links.append(ResolvedMemoryNoteLink(target=target, kind=kind))
@@ -268,7 +308,7 @@ def resolve_extra_note(
     target: MemoryNoteLinkTarget,
     *,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
     project_name: str,
     notes: tuple[MemoryNote, ...],
     scoped_webs: tuple[ScopedMemoryWeb, ...],

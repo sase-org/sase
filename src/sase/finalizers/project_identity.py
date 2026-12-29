@@ -2,27 +2,17 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
+from sase.agent.launch_project import bound_launch_project_key
 from sase.core.paths import is_valid_sase_project_name, sase_projects_dir
 
 
 def resolve_finalizer_project_key(root: Path) -> str | None:
     """Prefer the run's artifact owner, then its project file, then its checkout."""
-    try:
-        relative = (
-            root.expanduser().resolve().relative_to(sase_projects_dir().resolve())
-        )
-        if len(relative.parts) > 1 and relative.parts[1] == "artifacts":
-            return relative.parts[0]
-    except (OSError, RuntimeError, ValueError):
-        pass
-    project_file = (os.environ.get("SASE_AGENT_PROJECT_FILE") or "").strip()
-    if project_file:
-        parent = Path(project_file).expanduser().resolve().parent.name
-        if is_valid_sase_project_name(parent):
-            return parent
+    key = bound_launch_project_key(root)
+    if key is not None:
+        return key
     try:
         from sase.ace.patch.project_spec_path import preferred_project_spec_path
         from sase.llm_provider.commit_finalizer_config import (

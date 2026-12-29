@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from sase.core.glossary_facade import GlossarySpanKind
+from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 from sase.memory.link_resolve import (
     MemoryLinkTarget,
     MemoryNoteLinkTarget,
@@ -18,6 +19,9 @@ from sase.memory.read_log import MemoryReadError
 from sase.memory.render import ResolvedMemoryNote, ResolvedMemoryNoteLink
 from sase.memory.selector_postprocess import MemorySelectorBatchUnit
 from sase.memory.web import MemoryStrand, MemoryWeb, WebScope
+
+if TYPE_CHECKING:
+    from sase.memory.read_target import MemoryReadTarget
 
 MemorySelectorKind = Literal["note", "web", "strand"]
 
@@ -88,6 +92,8 @@ class NoteInlineContext:
     """Mutable cross-batch state for flat-note inline resolution."""
 
     pending_strand_roots: list[PendingNoteStrandRoot]
+    commands: MemoryCommands = OWN_MEMORY_COMMANDS
+    allow_core: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +145,8 @@ class ResolvedMemorySelectorBatch:
     has_strand_selector: bool
     render_units: tuple[MemorySelectorBatchUnit, ...] = ()
     rosters: tuple[MemoryWebRosterSection, ...] = ()
+    target: MemoryReadTarget | None = None
+    commands: MemoryCommands = OWN_MEMORY_COMMANDS
 
     @property
     def kind(self) -> MemorySelectorKind:
@@ -167,7 +175,7 @@ class ResolvedStrandLink:
     target: MemoryLinkTarget
 
 
-def _selector_error(message: str, reason: str) -> MemorySelectorError:
+def memory_selector_error(message: str, reason: str) -> MemorySelectorError:
     """Build a selector error carrying an explicit structured reason."""
     exc = MemorySelectorError(message)
     try:
@@ -183,19 +191,23 @@ def classify_selector(
     """Classify one user-supplied flat-note, web, strand, or roster selector."""
     stripped = raw.strip()
     if not stripped:
-        raise _selector_error("memory selector must not be empty", "invalid_syntax")
+        raise memory_selector_error(
+            "memory selector must not be empty", "invalid_syntax"
+        )
     if ":" in stripped:
         web_part, _, keyword_part = stripped.partition(":")
         web_part = web_part.strip()
         keyword_part = keyword_part.strip()
         if web_part == ROSTER_SELECTOR_PREFIX:
             if not keyword_part:
-                raise _selector_error(
+                raise memory_selector_error(
                     f"invalid memory selector: {raw!r}", "invalid_syntax"
                 )
             return RosterSelector(raw=raw, web_slug=keyword_part)
         if not web_part or not keyword_part:
-            raise _selector_error(f"invalid memory selector: {raw!r}", "invalid_syntax")
+            raise memory_selector_error(
+                f"invalid memory selector: {raw!r}", "invalid_syntax"
+            )
         return StrandSelector(raw=raw, web_slug=web_part, keyword=keyword_part)
     if stripped.endswith(".md"):
         return NoteSelector(raw=raw, path=stripped)
@@ -209,12 +221,20 @@ def link_target_key(target: MemoryLinkTarget) -> str:
     return f"{target.kind}:{target.address}"
 
 
-def always_reference_target(target: MemoryLinkTarget) -> bool:
-    """Return whether *target* cannot be expanded into a read result."""
+def always_reference_target(
+    target: MemoryLinkTarget, commands: MemoryCommands = OWN_MEMORY_COMMANDS
+) -> bool:
+    """Return whether *target* cannot be expanded into a read result.
+
+    Another project's core notes expand, because the reader does not have them.
+    Home memory linked from there never does: it is not that project's memory.
+    """
     from sase.memory.link_resolve import MemoryWebDescriptorLinkTarget
 
     if isinstance(target, MemoryWebDescriptorLinkTarget):
         return True
     if isinstance(target, MemoryNoteLinkTarget):
-        return target.note.type == "core"
-    return False
+        if commands.foreign and not commands.is_home_target(target):
+            return False
+        return target.note.type == "core" or commands.is_home_target(target)
+    return commands.is_home_target(target)

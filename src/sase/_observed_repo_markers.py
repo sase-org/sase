@@ -103,7 +103,7 @@ def classify_observed_open(
     from sase.workspace_provider.ownership import normalize_workspace_num
 
     run = _run_workspace_binding(artifact_root)
-    if run.workspace_num is None or _inside_run_checkout(opened.path, run.checkout_dir):
+    if run.workspace_num is None or is_inside_checkout(opened.path, run.checkout_dir):
         return None
     same_project = _is_run_project(opened, run)
     if same_project is not False and (
@@ -118,6 +118,11 @@ def classify_observed_open(
         run_project_file=run.project_file,
         same_project=same_project,
     )
+
+
+def run_checkout_dir(artifact_root: Path | None) -> str | None:
+    """Return the checkout this run was launched into, independent of its cwd."""
+    return _run_workspace_binding(artifact_root).checkout_dir
 
 
 def record_observed_repo(artifact_root: Path, record: ObservedRepoRecord) -> None:
@@ -197,7 +202,7 @@ def _repo_kind(value: object) -> OpenedRepoKind | None:
     return None
 
 
-def _run_workspace_binding(artifact_root: Path) -> _RunWorkspaceBinding:
+def _run_workspace_binding(artifact_root: Path | None) -> _RunWorkspaceBinding:
     """Resolve the run's own workspace from launch state, never from the cwd.
 
     An agent may ``cd`` into a foreign checkout before opening a repo, and a
@@ -205,7 +210,11 @@ def _run_workspace_binding(artifact_root: Path) -> _RunWorkspaceBinding:
     """
     from sase.workspace_provider.marker import read_marker
 
-    meta = _read_json_object(artifact_root / "agent_meta.json")
+    meta: Mapping[str, Any] = (
+        {}
+        if artifact_root is None
+        else _read_json_object(artifact_root / "agent_meta.json")
+    )
     meta_checkout = _optional_path(meta.get("workspace_dir"))
     checkout = (
         _optional_path(os.environ.get(SASE_ACTIVE_PROJECT_DIR_ENV))
@@ -262,8 +271,8 @@ def _project_primary_dir(project_file: str | None) -> str | None:
         return None
 
 
-def _inside_run_checkout(path: str, checkout_dir: str | None) -> bool:
-    """Whether *path* sits in the run's checkout and not in one nested below it.
+def is_inside_checkout(path: str, checkout_dir: str | None) -> bool:
+    """Whether *path* sits in *checkout_dir* and not in one nested below it.
 
     A run bound to a broad directory such as the user's home contains every
     managed workspace on the machine, so the nearest checkout marker decides.
@@ -330,6 +339,8 @@ __all__ = [
     "ObservedRepoRecord",
     "OpenedCheckout",
     "classify_observed_open",
+    "is_inside_checkout",
     "observed_repo_records",
     "record_observed_repo",
+    "run_checkout_dir",
 ]

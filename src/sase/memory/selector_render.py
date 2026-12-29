@@ -21,17 +21,20 @@ from rich.table import Table
 from rich.text import Text
 
 from sase.cli_show_palette import PATH_COLOR, SECTION_COLOR
+from sase.memory.commands import MemoryCommands
 from sase.memory.link_render import (
     linked_references_json,
     linked_references_markdown,
     linked_references_renderable,
     memory_links_json,
 )
-from sase.memory.notes import MemoryNote
+from sase.memory.read_target import MemoryReadTarget
 from sase.memory.render import (
     MemoryShowFormat,
     ResolvedMemoryNote,
+    memory_child_json,
     memory_note_children,
+    memory_note_json_payload,
     memory_note_markdown,
     render_memory_note,
 )
@@ -56,12 +59,18 @@ def render_memory_selector_batch(
     console: Console | None = None,
 ) -> None:
     """Print *batch* to stdout in the requested format."""
-    if batch.is_single_note:
+    if batch.is_single_note and batch.target is None:
         render_memory_note(batch.notes[0], output_format=output_format, console=console)
         return
 
     if output_format == "json":
-        payload = _batch_json_payload(batch)
+        payload = (
+            memory_note_json_payload(batch.notes[0])
+            if batch.is_single_note
+            else _batch_json_payload(batch)
+        )
+        if batch.target is not None:
+            payload["target"] = _target_json(batch.target)
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
         return
@@ -71,13 +80,40 @@ def render_memory_selector_batch(
         return
 
     target = console or Console()
+    if batch.target is not None:
+        target.print(Text(_target_line(batch.target), style="dim"))
     for item in _render_items(batch):
         if isinstance(item, ResolvedMemoryNote):
             render_memory_note(item, output_format="rich", console=target)
         elif isinstance(item, MemoryWebRosterSection):
-            target.print(_roster_section_renderable(item))
+            target.print(_roster_section_renderable(item, batch.commands))
         else:
-            target.print(_web_section_renderable(item))
+            target.print(_web_section_renderable(item, batch.commands))
+
+
+def _target_line(target: MemoryReadTarget) -> str:
+    """Name another project and say which of its checkouts was read."""
+    if target.kind == "project":
+        name = f"+{target.display_name}"
+    else:
+        name = f"{target.display_name} ({target.kind} repo)"
+    if target.opened:
+        source = "the checkout you opened"
+    elif target.named:
+        source = "its registered checkout"
+    else:
+        source = "the current directory"
+    return f"Memory of {name}, read from {source}: {target.checkout}"
+
+
+def _target_json(target: MemoryReadTarget) -> dict[str, object]:
+    return {
+        "key": target.key,
+        "name": target.display_name,
+        "kind": target.kind,
+        "checkout": str(target.checkout),
+        "opened": target.opened,
+    }
 
 
 # --- json -------------------------------------------------------------
@@ -89,7 +125,9 @@ def _batch_json_payload(batch: ResolvedMemorySelectorBatch) -> dict[str, object]
         "selectors": list(batch.selectors),
         "depth": batch.depth,
         "notes": [_note_json(note) for note in batch.notes],
-        "webs": [_web_section_json(section) for section in batch.web_sections],
+        "webs": [
+            _web_section_json(section, batch.commands) for section in batch.web_sections
+        ],
         "rosters": [_roster_json(roster) for roster in batch.rosters],
     }
 
@@ -109,13 +147,11 @@ def _note_json(note: ResolvedMemoryNote) -> dict[str, object]:
             or [(link, "reference") for link in note.resolved_links]
         ),
         "inline_notes": [_note_json(inline_note) for inline_note in note.inline_notes],
-        "children": [_child_json(child) for child in memory_note_children(note)],
-        "linked_references": linked_references_json(note.resolved_links),
+        "children": [
+            memory_child_json(note, child) for child in memory_note_children(note)
+        ],
+        "linked_references": linked_references_json(note.resolved_links, note.commands),
     }
-
-
-def _child_json(child: MemoryNote) -> dict[str, str | None]:
-    return {"path": child.relative_path, "description": child.description}
 
 
 def _roster_json(section: MemoryWebRosterSection) -> dict[str, object]:
@@ -143,14 +179,16 @@ def _roster_json(section: MemoryWebRosterSection) -> dict[str, object]:
     }
 
 
-def _web_section_json(section: MemoryWebReadSection) -> dict[str, object]:
+def _web_section_json(
+    section: MemoryWebReadSection, commands: MemoryCommands
+) -> dict[str, object]:
     return {
         "web": section.web.slug,
         "strand_noun": section.web.strand_noun,
         "depth_limit": section.depth_limit,
         "truncated": section.truncated,
         "nodes": [_node_json(node) for node in section.nodes],
-        "linked_references": linked_references_json(section.resolved_links),
+        "linked_references": linked_references_json(section.resolved_links, commands),
     }
 
 
@@ -188,9 +226,14 @@ def _supersession_json(
 
 def memory_selector_batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
     """Return the Markdown ``sase memory show`` prints for a selector batch."""
-    if batch.is_single_note:
-        return memory_note_markdown(batch.notes[0])
-    return _batch_markdown(batch)
+    markdown = (
+        memory_note_markdown(batch.notes[0])
+        if batch.is_single_note
+        else _batch_markdown(batch)
+    )
+    if batch.target is None:
+        return markdown
+    return f"{_target_line(batch.target)}\n\n{markdown}"
 
 
 _MARKDOWN_SECTION_RULE = "-" * 10
@@ -202,9 +245,9 @@ def _batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
         if isinstance(item, ResolvedMemoryNote):
             pieces.append(_note_section_markdown(item))
         elif isinstance(item, MemoryWebRosterSection):
-            pieces.append(_roster_section_markdown(item))
+            pieces.append(_roster_section_markdown(item, batch.commands))
         else:
-            pieces.append(_web_section_markdown(item))
+            pieces.append(_web_section_markdown(item, batch.commands))
     return "\n".join(piece.rstrip("\n") for piece in pieces) + "\n"
 
 
@@ -267,14 +310,16 @@ def _note_section_markdown(note: ResolvedMemoryNote) -> str:
     return "\n".join([header, memory_note_markdown(note)])
 
 
-def _roster_section_markdown(section: MemoryWebRosterSection) -> str:
+def _roster_section_markdown(
+    section: MemoryWebRosterSection, commands: MemoryCommands
+) -> str:
     """Return the Markdown ``sase memory show`` prints for a roster section."""
     pieces = [_markdown_section_header("ROSTER", section.web.slug)]
     pieces.append(_roster_intro_line(section) + "\n")
     roster = render_strand_roster(section.web)
     if roster.strip():
         pieces.append(roster + "\n")
-    pieces.append(_roster_footer_line(section) + "\n")
+    pieces.append(_roster_footer_line(section, commands) + "\n")
     return "\n".join(pieces)
 
 
@@ -296,15 +341,18 @@ def _roster_intro_line(section: MemoryWebRosterSection) -> str:
     return f"*{count} {noun}*"
 
 
-def _roster_footer_line(section: MemoryWebRosterSection) -> str:
+def _roster_footer_line(
+    section: MemoryWebRosterSection, commands: MemoryCommands
+) -> str:
     web = section.web
-    return (
-        f"Read one {web.strand_noun} with "
-        f'`sase memory read {web.slug}:<keyword> -r "<why>"`.'
-    )
+    home = commands.foreign and web.slug in commands.home_webs
+    command = commands.command(f"{web.slug}:<keyword>", home=home)
+    return f"Read one {web.strand_noun} with `{command}`."
 
 
-def _web_section_markdown(section: MemoryWebReadSection) -> str:
+def _web_section_markdown(
+    section: MemoryWebReadSection, commands: MemoryCommands
+) -> str:
     pieces = [_markdown_section_header("WEB", section.web.slug)]
     for node in section.nodes:
         level = min(node.depth + 1, 6)
@@ -316,7 +364,7 @@ def _web_section_markdown(section: MemoryWebReadSection) -> str:
         if node.strand.aliases:
             pieces.append("aka " + ", ".join(node.strand.aliases) + "\n")
         pieces.append(node.strand.body.strip() + "\n")
-    linked = linked_references_markdown(section.resolved_links)
+    linked = linked_references_markdown(section.resolved_links, commands)
     if linked:
         pieces.append(linked)
     return "\n".join(pieces)
@@ -346,7 +394,9 @@ def _provenance_label(node: MemoryWebReadNode) -> str:
 # --- rich -----------------------------------------------------------------
 
 
-def _roster_section_renderable(section: MemoryWebRosterSection) -> Group:
+def _roster_section_renderable(
+    section: MemoryWebRosterSection, commands: MemoryCommands
+) -> Group:
     web = section.web
     count = len(web.strands)
     noun = _counted_roster_noun(web.strand_noun, count)
@@ -360,7 +410,7 @@ def _roster_section_renderable(section: MemoryWebRosterSection) -> Group:
     if roster.strip():
         blocks.append(Markdown(roster))
         blocks.append(Text(""))
-    blocks.append(Text(_roster_footer_line(section), style="dim"))
+    blocks.append(Text(_roster_footer_line(section, commands), style="dim"))
     return Group(*blocks)
 
 
@@ -383,7 +433,9 @@ def _roster_header(
     return grid
 
 
-def _web_section_renderable(section: MemoryWebReadSection) -> Group:
+def _web_section_renderable(
+    section: MemoryWebReadSection, commands: MemoryCommands
+) -> Group:
     requested = sum(1 for node in section.nodes if node.origin == "requested")
     related = len(section.nodes) - requested
     blocks: list[RenderableType] = [
@@ -400,7 +452,7 @@ def _web_section_renderable(section: MemoryWebReadSection) -> Group:
                 style="dim",
             )
         )
-    linked_block = linked_references_renderable(section.resolved_links)
+    linked_block = linked_references_renderable(section.resolved_links, commands)
     if linked_block is not None:
         blocks.append(linked_block)
     return Group(*blocks)

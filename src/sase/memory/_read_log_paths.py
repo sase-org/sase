@@ -12,6 +12,7 @@ from sase.memory._read_log_models import (
     MemoryReadPathError,
     ValidatedMemoryPath,
 )
+from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 from sase.memory.notes import MemoryNote, parse_memory_note_text
 from sase.memory.paths import (
     CANONICAL_MEMORY_RELATIVE_ROOT,
@@ -26,8 +27,15 @@ def validate_memory_read_path(
     *,
     project_root: Path | None = None,
     home_root: Path | None = None,
+    allow_core: bool = False,
+    commands: MemoryCommands = OWN_MEMORY_COMMANDS,
 ) -> ValidatedMemoryPath:
-    """Validate and canonicalize a path relative to an allowed memory root."""
+    """Validate and canonicalize a path relative to an allowed memory root.
+
+    *allow_core* admits the core notes of *project_root*, which only a reader
+    from another project lacks. Home core notes stay refused: every agent has
+    them. *commands* builds the commands that error messages suggest.
+    """
 
     def _path_error(message: str, reason: str) -> MemoryReadPathError:
         exc = MemoryReadPathError(message)
@@ -55,12 +63,17 @@ def validate_memory_read_path(
             "memory read path must be a flat .md note name", "invalid_syntax"
         )
 
+    resolved_project_root = (project_root or Path.cwd()).resolve(strict=False)
     for content_root, memory_root in _memory_read_roots(project_root, home_root):
+        in_project = content_root == resolved_project_root
         path = _validate_memory_read_candidate(
             content_root=content_root,
             memory_root=memory_root,
             parts=parts,
             raw_path=raw_path,
+            allow_core=allow_core and in_project,
+            commands=commands,
+            is_home=not in_project,
         )
         if path is not None:
             return path
@@ -120,6 +133,9 @@ def _validate_memory_read_candidate(
     memory_root: Path,
     parts: tuple[str, ...],
     raw_path: Path,
+    allow_core: bool,
+    commands: MemoryCommands,
+    is_home: bool,
 ) -> ValidatedMemoryPath | None:
     def _candidate_error(message: str, reason: str) -> MemoryReadPathError:
         exc = MemoryReadPathError(message)
@@ -163,24 +179,32 @@ def _validate_memory_read_candidate(
     )
     if note.is_web_descriptor:
         slug = Path(note.relative_path).stem
+        home = commands.foreign and is_home
+        roster_command = commands.command(f"roster:{slug}", home=home)
+        strand_command = commands.command(f"{slug}:<keyword>", home=home)
         if note.frontmatter.get("roster_loading") == "on_demand":
             raise _candidate_error(
                 f"{note.relative_path} loads its roster on demand; read the roster "
-                f'with `sase memory read roster:{slug} -r "<why>"` or one strand '
-                f'with `sase memory read {slug}:<keyword> -r "<why>"`',
+                f"with `{roster_command}` or one strand with `{strand_command}`",
+                "note_kind",
+            )
+        if commands.foreign and not is_home:
+            raise _candidate_error(
+                f"{note.relative_path} is a memory web descriptor; read its roster "
+                f"with `{roster_command}` or one strand with `{strand_command}`",
                 "note_kind",
             )
         raise _candidate_error(
             f"{note.relative_path} is an always-loaded memory web descriptor; "
-            f'read its strands with `sase memory read {slug}:<keyword> -r "<why>"`',
+            f"read its strands with `{strand_command}`",
             "note_kind",
         )
-    if note.type == "core":
+    if note.type == "core" and not allow_core:
         raise _candidate_error(
             f"{note.relative_path} is always-loaded context and cannot be read with this command",
             "note_kind",
         )
-    if note.type != "reference":
+    if note.type not in {"core", "reference"}:
         raise _candidate_error(
             f"memory file is not a reference memory note: {note.relative_path}",
             "note_kind",

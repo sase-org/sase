@@ -131,9 +131,46 @@ note authors any `[[target]]` reference links — see [Memory Links](#memory-lin
 `-f/--format` selects `markdown` (the default, byte-identical to `read`'s stdout for the
 same note), `rich` (a styled terminal view), or `json` (a structured payload with
 `project`, `origin`, `note`, `children`, and `linked_references`). `-p/--project REF`
-resolves memory from a named project instead of the one inferred from the current
-directory; `read` accepts the same flag. No audit event is written and no agent identity
-is required.
+reads another project's memory instead; `read` accepts the same flag, and
+[Another Project's Memory](#another-projects-memory) covers it. No audit event is
+written and no agent identity is required.
+
+## Another Project's Memory
+
+`sase memory read -p <project>` and `sase memory show -p <project>` read memory that
+another project owns:
+
+```bash
+sase memory read -p bob-cli docs.md -r "The change edits its docs"
+sase memory show -p +bob-cli roster:decisions
+```
+
+`REF` may start with `+` and resolves in this order:
+
+1. The project the agent was launched for behaves as if `-p` were left out: its running
+   checkout is read, wherever the agent's current directory is.
+2. A repo this run opened with `sase repo open`, by the name it was opened under or by
+   any name or alias of its project. The opened checkout is read. A checkout opened from
+   another workspace counts only when the run has none of its own, and several such
+   checkouts are an error that lists their paths.
+3. Any other enabled project, from its registered checkout.
+
+A linked repo that the run has not opened fails with the `sase repo open` command to run
+first.
+
+The first output line names the project and says which checkout was used; `json` output
+carries the same facts under `target`. Another project's `type: core` notes can be read
+by name, because the reader does not have them in context. Its suggested commands, such
+as the ones under `## Children` and `## Linked References`, include `-p` and work when
+pasted unchanged.
+
+`-p` does not fall back to home memory. A home note or web named with `-p` is refused
+with the command that reads it, and a link to home memory is listed with that command
+instead of being expanded.
+
+`read` accepts only registered projects for now, because each read is filed in the log
+of the project that owns the memory. `show` also accepts an opened repo that is not a
+registered project.
 
 ## Memory History
 
@@ -164,16 +201,16 @@ sase memory log --id <read-id>
 
 The read argument remains relative to the selected project or home memory root, so
 callers pass `generated_skills.md`, not `sase/memory/generated_skills.md`. It accepts
-reference notes (`type: reference`). Core notes are excluded because they are intended
-to arrive through instruction loading rather than ad hoc reads. The command strips one
-leading YAML frontmatter block from stdout and appends a `## Children` section when the
-note has nested reference children. The audit event records metadata such as path, agent
-name, timestamp, cwd, byte count, reason, and content hashes in Git's SHA-1 blob format
-(**blob OIDs**). An OID identifies content, not the commit that contained it, and does
-not require that content to be committed. For a flat note, the hash covers the UTF-8
-text including frontmatter, with line endings normalized by the text reader. For a
-strand, it covers the UTF-8 body without frontmatter, so it is not the blob OID of the
-complete strand file.
+reference notes (`type: reference`). The project's own core notes are excluded because
+they are intended to arrive through instruction loading rather than ad hoc reads. The
+command strips one leading YAML frontmatter block from stdout and appends a
+`## Children` section when the note has nested reference children. The audit event
+records metadata such as path, agent name, timestamp, cwd, byte count, reason, and
+content hashes in Git's SHA-1 blob format (**blob OIDs**). An OID identifies content,
+not the commit that contained it, and does not require that content to be committed. For
+a flat note, the hash covers the UTF-8 text including frontmatter, with line endings
+normalized by the text reader. For a strand, it covers the UTF-8 body without
+frontmatter, so it is not the blob OID of the complete strand file.
 
 A single flat-note read records `blob_oid`. A batch (including a strand or web read, or
 a note with inline references) records target/hash pairs in `included_blob_oids`: flat
@@ -485,11 +522,12 @@ With no subcommand, `sase memory` defaults to `sase memory list`.
 ## Command behavior {#command-behavior-14}
 
 `read` and `show` resolve each selector from the project's `sase/memory/` first and fall
-back to `~/sase/memory/`. The whole batch is resolved before anything is printed or
-logged, so one unknown selector fails the request. `-f/--format` accepts `markdown` (the
-default), `rich`, or `json`. `-d/--depth N` caps link and mention closure recursion
-(unlimited by default); `-d 0` prints only the requested selectors and lists every link
-as a reference. See [Memory](#audited-reads) for attribution and log details.
+back to `~/sase/memory/`, except that [`-p`](#another-projects-memory) never leaves the
+named project. The whole batch is resolved before anything is printed or logged, so one
+unknown selector fails the request. `-f/--format` accepts `markdown` (the default),
+`rich`, or `json`. `-d/--depth N` caps link and mention closure recursion (unlimited by
+default); `-d 0` prints only the requested selectors and lists every link as a
+reference. See [Memory](#audited-reads) for attribution and log details.
 
 Examples:
 

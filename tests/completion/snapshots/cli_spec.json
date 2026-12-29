@@ -26515,7 +26515,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "cbf3c50f1b9e8cdd",
+            "description_digest": "a3f464b17cf2c35b",
             "hidden": false,
             "mutex_groups": [],
             "name": "read",
@@ -26645,7 +26645,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "f70e6c5aa135f741",
+            "description_digest": "5a29e241bbea048f",
             "hidden": false,
             "mutex_groups": [],
             "name": "show",

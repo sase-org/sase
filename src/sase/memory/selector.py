@@ -6,12 +6,19 @@ and strand closure handling lives in :mod:`sase.memory.selector_web`.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from sase.main.init_memory.config import project_memory_name
 from sase.memory.cli_common import MemoryCliProjectError, resolve_memory_cli_project
+from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 from sase.memory.notes import MemoryNote, discover_memory_notes
+from sase.memory.paths import (
+    CANONICAL_MEMORY_RELATIVE_ROOT,
+    canonical_memory_reference,
+)
+from sase.memory.read_target import MemoryReadTarget, memory_reader_roots
 from sase.memory.selector_models import (
     MemorySelectorKind,
     MemoryWebReadNode,
@@ -26,6 +33,7 @@ from sase.memory.selector_models import (
     WebSelector,
     classify_selector,
     link_target_key,
+    memory_selector_error,
 )
 from sase.memory.selector_notes import (
     note_selector_canonical_path,
@@ -45,7 +53,14 @@ from sase.memory.selector_web import (
     resolve_roster_sections,
     resolve_web_sections,
 )
-from sase.memory.web import MemoryWeb, ScopedMemoryWeb, discover_scoped_memory_webs
+from sase.memory.web import (
+    MemoryWeb,
+    MemoryWebLookupError,
+    ScopedMemoryWeb,
+    discover_memory_webs,
+    merge_memory_web_scopes,
+    resolve_memory_strand,
+)
 
 
 def resolve_memory_selector_batch(
@@ -56,6 +71,8 @@ def resolve_memory_selector_batch(
     project_root: Path | None = None,
     home_root: Path | None = None,
     refuse_on_demand_bare_webs: bool | Literal["read", "show"] = False,
+    target: MemoryReadTarget | None = None,
+    allow_core: bool = False,
 ) -> ResolvedMemorySelectorBatch:
     """Resolve every selector before emitting output or writing an audit event.
 
@@ -67,6 +84,11 @@ def resolve_memory_selector_batch(
     decisions, and Memory panel previews keep resolving. The ``read``/``show``
     CLI path passes this flag (``-a/--all-strands`` bypasses it by not
     passing it).
+
+    *target* is the checkout :func:`resolve_memory_read_target` picked and
+    replaces *project_ref*. Another project's target reads that project's own
+    memory only, core notes included, and qualifies every suggested command.
+    *allow_core* admits core notes without a target, for replaying a read.
     """
     if not selectors:
         _empty = MemorySelectorError("at least one memory selector is required")
@@ -77,7 +99,9 @@ def resolve_memory_selector_batch(
         raise _empty
     resolved_home_root = home_root if home_root is not None else Path.home()
     try:
-        cli_project = resolve_memory_cli_project(project_ref)
+        cli_project = (
+            resolve_memory_cli_project(project_ref) if target is None else None
+        )
     except MemoryCliProjectError as exc:
         _project_exc = MemorySelectorError(str(exc))
         try:
@@ -85,7 +109,14 @@ def resolve_memory_selector_batch(
         except Exception:
             pass
         raise _project_exc from exc
-    if cli_project is not None:
+    if target is not None:
+        resolved_project_root = target.checkout
+        project_name = (
+            target.display_name
+            if target.named and not target.own
+            else project_memory_name(resolved_project_root)
+        )
+    elif cli_project is not None:
         resolved_project_root, project_name = (
             cli_project.project_root,
             cli_project.project_name,
@@ -97,38 +128,64 @@ def resolve_memory_selector_batch(
     has_note = any(isinstance(item, NoteSelector) for item in classified)
     has_web = any(isinstance(item, WebSelector) for item in classified)
     has_strand = any(isinstance(item, StrandSelector) for item in classified)
-    link_notes, scoped_webs = _discover_link_universe(
-        resolved_project_root, resolved_home_root
-    )
+    foreign = target is not None and not target.own
+    # `-p` never falls back to home memory. Links may still lead there.
+    named = target is not None and foreign and target.named
+    note_home_root = None if named else resolved_home_root
+    universe = _discover_link_universe(resolved_project_root, resolved_home_root)
+    link_notes = universe.notes
+    link_webs = universe.webs
+    scoped_webs = universe.project_webs if named else link_webs
+    commands = OWN_MEMORY_COMMANDS
+    if target is not None and foreign:
+        commands = _target_commands(
+            target,
+            universe,
+            home_root=resolved_home_root,
+        )
+        if target.named:
+            _refuse_home_selectors(classified, universe, target, commands)
     if refuse_on_demand_bare_webs:
         command = (
             refuse_on_demand_bare_webs
             if refuse_on_demand_bare_webs in ("read", "show")
             else "read"
         )
-        _refuse_on_demand_bare_web(classified, scoped_webs, command=command)
+        _refuse_on_demand_bare_web(
+            classified, scoped_webs, command=command, commands=commands
+        )
 
     note_items = [item for item in classified if isinstance(item, NoteSelector)]
-    requested_keys = requested_note_keys(
-        note_items, project_root=resolved_project_root, home_root=resolved_home_root
+    inline_context = NoteInlineContext(
+        pending_strand_roots=[],
+        commands=commands,
+        allow_core=allow_core or foreign,
     )
-    inline_context = NoteInlineContext(pending_strand_roots=[])
+    requested_keys = requested_note_keys(
+        note_items,
+        project_root=resolved_project_root,
+        home_root=note_home_root,
+        context=inline_context,
+    )
     root_keys: set[str] = set()
     rendered_keys: set[str] = set()
     resolved_notes = []
     for item in note_items:
         item_keys = note_selector_keys(
-            item, project_root=resolved_project_root, home_root=resolved_home_root
+            item,
+            project_root=resolved_project_root,
+            home_root=note_home_root,
+            context=inline_context,
         )
         if item_keys & root_keys:
             continue
         note = resolve_note_selector(
             item,
             project_root=resolved_project_root,
-            home_root=resolved_home_root,
+            home_root=note_home_root,
             project_name=project_name,
             notes=link_notes,
-            scoped_webs=scoped_webs,
+            scoped_webs=link_webs,
             depth=depth,
             seen_note_paths=frozenset(requested_keys | rendered_keys),
             note_inline_context=inline_context,
@@ -142,11 +199,12 @@ def resolve_memory_selector_batch(
     web_sections, extra_notes = resolve_web_sections(
         classified,
         project_root=resolved_project_root,
-        home_root=resolved_home_root,
+        home_root=note_home_root,
         project_name=project_name,
         depth=depth,
         notes=link_notes,
         scoped_webs=scoped_webs,
+        link_webs=link_webs,
         note_inline_context=inline_context,
         rendered_note_keys=frozenset(rendered_keys),
     )
@@ -186,31 +244,153 @@ def resolve_memory_selector_batch(
             _render_unit_candidates(
                 classified,
                 project_root=resolved_project_root,
-                home_root=resolved_home_root,
+                home_root=note_home_root,
+                context=inline_context,
             ),
             notes,
             web_sections,
             roster_sections,
         ),
         rosters=roster_sections,
+        target=target if foreign else None,
+        commands=commands,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _LinkUniverse:
+    """Every note and web a read can see, with home's share kept apart."""
+
+    notes: tuple[MemoryNote, ...]
+    webs: tuple[ScopedMemoryWeb, ...]
+    project_webs: tuple[ScopedMemoryWeb, ...]
+    home_webs: tuple[ScopedMemoryWeb, ...]
+    home_notes: tuple[MemoryNote, ...]
 
 
 def _discover_link_universe(
     project_root: Path,
     home_root: Path,
-) -> tuple[tuple[MemoryNote, ...], tuple[ScopedMemoryWeb, ...]]:
+) -> _LinkUniverse:
     """Return project-over-home notes and webs used to resolve authored links."""
     project_notes = discover_memory_notes(project_root)
-    home_notes = (
-        ()
-        if home_root.resolve(strict=False) == project_root.resolve(strict=False)
-        else discover_memory_notes(home_root)
-    )
+    same_root = home_root.resolve(strict=False) == project_root.resolve(strict=False)
+    home_notes = () if same_root else discover_memory_notes(home_root)
+    project_webs = discover_memory_webs(project_root).webs
+    home_webs = () if same_root else discover_memory_webs(home_root).webs
     by_path: dict[str, MemoryNote] = {}
     for note in (*project_notes, *home_notes):
         by_path.setdefault(note.relative_path, note)
-    return tuple(by_path.values()), discover_scoped_memory_webs(project_root, home_root)
+    project_paths = {note.relative_path for note in project_notes}
+    return _LinkUniverse(
+        notes=tuple(by_path.values()),
+        webs=merge_memory_web_scopes(project_webs=project_webs, home_webs=home_webs),
+        project_webs=merge_memory_web_scopes(project_webs=project_webs),
+        home_webs=merge_memory_web_scopes(home_webs=home_webs),
+        home_notes=tuple(
+            note for note in home_notes if note.relative_path not in project_paths
+        ),
+    )
+
+
+def _target_commands(
+    target: MemoryReadTarget, universe: _LinkUniverse, *, home_root: Path
+) -> MemoryCommands:
+    """Return the command builder for output about another project."""
+    project_slugs = {scoped.slug for scoped in universe.project_webs}
+    return MemoryCommands(
+        foreign=True,
+        project_ref=target.command_ref,
+        checkout=None if target.command_ref is not None else target.checkout,
+        # `read` cannot record a named repo that is not a registered project.
+        verb="show" if target.named and target.kind != "project" else "read",
+        home_notes=frozenset(note.relative_path for note in universe.home_notes),
+        home_webs=frozenset(
+            scoped.slug
+            for scoped in universe.home_webs
+            if scoped.slug not in project_slugs
+        ),
+        home_root=home_root.resolve(strict=False),
+        reader_roots=memory_reader_roots(),
+    )
+
+
+def _refuse_home_selectors(
+    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    universe: _LinkUniverse,
+    target: MemoryReadTarget,
+    commands: MemoryCommands,
+) -> None:
+    """Raise for selectors only home memory answers, naming a working command."""
+    lines: list[str] = []
+    for item in classified:
+        message = _home_selector_message(item, universe, commands)
+        if message is not None:
+            lines.append(f"{message}, not part of {target.display_name}'s memory")
+    if lines:
+        raise memory_selector_error("\n".join(lines), "home_memory")
+
+
+def _home_selector_message(
+    item: NoteSelector | WebSelector | StrandSelector | RosterSelector,
+    universe: _LinkUniverse,
+    commands: MemoryCommands,
+) -> str | None:
+    """Describe the home memory *item* names, or ``None`` when it names none."""
+    if isinstance(item, NoteSelector):
+        wanted = canonical_memory_reference(
+            CANONICAL_MEMORY_RELATIVE_ROOT / item.path
+            if len(Path(item.path).parts) == 1
+            else item.path
+        ).as_posix()
+        note = next(
+            (note for note in universe.home_notes if note.relative_path == wanted),
+            None,
+        )
+        if note is None:
+            return None
+        name = Path(wanted).name
+        if note.is_web_descriptor:
+            command = commands.command(f"roster:{Path(name).stem}", home=True)
+            return f"{name} is a home note (read it with `{command}`)"
+        if note.type == "core":
+            return f"{name} is a home core note, already in your context"
+        return (
+            f"{name} is a home note "
+            f"(read it with `{commands.command(name, home=True)}`)"
+        )
+    home_web = _web_by_slug(universe.home_webs, item.web_slug)
+    if home_web is None:
+        return None
+    project_web = _web_by_slug(universe.project_webs, item.web_slug)
+    if isinstance(item, StrandSelector):
+        if project_web is not None and _strand_slug(project_web, item.keyword):
+            return None
+        slug = _strand_slug(home_web, item.keyword)
+        if slug is None:
+            return None
+        address = f"{item.web_slug}:{slug}"
+        command = commands.command(address, home=True)
+        return f"{address} is a home strand (read it with `{command}`)"
+    if project_web is not None:
+        return None
+    command = commands.command(f"roster:{item.web_slug}", home=True)
+    return f"{item.web_slug} is a home memory web (read its roster with `{command}`)"
+
+
+def _web_by_slug(
+    webs: tuple[ScopedMemoryWeb, ...], slug: str
+) -> ScopedMemoryWeb | None:
+    return next((scoped for scoped in webs if scoped.slug == slug), None)
+
+
+def _strand_slug(scoped: ScopedMemoryWeb, keyword: str) -> str | None:
+    try:
+        return resolve_memory_strand(
+            replace(scoped.web, strands=scoped.strands), keyword
+        ).slug
+    except MemoryWebLookupError:
+        return None
 
 
 def _refuse_on_demand_bare_web(
@@ -218,6 +398,7 @@ def _refuse_on_demand_bare_web(
     scoped_webs: tuple[ScopedMemoryWeb, ...],
     *,
     command: Literal["read", "show"],
+    commands: MemoryCommands,
 ) -> None:
     """Raise ``on_demand_web`` for a bare read of an on-demand roster web."""
     by_slug = {scoped.slug: scoped for scoped in scoped_webs}
@@ -228,21 +409,25 @@ def _refuse_on_demand_bare_web(
         if scoped is None or scoped.web.roster_loading != "on_demand":
             continue
         raise _on_demand_bare_web_error(
-            scoped.web, strand_count=len(scoped.strands), command=command
+            scoped.web,
+            strand_count=len(scoped.strands),
+            command=command,
+            commands=commands,
         )
 
 
 def _on_demand_bare_web_error(
-    web: MemoryWeb, *, strand_count: int, command: Literal["read", "show"]
+    web: MemoryWeb,
+    *,
+    strand_count: int,
+    command: Literal["read", "show"],
+    commands: MemoryCommands,
 ) -> MemorySelectorError:
     """Build the CLI-only bare-web guard error for one on-demand web."""
     bodies = "body" if strand_count == 1 else "bodies"
-    if command == "show":
-        roster_hint = f"sase memory show roster:{web.slug}"
-        one_hint = f"sase memory show {web.slug}:<keyword>"
-    else:
-        roster_hint = f'sase memory read roster:{web.slug} -r "<why>"'
-        one_hint = f'sase memory read {web.slug}:<keyword> -r "<why>"'
+    home = commands.foreign and web.slug in commands.home_webs
+    roster_hint = commands.command(f"roster:{web.slug}", home=home, verb=command)
+    one_hint = commands.command(f"{web.slug}:<keyword>", home=home, verb=command)
     message = (
         f"{web.slug} loads its roster on demand, so a bare `{web.slug}` read "
         f"would print all {strand_count} {web.strand_noun} {bodies}.\n"
@@ -262,7 +447,8 @@ def _render_unit_candidates(
     classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
     *,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
+    context: NoteInlineContext,
 ) -> tuple[MemorySelectorBatchUnit, ...]:
     units: list[MemorySelectorBatchUnit] = []
     for item in classified:
@@ -271,7 +457,10 @@ def _render_unit_candidates(
                 MemorySelectorBatchUnit(
                     "note",
                     note_selector_canonical_path(
-                        item, project_root=project_root, home_root=home_root
+                        item,
+                        project_root=project_root,
+                        home_root=home_root,
+                        context=context,
                     ),
                 )
             )

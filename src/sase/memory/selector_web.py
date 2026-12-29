@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from sase.core.glossary_facade import GlossarySpanKind
+from sase.memory.commands import MemoryCommands
 from sase.memory.link_resolve import (
     MemoryLinkTarget,
     MemoryNoteLinkTarget,
@@ -93,15 +94,20 @@ def resolve_web_sections(
     classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
     *,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
     project_name: str,
     depth: int | None,
     notes: tuple[MemoryNote, ...],
     scoped_webs: tuple[ScopedMemoryWeb, ...],
+    link_webs: tuple[ScopedMemoryWeb, ...],
     note_inline_context: NoteInlineContext,
     rendered_note_keys: frozenset[str] = frozenset(),
 ) -> tuple[tuple[MemoryWebReadSection, ...], tuple[ResolvedMemoryNote, ...]]:
-    """Resolve requested web/strand selectors and their authored link roots."""
+    """Resolve requested web/strand selectors and their authored link roots.
+
+    *scoped_webs* are the webs a selector may name. *link_webs* also include
+    home strands that a link may point to but a ``-p`` selector may not.
+    """
     web_items = [
         item for item in classified if isinstance(item, (WebSelector, StrandSelector))
     ]
@@ -154,7 +160,11 @@ def resolve_web_sections(
             strand for strand in scoped.strands if strand.slug in requested_slugs[slug]
         )
         link_edges = _resolve_strand_links(
-            scoped.strands, notes=notes, scoped_webs=scoped_webs, depth=depth
+            scoped.strands,
+            notes=notes,
+            scoped_webs=link_webs,
+            depth=depth,
+            commands=note_inline_context.commands,
         )
         same_web_spans = tuple(
             StrandLinkSpan(
@@ -225,7 +235,7 @@ def resolve_web_sections(
         project_name=project_name,
         depth=depth,
         notes=notes,
-        scoped_webs=scoped_webs,
+        scoped_webs=link_webs,
         rendered_note_keys=rendered_note_keys,
         note_inline_context=note_inline_context,
     )
@@ -238,6 +248,7 @@ def _resolve_strand_links(
     notes: tuple[MemoryNote, ...],
     scoped_webs: tuple[ScopedMemoryWeb, ...],
     depth: int | None,
+    commands: MemoryCommands,
 ) -> tuple[ResolvedStrandLink, ...]:
     """Resolve authored links in every strand in a web's read universe."""
     edges: list[ResolvedStrandLink] = []
@@ -251,7 +262,7 @@ def _resolve_strand_links(
             if target is None:
                 continue
             inline = depth != 0 and (link.inline or strand.link_rendering == "inline")
-            if inline and always_reference_target(target):
+            if inline and always_reference_target(target, commands):
                 inline = False
             edges.append(ResolvedStrandLink(strand, link, inline, target))
     return tuple(edges)
@@ -330,7 +341,7 @@ def _resolve_cross_note_roots(
     pending: list[MemoryNoteLinkTarget],
     *,
     project_root: Path,
-    home_root: Path,
+    home_root: Path | None,
     project_name: str,
     depth: int | None,
     notes: tuple[MemoryNote, ...],

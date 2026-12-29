@@ -145,6 +145,7 @@ def _resolve_report_view(
             project_ref=event.project or None,
             project_root=event_cwd,
             home_root=home_root,
+            allow_core=True,
         )
     except MemoryReadError:
         if event_cwd is None:
@@ -155,6 +156,7 @@ def _resolve_report_view(
             project_ref=None,
             project_root=event_cwd,
             home_root=home_root,
+            allow_core=True,
         )
 
 

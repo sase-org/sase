@@ -110,7 +110,8 @@ def register_memory_parser(subparsers: argparse._SubParsersAction) -> None:
             '"Need generated skill context"\n'
             '  sase memory read glossary:stitch -r "Need the stitch/patch vocabulary"\n'
             '  sase memory read glossary cli_rules.md -r "Need everything"\n'
-            '  sase memory read roster:glossary -r "Need the glossary catalog"'
+            '  sase memory read roster:glossary -r "Need the glossary catalog"\n'
+            '  sase memory read -p +bob-cli docs.md -r "The change edits its docs"'
         ),
     )
     _add_memory_view_arguments(read_parser, require_reason=True)
@@ -134,7 +135,8 @@ def register_memory_parser(subparsers: argparse._SubParsersAction) -> None:
             "  sase memory show sase_beads.md -f rich\n"
             "  sase memory show glossary:stitch -f json\n"
             "  sase memory show glossary -d 0\n"
-            "  sase memory show roster:glossary"
+            "  sase memory show roster:glossary\n"
+            "  sase memory show -p +bob-cli docs.md"
         ),
     )
     _add_memory_view_arguments(show_parser)
@@ -344,7 +346,12 @@ def _add_memory_view_arguments(
         "--project",
         metavar="REF",
         default=None,
-        help="Project to resolve memory from (default: infer from current directory)",
+        help=(
+            "Read another project's own memory, core notes included and home "
+            "notes excluded. REF is a project name, alias, or +name, or a repo "
+            "this run opened, which is read from the opened checkout (default: "
+            "infer from current directory)"
+        ),
     )
     if require_reason:
         parser.add_argument(

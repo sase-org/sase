@@ -15,9 +15,8 @@ from sase.finalizers.project_identity import resolve_finalizer_project_key
 @pytest.fixture
 def projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "projects"
-    monkeypatch.setattr(
-        "sase.finalizers.project_identity.sase_projects_dir", lambda: root
-    )
+    for module in ("finalizers.project_identity", "agent.launch_project"):
+        monkeypatch.setattr(f"sase.{module}.sase_projects_dir", lambda: root)
     monkeypatch.delenv("SASE_AGENT_PROJECT_FILE", raising=False)
     monkeypatch.setattr(
         "sase.workspace_provider.marker.find_marker_from_cwd",
