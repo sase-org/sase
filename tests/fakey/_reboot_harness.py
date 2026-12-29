@@ -91,7 +91,17 @@ def _note_signal(event, args):
         _note_target(args[0])
 
 
+def _note_privileged(event, args):
+    if event in ("subprocess.Popen", "os.exec", "os.posix_spawn"):
+        argv = args[1] if isinstance(args[1], (list, tuple)) else [args[1]]
+        words = [os.fsdecode(word) for word in (args[0], *argv) if word]
+        if {"sudo", "reboot", "shutdown"} & {os.path.basename(w) for w in words[:2]}:
+            with open(_root / "privileged", "a", encoding="utf-8") as stream:
+                stream.write(" ".join(words) + "\\n")
+
+
 sys.addaudithook(_note_signal)
+sys.addaudithook(_note_privileged)
 
 # Linux tree termination first tries a pidfd. There is no Python audit
 # event for it, so count even an attempt to open a dead runner's pidfd.
@@ -440,6 +450,11 @@ class RebootHarness(BeadChangeHarness):
             _send(pid, signal.SIGKILL)
         if self._host is not None:
             self._host.wait(timeout=LOAD_TOLERANT_TIMEOUT)
+
+    def privileged_commands(self) -> list[str]:
+        """Every attempt of SASE on this machine to get root, or to reboot."""
+        path = self.machine / "privileged"
+        return path.read_text().splitlines() if path.exists() else []
 
     def signaled_pids(self) -> set[int]:
         """Signal targets and pidfd attempts by SASE on this machine."""

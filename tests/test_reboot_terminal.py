@@ -574,7 +574,8 @@ def test_choose_handles_all_topics_invalid_inputs_and_cancel(
 
             feeder = threading.Thread(target=feed, daemon=True)
             feeder.start()
-            got = ui.choose(question, lambda: False)
+            # The operation asks this all the time, and it must not take the keys.
+            got = ui.choose(question, ui.canceled)
             feeder.join(timeout=5)
             seen.append(_read_available(master, timeout=0.2))
         assert termios.tcgetattr(slave) == termios_before

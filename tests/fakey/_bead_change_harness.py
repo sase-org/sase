@@ -411,17 +411,21 @@ class BeadChangeHarness(CanaryHarness):
             assert done.code == 0, done.stdout + done.stderr
         return done
 
-    def person_starts(self, *argv: str) -> subprocess.Popen[str]:
-        env = {
+    @staticmethod
+    def person_env() -> dict[str, str]:
+        """Return the environment of a terminal that no agent has started."""
+        return {
             key: value
             for key, value in os.environ.items()
             if not key.startswith(("SASE_AGENT", "SASE_ARTIFACTS", "SASE_BEAD"))
             and key not in {"SASE_PHASE_BEAD_ID", "SASE_MONITOR_ID"}
         }
+
+    def person_starts(self, *argv: str) -> subprocess.Popen[str]:
         return subprocess.Popen(
             [sys.executable, "-m", "sase", *argv],
             cwd=self.primary,
-            env=env,
+            env=self.person_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

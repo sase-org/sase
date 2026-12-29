@@ -136,6 +136,7 @@ class TerminalRebootUI:
         self._saved_termios: list[Any] | None = None
         self._in_cbreak = False
         self._in_authentication = False
+        self._in_question = False
         self._canceled = False
         self._ordered = False
         self._canceling = False
@@ -224,6 +225,7 @@ class TerminalRebootUI:
         was_cbreak = self._in_cbreak
         if not was_cbreak:
             self._set_cbreak()
+        self._in_question = True
         try:
             while True:
                 answer = self._read_line_prompt(prompt, ended=ended)
@@ -237,6 +239,7 @@ class TerminalRebootUI:
                     return choice
                 self._write_prompt(_invalid_choice_hint(question) + "\n")
         finally:
+            self._in_question = False
             if not was_cbreak:
                 self._restore_termios()
 
@@ -246,6 +249,10 @@ class TerminalRebootUI:
         if self._canceled:
             return True
         if self._in_authentication or not self._in_cbreak or self._tty_fd is None:
+            return False
+        if self._in_question:
+            # The prompt reads the keys, Esc included. Looking for one here, as
+            # `ended` does all the time, would swallow parts of the answer.
             return False
         self._poll_cancel_keys()
         return self._canceled
