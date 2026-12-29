@@ -45,9 +45,11 @@ if status == "denied":
 (record,) = [e for e in os.scandir(os.path.join(home, "reboot")) if e.name.endswith(".json")]
 state = json.load(open(record.path))
 done = [at for at, _, files in os.walk(os.path.join(home, "projects")) if "done.json" in files]
+notices_path = os.path.join(home, "notifications", "notifications.jsonl")
+notices = [json.loads(line) for line in open(notices_path) if line.strip()] if os.path.exists(notices_path) else []
 with open(os.path.join(root, "orders"), "a") as stream:
     pids = [int(name) for name in os.listdir("/proc") if name.isdigit()]
-    stream.write(json.dumps({{**state, "pids": pids, "done": done}}) + "\\n")
+    stream.write(json.dumps({{**state, "pids": pids, "done": done, "notices": notices}}) + "\\n")
 sys.exit(int(status))
 """
 

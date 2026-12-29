@@ -66,6 +66,20 @@ class TurnRecords:
         )
 
     @property
+    def is_settling_command(self) -> bool:
+        """Whether this is a monitor whose command ended and is still settling."""
+        from sase.monitor_state import monitor_state_is_terminal
+
+        state = self.text("monitor_state")
+        return (
+            self._is_a("monitor")
+            and state != "lost"
+            and monitor_state_is_terminal(state)
+            and self.ended is False
+            and not (self.meta or {}).get("stopped_at")
+        )
+
+    @property
     def is_question(self) -> bool:
         """A pending gate needs no running process to survive a restart."""
         return self._is_a("gate") and self.text("gate_state") == "pending"
@@ -122,6 +136,11 @@ def read_turn_records(directory: str | Path) -> TurnRecords:
         ended=True if meta.get("stopped_at") else _has_result(path),
     )
     if not records.is_command:
+        if records.is_settling_command:
+            return replace(
+                records,
+                process_identity=first_text(meta, "monitor_supervisor_identity") or "",
+            )
         return records
     # The process that watches a command is not the one that started it. A
     # monitor that is settled as lost still owes its follow-up agent.

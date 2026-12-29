@@ -59,8 +59,9 @@ abbreviated.
 
 Nothing changes before `sudo` succeeds; an aborted or failed password leaves the machine
 and agents untouched. Once recorded, SASE arms a host launch hold, waits up to 3 minutes
-for finishing turns (such as host commits or handoffs), pauses working agents in
-parallel, rescans live work, and flushes the reboot order to disk before telling the
+for finishing turns (such as host commits, handoffs, or a watched check that is
+committing), pauses working agents in parallel, rescans live work, gives finished agents
+up to 30 seconds to exit, and flushes the reboot order to disk before telling the
 privileged helper to reboot.
 
 Interactive prompts require an explicit answer (defaulting to cancel):

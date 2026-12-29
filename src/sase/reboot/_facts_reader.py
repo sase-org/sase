@@ -105,6 +105,10 @@ class Reader:
         stop, hijacked = self._stops(turn, running, launched, own)
         if running.is_command:
             return self._look_at_command(turn, running, row, stop, hijacked)
+        if self._live_procs is not None and running.is_settling_command:
+            return self._look_at_settling_command(
+                turn, running, row, stop, hijacked, is_gone=is_gone
+            )
         has_started = started(running, launched)
         start_saved, launch_undone = saved_start(launched)
         hold = None
@@ -195,6 +199,36 @@ class Reader:
             "stop_requested": _any([stop, facts["stop_requested"]]),
             "pause": _pause(row, hijacked),
             "left_to_user": row.get("state") in {"held", "needs_you"},
+        }
+        return Look(
+            turn=self._with_newest_process(turn, running),
+            name=running.text("name"),
+            facts=facts,
+            bead=launch_bead(running, running),
+        )
+
+    def _look_at_settling_command(
+        self,
+        turn: Turn,
+        running: TurnRecords,
+        row: Mapping[str, Any],
+        stop: bool | None,
+        hijacked: bool | None,
+        *,
+        is_gone: bool,
+    ) -> Look:
+        facts = {
+            "key": turn.turn_dir,
+            "work": "agent",
+            "remote": running.is_remote,
+            "liveness": "dead" if is_gone else self._supervisor_liveness(running),
+            "finished": is_gone or running.ended,
+            "boot_id": running.boot_id,
+            "stop_requested": stop,
+            "pause": _pause(row, hijacked),
+            "left_to_user": row.get("state") in {"held", "needs_you"},
+            "started": True,
+            "turn_phase": "finalizing",
         }
         return Look(
             turn=self._with_newest_process(turn, running),

@@ -105,7 +105,7 @@ def _read_inventory(state: RebootState) -> LiveInventory:
     groups = _live_groups(paths, state)
     for group in groups:
         current = group[-1]
-        if current.is_command:
+        if current.is_command or current.is_settling_command:
             active_monitors.discard(current.text("monitor_id") or "")
     if active_monitors:
         from sase.reboot.facts import liveness_in_this_boot
@@ -191,6 +191,10 @@ def _live_groups(paths: set[Path], state: RebootState) -> list[list[TurnRecords]
             continue
         if records.is_question:
             separate.append([records])
+            continue
+        if records.is_settling_command:
+            if records.boot_id == state.boot.boot_id:
+                separate.append([records])
             continue
         if records.has_other_owner or records.boot_id not in (None, state.boot.boot_id):
             continue

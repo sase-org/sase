@@ -283,6 +283,98 @@ def test_monitor_uses_supervisor_and_proc_without_lock_or_migration(
     assert any("Cannot match a watched command" in p for p in preview_reboot().problems)
 
 
+@pytest.mark.parametrize("monitor_state", ["completed", "failed", "timeout"])
+def test_settling_monitor_counts_as_finishing(
+    machine: Machine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    monitor_state: str,
+) -> None:
+    commands = Commands(machine, tmp_path, monkeypatch)
+    monitor = commands.watch(
+        pid=77, process_identity="old:9", monitor_state=monitor_state
+    )
+    proc = {
+        "proc_id": MONITOR_ID,
+        "kind": "detached",
+        "label": "watch",
+        "status": "running",
+        "origin": "monitor",
+        "pid": 77,
+        "supervisor_id": "test:77",
+        "created_at": "2027",
+        "log_path": "private",
+        "cwd": "private",
+        "command": ["private"],
+    }
+    request = proc_request_sidecar_path(MONITOR_ID)
+    request.parent.mkdir(parents=True, exist_ok=True)
+    write_json(request, {"artifacts_dir": str(monitor)})
+    write_json(proc_store_path(), proc)
+    before = _files(tmp_path)
+
+    preview = preview_reboot()
+
+    assert not preview.problems
+    [turn] = preview.turns
+    assert turn.verdict["verdict"] == "finish_first"
+    assert turn.verdict["reason"] == "finishing"
+    assert turn.turn.process_identity == "test:77"
+    [row] = preview.rows
+    assert (row.name, row.group) == ("acme--mon", "finish_first")
+    assert before == _files(tmp_path)
+
+
+def test_dead_or_settled_monitor_is_not_listed(
+    machine: Machine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands = Commands(machine, tmp_path, monkeypatch)
+    monitor = commands.watch(
+        pid=77, process_identity="old:9", monitor_state="completed"
+    )
+    proc = {
+        "proc_id": MONITOR_ID,
+        "kind": "detached",
+        "label": "watch",
+        "status": "running",
+        "origin": "monitor",
+        "pid": 77,
+        "supervisor_id": "test:77",
+        "created_at": "2027",
+        "log_path": "private",
+        "cwd": "private",
+        "command": ["private"],
+    }
+    request = proc_request_sidecar_path(MONITOR_ID)
+    request.parent.mkdir(parents=True, exist_ok=True)
+    write_json(request, {"artifacts_dir": str(monitor)})
+    write_json(proc_store_path(), proc)
+
+    with monkeypatch.context() as dead:
+        dead.setattr("sase.agent.process_tree.process_is_running", lambda pid: False)
+        preview = preview_reboot()
+        assert not preview.problems and not preview.turns
+
+    # A settled monitor (stopped_at or done.json) is not listed either.
+    write_json(proc_store_path(), {**proc, "status": "success"})
+    change_json(monitor / "agent_meta.json", lambda m: m.update(stopped_at="now"))
+    preview = preview_reboot()
+    assert not preview.problems and not preview.turns
+
+    change_json(monitor / "agent_meta.json", lambda m: m.pop("stopped_at", None))
+    write_json(monitor / "done.json", {"outcome": "monitored"})
+    preview = preview_reboot()
+    assert not preview.problems and not preview.turns
+
+    # A proc that really has no turn still reports its problem.
+    (monitor / "done.json").unlink()
+    (monitor / "agent_meta.json").unlink()
+    write_json(proc_store_path(), proc)
+    assert any("Cannot match a watched command" in p for p in preview_reboot().problems)
+
+
 def test_poll_skips_settled_history_and_rechecks_stale_completions(
     agents: Agents,
     machine: Machine,

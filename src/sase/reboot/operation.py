@@ -262,8 +262,11 @@ class _Operation:
         action = self._next()
         match action["action"]:
             case "wait":
+                turns = action.get("turns")
                 self._emit(
-                    Stage.WAITING, self._busy(), seconds=float(action["seconds"])
+                    Stage.WAITING,
+                    self._busy() if turns is None else turns,
+                    seconds=float(action["seconds"]),
                 )
                 self._sleep(min(float(action["seconds"]), _LOOK_SECONDS))
             case "pause":
@@ -291,7 +294,12 @@ class _Operation:
                 change.advance(events, turns=listed)
         if news := self._watch.see(turns):
             self._emit(Stage.CHANGED, news)
-        return self._decide(self._ui.interactive)
+        action = self._decide(self._ui.interactive)
+        if action["action"] == "ready_to_order":
+            leaving, seconds = self._watch.leaving()
+            if leaving:
+                return {"action": "wait", "seconds": seconds, "turns": leaving}
+        return action
 
     def _decide(self, interactive: bool) -> Mapping[str, Any]:
         return self._watch.next_step(

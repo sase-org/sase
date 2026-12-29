@@ -6,19 +6,30 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sase.agent.hijack import ledger
 from sase.core.machine_restart_facade import next_restart_action
 from sase.reboot._pause_stop import hold_observation
-from sase.reboot.facts import JudgedTurn, pause_hijack_id
+from sase.reboot.facts import JudgedTurn, liveness_in_this_boot, pause_hijack_id
 from sase.reboot.records import UnreadableRecord
 from sase.reboot.state import RebootState, Turn
 
 _log = logging.getLogger(__name__)
 
 type _Json = dict[str, Any]
+
+#: How long a finished runner gets to exit before the reboot goes ahead.
+_EXIT_WAIT_SECONDS = 30.0
+#: Verdicts whose process is expected to finish or be paused before rebooting.
+_WATCHED_VERDICTS = frozenset({"finish_first", "pause"})
+
+
+@dataclass(frozen=True, slots=True)
+class _Leaving:
+    judged: JudgedTurn
+    since: float
 
 
 class Watch:
@@ -40,27 +51,59 @@ class Watch:
         self._began = monotonic()
         self._worker_wait = worker_wait
         self._finishing: dict[Turn, float] = {}
-        self._shown = {t.turn: t.verdict["verdict"] for t in agreed}
+        agreed_list = list(agreed)
+        self._shown = {t.turn: t.verdict["verdict"] for t in agreed_list}
         self._accepted = [
-            self._candidate(t) for t in agreed if t.verdict["verdict"] == "needs_user"
+            self._candidate(t)
+            for t in agreed_list
+            if t.verdict["verdict"] == "needs_user"
         ]
+        self._processes: dict[tuple[int, str], JudgedTurn] = {}
+        self._leaving: dict[tuple[int, str], _Leaving] = {}
+        for judged in agreed_list:
+            self._remember_process(judged)
         self.turns: dict[str, JudgedTurn] = {}
         """The newest look, by turn directory."""
 
     def see(self, turns: Iterable[JudgedTurn]) -> list[JudgedTurn]:
         """Take in a fresh look. Return what the person has not been told yet."""
         self.turns = {judged.turn.turn_dir: judged for judged in turns}
+        now = self._now()
+        seen_processes: set[tuple[int, str]] = set()
         news = []
         for judged in self.turns.values():
             turn, verdict = judged.turn, judged.verdict["verdict"]
             if verdict == "finish_first":
-                self._finishing.setdefault(turn, self._now())
+                self._finishing.setdefault(turn, now)
             else:
                 self._finishing.pop(turn, None)
             if self._shown.get(turn) != verdict:
                 self._shown[turn] = verdict
                 news.append(judged)
+            if (process := _process_key(turn)) is not None:
+                seen_processes.add(process)
+                self._leaving.pop(process, None)
+                self._remember_process(judged)
+        self._prune_leaving(now)
+        for process in list(self._processes):
+            if process in seen_processes:
+                continue
+            judged = self._processes.pop(process)
+            if liveness_in_this_boot(*process) == "alive":
+                self._leaving[process] = _Leaving(_leaving_turn(judged), now)
         return news
+
+    def leaving(self) -> tuple[list[JudgedTurn], float]:
+        """Return finished turns whose processes are still exiting, and how long left."""
+        now = self._now()
+        self._prune_leaving(now)
+        if not self._leaving:
+            return [], 0.0
+        remaining = max(
+            max(0.0, _EXIT_WAIT_SECONDS - (now - entry.since))
+            for entry in self._leaving.values()
+        )
+        return [entry.judged for entry in self._leaving.values()], remaining
 
     def next_step(
         self, state: RebootState, *, interactive: bool, churned: bool
@@ -97,6 +140,43 @@ class Watch:
             "verdict": judged.verdict,
             "finishing_seconds": max(0.0, now - self._finishing.get(judged.turn, now)),
         }
+
+    def _remember_process(self, judged: JudgedTurn) -> None:
+        key = _process_key(judged.turn)
+        if key is None:
+            return
+        if judged.verdict["verdict"] in _WATCHED_VERDICTS:
+            self._processes[key] = judged
+        else:
+            self._processes.pop(key, None)
+
+    def _prune_leaving(self, now: float) -> None:
+        for process in list(self._leaving):
+            entry = self._leaving[process]
+            if (
+                now - entry.since >= _EXIT_WAIT_SECONDS
+                or liveness_in_this_boot(*process) != "alive"
+            ):
+                del self._leaving[process]
+
+
+def _process_key(turn: Turn) -> tuple[int, str] | None:
+    if turn.pid is None or turn.boot_id is None:
+        return None
+    return turn.pid, turn.process_identity
+
+
+def _leaving_turn(judged: JudgedTurn) -> JudgedTurn:
+    return JudgedTurn(
+        judged.turn,
+        judged.name,
+        {
+            "key": judged.turn.turn_dir,
+            "verdict": "finish_first",
+            "reason": "finishing",
+            "text": "is exiting",
+        },
+    )
 
 
 def _observe_pauses(state: RebootState) -> list[_Json]:

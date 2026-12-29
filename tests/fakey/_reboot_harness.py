@@ -216,7 +216,17 @@ class RebootHarness(BeadChangeHarness):
         # No process of the machine gets to see what else is installed here, so
         # nothing can ever reach the CLI of a real provider.
         hidden = tmp_path / "hide-prettier"
-        tools = [str(Path(sys.executable).parent), str(hidden), "/usr/bin", "/bin"]
+        just_bin = tmp_path / "tools-bin"
+        if (just := shutil.which("just")) is not None:
+            just_bin.mkdir()
+            (just_bin / "just").symlink_to(just)
+        tools = [
+            str(Path(sys.executable).parent),
+            str(hidden),
+            str(just_bin),
+            "/usr/bin",
+            "/bin",
+        ]
         monkeypatch.setenv("PATH", os.pathsep.join(tools))
         # Launches of a person look up where the project is.
         spec = self.project_file.read_text(encoding="utf-8")

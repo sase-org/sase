@@ -105,11 +105,15 @@ else:
          "-r", "verify", "--", "just", "check")
 """
 
-#: The project's check. It reports one stage, as a real one does, and ends when
-#: the test releases it.
+#: The project's check. It reports the required stages, as a real one does, and
+#: ends when the test releases it.
 _JUSTFILE = """\
 check:
-    @{run_silent} check sh -c '{hold}'
+    @{run_silent} formatting true
+    @{run_silent} ruff true
+    @{run_silent} mypy true
+    @{run_silent} validation true
+    @{run_silent} scoped_tests sh -c '{hold}'
 """
 
 

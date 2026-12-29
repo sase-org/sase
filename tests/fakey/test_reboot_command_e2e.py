@@ -490,12 +490,64 @@ def test_a_commit_ends_before_the_reboot(
 
         (order,) = world.orders()
         assert str(world.turn_dir("finisher")) in order["done"]
+        assert finisher not in order["pids"]
+        assert any(
+            notice.get("sender") == "user-agent"
+            and notice.get("action_data", {}).get("agent_name") == "finisher"
+            for notice in order["notices"]
+        ), order["notices"]
         assert world.commits() == 1
         assert finisher not in world.signaled_pids()
         world.restart()
         command.process.wait()
         world.busy_tick()
         assert world.model_turns() == ["finisher"] and world.commits() == 1
+        assert ledger.list_active_records() == []
+        world.assert_nothing_is_left()
+    finally:
+        world.close()
+
+
+def test_a_monitor_commit_ends_before_the_reboot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = PlannedRebootHarness(tmp_path, monkeypatch, commits=True)
+    try:
+        world.start_host()
+        world.script(
+            "verifier",
+            "echo draft > work.txt",
+            "cat > .git/hooks/pre-push <<'EOF'",
+            "#!/bin/sh",
+            world.hold("pushing", "pushed"),
+            "EOF",
+            "chmod +x .git/hooks/pre-push",
+            world.prepare("keep")["run"],
+        )
+        world.launch_prompts("%id:verifier\nVerify and save the draft.")
+        world.wait_until((world.turns / "checking").exists, "the check")
+        world.release("checked")
+        world.wait_until((world.turns / "pushing").exists, "the push")
+        monitor = world.meta("verifier--mon")["pid"]
+
+        command = world.reboot("-y")
+        command.wait_for("finishing agent (committing: verifier--mon)")
+        world.tick()
+        assert world.restart_state() == "preparing" and world.orders() == []
+
+        world.release("pushed")
+        command.wait_until(world.orders, "the order")
+
+        (order,) = world.orders()
+        assert str(world.turn_dir("verifier--mon")) in order["done"]
+        assert monitor not in order["pids"]
+        assert world.commits() == 1
+        assert monitor not in world.signaled_pids()
+
+        world.restart()
+        command.process.wait()
+        world.busy_tick()
+        assert world.model_turns() == ["verifier"] and world.commits() == 1
         assert ledger.list_active_records() == []
         world.assert_nothing_is_left()
     finally:
