@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import fcntl
 import json
@@ -356,14 +356,20 @@ def inspect_artifact_link_outbox(
     project_key: str,
     *,
     now: float | None = None,
+    former_project_keys: Iterable[str] = (),
 ) -> _ArtifactLinkOutboxStats:
-    """Return doctor-facing outbox queue, drop, and queue-age counts."""
+    """Return doctor-facing outbox queue, drop, and queue-age counts.
+
+    The queues of *former_project_keys* are counted together with the
+    project's own. The caller decides which of them this machine may read.
+    """
 
     from sase.sdd._artifact_link_outbox_parked import (
         artifact_link_outbox_parked_path as _artifact_link_outbox_parked_path,
     )
 
-    records = _read_outbox_records(project_key)
+    keys = (project_key, *former_project_keys)
+    records = tuple(record for key in keys for record in _read_outbox_records(key))
     entries = tuple(record.entry for record in records if record.entry is not None)
     age_stats = artifact_link_outbox_age_stats(
         (entry.created_at for entry in entries),
@@ -371,11 +377,15 @@ def inspect_artifact_link_outbox(
     )
     return _ArtifactLinkOutboxStats(
         queued=len(entries),
-        dropped=_count_jsonl_rows(_artifact_link_outbox_dropped_path(project_key)),
+        dropped=sum(
+            _count_jsonl_rows(_artifact_link_outbox_dropped_path(key)) for key in keys
+        ),
         event_queued=sum(1 for entry in entries if entry.event is not None),
         legacy_queued=sum(1 for record in records if record.kind == "legacy_row"),
         invalid_queued=sum(1 for record in records if record.kind == "invalid"),
-        parked=_count_jsonl_rows(_artifact_link_outbox_parked_path(project_key)),
+        parked=sum(
+            _count_jsonl_rows(_artifact_link_outbox_parked_path(key)) for key in keys
+        ),
         oldest_age_seconds=age_stats.oldest_age_seconds,
         newest_age_seconds=age_stats.newest_age_seconds,
         p95_age_seconds=age_stats.p95_age_seconds,
@@ -496,6 +506,8 @@ def _read_outbox_records(project_key: str) -> tuple[_ArtifactLinkOutboxRecord, .
 @contextmanager
 def artifact_link_outbox_read_scope(
     project_key: str,
+    *,
+    lock: bool = True,
 ) -> Iterator[
     tuple[
         Path,
@@ -503,10 +515,15 @@ def artifact_link_outbox_read_scope(
         Callable[[], tuple[_ArtifactLinkOutboxRecord, ...]],
     ]
 ]:
-    """Hold the shared outbox lock while callers inspect its version and contents."""
+    """Hold the shared outbox lock while callers inspect its version and contents.
+
+    A caller that must not create files passes ``lock=False``. Queue rewrites
+    replace the file atomically, so it still reads one whole version.
+    """
 
     path = _artifact_link_outbox_path(project_key)
-    with locked_file(path.with_suffix(".lock"), fcntl.LOCK_SH):
+    scope = locked_file(path.with_suffix(".lock"), fcntl.LOCK_SH)
+    with scope if lock else nullcontext():
         try:
             stat = path.stat()
             file_version: tuple[int, int, int] | None = (

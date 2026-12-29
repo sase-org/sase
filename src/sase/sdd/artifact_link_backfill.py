@@ -270,8 +270,19 @@ def _swept_refs_after_chunk(
 
 def _parked_link_keys(store: ArtifactLinkStore) -> frozenset[tuple[str, str, str]]:
     from sase.sdd._artifact_link_outbox_parked import parked_artifact_link_keys
+    from sase.sdd._artifact_link_project_identity import (
+        resolve_artifact_link_project_identity,
+    )
 
-    return parked_artifact_link_keys(store.project_key)
+    identity = resolve_artifact_link_project_identity(
+        store.project_key, store.sidecar_roots
+    )
+    return frozenset().union(
+        *(
+            parked_artifact_link_keys(key)
+            for key in (store.project_key, *identity.local_former_keys)
+        )
+    )
 
 
 def _candidate_key(candidate: DerivedLinkCandidate) -> tuple[str, str, str]:

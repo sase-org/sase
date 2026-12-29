@@ -92,6 +92,12 @@ class ArtifactLinkIndexImportPlan:
     imported_marker: ArtifactLinkCutoverMarker
 
     @property
+    def import_project_key(self) -> str:
+        """Return the key the import was made under, which a rename keeps."""
+
+        return self.fenced_marker.project_key
+
+    @property
     def import_id(self) -> str:
         return self.import_identity.import_id
 
@@ -127,7 +133,12 @@ def plan_artifact_link_index_import(
 ) -> ArtifactLinkIndexImportPlan:
     """Build the deterministic legacy-index import plan without writing files."""
 
-    frozen_roles = _frozen_roles_for_import(store)
+    marker = inspect_artifact_link_cutover_markers(
+        store.sidecar_roots,
+        project_key=store.project_key,
+    ).marker
+    frozen_roles = _frozen_roles_for_import(store, marker)
+    import_key = store.project_key if marker is None else marker.project_key
     duplicate_rows = 0
     by_identity: dict[tuple[str, ...], dict[str, Any]] = {}
     by_identity_signature: dict[tuple[str, ...], bytes] = {}
@@ -161,21 +172,21 @@ def plan_artifact_link_index_import(
     )
     roles = tuple(roles_with_counts)
     import_identity, baseline_event, baseline_identity = _baseline_import_identity(
-        store.project_key,
+        import_key,
         roles=roles,
         rows=rows,
     )
     _assert_baseline_reducer_parity(baseline_event, rows)
     fenced = _marker_for_plan(
         state="fenced",
-        project_key=store.project_key,
+        project_key=import_key,
         import_identity=import_identity,
         roles=roles,
         baseline_event=baseline_identity,
     )
     imported = _marker_for_plan(
         state="imported",
-        project_key=store.project_key,
+        project_key=import_key,
         import_identity=import_identity,
         roles=roles,
         baseline_event=baseline_identity,
@@ -201,13 +212,10 @@ def artifact_link_legacy_links_tree_identity(root: Path) -> str:
 
 def _frozen_roles_for_import(
     store: ArtifactLinkStore,
+    marker: ArtifactLinkCutoverMarker | None,
 ) -> tuple[_ArtifactLinkImportRole, ...]:
-    inspection = inspect_artifact_link_cutover_markers(
-        store.sidecar_roots,
-        project_key=store.project_key,
-    )
-    if inspection.marker is not None:
-        return _frozen_roles_from_marker(store, inspection.marker)
+    if marker is not None:
+        return _frozen_roles_from_marker(store, marker)
 
     roles: list[_ArtifactLinkImportRole] = []
     seen_roots: set[Path] = set()

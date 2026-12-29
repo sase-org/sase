@@ -7,7 +7,7 @@ atomic no-replace plus fsync.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 import os
@@ -210,14 +210,17 @@ def persist_artifact_link_quarantine_record(
 def load_artifact_link_quarantine_records(
     roots: Iterable[str | Path],
     expected_project_key: str | None = None,
+    *,
+    accepted_keys_by_root: Mapping[Path, Collection[str]] | None = None,
 ) -> tuple[tuple[ArtifactLinkQuarantineFinding, ...], tuple[str, ...]]:
     """Load persisted quarantine records from *roots*. Invalid files are blocking.
 
     Each record's operation/digest path and, when *expected_project_key* is
     given, its store project are enforced alongside the existing
-    symlink/corruption rules. Valid quarantine stays a nonblocking diagnostic;
-    malformed or misfiled records remain blocking. Read-only callers stay
-    side-effect free.
+    symlink/corruption rules. *accepted_keys_by_root* names each resolved root's
+    accepted projects instead, for a store that adopted a former key. Valid
+    quarantine stays a nonblocking diagnostic; malformed or misfiled records
+    remain blocking. Read-only callers stay side-effect free.
     """
 
     findings: list[ArtifactLinkQuarantineFinding] = []
@@ -230,6 +233,11 @@ def load_artifact_link_quarantine_records(
         if root in seen_roots:
             continue
         seen_roots.add(root)
+        accepted_keys: Collection[str] | None = (
+            None if expected_project_key is None else (expected_project_key,)
+        )
+        if accepted_keys_by_root is not None:
+            accepted_keys = accepted_keys_by_root.get(root, accepted_keys)
         record_root = root / _QUARANTINE_NAMESPACE
         namespace_error = _unsafe_quarantine_dir_reason(
             root, _QUARANTINE_NAMESPACE.as_posix()
@@ -276,12 +284,13 @@ def load_artifact_link_quarantine_records(
                 )
                 continue
             if (
-                expected_project_key is not None
-                and str(validated.get("project_key") or "") != expected_project_key
+                accepted_keys is not None
+                and str(validated.get("project_key") or "") not in accepted_keys
             ):
                 errors.append(
                     f"{actual_relative}: quarantine project "
-                    f"{validated.get('project_key')!r} != {expected_project_key!r}"
+                    f"{validated.get('project_key')!r} != "
+                    f"{' or '.join(repr(key) for key in accepted_keys)}"
                 )
                 continue
             file_error = _unsafe_quarantine_file_reason(

@@ -27,6 +27,7 @@ from sase.sdd._artifact_link_outbox_types import (
     event_key as _entry_event_key,
     sidecar_refs as _sidecar_refs,
 )
+from sase.sdd._artifact_link_project_identity import former_queue_problem
 from sase.sdd._artifact_link_store_support import BEAD_KIND, kind_of_ref
 from sase.sdd._artifact_link_snapshot_memo import artifact_link_snapshot_memo
 from sase.sdd.artifact_link_origins import ARTIFACT_LINK_MACHINE_TRUSTED_ORIGINS
@@ -78,6 +79,7 @@ class _ArtifactLinkOutboxDrainReport:
     publication_error: str | None = None
     skip_diagnostics: tuple[str, ...] = ()
     deferred: bool = False
+    blocked: bool = False
     stale_checked: bool = False
     phase_seconds: tuple[tuple[str, float], ...] = ()
 
@@ -102,6 +104,7 @@ def drain_artifact_link_outbox(
     deadline: float | None = None,
     now: float | None = None,
     terminal_times: AgentTerminalTimes | None = None,
+    former_project_key: str | None = None,
 ) -> _ArtifactLinkOutboxDrainReport:
     """Replay publishable read-link rows into sidecar indexes.
 
@@ -113,6 +116,12 @@ def drain_artifact_link_outbox(
     costs O(rows + evidence lines). *terminal_times* lets several drains
     share one lazily built agent catalog; ``None`` builds a private one only
     if some ineligible row is old enough to be dropped.
+
+    *former_project_key* drains the queue a renamed project left behind. That
+    queue, its parked ledger, and its release evidence stay under the former
+    key, while *store* still classifies endpoints and receives the events. The
+    report is ``blocked``, with nothing read or changed, until every document
+    sidecar has published the adoption.
     """
 
     from sase.sdd._artifact_link_event_project import (
@@ -130,11 +139,19 @@ def drain_artifact_link_outbox(
     link_store = store or resolve_artifact_link_store()
     observed_at = float(time.time() if now is None else now)
     phases: dict[str, float] = {}
-    _requeue_ready_parked_entries(link_store, now=observed_at)
+    queue_key = link_store.project_key
+    if former_project_key is not None:
+        problem = former_queue_problem(link_store, former_project_key)
+        if problem is not None:
+            return _ArtifactLinkOutboxDrainReport(
+                queued=0, blocked=True, skip_diagnostics=(problem,)
+            )
+        queue_key = former_project_key
+    _requeue_ready_parked_entries(link_store, queue_key, now=observed_at)
     phase_started = time.monotonic()
-    queue = _read_artifact_link_outbox_queue(link_store.project_key)
+    queue = _read_artifact_link_outbox_queue(queue_key)
     phases["read"] = time.monotonic() - phase_started
-    parked_total = _inspect_parked(link_store.project_key).parked
+    parked_total = _inspect_parked(queue_key).parked
     entries = queue.entries
     if not entries:
         return _ArtifactLinkOutboxDrainReport(
@@ -172,7 +189,7 @@ def drain_artifact_link_outbox(
 
     try:
         phase_started = time.monotonic()
-        evidence_index = _load_evidence_index(link_store.project_key, selected)
+        evidence_index = _load_evidence_index(queue_key, selected)
         phases["evidence"] = time.monotonic() - phase_started
 
         phase_started = time.monotonic()
@@ -238,7 +255,7 @@ def drain_artifact_link_outbox(
         for event_key, parked in parked_by_key.items()
         if event_key in drainable_by_key
     ]
-    parked_new = _append_parked_entries(link_store.project_key, parked_records)
+    parked_new = _append_parked_entries(queue_key, parked_records)
     phases["publish"] = time.monotonic() - phase_started
     for name, seconds in event_report.phase_seconds:
         phases[f"publish.{name}"] = seconds
@@ -263,12 +280,12 @@ def drain_artifact_link_outbox(
     if settled_event_keys or stale or queue.has_duplicate_ids:
         phase_started = time.monotonic()
         _rewrite_without_ids(
-            link_store.project_key,
+            queue_key,
             settled_event_keys=settled_event_keys,
             dropped=stale,
         )
         phases["rewrite"] = time.monotonic() - phase_started
-    parked_total = _inspect_parked(link_store.project_key).parked
+    parked_total = _inspect_parked(queue_key).parked
     return _ArtifactLinkOutboxDrainReport(
         queued=len(entries),
         selected_queued=len(selected),
@@ -516,7 +533,9 @@ def _terminal_cutoff(now: float) -> float | None:
     return now - (days * _SECONDS_PER_DAY)
 
 
-def _requeue_ready_parked_entries(store: ArtifactLinkStore, *, now: float) -> None:
+def _requeue_ready_parked_entries(
+    store: ArtifactLinkStore, queue_key: str, *, now: float
+) -> None:
     """Move parked operations whose endpoints are now local back onto the queue.
 
     Every recheck persists its ``last_checked_at`` so the 24h throttle holds
@@ -530,7 +549,7 @@ def _requeue_ready_parked_entries(store: ArtifactLinkStore, *, now: float) -> No
         update_artifact_link_parked_entries as _update_parked_entries,
     )
 
-    parked = _read_parked_entries(store.project_key)
+    parked = _read_parked_entries(queue_key)
     if not parked:
         return
     touched: dict[str, float] = {}
@@ -544,7 +563,7 @@ def _requeue_ready_parked_entries(store: ArtifactLinkStore, *, now: float) -> No
             touched[item.entry.id] = now
             continue
         _append_artifact_link_outbox_event(
-            project_key=store.project_key,
+            project_key=queue_key,
             agent_name=item.entry.agent_name,
             run_id=item.entry.run_id,
             event=item.entry.event,
@@ -554,7 +573,7 @@ def _requeue_ready_parked_entries(store: ArtifactLinkStore, *, now: float) -> No
         requeued_ids.append(item.entry.id)
     if touched or requeued_ids:
         _update_parked_entries(
-            store.project_key,
+            queue_key,
             touched=touched,
             removed=requeued_ids,
         )

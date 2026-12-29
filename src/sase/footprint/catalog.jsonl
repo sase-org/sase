@@ -1,4 +1,4 @@
-{"count": 3901, "rev": "ab651c40a89b", "schema": "sase.footprint.catalog/1"}
+{"count": 3904, "rev": "a5a7b214421c", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -321,6 +321,9 @@
 {"area": "cli.artifact", "id": "cli:artifact.doctor#verify", "kind": "option", "label": "Option --verify of cli:artifact.doctor", "ns": "cli", "parent": "cli:artifact.doctor", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.link", "kind": "command", "label": "Add, list, remove, and suggest typed artifact links", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.link.add", "kind": "command", "label": "Add or rewrite one typed artifact link", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.link.adopt-project", "kind": "command", "label": "Accept link events stored under a renamed project's former key", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.link.adopt-project#apply", "kind": "option", "label": "Option --apply of cli:artifact.link.adopt-project", "ns": "cli", "parent": "cli:artifact.link.adopt-project", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
+{"area": "cli.artifact", "id": "cli:artifact.link.adopt-project#json", "kind": "option", "label": "Option --json of cli:artifact.link.adopt-project", "ns": "cli", "parent": "cli:artifact.link.adopt-project", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.link.import-indexes", "kind": "command", "label": "Import legacy links/ indexes into immutable link events", "ns": "cli", "parent": null, "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.link.import-indexes#apply", "kind": "option", "label": "Option --apply of cli:artifact.link.import-indexes", "ns": "cli", "parent": "cli:artifact.link.import-indexes", "src": "sase/main/parser_artifact.py:register_artifact_parser"}
 {"area": "cli.artifact", "id": "cli:artifact.link.import-indexes#json", "kind": "option", "label": "Option --json of cli:artifact.link.import-indexes", "ns": "cli", "parent": "cli:artifact.link.import-indexes", "src": "sase/main/parser_artifact.py:register_artifact_parser"}

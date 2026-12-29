@@ -33,6 +33,12 @@ class OperationPublicationState:
         return str(self.item.event["operation_id"])
 
     @property
+    def project_key(self) -> str:
+        """Return the key the event was written under, which a rename keeps."""
+
+        return str(self.item.event["project_key"])
+
+    @property
     def event_key(self) -> tuple[str, str]:
         return self.operation_id, self.item.digest
 

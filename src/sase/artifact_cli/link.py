@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from sase.artifact_cli.link_adopt import handle_link_adopt_project
 from sase.artifact_cli.link_import import handle_link_import_indexes
 from sase.artifact_cli.link_migrate import handle_link_migrate_notes
 from sase.artifact_cli.link_ops import handle_link_add, handle_link_list, handle_link_rm
@@ -17,6 +18,7 @@ def handle_link(args: argparse.Namespace) -> int:
 
     handlers = {
         "add": handle_link_add,
+        "adopt-project": handle_link_adopt_project,
         "import-indexes": handle_link_import_indexes,
         "list": handle_link_list,
         "migrate-notes": handle_link_migrate_notes,
@@ -29,7 +31,7 @@ def handle_link(args: argparse.Namespace) -> int:
     if handler is None:
         print(
             "Usage: sase artifact link "
-            "{add,import-indexes,list,migrate-notes,relation,rm,suggest}",
+            "{add,adopt-project,import-indexes,list,migrate-notes,relation,rm,suggest}",
             file=sys.stderr,
         )
         return 2

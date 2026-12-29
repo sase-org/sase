@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from sase.agents_sync.io import atomic_write_json
 from sase.core.rust import require_rust_binding
 from sase.sdd._artifact_link_authorize import classify_machine_writable_sidecar_roots
 from sase.sdd._artifact_link_cutover_state import artifact_link_indexes_imported
+from sase.sdd._artifact_link_former_replay import former_operation_index
 from sase.sdd._artifact_link_store_support import (
     ARTIFACT_LINK_ROW_SCHEMA_VERSION,
     canonicalize_artifact_link_ref,
@@ -244,8 +246,16 @@ def _queue_alias_events(
     run_id = artifact_link_machine_run_id()
     queued = 0
     errors: list[str] = []
+    try:
+        former_operations = former_operation_index(store)
+    except Exception as exc:  # noqa: BLE001 - keep legacy repair available.
+        return 0, (str(exc),)
     for rename in renames:
         try:
+            if former_operations.holds(partial(_alias_operation_id, rename)):
+                # Already recorded, exactly like a replay under the current key.
+                queued += 1
+                continue
             append_artifact_link_outbox_event(
                 project_key=str(store.project_key),
                 agent_name=producer,
@@ -262,7 +272,7 @@ def _alias_event_for_rename(
     project_key: str,
     rename: _ArtifactLinkRename,
 ) -> dict[str, Any]:
-    operation_id = _alias_operation_id(project_key, rename)
+    operation_id = _alias_operation_id(rename, project_key)
     producer = artifact_link_alias_producer_id()
     event = {
         "schema_version": int(
@@ -282,7 +292,7 @@ def _alias_event_for_rename(
     return dict(require_rust_binding("artifact_link_event_canonicalize")(event))
 
 
-def _alias_operation_id(project_key: str, rename: _ArtifactLinkRename) -> str:
+def _alias_operation_id(rename: _ArtifactLinkRename, project_key: str) -> str:
     return stable_artifact_link_operation_id(
         "artifact-link-alias", project_key, rename.old_ref, rename.new_ref
     )

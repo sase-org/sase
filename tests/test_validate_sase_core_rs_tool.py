@@ -75,6 +75,10 @@ def test_validate_sase_core_rs_requires_artifact_link_bindings() -> None:
         "artifact_link_publication_register_pending",
         "artifact_link_publication_due",
         "artifact_link_publication_mark_attempt",
+        "artifact_link_project_identity_wire_schema_version",
+        "artifact_link_project_identity_parse",
+        "artifact_link_project_identity_accepted_keys",
+        "artifact_link_project_identity_adopt",
         "artifact_link_event_schema_version",
         "artifact_link_derived_producer_id",
         "artifact_link_alias_producer_id",
@@ -128,6 +132,7 @@ def test_validate_sase_core_rs_requires_artifact_link_bindings() -> None:
         SimpleNamespace(
             artifact_link_row_schema_version=lambda: 2,
             artifact_link_event_schema_version=lambda: 1,
+            artifact_link_project_identity_wire_schema_version=lambda: 1,
             artifact_row_resolution_wire_schema_version=lambda: 1,
             artifact_link_publication_state_wire_schema_version=lambda: 1,
             artifact_link_publication_ownership_wire_schema_version=lambda: 1,

@@ -25,6 +25,7 @@ class _EventHealthValues:
     event_reduction_errors: tuple[str, ...] = ()
     event_orphaned_tombstones: tuple[str, ...] = ()
     event_quarantine_findings: tuple[str, ...] = ()
+    former_project_diagnostics: tuple[str, ...] = ()
 
 
 def event_health_values(store: ArtifactLinkStore) -> _EventHealthValues:
@@ -49,6 +50,9 @@ def event_health_values(store: ArtifactLinkStore) -> _EventHealthValues:
         event_orphaned_tombstones=event_snapshot.orphaned_tombstones,
         event_quarantine_findings=tuple(
             finding.render() for finding in event_snapshot.quarantine_findings
+        ),
+        former_project_diagnostics=tuple(
+            getattr(event_snapshot, "former_project_diagnostics", ())
         ),
     )
 

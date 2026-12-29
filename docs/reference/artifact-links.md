@@ -284,6 +284,54 @@ import rather than creating a second baseline. Once every marker says `imported`
 current readers ignore the frozen `links/` indexes. Do not edit or delete that legacy
 tree by hand; `sase doctor` reports post-import stragglers.
 
+## After a repository rename
+
+A project's key comes from `owner/repo`, so renaming the repository gives the project a
+new key. Stored link events keep the key they were written under, and SASE never
+rewrites them. Until the former key is adopted, link commands and `sase artifact doctor`
+stop with a message like this one:
+
+```text
+154 event(s) under project key 'gh_owner__old-name' are not accepted for
+'gh_owner__new-name'; if the project was renamed, preview
+`sase artifact link adopt-project gh_owner__old-name`
+```
+
+A different key can also mean the wrong store, so SASE never adopts one by itself. If
+the project really was renamed, preview the adoption from a checkout of the renamed
+project:
+
+```bash
+sase artifact link adopt-project gh_owner__old-name
+```
+
+The preview writes nothing and does not pull. It shows each document sidecar's head,
+event tree and event counts by project key, plus the local, queued and parked events the
+former project left on this machine. It stops if the former project is still enabled or
+is not registered here, if a third project's events are present, or if the combined
+store would not read cleanly. Apply with the exact token it prints:
+
+```bash
+sase artifact link adopt-project gh_owner__old-name --apply <token>
+```
+
+Apply pushes at most one commit to each document sidecar. That commit adds or updates
+only `link-events/PROJECT.json`, the shared record that names the project's current key
+and its former keys. Every machine that pulls the record can then read the shared
+events. If apply is interrupted or another writer gets there first, preview again and
+apply the new token.
+
+The shared record gives no machine access to another project's private files. Repeat the
+preview and apply on each machine that still has link state under the former key. When
+the record is already published, this pushes nothing and only confirms the former key on
+that machine. After that, the hourly `artifact_link_backfill` job also drains the queue
+the former project left there.
+
+Keep the former project registered and disabled, and keep its
+`~/.sase/projects/<former-key>/` directory. Its local events, queue and parked ledger
+are read in place and are not copied anywhere. If the former project is enabled again,
+SASE stops reading them.
+
 ## Health and recovery
 
 `sase artifact doctor` reports link health alongside the file index: dangling or
@@ -330,16 +378,18 @@ primary through auto-sync.
 
 Artifact-link truth lives in several places with different durability:
 
-| Path                                                        | Role                                                                                                                                                                                                                           | Versioned?                                                         |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Sidecar `link-events/v1/<shard>/<digest>.json`              | Content-addressed immutable operation objects; the reducer derives the current graph from their union.                                                                                                                         | Yes. Each owning document sidecar commits the exact event bytes.   |
-| Sidecar `link-events/STORE.json`                            | Fleet-safety fence and legacy-import progress marker (`fenced` or `imported`).                                                                                                                                                 | Yes. One canonical marker in every document sidecar.               |
-| Sidecar `links/**/*.json`                                   | Frozen legacy schema-v2 indexes, read only before cutover and ignored after every marker is imported.                                                                                                                          | Historical compatibility data only; never a current write target.  |
-| `~/.sase/projects/<key>/link-events/v1/...`                 | Immutable local receipt history for an event with no document owner, including bead-only events.                                                                                                                               | No. Machine-local SASE state.                                      |
-| `~/.sase/projects/<key>/artifact-links.json`                | Rebuildable aggregate of reduced store rows plus projected relationships, with its lock.                                                                                                                                       | No. Machine-local SASE state.                                      |
-| `~/.sase/projects/<key>/artifact-link-outbox.jsonl`         | Replay queue of canonical event payloads awaiting all required durability receipts.                                                                                                                                            | No. Machine-local; retried by publication and hourly housekeeping. |
-| `~/.sase/projects/<key>/artifact-link-outbox-parked.jsonl`  | Replayable ledger of operations whose bead endpoints are removed, absent, or foreign. Re-checked at most once every 24 hours; an entry whose endpoints become local and resolvable returns to the active queue. Never dropped. | No. Machine-local.                                                 |
-| `~/.sase/projects/<key>/artifact-link-outbox-dropped.jsonl` | Audit trail for stale terminal-agent observations that could not become publishable.                                                                                                                                           | No. Machine-local.                                                 |
+| Path                                                         | Role                                                                                                                                                                                                                           | Versioned?                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Sidecar `link-events/v1/<shard>/<digest>.json`               | Content-addressed immutable operation objects; the reducer derives the current graph from their union.                                                                                                                         | Yes. Each owning document sidecar commits the exact event bytes.   |
+| Sidecar `link-events/STORE.json`                             | Fleet-safety fence and legacy-import progress marker (`fenced` or `imported`).                                                                                                                                                 | Yes. One canonical marker in every document sidecar.               |
+| Sidecar `link-events/PROJECT.json`                           | The project's current key and the former keys whose events it accepts. Present only after a rename was adopted.                                                                                                                | Yes. One canonical record in every document sidecar.               |
+| Sidecar `links/**/*.json`                                    | Frozen legacy schema-v2 indexes, read only before cutover and ignored after every marker is imported.                                                                                                                          | Historical compatibility data only; never a current write target.  |
+| `~/.sase/projects/<key>/link-events/v1/...`                  | Immutable local receipt history for an event with no document owner, including bead-only events.                                                                                                                               | No. Machine-local SASE state.                                      |
+| `~/.sase/projects/<key>/artifact-link-project-identity.json` | This machine's confirmation that a disabled former project's link state belongs to this project.                                                                                                                               | No. Machine-local SASE state.                                      |
+| `~/.sase/projects/<key>/artifact-links.json`                 | Rebuildable aggregate of reduced store rows plus projected relationships, with its lock.                                                                                                                                       | No. Machine-local SASE state.                                      |
+| `~/.sase/projects/<key>/artifact-link-outbox.jsonl`          | Replay queue of canonical event payloads awaiting all required durability receipts.                                                                                                                                            | No. Machine-local; retried by publication and hourly housekeeping. |
+| `~/.sase/projects/<key>/artifact-link-outbox-parked.jsonl`   | Replayable ledger of operations whose bead endpoints are removed, absent, or foreign. Re-checked at most once every 24 hours; an entry whose endpoints become local and resolvable returns to the active queue. Never dropped. | No. Machine-local.                                                 |
+| `~/.sase/projects/<key>/artifact-link-outbox-dropped.jsonl`  | Audit trail for stale terminal-agent observations that could not become publishable.                                                                                                                                           | No. Machine-local.                                                 |
 
 `sase artifact link add` publishes an `edge-put`; `rm` publishes an `edge-remove`
 tombstone. One canonical event is installed in every document sidecar that owns either

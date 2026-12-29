@@ -243,6 +243,14 @@ def _print_report(
             ),
         )
         table.add_row("Read-link outbox dropped", str(link_report.outbox_dropped))
+        table.add_row("Read-link outbox parked", str(link_report.outbox_parked))
+        if link_report.former_project_diagnostics:
+            _add_ids(
+                table,
+                "Former project link state",
+                link_report.former_project_diagnostics,
+                healthy=True,
+            )
         _add_ids(
             table,
             "Artifact-link publications pending",

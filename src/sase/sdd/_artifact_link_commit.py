@@ -87,11 +87,13 @@ def commit_artifact_link_indexes(
     verify_publication: bool = False,
     extra_paths_by_root: dict[Path, list[Path]] | None = None,
     message: str = ARTIFACT_LINK_COMMIT_MESSAGE,
+    ensure_lock_ignore: bool = True,
 ) -> _ArtifactLinkCommitResult:
     """Commit eligible link indexes, at most once per owning sidecar.
 
     Invalid indexes are skipped. Lock sentinels are never staged. A missing
-    lock-ignore rule is installed and included in the same commit.
+    lock-ignore rule is installed and included in the same commit, unless
+    *ensure_lock_ignore* is off for a commit that must hold only its own paths.
     """
 
     grouped = _group_valid_artifact_link_paths(
@@ -115,7 +117,7 @@ def commit_artifact_link_indexes(
     committed_roots: list[Path] = []
     for root, group in grouped.items():
         unique_paths = group.paths()
-        if group.needs_lock_ignore:
+        if ensure_lock_ignore and group.needs_lock_ignore:
             gitignore = ensure_artifact_link_lock_gitignore(root)
             if gitignore is not None:
                 unique_paths.append(gitignore)

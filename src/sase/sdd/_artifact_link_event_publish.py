@@ -265,12 +265,12 @@ def _publish_event_objects_locked(
     phases.append(("roots", time.monotonic() - phase_started))
 
     phase_started = time.monotonic()
-    local_created = _install_local_receipt_events(store, states.values())
+    local_created = _install_local_receipt_events(states.values())
     committed = committed or local_created
     for state in states.values():
         if state.local_receipt:
             path = (
-                _artifact_link_local_event_root(store.project_key)
+                _artifact_link_local_event_root(state.project_key)
                 / state.item.relative_path
             )
             event_paths.append(path)

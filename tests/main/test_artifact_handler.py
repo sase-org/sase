@@ -195,6 +195,7 @@ def test_public_long_options_are_alphabetical_and_have_short_aliases() -> None:
     link_subcommands = _subparser_action(subcommands.choices["link"])
     assert list(link_subcommands.choices) == [
         "add",
+        "adopt-project",
         "import-indexes",
         "list",
         "migrate-notes",
@@ -203,6 +204,10 @@ def test_public_long_options_are_alphabetical_and_have_short_aliases() -> None:
         "suggest",
     ]
     assert _long_options(link_subcommands.choices["add"]) == []
+    assert _long_options(link_subcommands.choices["adopt-project"]) == [
+        "--apply",
+        "--json",
+    ]
     assert _long_options(link_subcommands.choices["import-indexes"]) == [
         "--apply",
         "--json",

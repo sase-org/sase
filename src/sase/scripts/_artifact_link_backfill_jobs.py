@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from sase.chops.builtin import BuiltinChopRuntime
 from sase.scripts._artifact_link_backfill_schedule import (
@@ -21,6 +22,9 @@ from sase.sdd._artifact_link_incremental import document_sweep_fingerprint
 from sase.sdd._artifact_link_outbox_drain_support import (
     AgentTerminalTimes,
     render_drain_phase_seconds,
+)
+from sase.sdd._artifact_link_project_identity import (
+    resolve_artifact_link_project_identity,
 )
 from sase.sdd._artifact_link_publication_retry import (
     ArtifactLinkPublicationRetryDetail,
@@ -193,16 +197,77 @@ def _drain_project(
     terminal_times: AgentTerminalTimes,
     schedule: BackfillSchedule,
 ) -> tuple[bool, bool]:
-    """Drain one project's outbox.
+    """Drain one project's outbox, then any its former keys left behind.
 
     Returns whether budget deferred the drain, and whether it deferred the
-    daily stale-terminal drop.
+    daily stale-terminal drop. That daily check is recorded as done only when
+    every queue finished it.
     """
 
-    _log_project_stage(runtime, project_key, "drain")
-    drain_deferred = False
-    stale_deferred = False
     stale_due = schedule.stale_drop_due(project_key, now=time.time())
+    former_keys: tuple[str, ...] = ()
+    try:
+        identity = resolve_artifact_link_project_identity(
+            project_key, store.sidecar_roots
+        )
+        former_keys = identity.local_former_keys
+        totals.warnings.extend(
+            f"{project_key}: {item}" for item in identity.diagnostics
+        )
+    except Exception as exc:  # noqa: BLE001 - the project's own queue still drains.
+        totals.warnings.append(f"{project_key}: former queues not checked: {exc}")
+    stale_checked = True
+    stale_deferred = False
+    for former_key in (None, *former_keys):
+        outcome = _drain_queue(
+            project_key,
+            store,
+            former_key=former_key,
+            totals=totals,
+            chop_deadline=chop_deadline,
+            runtime=runtime,
+            terminal_times=terminal_times,
+            stale_due=stale_due,
+        )
+        stale_checked = stale_checked and outcome.stale_checked
+        stale_deferred = stale_deferred or outcome.stale_deferred
+        if outcome.deferred:
+            return True, stale_deferred
+    if stale_checked:
+        schedule.record_stale_checked(project_key, now=time.time())
+        totals.stale_checked_projects += 1
+    return False, stale_deferred
+
+
+@dataclass(frozen=True)
+class _QueueDrainOutcome:
+    deferred: bool = False
+    stale_checked: bool = False
+    stale_deferred: bool = False
+
+
+def _drain_queue(
+    project_key: str,
+    store: ArtifactLinkStore,
+    *,
+    former_key: str | None,
+    totals: BackfillTotals,
+    chop_deadline: float,
+    runtime: BuiltinChopRuntime,
+    terminal_times: AgentTerminalTimes,
+    stale_due: bool,
+) -> _QueueDrainOutcome:
+    """Drain the project's own queue, or the one *former_key* left behind."""
+
+    label = (
+        project_key
+        if former_key is None
+        else f"{project_key} (former queue {former_key})"
+    )
+    _log_project_stage(runtime, label, "drain")
+    former_options: dict[str, Any] = (
+        {} if former_key is None else {"former_project_key": former_key}
+    )
     catalog_built_before = terminal_times.built
     try:
         outbox_report = drain_artifact_link_outbox(
@@ -210,19 +275,15 @@ def _drain_project(
             deadline=chop_deadline,
             drop_stale_terminal=stale_due,
             terminal_times=terminal_times,
+            **former_options,
         )
         runtime.log.info(
             _drain_phase_line(
-                project_key,
+                label,
                 outbox_report,
                 catalog_built_before=catalog_built_before,
             )
         )
-        if bool(getattr(outbox_report, "stale_checked", False)):
-            schedule.record_stale_checked(project_key, now=time.time())
-            totals.stale_checked_projects += 1
-        elif stale_due:
-            stale_deferred = True
         totals.outbox_drained += outbox_report.drained
         totals.outbox_dropped += outbox_report.dropped
         totals.parked_new += int(getattr(outbox_report, "parked_new", 0) or 0)
@@ -234,17 +295,24 @@ def _drain_project(
         for detail in getattr(outbox_report, "parked_details", ())[:5]:
             reasons = "; ".join(getattr(detail, "reasons", ()) or ())
             runtime.log.info(
-                f"[{CHOP_NAME}] {project_key}: parked {detail.operation_id}"
+                f"[{CHOP_NAME}] {label}: parked {detail.operation_id}"
                 + (f": {reasons}" if reasons else "")
             )
         totals.warnings.extend(
-            f"{project_key}: {item}"
+            f"{label}: {item}"
             for item in getattr(outbox_report, "skip_diagnostics", ())
         )
-        drain_deferred = bool(getattr(outbox_report, "deferred", False))
     except Exception as exc:  # noqa: BLE001 - continue with the other jobs.
-        totals.warnings.append(f"{project_key}: outbox drain failed: {exc}")
-    return drain_deferred, stale_deferred
+        totals.warnings.append(f"{label}: outbox drain failed: {exc}")
+        return _QueueDrainOutcome()
+    stale_checked = bool(getattr(outbox_report, "stale_checked", False))
+    blocked = bool(getattr(outbox_report, "blocked", False))
+    return _QueueDrainOutcome(
+        deferred=bool(getattr(outbox_report, "deferred", False)),
+        stale_checked=stale_checked,
+        # A blocked queue waits for a sidecar, not for a larger budget.
+        stale_deferred=stale_due and not stale_checked and not blocked,
+    )
 
 
 def _reconcile_project(

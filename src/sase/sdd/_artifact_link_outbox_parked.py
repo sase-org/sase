@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from contextlib import nullcontext
 import fcntl
 import json
 import os
@@ -82,11 +83,17 @@ def artifact_link_outbox_parked_path(project_key: str) -> Path:
 
 def read_artifact_link_parked_entries(
     project_key: str,
+    *,
+    lock: bool = True,
 ) -> tuple[_ArtifactLinkParkedEntry, ...]:
-    """Read valid parked ledger entries, skipping malformed JSONL rows."""
+    """Read valid parked ledger entries, skipping malformed JSONL rows.
+
+    ``lock=False`` is for a caller that must not create the lock file.
+    """
 
     path = artifact_link_outbox_parked_path(project_key)
-    with locked_file(path.with_suffix(".lock"), fcntl.LOCK_SH):
+    scope = locked_file(path.with_suffix(".lock"), fcntl.LOCK_SH)
+    with scope if lock else nullcontext():
         return _read_parked_entries_unlocked(path, project_key)
 
 
@@ -114,10 +121,21 @@ def find_parked_outbox_entry(
     return None
 
 
-def inspect_artifact_link_parked(project_key: str) -> _ArtifactLinkParkedStats:
-    """Return parked counts grouped by typed endpoint reason."""
+def inspect_artifact_link_parked(
+    project_key: str,
+    *,
+    former_project_keys: Iterable[str] = (),
+) -> _ArtifactLinkParkedStats:
+    """Return parked counts grouped by typed endpoint reason.
 
-    entries = read_artifact_link_parked_entries(project_key)
+    The ledgers of *former_project_keys* are counted with the project's own.
+    """
+
+    entries = tuple(
+        entry
+        for key in (project_key, *former_project_keys)
+        for entry in read_artifact_link_parked_entries(key)
+    )
     counts: Counter[str] = Counter()
     for item in entries:
         for reason in _reason_keys_for(item):

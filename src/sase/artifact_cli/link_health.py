@@ -25,6 +25,9 @@ from sase.artifact_cli._link_health_tables import missing_companions, stale_tabl
 from sase.artifact_cli.references import resolve_cli_reference
 from sase.artifact_read_log import read_artifact_read_events
 from sase.artifact_refs import launch_artifact_ref_context
+from sase.sdd._artifact_link_project_identity import (
+    resolve_artifact_link_project_identity,
+)
 from sase.sdd._artifact_link_renames import repair_historical_artifact_renames
 from sase.sdd._artifact_link_store_support import kind_of_ref, store_backed_rows
 from sase.sdd.artifact_link_drift import (
@@ -65,6 +68,8 @@ class ArtifactLinkHealthReport:
     outbox_legacy_entries: int = 0
     outbox_invalid_entries: int = 0
     outbox_dropped: int = 0
+    outbox_parked: int = 0
+    former_project_diagnostics: tuple[str, ...] = ()
     outbox_oldest_age_seconds: float = 0.0
     outbox_p95_age_seconds: float = 0.0
     event_objects: int = 0
@@ -213,7 +218,12 @@ def inspect_artifact_link_health(*, fix: bool = False) -> ArtifactLinkHealthRepo
         read_events = 0
         recorded_read_events = 0
     try:
-        outbox = inspect_artifact_link_outbox(store.project_key)
+        outbox = inspect_artifact_link_outbox(
+            store.project_key,
+            former_project_keys=resolve_artifact_link_project_identity(
+                store.project_key, store.sidecar_roots
+            ).local_former_keys,
+        )
     except Exception:  # noqa: BLE001 - outbox diagnostics should not fail doctor
         outbox = None
 
@@ -243,6 +253,8 @@ def inspect_artifact_link_health(*, fix: bool = False) -> ArtifactLinkHealthRepo
         outbox_legacy_entries=0 if outbox is None else outbox.legacy_queued,
         outbox_invalid_entries=0 if outbox is None else outbox.invalid_queued,
         outbox_dropped=0 if outbox is None else outbox.dropped,
+        outbox_parked=0 if outbox is None else outbox.parked,
+        former_project_diagnostics=event_health.former_project_diagnostics,
         outbox_oldest_age_seconds=(
             0.0 if outbox is None else outbox.oldest_age_seconds
         ),

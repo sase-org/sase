@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from math import ceil
 from pathlib import Path
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.core.rust import require_rust_binding
 from sase.sdd._artifact_link_event_collision import (
@@ -33,6 +34,9 @@ from sase.sdd._artifact_link_snapshot_memo import (
     remember_durable_input,
     remember_pending_outbox,
 )
+
+if TYPE_CHECKING:
+    from sase.sdd._artifact_link_project_identity import ArtifactLinkProjectIdentity
 
 ARTIFACT_LINK_EVENT_DIR = "link-events/v1"
 
@@ -79,6 +83,7 @@ class ArtifactLinkEventSnapshot:
     pending_stats: _ArtifactLinkPendingStats = _ArtifactLinkPendingStats()
     durable_event_count: int = 0
     pending_event_count: int = 0
+    former_project_diagnostics: tuple[str, ...] = ()
     _edge_identity_cache: frozenset[tuple[str, ...]] | None = field(
         default=None, init=False, repr=False, compare=False
     )
@@ -194,10 +199,24 @@ class ArtifactLinkEventSnapshot:
 
 
 class ArtifactLinkEventStoreAdapter:
-    """Filesystem adapter around the Rust artifact-link event reducer."""
+    """Filesystem adapter around the Rust artifact-link event reducer.
 
-    def __init__(self, project_key: str, sidecar_roots: Mapping[str, Path]) -> None:
+    *identity* overrides which project keys are accepted, so a caller can test
+    a proposed adoption before writing it. *lock_queues* off reads the queues
+    without creating lock files, for previews that must write nothing.
+    """
+
+    def __init__(
+        self,
+        project_key: str,
+        sidecar_roots: Mapping[str, Path],
+        *,
+        identity: ArtifactLinkProjectIdentity | None = None,
+        lock_queues: bool = True,
+    ) -> None:
         self.project_key = project_key
+        self._identity = identity
+        self._lock_queues = lock_queues
         self.sidecar_roots = {
             kind: root.expanduser().resolve(strict=False)
             for kind, root in sidecar_roots.items()
@@ -213,9 +232,19 @@ class ArtifactLinkEventStoreAdapter:
     ) -> ArtifactLinkEventSnapshot:
         """Return reduced durable events, optionally overlaid with pending events."""
 
-        durable_candidates, findings, roots = self._durable_candidates()
+        from sase.sdd._artifact_link_project_identity import (
+            resolve_artifact_link_project_identity,
+        )
+
+        identity = self._identity or resolve_artifact_link_project_identity(
+            self.project_key, self.sidecar_roots
+        )
+        durable_candidates, findings, accepted_by_root = self._durable_candidates(
+            identity
+        )
         pending_candidates, pending_stats = (
             self._pending_candidates(
+                (self.project_key, *identity.local_former_keys),
                 now=now,
                 exclude_operation_ids=exclude_pending_event_ids,
             )
@@ -223,7 +252,7 @@ class ArtifactLinkEventStoreAdapter:
             else ((), _ArtifactLinkPendingStats())
         )
         persisted, persisted_errors = load_artifact_link_quarantine_records(
-            roots, expected_project_key=self.project_key
+            accepted_by_root, accepted_keys_by_root=accepted_by_root
         )
         quarantine_errors = tuple(
             ArtifactLinkEventValidationFinding(
@@ -239,29 +268,52 @@ class ArtifactLinkEventStoreAdapter:
             pending_stats=pending_stats,
             persisted_quarantine=persisted,
             strict=strict,
+            former_project_diagnostics=identity.diagnostics,
         )
 
     def _durable_candidates(
-        self,
+        self, identity: ArtifactLinkProjectIdentity
     ) -> tuple[
         tuple[ArtifactLinkEventCandidate, ...],
         tuple[ArtifactLinkEventValidationFinding, ...],
-        tuple[Path, ...],
+        dict[Path, tuple[str, ...]],
     ]:
-        candidates: list[ArtifactLinkEventCandidate] = []
-        findings: list[ArtifactLinkEventValidationFinding] = []
-        seen_roots: set[Path] = set()
-        roots: list[Path] = []
-        labeled_roots = (
-            *self.sidecar_roots.items(),
-            ("local", artifact_link_local_event_root(self.project_key)),
+        """Read every root's events and return the keys each root accepts.
+
+        A local root holds only events written under its own project key.
+        """
+
+        from sase.sdd._artifact_link_project_identity import (
+            ARTIFACT_LINK_PROJECT_IDENTITY_RELATIVE_PATH,
+            adopt_project_command,
         )
-        for kind, root in labeled_roots:
+
+        candidates: list[ArtifactLinkEventCandidate] = []
+        findings: list[ArtifactLinkEventValidationFinding] = [
+            ArtifactLinkEventValidationFinding(
+                "invalid-project-identity",
+                ARTIFACT_LINK_PROJECT_IDENTITY_RELATIVE_PATH.as_posix(),
+                problem,
+            )
+            for _root, problem in identity.root_problems
+        ]
+        rejected_keys: Counter[str] = Counter()
+        accepted_by_root: dict[Path, tuple[str, ...]] = {}
+        labeled_roots = (
+            *(
+                (kind, root, identity.accepted_keys(root))
+                for kind, root in self.sidecar_roots.items()
+            ),
+            *(
+                ("local", artifact_link_local_event_root(key), (key,))
+                for key in (self.project_key, *identity.local_former_keys)
+            ),
+        )
+        for kind, root, accepted_keys in labeled_roots:
             root = root.expanduser().resolve(strict=False)
-            if root in seen_roots:
+            if root in accepted_by_root:
                 continue
-            seen_roots.add(root)
-            roots.append(root)
+            accepted_by_root[root] = accepted_keys
             for path in _iter_event_object_paths(root):
                 try:
                     relpath = path.relative_to(root).as_posix()
@@ -284,69 +336,74 @@ class ArtifactLinkEventStoreAdapter:
                     )
                     continue
                 memo_hit, cached = lookup_durable_input(memo_key)
-                if memo_hit:
-                    if isinstance(cached, ArtifactLinkEventCandidate):
-                        candidates.append(cached)
-                    elif isinstance(cached, ArtifactLinkEventValidationFinding):
-                        findings.append(cached)
-                    continue
-                try:
-                    validated = require_rust_binding(
-                        "artifact_link_event_validate_bytes"
-                    )(path.read_bytes(), relpath)
-                    event = dict(validated["event"])
-                    event_project = str(event.get("project_key") or "")
-                    if event_project != self.project_key:
-                        finding = ArtifactLinkEventValidationFinding(
-                            "project-mismatch",
-                            relpath,
-                            f"event project {event_project!r} != {self.project_key!r}",
+                if not memo_hit:
+                    cached = _read_durable_input(kind, root, path, relpath)
+                    remember_durable_input(memo_key, cached)
+                # The memo is not keyed by project, so the project is judged
+                # here on every read and never remembered.
+                if isinstance(cached, ArtifactLinkEventValidationFinding):
+                    findings.append(cached)
+                elif isinstance(cached, ArtifactLinkEventCandidate):
+                    event_project = str(cached.event.get("project_key") or "")
+                    if event_project not in accepted_keys:
+                        rejected_keys[event_project] += 1
+                    elif event_project != self.project_key and path.is_symlink():
+                        findings.append(
+                            ArtifactLinkEventValidationFinding(
+                                "invalid-object",
+                                _display_path(root, path),
+                                "a former project's event must not be a symlink",
+                            )
                         )
-                        findings.append(finding)
-                        remember_durable_input(memo_key, finding)
-                        continue
-                    candidate = candidate_from_event(
-                        event,
-                        tier="durable",
-                        source_locator=f"{kind}:{relpath}",
-                        root=str(root),
-                        relative_path=relpath,
-                        digest=str(validated["digest"]),
-                        canonical_json=str(validated["canonical_json"]),
-                    )
-                    candidates.append(candidate)
-                    remember_durable_input(memo_key, candidate)
-                except (
-                    OSError,
-                    TypeError,
-                    ValueError,
-                    RuntimeError,
-                    AttributeError,
-                ) as exc:
-                    finding = ArtifactLinkEventValidationFinding(
-                        "invalid-object",
-                        _display_path(root, path),
-                        str(exc),
-                    )
-                    findings.append(finding)
-                    remember_durable_input(memo_key, finding)
-        return tuple(candidates), tuple(findings), tuple(roots)
+                    else:
+                        candidates.append(cached)
+        findings.extend(
+            ArtifactLinkEventValidationFinding(
+                "project-mismatch",
+                ARTIFACT_LINK_EVENT_DIR,
+                f"{count} event(s) under project key {key!r} are not accepted for "
+                f"{self.project_key!r}; if the project was renamed, preview "
+                f"`{adopt_project_command(key)}`",
+            )
+            for key, count in sorted(rejected_keys.items())
+        )
+        return tuple(candidates), tuple(findings), accepted_by_root
 
     def _pending_candidates(
         self,
+        queue_keys: Iterable[str],
         *,
         now: float | None,
         exclude_operation_ids: Iterable[str],
     ) -> tuple[tuple[ArtifactLinkEventCandidate, ...], _ArtifactLinkPendingStats]:
+        """Overlay every queue, each read in place under its own project key."""
+
+        excluded = frozenset(
+            str(value) for value in exclude_operation_ids if str(value)
+        )
+        pending = tuple(
+            (candidate, created_at)
+            for queue_key in queue_keys
+            for candidate, created_at in self._queued_candidates(queue_key)
+            if str(candidate.event.get("operation_id") or "") not in excluded
+        )
+        return (
+            tuple(candidate for candidate, _created_at in pending),
+            _pending_stats((created_at for _candidate, created_at in pending), now=now),
+        )
+
+    def _queued_candidates(
+        self, queue_key: str
+    ) -> tuple[tuple[ArtifactLinkEventCandidate, float], ...]:
         from sase.sdd._artifact_link_outbox_io import artifact_link_outbox_read_scope
 
-        with artifact_link_outbox_read_scope(self.project_key) as (
+        with artifact_link_outbox_read_scope(queue_key, lock=self._lock_queues) as (
             path,
             file_version,
             read_records,
         ):
             memo_key = (
-                self.project_key,
+                queue_key,
                 str(path.resolve(strict=False)),
                 *(file_version or (0, 0, 0)),
             )
@@ -379,20 +436,30 @@ class ArtifactLinkEventStoreAdapter:
                     )
             else:
                 full_candidates, full_created_at = cached
+        return tuple(zip(full_candidates, full_created_at, strict=True))
 
-        excluded = frozenset(
-            str(value) for value in exclude_operation_ids if str(value)
+
+def _read_durable_input(
+    kind: str, root: Path, path: Path, relpath: str
+) -> ArtifactLinkEventCandidate | ArtifactLinkEventValidationFinding:
+    """Validate one stored event without judging which project it belongs to."""
+
+    try:
+        validated = require_rust_binding("artifact_link_event_validate_bytes")(
+            path.read_bytes(), relpath
         )
-        pending = tuple(
-            (candidate, created_at)
-            for candidate, created_at in zip(
-                full_candidates, full_created_at, strict=True
-            )
-            if str(candidate.event.get("operation_id") or "") not in excluded
+        return candidate_from_event(
+            dict(validated["event"]),
+            tier="durable",
+            source_locator=f"{kind}:{relpath}",
+            root=str(root),
+            relative_path=relpath,
+            digest=str(validated["digest"]),
+            canonical_json=str(validated["canonical_json"]),
         )
-        return (
-            tuple(candidate for candidate, _created_at in pending),
-            _pending_stats((created_at for _candidate, created_at in pending), now=now),
+    except (OSError, TypeError, ValueError, RuntimeError, AttributeError) as exc:
+        return ArtifactLinkEventValidationFinding(
+            "invalid-object", _display_path(root, path), str(exc)
         )
 
 
@@ -406,6 +473,7 @@ def reduce_artifact_link_event_inputs(
     pending_stats: _ArtifactLinkPendingStats | None = None,
     persisted_quarantine: Iterable[ArtifactLinkQuarantineFinding] = (),
     strict: bool = False,
+    former_project_diagnostics: tuple[str, ...] = (),
 ) -> ArtifactLinkEventSnapshot:
     """Partition then reduce already-validated durable and pending event inputs."""
 
@@ -499,6 +567,7 @@ def reduce_artifact_link_event_inputs(
         pending_stats=pending_stats or _ArtifactLinkPendingStats(),
         durable_event_count=len(durable),
         pending_event_count=len(pending),
+        former_project_diagnostics=former_project_diagnostics,
     )
     if strict:
         snapshot.assert_healthy()

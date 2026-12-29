@@ -28,6 +28,7 @@ def register_artifact_link_parser(
             "  sase artifact link\n"
             "  sase artifact link add plan:202608/a.md implements "
             'bead:sase-js "extends the ref contract this epic landed"\n'
+            "  sase artifact link adopt-project gh_owner__old-name\n"
             "  sase artifact link import-indexes\n"
             "  sase artifact link import-indexes --apply fleet-capable-abc123def456\n"
             "  sase artifact link list plan:202608/a.md -d both\n"
@@ -84,6 +85,44 @@ def register_artifact_link_parser(
         "why",
         metavar="WHY",
         help="Single-line description, max 240 characters",
+    )
+
+    adopt_parser = link_subparsers.add_parser(
+        "adopt-project",
+        help="Accept link events stored under a renamed project's former key",
+        description=(
+            "Preview or apply the adoption of a former project key after a "
+            "repository rename. Preview is the default and writes nothing. "
+            "Applying requires the token printed by preview. It publishes one "
+            "link-events/PROJECT.json record to every document sidecar that "
+            "lacks it, then confirms the former key on this machine. Stored "
+            "events are never rewritten. Repeat it on each machine that still "
+            "has link state under the former key."
+        ),
+        epilog=(
+            "examples:\n"
+            "  sase artifact link adopt-project gh_owner__old-name\n"
+            "  sase artifact link adopt-project gh_owner__old-name "
+            "--apply adopt-0123456789abcdef"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    adopt_parser.add_argument(
+        "former_key",
+        metavar="FORMER_KEY",
+        help="Exact former project key, such as gh_owner__old-name",
+    )
+    adopt_parser.add_argument(
+        "-a",
+        "--apply",
+        metavar="TOKEN",
+        help="Publish the adoption that preview printed this token for",
+    )
+    adopt_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Emit a machine-readable adoption report",
     )
 
     import_parser = link_subparsers.add_parser(

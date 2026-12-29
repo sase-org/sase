@@ -37,6 +37,7 @@ from sase.sdd._artifact_link_event_publish_state import (
     operation_states,
     required_roots,
 )
+from sase.sdd._artifact_link_project_identity import require_events_accepted
 from sase.sdd._artifact_link_event_quarantine import (
     ArtifactLinkQuarantineFinding,
     persist_artifact_link_quarantine_record,
@@ -94,6 +95,7 @@ def admit_incoming_event_objects(
 ) -> _IncomingEventAdmission:
     """Partition incoming events and persist quarantine for rejected digests."""
 
+    _require_accepted_destinations(store, objects, extra_roots=extra_roots)
     # Include pending outbox events so an older queued payload beats a newer
     # incoming replay. The Rust partition runs under the project publication
     # lock and before any root write or projection.
@@ -151,6 +153,22 @@ def admit_incoming_event_objects(
     )
 
 
+def _require_accepted_destinations(
+    store: ArtifactLinkStore,
+    objects: Sequence[ArtifactLinkEventObject],
+    *,
+    extra_roots: Sequence[Path],
+) -> None:
+    """Refuse the whole batch before any write if a root rejects an event key."""
+
+    destinations: dict[str, set[Path]] = {}
+    for state in operation_states(store, objects, extra_roots=extra_roots).values():
+        destinations.setdefault(state.project_key, set()).update(required_roots(state))
+    require_events_accepted(
+        store, {key: sorted(roots) for key, roots in sorted(destinations.items())}
+    )
+
+
 def _persist_incoming_quarantine_findings(
     store: ArtifactLinkStore,
     findings_by_key: Mapping[tuple[str, str], Any],
@@ -167,7 +185,16 @@ def _persist_incoming_quarantine_findings(
     if not findings_by_key:
         return _QuarantinePersistReport()
 
-    local_root = artifact_link_local_event_root(store.project_key).resolve(strict=False)
+    # Every project key has its own machine-local root, and none is a Git clone.
+    local_root_by_key = {
+        key: artifact_link_local_event_root(key).resolve(strict=False)
+        for key in {
+            store.project_key,
+            *(str(item.event["project_key"]) for item in objects),
+            *(str(candidate.event["project_key"]) for candidate in candidates),
+        }
+    }
+    local_roots = frozenset(local_root_by_key.values())
     all_states = operation_states(store, objects, extra_roots=extra_roots)
     roots_by_key: dict[tuple[str, str], set[Path]] = {}
     findings_by_root: dict[Path, list[tuple[tuple[str, str], Any]]] = {}
@@ -184,7 +211,7 @@ def _persist_incoming_quarantine_findings(
             and getattr(candidate, "root", None)
         )
         if not roots:
-            roots.add(local_root)
+            roots.add(local_root_by_key[str(finding.rejected_event["project_key"])])
         roots_by_key[event_key] = roots
         for root in roots:
             findings_by_root.setdefault(root, []).append((event_key, finding))
@@ -231,7 +258,7 @@ def _persist_incoming_quarantine_findings(
         if not installed:
             return
 
-        if root != local_root:
+        if root not in local_roots:
             try:
                 result = commit_artifact_link_indexes(
                     [],
@@ -268,7 +295,7 @@ def _persist_incoming_quarantine_findings(
             relative_by_key[event_key] = relative
             paths.append(record_path)
 
-        if root != local_root and push_after_commit is not False:
+        if root not in local_roots and push_after_commit is not False:
             publication_error = artifact_link_publication_error_for_roots(
                 (root,),
                 store=store.sdd_store,
@@ -282,7 +309,7 @@ def _persist_incoming_quarantine_findings(
     for root, entries in sorted(
         findings_by_root.items(), key=lambda item: item[0].as_posix()
     ):
-        if root == local_root:
+        if root in local_roots:
             persist_at_root(root, entries)
             continue
         with store_git_write_lock(
@@ -409,33 +436,34 @@ def publish_root_events(
 
 
 def install_local_receipt_events(
-    store: ArtifactLinkStore,
     states: Iterable[OperationPublicationState],
 ) -> bool:
-    """Install ownerless events into the machine-local durable event root."""
+    """Install ownerless events into the durable local root of their own key."""
 
     created = False
-    local_states = [state for state in states if _needs_local_receipt(state)]
-    if not local_states:
-        return False
-    local_root = artifact_link_local_event_root(store.project_key)
-    verify_artifact_link_operation_selection(
-        local_root,
-        [state.item for state in local_states],
-    )
-    clean_artifact_link_event_staging(local_root)
-    for state in local_states:
-        try:
-            created = (
-                install_local_artifact_link_event(store.project_key, state.item)
-                or created
-            )
-            state.local_receipt = local_artifact_link_event_is_durable(
-                store.project_key,
-                state.item,
-            )
-        except Exception:
-            state.local_receipt = False
+    by_key: dict[str, list[OperationPublicationState]] = {}
+    for state in states:
+        if _needs_local_receipt(state):
+            by_key.setdefault(state.project_key, []).append(state)
+    for project_key, local_states in by_key.items():
+        local_root = artifact_link_local_event_root(project_key)
+        verify_artifact_link_operation_selection(
+            local_root,
+            [state.item for state in local_states],
+        )
+        clean_artifact_link_event_staging(local_root)
+        for state in local_states:
+            try:
+                created = (
+                    install_local_artifact_link_event(project_key, state.item)
+                    or created
+                )
+                state.local_receipt = local_artifact_link_event_is_durable(
+                    project_key,
+                    state.item,
+                )
+            except Exception:
+                state.local_receipt = False
     return created
 
 

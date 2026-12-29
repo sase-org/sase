@@ -146,6 +146,12 @@ def _apply_import_locked(
         if progress["conflicts"]:
             raise RuntimeError("\n".join(str(item) for item in progress["conflicts"]))
         phase = str(progress["phase"])
+        if phase != "complete" and plan.import_project_key != plan.project_key:
+            raise RuntimeError(
+                "artifact-link import is unfinished under former project key "
+                f"{plan.import_project_key!r} and cannot be resumed under "
+                f"{plan.project_key!r}"
+            )
         state_key = (
             phase,
             tuple(str(item) for item in progress["roles_needing_fence_marker"]),

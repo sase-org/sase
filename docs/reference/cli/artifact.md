@@ -89,7 +89,7 @@ Options:
 
 ```text
 usage: sase artifact link [-h]
-                          {add,import-indexes,list,migrate-notes,relation,rm,suggest} ...
+                          {add,adopt-project,import-indexes,list,migrate-notes,relation,rm,suggest} ...
 ```
 
 Typed, bidirectional artifact links. Bare `sase artifact link` defaults to `sase artifact link list`. `add` always takes an explicit source ref, a closed-registry relation, a target ref, and a one-line why. `blocks` and `depends-on` error with a pointer to `sase bead dep`. `suggest` prints hard-evidence candidates and writes nothing.
@@ -107,6 +107,7 @@ Subcommands:
 | Subcommand                          | Summary                                                         |
 | ----------------------------------- | --------------------------------------------------------------- |
 | `sase artifact link add`            | Add or rewrite one typed artifact link                          |
+| `sase artifact link adopt-project`  | Accept link events stored under a renamed project's former key  |
 | `sase artifact link import-indexes` | Import legacy links/ indexes into immutable link events         |
 | `sase artifact link list`           | List artifact links (pretty table by default, JSON with -j)     |
 | `sase artifact link migrate-notes`  | Dry-run RELATED: bead-note migration (apply writes bead events) |
@@ -136,6 +137,28 @@ Arguments:
 | `relation`   | Closed-registry relation slug (related, supersedes, implements, derives-from) |
 | `target_ref` | Target artifact reference (leading @ is optional)                             |
 | `why`        | Single-line description, max 240 characters                                   |
+
+### `sase artifact link adopt-project`
+
+```text
+usage: sase artifact link adopt-project [-h] FORMER_KEY [-a TOKEN] [-j]
+```
+
+Preview or apply the adoption of a former project key after a repository rename. Preview is the default and writes nothing. Applying requires the token printed by preview. It publishes one link-events/PROJECT.json record to every document sidecar that lacks it, then confirms the former key on this machine. Stored events are never rewritten. Repeat it on each machine that still has link state under the former key.
+
+Options:
+
+| Option                      | Description                                              | Default |
+| --------------------------- | -------------------------------------------------------- | ------- |
+| `-a TOKEN`, `--apply TOKEN` | Publish the adoption that preview printed this token for | —       |
+| `-h`, `--help`              | show this help message and exit                          | —       |
+| `-j`, `--json`              | Emit a machine-readable adoption report                  | `false` |
+
+Arguments:
+
+| Argument     | Description                                          |
+| ------------ | ---------------------------------------------------- |
+| `former_key` | Exact former project key, such as gh_owner__old-name |
 
 ### `sase artifact link import-indexes`
 

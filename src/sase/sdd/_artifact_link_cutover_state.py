@@ -185,7 +185,12 @@ def read_artifact_link_cutover_marker(
     expected_project_key: str | None = None,
     expected_roles: Iterable[str] | None = None,
 ) -> ArtifactLinkCutoverMarker | None:
-    """Read and strictly validate one sidecar root's cutover marker."""
+    """Read and strictly validate one sidecar root's cutover marker.
+
+    A finished import stays valid after a rename: its marker may still name a
+    former key that *root*'s project identity record lists. An unfinished one
+    may not, because resuming it would write a baseline under the old key.
+    """
 
     path = artifact_link_cutover_marker_path(root)
     if not path.is_file():
@@ -210,10 +215,22 @@ def read_artifact_link_cutover_marker(
             f"artifact-link cutover marker is not canonical JSON: {path}"
         )
     if expected_project_key is not None and marker.project_key != expected_project_key:
-        raise RuntimeError(
-            "artifact-link cutover marker project mismatch: "
-            f"{marker.project_key!r} != {expected_project_key!r}"
+        from sase.sdd._artifact_link_project_identity import (
+            accepted_artifact_link_project_keys,
         )
+
+        if marker.project_key not in accepted_artifact_link_project_keys(
+            root, expected_project_key
+        ):
+            raise RuntimeError(
+                "artifact-link cutover marker project mismatch: "
+                f"{marker.project_key!r} != {expected_project_key!r}"
+            )
+        if marker.state != "imported":
+            raise RuntimeError(
+                "artifact-link cutover is unfinished under former project key "
+                f"{marker.project_key!r}: {path}"
+            )
     if expected_roles is not None:
         marker_roles = {role.role for role in marker.roles}
         expected_role_set = set(expected_roles)

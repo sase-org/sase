@@ -35,7 +35,7 @@ from sase.sdd.referenced_by_index import REFERENCED_BY_LINKS_DIR
 
 # Bump when the set of inputs a fingerprint covers changes, so a digest an
 # older chop recorded can never vouch for a newer pass.
-_FINGERPRINT_VERSION = "1"
+_FINGERPRINT_VERSION = "2"
 _LINK_EVENTS_DIRNAME = "link-events"
 _BEAD_TRUTH_SKIP_NAMES = frozenset({"pages", "assets"})
 _BEAD_TRUTH_SKIP_PREFIXES = ("beads.db",)
@@ -120,7 +120,8 @@ def reconcile_input_fingerprint(store: Any) -> str | None:
     root's ``link-events/`` tree (durable objects, quarantine, admission
     records), the legacy ``links/`` indexes while they are still read, and
     the bead store's event truth. The local store also contributes its
-    pending outbox version. Projection inputs (agents sidecar, primary repo)
+    pending outbox version, and so does each former project whose local events
+    and queue this machine may read. Projection inputs (agents sidecar, primary repo)
     are deliberately excluded: the skip path recomputes projected rows on
     its own, so their churn never forces the expensive event reduction.
     """
@@ -130,17 +131,30 @@ def reconcile_input_fingerprint(store: Any) -> str | None:
             artifact_link_local_event_root,
         )
         from sase.sdd._artifact_link_outbox_io import artifact_link_outbox_read_scope
+        from sase.sdd._artifact_link_project_identity import (
+            resolve_artifact_link_project_identity,
+        )
 
         digest = _new_digest("reconcile")
         project_key = str(store.project_key)
+        former_keys: set[str] = set()
         for candidate in store._iter_reconciliation_stores():  # noqa: SLF001
             digest.update(repr(candidate._store_identity()).encode())  # noqa: SLF001
             roots = [
                 Path(root).expanduser().resolve(strict=False)
                 for _kind, root in sorted(candidate.sidecar_roots.items())
             ]
-            roots.append(
-                artifact_link_local_event_root(project_key).resolve(strict=False)
+            local_keys = (
+                project_key,
+                *resolve_artifact_link_project_identity(
+                    project_key, candidate.sidecar_roots
+                ).local_former_keys,
+            )
+            former_keys.update(local_keys[1:])
+            digest.update(f"local-keys\0{local_keys!r}\0".encode())
+            roots.extend(
+                artifact_link_local_event_root(key).resolve(strict=False)
+                for key in local_keys
             )
             seen: set[Path] = set()
             for root in roots:
@@ -167,14 +181,15 @@ def reconcile_input_fingerprint(store: Any) -> str | None:
                     skip_names=_BEAD_TRUTH_SKIP_NAMES,
                     skip_prefixes=_BEAD_TRUTH_SKIP_PREFIXES,
                 )
-        with artifact_link_outbox_read_scope(project_key) as (
-            path,
-            file_version,
-            _read_records,
-        ):
-            if file_version is None:
-                return None
-            digest.update(f"outbox\0{path}\0{file_version}\0".encode())
+        for key in (project_key, *sorted(former_keys)):
+            with artifact_link_outbox_read_scope(key) as (
+                path,
+                file_version,
+                _read_records,
+            ):
+                if file_version is None:
+                    return None
+                digest.update(f"outbox\0{path}\0{file_version}\0".encode())
         return digest.hexdigest()
     except Exception:  # noqa: BLE001 - fail open into a full reconcile.
         return None

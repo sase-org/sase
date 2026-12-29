@@ -11,10 +11,12 @@ derivation error.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 import time
+from typing import Any
 
 from sase.artifact_links.derive import (
     DerivableDocument,
@@ -22,6 +24,7 @@ from sase.artifact_links.derive import (
     derive_candidate_links,
 )
 from sase.artifact_ref_models import ArtifactRefContext
+from sase.sdd._artifact_link_former_replay import former_operation_index
 from sase.sdd._artifact_link_store_support import (
     is_projected_row,
     validate_artifact_link_row,
@@ -161,6 +164,13 @@ def _persist_derived_link_candidates_as_events(
     run_id = artifact_link_machine_run_id()
     errors: list[str] = []
     queued_ids: set[str] = set()
+    try:
+        former_operations = former_operation_index(store)
+    except Exception as exc:  # noqa: BLE001 - derivation remains best-effort.
+        # Without this index a replay could record the same fact twice.
+        return _ArtifactLinkDerivationOutcome(
+            candidates=len(candidates), errors=(str(exc),)
+        )
     for candidate in candidates:
         row = {
             "schema_version": ARTIFACT_LINK_ROW_SCHEMA_VERSION,
@@ -175,15 +185,10 @@ def _persist_derived_link_candidates_as_events(
         }
         try:
             validated = validate_artifact_link_row(row)
-            operation_id = stable_artifact_link_operation_id(
-                "derived",
-                store.project_key,
-                validated["source_ref"],
-                validated["relation"],
-                validated["target_ref"],
-                validated["description"],
-                validated["origin"],
-            )
+            operation_id_for = partial(_derived_operation_id, validated)
+            if former_operations.holds(operation_id_for):
+                continue
+            operation_id = operation_id_for(store.project_key)
             event = observation_or_put_event_from_row(
                 validated,
                 project_key=store.project_key,
@@ -237,6 +242,18 @@ def _persist_derived_link_candidates_as_events(
         errors=tuple(errors),
         deferred=deferred,
         phase_seconds=phase_seconds,
+    )
+
+
+def _derived_operation_id(row: Mapping[str, Any], project_key: str) -> str:
+    return stable_artifact_link_operation_id(
+        "derived",
+        project_key,
+        row["source_ref"],
+        row["relation"],
+        row["target_ref"],
+        row["description"],
+        row["origin"],
     )
 
 

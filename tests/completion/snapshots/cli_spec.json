@@ -6060,6 +6060,85 @@
               {
                 "aliases": [],
                 "default_child": null,
+                "description_digest": "42a51a86f678aff8",
+                "hidden": false,
+                "mutex_groups": [],
+                "name": "adopt-project",
+                "options": [
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "help",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-h",
+                      "--help"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": null,
+                    "dest": "apply",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": "TOKEN",
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-a",
+                      "--apply"
+                    ],
+                    "takes_value": true,
+                    "value_hint": null
+                  },
+                  {
+                    "choices": null,
+                    "default": "False",
+                    "dest": "json",
+                    "hidden": false,
+                    "kind": null,
+                    "metavar": null,
+                    "repeatable": false,
+                    "required": false,
+                    "strings": [
+                      "-j",
+                      "--json"
+                    ],
+                    "takes_value": false,
+                    "value_hint": null
+                  }
+                ],
+                "path": [
+                  "artifact",
+                  "link",
+                  "adopt-project"
+                ],
+                "positionals": [
+                  {
+                    "choices": null,
+                    "dest": "former_key",
+                    "is_remainder": false,
+                    "kind": null,
+                    "metavar": "FORMER_KEY",
+                    "nargs": null,
+                    "required": true,
+                    "value_hint": null
+                  }
+                ],
+                "run_policy": [],
+                "stdin": false,
+                "subcommands": [],
+                "writes": false
+              },
+              {
+                "aliases": [],
+                "default_child": null,
                 "description_digest": "dfb3a2f816a53d5a",
                 "hidden": false,
                 "mutex_groups": [],

@@ -198,6 +198,7 @@ def test_pending_candidates_read_the_outbox_once(
     adapter = ArtifactLinkEventStoreAdapter(project_key, {})
 
     candidates, stats = adapter._pending_candidates(
+        (project_key,),
         now=130.0,
         exclude_operation_ids=(queued[1].id,),
     )
