@@ -120,8 +120,9 @@ def test_muse_version_regex_extracts_the_release_id() -> None:
 
 
 def test_muse_setup_fallback_is_published_for_doctor() -> None:
-    from sase.doctor.checks_providers import _PROVIDER_SETUP_FALLBACKS
+    from sase.doctor.checks_providers import setup_hint
 
-    fallback = _PROVIDER_SETUP_FALLBACKS["muse"]
+    fallback = setup_hint("muse")
+    assert fallback is not None
     assert fallback["tool"] == "Muse Code"
     assert "META_API_KEY" in fallback["auth"]

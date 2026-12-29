@@ -5,7 +5,7 @@ from __future__ import annotations
 import stat
 from pathlib import Path
 
-from sase.doctor.checks_providers import _check_llm_default
+from sase.doctor.checks_providers_default import check_llm_default
 from sase.doctor.runner import DoctorContext
 
 
@@ -77,24 +77,24 @@ def _context(tmp_path: Path, env: dict[str, str] | None = None) -> DoctorContext
 
 def test_llm_default_errors_when_selected_cli_missing(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "codex",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "codex"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
-    monkeypatch.setattr("sase.doctor.checks_providers.shutil.which", lambda _: None)
+    monkeypatch.setattr("sase.doctor._providers_common.shutil.which", lambda _: None)
 
-    check = _check_llm_default(_context(tmp_path))
+    check = check_llm_default(_context(tmp_path))
 
     assert check.status == "ERROR"
     assert "codex" in check.summary
@@ -111,24 +111,24 @@ def test_llm_default_errors_when_autodetect_finds_no_cli(monkeypatch, tmp_path) 
         raise RuntimeError("No LLM provider is available")
 
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _autodetect_payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         fail_default,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
-    monkeypatch.setattr("sase.doctor.checks_providers.shutil.which", lambda _: None)
+    monkeypatch.setattr("sase.doctor._providers_common.shutil.which", lambda _: None)
 
-    check = _check_llm_default(_context(tmp_path))
+    check = check_llm_default(_context(tmp_path))
 
     readiness = {row["provider"]: row for row in check.data["provider_readiness"]}
     assert check.status == "ERROR"
@@ -147,23 +147,23 @@ def test_llm_default_accepts_configured_executable_path(monkeypatch, tmp_path) -
     exe.write_text("#!/bin/sh\n", encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "codex",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "codex"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
 
-    check = _check_llm_default(_context(tmp_path, {"SASE_CODEX_PATH": str(exe)}))
+    check = check_llm_default(_context(tmp_path, {"SASE_CODEX_PATH": str(exe)}))
 
     assert check.status == "OK"
     assert check.data["configured_command"] == str(exe)
@@ -175,24 +175,24 @@ def test_llm_default_accepts_configured_executable_path(monkeypatch, tmp_path) -
 
 def test_llm_default_errors_when_agy_cli_missing(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _agy_payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "agy",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "agy"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
-    monkeypatch.setattr("sase.doctor.checks_providers.shutil.which", lambda _: None)
+    monkeypatch.setattr("sase.doctor._providers_common.shutil.which", lambda _: None)
 
-    check = _check_llm_default(_context(tmp_path))
+    check = check_llm_default(_context(tmp_path))
 
     assert check.status == "ERROR"
     assert "agy" in check.summary
@@ -214,23 +214,23 @@ def test_llm_default_accepts_configured_agy_executable_path(
     exe.write_text("#!/bin/sh\n", encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _agy_payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "agy",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "agy"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
 
-    check = _check_llm_default(_context(tmp_path, {"SASE_AGY_PATH": str(exe)}))
+    check = check_llm_default(_context(tmp_path, {"SASE_AGY_PATH": str(exe)}))
 
     assert check.status == "OK"
     assert check.data["path_env"] == "SASE_AGY_PATH"

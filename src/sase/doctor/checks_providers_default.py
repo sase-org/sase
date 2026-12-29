@@ -2,27 +2,29 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sase.diagnostics import CheckStatus, DiagnosticCheck
-from sase.doctor.checks_providers import (
-    _AUTH_NOT_VERIFIED,
-    _RERUN_LLM_DEFAULT,
-    first_provider_setup_step,
+from sase.doctor._providers_common import (
+    RERUN_LLM_DEFAULT,
     format_readiness_details,
     format_selection,
     format_setup_hint,
-    llm_registry,
+    format_setup_hint_dict,
     provider_readiness,
     provider_readiness_rows,
     providers_from_payload,
     selection_context,
     setup_hint,
-    setup_hints_for,
 )
+from sase.llm_provider import registry as llm_registry
 
 if TYPE_CHECKING:
     from sase.doctor.runner import DoctorContext
+
+_AUTH_NOT_VERIFIED = (
+    "auth: not verified (doctor is read-only and does not call provider APIs)"
+)
 
 
 def check_llm_default(context: DoctorContext) -> DiagnosticCheck:
@@ -62,9 +64,9 @@ def check_llm_default(context: DoctorContext) -> DiagnosticCheck:
                 _AUTH_NOT_VERIFIED,
             ),
             next_steps=(
-                first_provider_setup_step(readiness),
+                _first_provider_setup_step(readiness),
                 "Or set `llm_provider.provider` in sase.yml and ensure its executable is on PATH or in SASE_<PROVIDER>_PATH.",
-                _RERUN_LLM_DEFAULT,
+                RERUN_LLM_DEFAULT,
             ),
             data={
                 "provider": None,
@@ -72,7 +74,7 @@ def check_llm_default(context: DoctorContext) -> DiagnosticCheck:
                 "selection_source": selection["reason"],
                 "registered_providers": sorted(providers),
                 "provider_readiness": readiness,
-                "setup_hints": setup_hints_for(providers),
+                "setup_hints": _setup_hints_for(providers),
                 "auth_status": "not_verified",
                 "auth_verified": False,
                 "error": f"{type(exc).__name__}: {exc}",
@@ -132,7 +134,7 @@ def check_llm_default(context: DoctorContext) -> DiagnosticCheck:
                 f"Install the {provider_name} CLI or set `{env_var}` to its executable path."
             )
         next_steps.append(format_setup_hint(provider_name, metadata))
-        next_steps.append(_RERUN_LLM_DEFAULT)
+        next_steps.append(RERUN_LLM_DEFAULT)
     elif executable:
         summary = (
             f"{provider_name} selected from {selection['reason']}; executable found"
@@ -171,4 +173,17 @@ def check_llm_default(context: DoctorContext) -> DiagnosticCheck:
     )
 
 
-_check_llm_default = check_llm_default
+def _setup_hints_for(providers: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
+    return {
+        name: hint
+        for name in sorted(providers)
+        if (hint := setup_hint(name, providers[name])) is not None
+    }
+
+
+def _first_provider_setup_step(readiness: list[dict[str, Any]]) -> str:
+    for row in readiness:
+        hint = row.get("setup_hint")
+        if isinstance(hint, dict):
+            return format_setup_hint_dict(hint)
+    return "Install and authenticate at least one SASE LLM provider CLI."

@@ -6,11 +6,11 @@ from pathlib import Path
 
 from sase.agent_clis.models import AgentCliStatus, InstallMethod, ShadowInstall
 from sase.doctor.checks_providers import (
-    _check_llm_cli_shadow,
-    _check_llm_registry,
     provider_check_specs,
     setup_hint,
 )
+from sase.doctor.checks_providers_cli_shadow import check_llm_cli_shadow
+from sase.doctor.checks_providers_registry import check_llm_registry
 from sase.doctor.runner import DoctorContext
 
 
@@ -63,15 +63,15 @@ def _cli_status(
 
 def test_cli_shadow_check_warns_on_version_skew(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         lambda: {"providers": {"codex": {"autodetect_cli_name": "codex"}}},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.detect_agent_cli_statuses",
+        "sase.doctor.checks_providers_cli_shadow.detect_agent_cli_statuses",
         lambda *_args, **_kwargs: (_cli_status(other_version="0.128.0"),),
     )
 
-    check = _check_llm_cli_shadow(_context(tmp_path))
+    check = check_llm_cli_shadow(_context(tmp_path))
 
     assert check.status == "WARN"
     assert check.id == "llm.cli_shadow"
@@ -83,15 +83,15 @@ def test_cli_shadow_check_warns_on_version_skew(tmp_path, monkeypatch) -> None:
 
 def test_cli_shadow_check_passes_without_version_skew(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         lambda: {"providers": {"codex": {"autodetect_cli_name": "codex"}}},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.detect_agent_cli_statuses",
+        "sase.doctor.checks_providers_cli_shadow.detect_agent_cli_statuses",
         lambda *_args, **_kwargs: (_cli_status(other_version="0.163.0"),),
     )
 
-    check = _check_llm_cli_shadow(_context(tmp_path))
+    check = check_llm_cli_shadow(_context(tmp_path))
 
     assert check.status == "OK"
     assert check.details == ()
@@ -158,11 +158,11 @@ def test_llm_registry_reports_metadata_load_failure(monkeypatch) -> None:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         fail,
     )
 
-    check = _check_llm_registry()
+    check = check_llm_registry()
 
     assert check.status == "ERROR"
     assert "metadata could not be loaded" in check.summary

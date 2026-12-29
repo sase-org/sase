@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sase.doctor.checks_providers import _check_llm_auth
+from sase.doctor.checks_providers_auth import check_llm_auth
 from sase.doctor.runner import DoctorContext
 
 
@@ -69,19 +69,19 @@ def _context(tmp_path: Path, env: dict[str, str] | None = None) -> DoctorContext
 
 def _patch_codex_selection(monkeypatch, payload: dict[str, object]) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         lambda: payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "codex",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "codex"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
 
@@ -89,11 +89,11 @@ def _patch_codex_selection(monkeypatch, payload: dict[str, object]) -> None:
 def test_llm_auth_ok_when_api_key_env_var_present(monkeypatch, tmp_path) -> None:
     _patch_codex_selection(monkeypatch, _auth_payload())
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.shutil.which",
+        "sase.doctor._providers_common.shutil.which",
         lambda _: "/usr/bin/codex",
     )
 
-    check = _check_llm_auth(
+    check = check_llm_auth(
         _context(tmp_path, {"HOME": str(tmp_path), "OPENAI_API_KEY": "sk-secret"})
     )
 
@@ -117,11 +117,11 @@ def test_llm_auth_ok_when_credential_path_exists(monkeypatch, tmp_path) -> None:
     )
     _patch_codex_selection(monkeypatch, payload)
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.shutil.which",
+        "sase.doctor._providers_common.shutil.which",
         lambda _: "/usr/bin/codex",
     )
 
-    check = _check_llm_auth(_context(tmp_path, {"HOME": str(home)}))
+    check = check_llm_auth(_context(tmp_path, {"HOME": str(home)}))
 
     assert check.status == "OK"
     assert check.data["auth_status"] == "evidence_found"
@@ -134,11 +134,11 @@ def test_llm_auth_ok_when_credential_path_exists(monkeypatch, tmp_path) -> None:
 def test_llm_auth_warns_when_cli_present_but_no_evidence(monkeypatch, tmp_path) -> None:
     _patch_codex_selection(monkeypatch, _auth_payload())
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.shutil.which",
+        "sase.doctor._providers_common.shutil.which",
         lambda _: "/usr/bin/codex",
     )
 
-    check = _check_llm_auth(_context(tmp_path, {"HOME": str(tmp_path / "home")}))
+    check = check_llm_auth(_context(tmp_path, {"HOME": str(tmp_path / "home")}))
 
     assert check.status == "WARN"
     assert "no offline auth evidence" in check.summary
@@ -151,9 +151,9 @@ def test_llm_auth_warns_when_cli_present_but_no_evidence(monkeypatch, tmp_path) 
 
 def test_llm_auth_skips_when_selected_cli_missing(monkeypatch, tmp_path) -> None:
     _patch_codex_selection(monkeypatch, _auth_payload())
-    monkeypatch.setattr("sase.doctor.checks_providers.shutil.which", lambda _: None)
+    monkeypatch.setattr("sase.doctor._providers_common.shutil.which", lambda _: None)
 
-    check = _check_llm_auth(_context(tmp_path, {"HOME": str(tmp_path)}))
+    check = check_llm_auth(_context(tmp_path, {"HOME": str(tmp_path)}))
 
     assert check.status == "SKIP"
     assert "executable is missing" in check.summary
@@ -164,26 +164,26 @@ def test_llm_auth_skips_when_selected_cli_missing(monkeypatch, tmp_path) -> None
 
 def test_llm_auth_ok_when_provider_requires_no_auth(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_llm_metadata_payload",
+        "sase.llm_provider.registry.get_llm_metadata_payload",
         _fakey_payload,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.llm_registry.get_default_provider_name",
+        "sase.llm_provider.registry.get_default_provider_name",
         lambda: "fakey",
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_llm_provider_config",
+        "sase.doctor._providers_common.get_llm_provider_config",
         lambda: {"provider": "fakey"},
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.get_active_temporary_override",
+        "sase.doctor._providers_common.get_active_temporary_override",
         lambda: None,
     )
     monkeypatch.setattr(
-        "sase.doctor.checks_providers.shutil.which", lambda _: "/venv/bin/fakey"
+        "sase.doctor._providers_common.shutil.which", lambda _: "/venv/bin/fakey"
     )
 
-    check = _check_llm_auth(_context(tmp_path))
+    check = check_llm_auth(_context(tmp_path))
 
     assert check.status == "OK"
     assert check.data["auth_status"] == "not_required"

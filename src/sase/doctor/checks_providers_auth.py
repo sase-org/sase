@@ -10,14 +10,11 @@ from sase.llm_provider.auth_evidence import (
     expand_evidence_path,
     normalize_auth_evidence_metadata,
 )
-from sase.doctor.checks_providers import (
-    _AUTH_EVIDENCE_ONLY,
-    _RERUN_LLM_AUTH,
-    _RERUN_LLM_DEFAULT,
+from sase.doctor._providers_common import (
+    RERUN_LLM_DEFAULT,
     format_readiness_details,
     format_selection,
     format_setup_hint,
-    llm_registry,
     optional_str,
     provider_readiness,
     provider_readiness_rows,
@@ -25,9 +22,13 @@ from sase.doctor.checks_providers import (
     selection_context,
     setup_hint,
 )
+from sase.llm_provider import registry as llm_registry
 
 if TYPE_CHECKING:
     from sase.doctor.runner import DoctorContext
+
+_AUTH_EVIDENCE_ONLY = "auth: offline evidence only; token validity was not verified"
+_RERUN_LLM_AUTH = "Rerun `sase doctor -C llm.auth -v` before `sase run`."
 
 
 def check_llm_auth(context: DoctorContext) -> DiagnosticCheck:
@@ -72,7 +73,7 @@ def check_llm_auth(context: DoctorContext) -> DiagnosticCheck:
             ),
             next_steps=(
                 "Fix `llm.default` first.",
-                _RERUN_LLM_DEFAULT,
+                RERUN_LLM_DEFAULT,
             ),
             data={
                 "provider": None,
@@ -142,7 +143,7 @@ def check_llm_auth(context: DoctorContext) -> DiagnosticCheck:
             ),
             next_steps=(
                 "Fix `llm.default` first.",
-                _RERUN_LLM_DEFAULT,
+                RERUN_LLM_DEFAULT,
             ),
             data={
                 "provider": provider_name,
@@ -295,6 +296,3 @@ def _format_evidence_item(item: dict[str, str]) -> str:
     if item["type"] == "env_var":
         return f"environment variable {item['name']} is set"
     return f"path exists at {item['path']}"
-
-
-_check_llm_auth = check_llm_auth

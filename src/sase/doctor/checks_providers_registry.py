@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sase.diagnostics import DiagnosticCheck
-from sase.doctor.checks_providers import (
-    llm_registry,
-    metadata_list,
-    providers_from_payload,
-)
+from sase.doctor._providers_common import providers_from_payload
+from sase.llm_provider import registry as llm_registry
 
 
 def check_llm_registry() -> DiagnosticCheck:
@@ -44,10 +43,10 @@ def check_llm_registry() -> DiagnosticCheck:
         )
 
     model_count = sum(
-        len(metadata_list(metadata.get("known_model_names")))
+        len(_metadata_list(metadata.get("known_model_names")))
         for metadata in providers.values()
     )
-    autodetect_count = len(metadata_list(payload.get("autodetect_candidates")))
+    autodetect_count = len(_metadata_list(payload.get("autodetect_candidates")))
     return DiagnosticCheck(
         id="llm.registry",
         group="llm",
@@ -61,14 +60,15 @@ def check_llm_registry() -> DiagnosticCheck:
             "provider_count": len(provider_names),
             "providers": provider_names,
             "model_count": model_count,
-            "autodetect_candidates": metadata_list(
+            "autodetect_candidates": _metadata_list(
                 payload.get("autodetect_candidates")
             ),
         },
     )
 
 
-_check_llm_registry = check_llm_registry
+def _metadata_list(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, list | tuple) else []
 
 
 def check_llm_shipped_model_policy() -> DiagnosticCheck:
