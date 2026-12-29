@@ -15,6 +15,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from sase.core.darwin_process import read_darwin_boot_seconds, read_darwin_process
+
 _PROC_ROOT = Path("/proc")
 _SUBPROCESS_POPEN = subprocess.Popen
 
@@ -193,6 +195,9 @@ def _darwin_boot_id() -> str:
 
 
 def _darwin_boot_seconds() -> int | None:
+    boot_seconds = read_darwin_boot_seconds()
+    if boot_seconds is not None:
+        return boot_seconds
     result = _run_text_command(["sysctl", "-n", "kern.boottime"])
     if result is None:
         return None
@@ -209,6 +214,12 @@ def _darwin_boot_seconds() -> int | None:
 
 
 def _darwin_process_start_ticks(pid: int) -> int | None:
+    try:
+        process = read_darwin_process(pid)
+    except ProcessLookupError:
+        return None
+    if process is not None:
+        return process.start_seconds
     result = _run_text_command(["ps", "-o", "lstart=", "-p", str(pid)])
     if result is None:
         return None

@@ -6,6 +6,8 @@ import signal
 import subprocess
 from collections.abc import Callable
 
+from sase.core.darwin_process import read_darwin_process
+
 from ..patch import (
     Patch,
     CommentEntry,
@@ -75,6 +77,12 @@ def is_process_running(pid: int) -> bool:
                 if line.startswith("State:"):
                     return "Z" not in line
     except (FileNotFoundError, PermissionError, OSError):
+        try:
+            process = read_darwin_process(pid)
+        except ProcessLookupError:
+            return False
+        if process is not None:
+            return not process.is_zombie
         state = _ps_process_state(pid)
         if state is not None:
             return bool(state) and "Z" not in state
