@@ -14,14 +14,12 @@ trust what SASE says about it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import json
-import os
 from pathlib import Path
-import shlex
 import shutil
 import signal
 import sqlite3
@@ -30,29 +28,23 @@ import sys
 import time
 from typing import Any
 
-import pytest
 import yaml  # type: ignore[import-untyped]
 
 from sase.bead.model import BeadTier, IssueType
-from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.machine_restart_facade import begin_planned_restart, judge_before_restart
 from sase.core.process_identity import current_boot_id
-from sase.monitor.logs import MONITOR_LOG_FILENAME
-from sase.notifications.models import Notification
-from sase.notifications.store import load_notifications
 from sase.reboot.facts import pause_facts, turn_of_process
 from sase.reboot.records import read_turn_records
 from sase.reboot.state import Turn
 from sase.reboot.store import RebootStore
-from sase.running_field import WorkspaceClaim, get_claimed_workspaces
 from sase.service.state import read_service_state
 from tests._agent_process_tree_helpers import LAUNCHED_RUNNER_PIDS
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
-from tests.fakey._bead_change_harness import BeadChangeHarness, git, open_store
+from tests.fakey._bead_change_harness import git, open_store
+from tests.fakey._reboot_agents import Identity, RebootAgents, read_marker
+from tests.fakey._reboot_machine import HOUR, send_signal
 
-_HOUR = 3600.0
-
-_SIZES = ("xsmall", "small", "medium", "large", "xlarge")
+__all__ = ["Identity", "RebootHarness"]
 
 #: The jobs that could take the place of an agent that comes back, or free what
 #: it holds, and those that they depend on.
@@ -65,94 +57,6 @@ _OTHER_JOBS = (
     "sidecar_auto_sync",
     "wait_checks",
 )
-
-#: Every process of the machine has this in its environment.
-_MACHINE_ENV = "REBOOT_TEST_MACHINE"
-
-#: Runs when any Python process of the machine starts. The kernel says which boot
-#: is running, and this says since when.
-_SITECUSTOMIZE = """\
-import os, sys
-from datetime import UTC, datetime
-from pathlib import Path
-
-_root = Path(os.environ["REBOOT_TEST_MACHINE"])
-with open(_root / "processes", "a", encoding="utf-8") as _ledger:
-    _ledger.write("\\x1f".join([str(os.getpid()), *sys.orig_argv]).replace("\\n", " ") + "\\n")
-
-
-def _note_target(pid):
-    with open(_root / "signals", "a", encoding="utf-8") as stream:
-        stream.write(f"{abs(pid)}\\n")
-
-
-def _note_signal(event, args):
-    if event in ("os.kill", "os.killpg") and args[1]:
-        _note_target(args[0])
-
-
-def _note_privileged(event, args):
-    if event in ("subprocess.Popen", "os.exec", "os.posix_spawn"):
-        argv = args[1] if isinstance(args[1], (list, tuple)) else [args[1]]
-        words = [os.fsdecode(word) for word in (args[0], *argv) if word]
-        if {"sudo", "reboot", "shutdown"} & {os.path.basename(w) for w in words[:2]}:
-            with open(_root / "privileged", "a", encoding="utf-8") as stream:
-                stream.write(" ".join(words) + "\\n")
-
-
-sys.addaudithook(_note_signal)
-sys.addaudithook(_note_privileged)
-
-# Linux tree termination first tries a pidfd. There is no Python audit
-# event for it, so count even an attempt to open a dead runner's pidfd.
-if hasattr(os, "pidfd_open"):
-    _open_pidfd = os.pidfd_open
-
-    def _observed_pidfd_open(pid, flags=0):
-        _note_target(pid)
-        return _open_pidfd(pid, flags)
-
-    os.pidfd_open = _observed_pidfd_open
-
-from sase.core import process_identity
-
-
-def _booted_at():
-    return datetime.fromtimestamp(float((_root / "booted_at").read_text()), UTC)
-
-
-process_identity.current_boot_time_utc = _booted_at
-
-# Fakey is the machine's installed provider. Let the real continuation
-# checks see it as a selectable target, including in child processes.
-from sase.llm_provider import _registry_availability
-
-_hidden = _registry_availability.model_picker_hidden_provider_names
-_registry_availability.model_picker_hidden_provider_names = lambda: set(_hidden()) - {"fakey"}
-"""
-
-#: The scripted model. An agent with a ``<name>.sh`` file runs that first, and one
-#: with a ``<name>.hold`` file works until the test lets it go on.
-_MODEL = """\
-#!{python} -S
-import os, pathlib, subprocess, sys, time
-
-root = pathlib.Path({root!r})
-name = os.environ["SASE_AGENT_NAME"]
-prompt = sys.stdin.read()
-with open(root / "model", "a", encoding="utf-8") as ledger:
-    ledger.write(name + "\\n")
-(root / (name + ".prompt")).write_text(prompt, encoding="utf-8")
-if (root / (name + ".sh")).exists():
-    with open(root / (name + ".ran"), "w", encoding="utf-8") as log:
-        subprocess.run(["sh", "-ex", root / (name + ".sh")], stdout=log, stderr=log)
-deadline = time.monotonic() + {timeout!r}
-while (root / (name + ".hold")).exists():
-    if time.monotonic() > deadline:
-        sys.exit("the test never let " + name + " go on")
-    time.sleep(0.05)
-sys.exit(subprocess.run([{fakey!r}, *sys.argv[1:]], input="", text=True).returncode)
-"""
 
 #: The service host. ``sase service run`` refuses to start in a test, because it
 #: could reach the units of the real machine. This never does.
@@ -173,129 +77,10 @@ recover(RebootStore(), seconds=120)
 """
 
 
-@dataclass(frozen=True)
-class Identity:
-    """What must be the same about an agent before and after a restart."""
-
-    name: str
-    start_id: str | None
-    submitted_at: str | None
-    model: str | None
-    clan: tuple[str | None, str | None]
-    session: str | None
-    bead: str | None
-    claim: tuple[int, str, str | None] | None
-
-
-class RebootHarness(BeadChangeHarness):
+class RebootHarness(RebootAgents):
     """One machine with one project, its beads, and its agents."""
 
-    def __init__(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, commits: bool = False
-    ) -> None:
-        super().__init__(tmp_path, monkeypatch, commits=commits)
-        self.machine = tmp_path / "machine"
-        site = self.machine / "site"
-        site.mkdir(parents=True)
-        (site / "sitecustomize.py").write_text(_SITECUSTOMIZE, encoding="utf-8")
-        model = tmp_path / "held-model"
-        model.write_text(
-            _MODEL.format(
-                python=sys.executable,
-                root=str(self.machine),
-                fakey=str(Path(sys.executable).with_name("fakey")),
-                timeout=10 * LOAD_TOLERANT_TIMEOUT,
-            ),
-            encoding="utf-8",
-        )
-        model.chmod(0o755)
-        monkeypatch.setenv("SASE_FAKEY_PATH", str(model))
-        monkeypatch.setenv(_MACHINE_ENV, str(self.machine))
-        path = [str(site), *os.environ.get("PYTHONPATH", "").split(os.pathsep)]
-        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, path)))
-        # No process of the machine gets to see what else is installed here, so
-        # nothing can ever reach the CLI of a real provider.
-        hidden = tmp_path / "hide-prettier"
-        just_bin = tmp_path / "tools-bin"
-        if (just := shutil.which("just")) is not None:
-            just_bin.mkdir()
-            (just_bin / "just").symlink_to(just)
-        tools = [
-            str(Path(sys.executable).parent),
-            str(hidden),
-            str(just_bin),
-            "/usr/bin",
-            "/bin",
-        ]
-        monkeypatch.setenv("PATH", os.pathsep.join(tools))
-        # Launches of a person look up where the project is.
-        spec = self.project_file.read_text(encoding="utf-8")
-        remote = self.primary.with_name(f"{self.primary.name}.git")
-        self.project_file.write_text(
-            f"BARE_REPO_DIR: {remote}\n{spec}", encoding="utf-8"
-        )
-        self._boots = 0
-        self._host: subprocess.Popen[bytes] | None = None
-        self._booted(time.time() - 48 * _HOUR)
-        # Its checkouts have another name than the project.
-        self.person("project", "alias", "add", self.project, self.primary.name)
-
-    def _configure(
-        self, *, commits: bool, holds: bool, enforcement: str | None
-    ) -> None:
-        super()._configure(commits=commits, holds=holds, enforcement=enforcement)
-        path = self.primary / "sase.yml"
-        config = yaml.safe_load(path.read_text(encoding="utf-8"))
-        # These belong to the machine, and the beads have to stay up to date.
-        for name in ("max_running_agents", "sdd"):
-            del config[name]
-        config["repos"] = {
-            "sidecar": {"builtin": {"beads": {"repo": "beads", "auto_sync": True}}}
-        }
-        path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-        # Every workspace is cleaned before its first use.
-        (self.primary / ".gitignore").write_text(
-            ".sase/\nsase/repos/\n", encoding="utf-8"
-        )
-        git(self.primary, "add", ".gitignore")
-        git(self.primary, "commit", "-am", "leave the machine's settings to it")
-        git(self.primary, "push")
-        git(self.workspace, "pull")
-        self.configure()
-
-    def configure(
-        self, *, limit: int = 8, recover_agents: bool = True, opt_in: bool = False
-    ) -> None:
-        """Write the settings of this machine."""
-        from sase.config import core as config_core
-
-        config = {
-            "max_running_agents": limit,
-            "reboot": {
-                "recover_agents": recover_agents,
-                "continue_after_unplanned": opt_in,
-            },
-            "llm_provider": {
-                "provider": "fakey",
-                "model_aliases": {
-                    "builtin": dict.fromkeys(_SIZES, "fakey/fakey-large")
-                },
-            },
-            # The test runs each job itself, when it wants to.
-            "service": {"procs": {"scheduler": {"enabled": False}}},
-        }
-        path = Path(config_core.CONFIG_DIR) / "sase.yml"
-        path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-        config_core.clear_config_cache()
-
     # --- Boots --------------------------------------------------------------
-
-    def _booted(self, at: float) -> None:
-        self.monkeypatch.setattr(
-            "sase.reboot.store.current_boot_time_utc",
-            lambda: datetime.fromtimestamp(at, UTC),
-        )
-        (self.machine / "booted_at").write_text(str(at), encoding="utf-8")
 
     def agree_to_pause(self, name: str) -> Turn:
         """Plan one pause against the exact live turn and its pre-pin claim."""
@@ -340,13 +125,13 @@ class RebootHarness(BeadChangeHarness):
             pids = self.running()
             runners = [pid for pid in pids if self._is_runner(pid)]
             for pid in pids:
-                _send(pid, signal.SIGTERM)
+                send_signal(pid, signal.SIGTERM)
             self.wait_until(
                 lambda: not set(runners) & set(self.running()), "the runners to exit"
             )
         while pids := self.running():
             for pid in pids:
-                _send(pid, signal.SIGKILL)
+                send_signal(pid, signal.SIGKILL)
             time.sleep(0.02)  # sase-test-wait: killed processes take a moment
         if self._host is not None:
             self._host.wait()
@@ -415,7 +200,7 @@ class RebootHarness(BeadChangeHarness):
     def let_timer_expire(self, name: str) -> None:
         """Move the end of a timer to an hour ago, as if that much time passed."""
         path = self.turn_dir(name) / "waiting.json"
-        wait = _read(path)
+        wait = read_marker(path)
         ends_at = datetime.fromisoformat(wait["wait_until"])
         assert ends_at > datetime.now(UTC)
         ended_at = datetime.now(ends_at.tzinfo) - timedelta(hours=1)
@@ -427,23 +212,7 @@ class RebootHarness(BeadChangeHarness):
         """Move what the restarts saved back, as if they were longer ago."""
         for path in (self.home / "reboot").glob("*.json"):
             state = json.loads(path.read_text(encoding="utf-8"))
-            path.write_text(
-                json.dumps(_earlier(state, hours * _HOUR)), encoding="utf-8"
-            )
-
-    def running(self) -> list[int]:
-        """Return the processes of this machine that are alive."""
-        mark = f"{_MACHINE_ENV}={self.machine}".encode()
-        found = []
-        for entry in Path("/proc").iterdir():
-            if not entry.name.isdigit() or int(entry.name) == os.getpid():
-                continue
-            try:
-                if mark in (entry / "environ").read_bytes().split(b"\0"):
-                    found.append(int(entry.name))
-            except OSError:
-                continue
-        return found
+            path.write_text(json.dumps(_earlier(state, hours * HOUR)), encoding="utf-8")
 
     @staticmethod
     def _is_runner(pid: int) -> bool:
@@ -452,24 +221,6 @@ class RebootHarness(BeadChangeHarness):
         except OSError:
             return False
         return b"run_agent_runner.py" in command or b"run_agent_lean_wait.py" in command
-
-    def close(self) -> None:
-        # Claims can name PIDs from earlier boots. Only stop processes
-        # carrying this test machine's marker, never a stale claim's PID.
-        for pid in self.running():
-            _send(pid, signal.SIGKILL)
-        if self._host is not None:
-            self._host.wait(timeout=LOAD_TOLERANT_TIMEOUT)
-
-    def privileged_commands(self) -> list[str]:
-        """Every attempt of SASE on this machine to get root, or to reboot."""
-        path = self.machine / "privileged"
-        return path.read_text().splitlines() if path.exists() else []
-
-    def signaled_pids(self) -> set[int]:
-        """Signal targets and pidfd attempts by SASE on this machine."""
-        path = self.machine / "signals"
-        return set(map(int, path.read_text().splitlines())) if path.exists() else set()
 
     # --- The person ---------------------------------------------------------
 
@@ -565,7 +316,7 @@ class RebootHarness(BeadChangeHarness):
         for name in names:
             turn = self.turn_dir(name)
             (turn / "runner_start.json").unlink()
-            meta = _read(turn / "agent_meta.json")
+            meta = read_marker(turn / "agent_meta.json")
             del meta["runner_start_id"]
             (turn / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
@@ -580,137 +331,6 @@ class RebootHarness(BeadChangeHarness):
         )
         assert done.returncode == 9, done.stdout + done.stderr
 
-    # --- The model ----------------------------------------------------------
-
-    def keep_busy(self, name: str) -> None:
-        """Let the model of an agent work until :meth:`let_finish`."""
-        (self.machine / f"{name}.hold").touch()
-
-    def script(self, name: str, *commands: str) -> None:
-        """Let the model of an agent run *commands* before it answers."""
-        (self.machine / f"{name}.sh").write_text("\n".join(commands), encoding="utf-8")
-
-    def watches(self, command: str, *, next_step: str | None = None) -> str:
-        """Return what an agent runs to leave *command* to a monitor."""
-        follow_up = "" if next_step is None else f"--next {shlex.quote(next_step)} "
-        return (
-            f"sase monitor start -r 'see how it goes' {follow_up}"
-            f"-s WATCHING -S WATCHED -- {shlex.quote(command)}"
-        )
-
-    def wait_until_watching(self, *names: str) -> None:
-        """Wait until only a monitor is left of each agent, and has heard something.
-
-        The workspace moves to the monitor shortly after its command starts.
-        """
-
-        def is_watching(name: str) -> bool:
-            turn = self.agents().get(f"{name}--mon")
-            log = None if turn is None else turn / MONITOR_LOG_FILENAME
-            return (
-                log is not None
-                and log.exists()
-                and log.stat().st_size > 0
-                and self.is_done(f"{name}--0")
-                and not self.alive_runners(f"{name}--0")
-            )
-
-        self.wait_until(lambda: all(map(is_watching, names)), f"{names} to watch")
-
-    def let_finish(self, name: str) -> None:
-        """Let the model of an agent answer."""
-        (self.machine / f"{name}.hold").unlink()
-
-    def model_turns(self) -> list[str]:
-        """Return the agents that asked the model, one entry for each turn."""
-        ledger = self.machine / "model"
-        if not ledger.exists():
-            return []
-        return ledger.read_text(encoding="utf-8").splitlines()
-
-    def prompt_of(self, name: str) -> str:
-        """Return what the model was asked by an agent."""
-        return (self.machine / f"{name}.prompt").read_text(encoding="utf-8")
-
-    # --- Agents -------------------------------------------------------------
-
-    def agents(self) -> dict[str, Path]:
-        """Return the newest turn directory of each agent, by its name."""
-        turns = iter_agent_artifact_dirs(self.project, newest_first=False)
-        names = {turn: _read(turn / "agent_meta.json").get("name") for turn in turns}
-        return {str(name): turn for turn, name in names.items() if name}
-
-    def turn_dir(self, name: str) -> Path:
-        return self.agents()[name]
-
-    def meta(self, name: str) -> dict[str, Any]:
-        return _read(self.turn_dir(name) / "agent_meta.json")
-
-    def wait_marker(self, name: str) -> dict[str, Any]:
-        """Return what an agent waits for, or its place in the queue."""
-        return _read(self.turn_dir(name) / "waiting.json")
-
-    def is_done(self, name: str) -> bool:
-        turn = self.agents().get(name)
-        return turn is not None and (turn / "done.json").exists()
-
-    def claims(self) -> dict[str, WorkspaceClaim]:
-        """Return the claims of agents, by the launch they were made for."""
-        claims = [
-            claim
-            for claim in get_claimed_workspaces(str(self.project_file))
-            # A job can lease a workspace for a moment.
-            if claim.artifacts_timestamp
-        ]
-        found = {str(claim.artifacts_timestamp): claim for claim in claims}
-        assert len(found) == len(claims), claims
-        return found
-
-    def alive_runners(self, name: str) -> list[int]:
-        """Return the runner processes of an agent that are alive."""
-        alive = self.running()
-        return [pid for pid in self.runners(name) if pid in alive]
-
-    def identity(self, name: str) -> Identity:
-        meta = self.meta(name)
-        claim = self.claims().get(self.turn_dir(name).name)
-        return Identity(
-            name=meta["name"],
-            start_id=meta.get("runner_start_id"),
-            submitted_at=meta.get("launch_submitted_at"),
-            model=meta.get("model"),
-            clan=(meta.get("agent_clan"), meta.get("agent_clan_generation")),
-            session=meta.get("agent_session"),
-            bead=meta.get("launch_bead_id") or meta.get("bead_id"),
-            claim=(
-                None
-                if claim is None
-                else (claim.workspace_num, claim.workflow, claim.cl_name)
-            ),
-        )
-
-    def runners(self, name: str) -> list[int]:
-        """Return each runner process that was ever created for an agent."""
-        launch = self.turn_dir(name).name
-        stamp = f"{launch[2:8]}_{launch[8:]}"
-        lines = (self.machine / "processes").read_text(encoding="utf-8").splitlines()
-        pids = [
-            int(line.split("\x1f")[0])
-            for line in lines
-            if "run_agent_runner.py" in line and stamp in line.split("\x1f")
-        ]
-        # A runner that waits becomes the lean waiter and itself again.
-        return list(dict.fromkeys(pids))
-
-    def wait_until_waiting(self, *names: str) -> None:
-        def waits(name: str) -> bool:
-            return (
-                name in self.agents()
-                and (self.turn_dir(name) / "waiting.json").exists()
-            )
-
-        self.wait_until(lambda: all(map(waits, names)), f"{names} to wait")
-
     def wait_until_done(self, *names: str) -> None:
         """Wait for the end of agents, and release those whose wait is over."""
 
@@ -721,88 +341,6 @@ class RebootHarness(BeadChangeHarness):
             return False
 
         self.wait_until(are_done, f"{names} to be done")
-
-    def wait_until_working(self, name: str) -> None:
-        def works() -> bool:
-            asked = (self.machine / f"{name}.prompt").exists()
-            assert asked or not self.is_done(name), f"{name} ended\n{self.report()}"
-            return asked
-
-        self.wait_until(works, f"{name} to work")
-
-    def assert_is_back(self, before: Identity) -> None:
-        """Check that one new process, and only one, goes on as that agent."""
-        name = before.name
-        # The runner writes its metadata in several steps when it boots.
-        self.wait_until(
-            lambda: self.identity(name) == before,
-            f"{name} to be itself again: {before}\n{self.identity(name)}",
-        )
-        meta = self.meta(name)
-        assert self.alive_runners(name) == [meta["pid"]]
-        assert meta["process_identity"].startswith(f"{current_boot_id()}:")
-        assert self.outcomes()[name][0] == "back"
-        if before.claim is not None:
-            assert self.claims()[self.turn_dir(name).name].pid == meta["pid"]
-
-    # --- What SASE says about the restart -----------------------------------
-
-    def state(self) -> dict[str, Any]:
-        (path,) = (self.home / "reboot").glob("*.json")
-        return _read(path)
-
-    def outcomes(self) -> dict[str, tuple[str, str]]:
-        """Return how each agent stands in the newest restart record, and why."""
-        record = self.state()["record"]
-        agents = {} if record is None else record["agents"]
-        return {
-            row["name"] or key: (row["state"], row["reason"])
-            for key, row in agents.items()
-        }
-
-    def summaries(self) -> list[Notification]:
-        rows = load_notifications(include_dismissed=True)
-        return [row for row in rows if row.sender == "reboot_recovery"]
-
-    # --- Waiting ------------------------------------------------------------
-
-    def wait_until(self, condition: Callable[[], object], what: str) -> None:
-        deadline = time.monotonic() + 2 * LOAD_TOLERANT_TIMEOUT
-        while not condition():
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"waited too long for {what}\n{self.report()}")
-            time.sleep(0.05)  # sase-test-wait: polls real processes
-
-    def report(self) -> str:
-        """Return what there is to know when a test fails."""
-        facts = [
-            f"{name}: {sorted(path.name for path in turn.glob('*.json'))}"
-            for name, turn in self.agents().items()
-        ]
-        logs = [
-            f"-- {path.name} --\n{path.read_text(encoding='utf-8')[-2500:]}"
-            for path in (
-                *sorted((self.home / "workflows").rglob("*.txt")),
-                *sorted(self.machine.glob("*.ran")),
-            )
-        ]
-        return "\n".join([*facts, f"claims: {self.claims()}", *logs])
-
-
-def _send(pid: int, signum: int) -> None:
-    try:
-        os.kill(pid, signum)
-    except ProcessLookupError:
-        pass
-
-
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    assert isinstance(payload, dict)
-    return payload
 
 
 def _earlier(value: Any, seconds: float) -> Any:

@@ -29,7 +29,8 @@ from sase.core.agent_hold_facade import peek_active_agent_holds
 from sase.reboot.owner import own_reboot
 from sase.reboot.store import RebootStore
 from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
-from tests.fakey._reboot_harness import RebootHarness, _send
+from tests.fakey._reboot_harness import RebootHarness
+from tests.fakey._reboot_machine import send_signal
 
 _PEER_NAME = "harmless-reboot-peer"
 
@@ -294,7 +295,7 @@ class PlannedRebootHarness(RebootHarness):
 
     def kill_helper(self) -> None:
         (helper,) = self.helpers()
-        _send(helper, signal.SIGKILL)
+        send_signal(helper, signal.SIGKILL)
 
     def saved_restart(self) -> bytes:
         """Return the restart record of this machine, byte for byte."""
