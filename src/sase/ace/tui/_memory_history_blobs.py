@@ -34,6 +34,7 @@ class BlobQueries(TimelineQueries):
         resolves to its newest match. Raises ``ValueError`` for a
         malformed or ambiguous prefix and ``LookupError`` when no
         committed version carries the blob (an uncommitted read).
+        Blocks for the new answer after HEAD or the note changed.
         """
         raw = str(oid or "")
         if len(raw) < 7 or any(ch not in "0123456789abcdefABCDEF" for ch in raw):
@@ -41,7 +42,7 @@ class BlobQueries(TimelineQueries):
         scope_key = str(getattr(scope, "scope_key", "") or "")
         sel = str(selector)
         with tui_trace("memory.history.query", op="version_for_blob") as extra:
-            wire = self.timeline(scope, sel, include_hidden=True)
+            wire = self.timeline(scope, sel, include_hidden=True, wait_for_change=True)
             memo_key = (scope_key, sel, raw.lower(), self._fingerprint(wire))
             with self._lock:
                 cached = self._blob_memo.get(memo_key)

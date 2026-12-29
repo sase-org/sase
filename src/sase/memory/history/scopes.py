@@ -15,6 +15,7 @@ classification, snapshots) is computed in ``sase-core``.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -81,8 +82,27 @@ def _default_cache_dir(home: Path | None = None) -> Path:
     return root / MEMORY_HISTORY_CACHE_SUBDIR
 
 
+def _outside_any_checkout(start: Path) -> bool:
+    """Return whether stats alone prove *start* is in no git checkout."""
+    if "GIT_DIR" in os.environ or "GIT_WORK_TREE" in os.environ:
+        return False
+    try:
+        folder = start.resolve()
+        return not any(
+            (candidate / ".git").exists() for candidate in (folder, *folder.parents)
+        )
+    except OSError:
+        return False
+
+
 def git_repo_root(start: Path) -> Path | None:
-    """Return the git toplevel containing *start*, or ``None``."""
+    """Return the git toplevel containing *start*, or ``None``.
+
+    A folder outside every checkout answers without starting git: the
+    TUI asks again on each refresh, and a miss is never memoized.
+    """
+    if _outside_any_checkout(start):
+        return None
     try:
         proc = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],

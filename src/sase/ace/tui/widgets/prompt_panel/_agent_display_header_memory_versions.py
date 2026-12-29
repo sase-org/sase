@@ -25,6 +25,9 @@ def enrich_memory_versions(
     row resolve. Failures omit their chip or row. Returns a new summary
     with the same ``memory_reads`` and ``ready_lanes``; when nothing
     resolves, returns *summary* unchanged so cached identity is stable.
+
+    Callers that refresh must pass the app-scoped *history*: its memo is
+    what keeps an unchanged repo from starting git on every refresh.
     """
     from ._agent_memory_reads import MAX_VISIBLE_READS
     from ._agent_memory_versions import (

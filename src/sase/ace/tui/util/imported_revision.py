@@ -14,7 +14,7 @@ _snapshot: str | None = None
 _taken = False
 
 
-def _resolve_git_dir(root: Path) -> Path | None:
+def resolve_git_dir(root: Path) -> Path | None:
     """Return the git directory for *root*, following a worktree pointer."""
     dot_git = root / ".git"
     if dot_git.is_dir():
@@ -41,7 +41,7 @@ def _resolve_git_dir(root: Path) -> Path | None:
     return path if path.is_dir() else None
 
 
-def _common_dir(git_dir: Path) -> Path:
+def common_git_dir(git_dir: Path) -> Path:
     """Return the shared git dir (worktree ``commondir``), else *git_dir*."""
     try:
         raw = (git_dir / "commondir").read_text(encoding="utf-8").strip()
@@ -84,7 +84,7 @@ def _read_packed_ref(packed_refs: Path, ref_name: str) -> str | None:
 
 def _read_git_head_sha(checkout: Path) -> str | None:
     """Return *checkout*'s HEAD SHA, or ``None`` when it is not a git tree."""
-    git_dir = _resolve_git_dir(checkout)
+    git_dir = resolve_git_dir(checkout)
     if git_dir is None:
         return None
     head = _read_text(git_dir / "HEAD")
@@ -95,7 +95,7 @@ def _read_git_head_sha(checkout: Path) -> str | None:
     ref_name = head.removeprefix("ref:").strip()
     if not ref_name:
         return None
-    common = _common_dir(git_dir)
+    common = common_git_dir(git_dir)
     for base in (git_dir, common):
         sha = _read_text(base / ref_name)
         if sha is not None:

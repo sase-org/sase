@@ -12,15 +12,16 @@ from pathlib import Path
 from typing import Any
 
 from sase.ace.tui._memory_history_base import HistoryQueryBase
+from sase.ace.tui.util.imported_revision import common_git_dir, resolve_git_dir
 
 
-def _stat_token(path: Path) -> tuple[int, int] | None:
-    """Return ``(mtime_ns, size)`` for *path*, or ``None`` when unreadable."""
+def stat_token(path: Path) -> tuple[int, int, int] | None:
+    """Return ``(mtime_ns, ctime_ns, size)``, or ``None`` when unreadable."""
     try:
         stat = path.stat()
-    except OSError:
+    except (OSError, ValueError):
         return None
-    return (stat.st_mtime_ns, stat.st_size)
+    return (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
 
 
 def _head_ref_name(git_dir: Path) -> str | None:
@@ -39,33 +40,61 @@ def _head_ref_name(git_dir: Path) -> str | None:
 class TokenQueries(HistoryQueryBase):
     """Stat-only change tokens, drift probes, and invalidation."""
 
-    def _git_dir_for_scope(self, scope: Any) -> Path | None:
-        """Return the scope repo's git dir, resolving ``.git`` files once."""
-        scope_key = str(getattr(scope, "scope_key", "") or "")
+    @staticmethod
+    def _worktree_path(scope: Any, path: str | Path) -> Path:
+        """Return *path* inside the scope's checkout (absolute paths stand)."""
+        return Path(str(getattr(scope, "repo_root", "") or "")) / path
+
+    def _git_dirs_for_scope(self, scope: Any) -> tuple[Path, Path] | None:
+        """Return the checkout's ``(git dir, common dir)``, resolved once.
+
+        They differ in a linked worktree: ``HEAD`` and the index are its
+        own, while branches and ``packed-refs`` live in the common dir.
+        """
+        repo_root = str(getattr(scope, "repo_root", "") or "")
         with self._lock:
-            if scope_key in self._git_dirs:
-                return self._git_dirs[scope_key]
-        repo_root = Path(str(getattr(scope, "repo_root", "") or ""))
-        git_dir: Path | None = None
+            found = self._git_dirs.get(repo_root)
+        if found is not None:
+            return found
         try:
-            dot_git = repo_root / ".git"
-            if dot_git.is_dir():
-                git_dir = dot_git
-            elif dot_git.is_file():
-                text = dot_git.read_text(encoding="utf-8").strip()
-                if text.startswith("gitdir:"):
-                    target = text[len("gitdir:") :].strip()
-                    candidate = Path(target)
-                    git_dir = (
-                        candidate
-                        if candidate.is_absolute()
-                        else (repo_root / candidate)
-                    )
-        except OSError:
-            git_dir = None
+            git_dir = resolve_git_dir(Path(repo_root))
+        except (OSError, ValueError):
+            return None
+        if git_dir is None:
+            return None
+        found = (git_dir, common_git_dir(git_dir))
         with self._lock:
-            self._git_dirs[scope_key] = git_dir
-        return git_dir
+            self._git_dirs[repo_root] = found
+        return found
+
+    def head_token(self, scope: Any) -> tuple[Any, ...] | None:
+        """Return a token that changes whenever the checkout's HEAD moves.
+
+        Covers ``HEAD`` and the branch it names. A branch with no loose
+        ref file lives in ``packed-refs`` or a reftable, so those count
+        only then: other branches rewrite them. Returns ``None`` when
+        HEAD cannot be read. No git subprocess.
+        """
+        dirs = self._git_dirs_for_scope(scope)
+        if dirs is None:
+            return None
+        git_dir, common = dirs
+        head = stat_token(git_dir / "HEAD")
+        if head is None:
+            return None
+        ref = _head_ref_name(git_dir)
+        if ref is None:
+            return (head,)
+        bases = (common,) if git_dir == common else (git_dir, common)
+        loose = tuple(stat_token(base / ref) for base in bases)
+        if any(token is not None for token in loose):
+            return (head, ref, loose)
+        return (
+            head,
+            ref,
+            stat_token(common / "packed-refs"),
+            *(stat_token(base / "reftable" / "tables.list") for base in bases),
+        )
 
     def change_token(
         self, scope: Any, subject: str | Path | None = None
@@ -73,34 +102,29 @@ class TokenQueries(HistoryQueryBase):
         """Return a stat-only change token for a scope (plus subject file).
 
         Covers the scope repo's HEAD file, the ref it names,
-        ``packed-refs``, and the index (mtime_ns and size), plus the
-        selected subject's worktree file when given. Pure stat calls:
+        ``packed-refs``, and the index, plus the selected subject's
+        worktree file when given. Pure stat calls:
         no git subprocess, no core query.
         """
         parts: list[Any] = []
-        git_dir = self._git_dir_for_scope(scope)
-        if git_dir is not None:
-            parts.append(_stat_token(git_dir / "HEAD"))
+        dirs = self._git_dirs_for_scope(scope)
+        if dirs is not None:
+            git_dir, common = dirs
+            parts.append(stat_token(git_dir / "HEAD"))
             ref = _head_ref_name(git_dir)
-            parts.append(_stat_token(git_dir / ref) if ref else None)
-            parts.append(_stat_token(git_dir / "packed-refs"))
-            parts.append(_stat_token(git_dir / "index"))
+            parts.append(stat_token(common / ref) if ref else None)
+            parts.append(stat_token(common / "packed-refs"))
+            parts.append(stat_token(git_dir / "index"))
         else:
             parts.append(None)
         if subject is not None:
-            candidate = Path(str(subject))
-            if not candidate.is_absolute():
-                candidate = Path(str(getattr(scope, "repo_root", "") or "")) / candidate
-            parts.append(_stat_token(candidate))
+            parts.append(stat_token(self._worktree_path(scope, subject)))
         return tuple(parts)
 
-    @staticmethod
-    def _subject_file(scope: Any, selector: str) -> Path | None:
+    def _subject_file(self, scope: Any, selector: str) -> Path | None:
         """Return the subject's worktree file when *selector* is a path."""
         try:
-            candidate = Path(selector)
-            if not candidate.is_absolute():
-                candidate = Path(str(getattr(scope, "repo_root", "") or "")) / candidate
+            candidate = self._worktree_path(scope, selector)
             return candidate if candidate.is_file() else None
         except OSError:
             return None

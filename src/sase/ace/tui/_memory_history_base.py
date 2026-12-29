@@ -7,10 +7,10 @@ the timeline memo, :class:`_Flight` for in-flight calls). The section
 mixins (``_memory_history_timelines``, ``_memory_history_content``,
 ``_memory_history_collections``, ``_memory_history_tokens``,
 ``_memory_history_blobs``) subclass :class:`HistoryQueryBase`
-(``CollectionQueries`` extends ``TokenQueries`` for its change-token
-memos; ``BlobQueries`` extends ``TimelineQueries`` for its timeline
-memo), so every query shares one memo store
-without importing a ``_``-prefixed name across modules. Import from
+(``CollectionQueries`` and ``TimelineQueries`` extend ``TokenQueries``
+for their change tokens; ``BlobQueries`` extends ``TimelineQueries`` for
+its timeline memo), so every query shares one memo store without
+importing a ``_``-prefixed name across modules. Import from
 :mod:`sase.ace.tui.memory_history`, not from here.
 """
 
@@ -26,13 +26,25 @@ from typing import Any
 from sase.memory.history.service import shared_history_service
 
 
+#: ``(scope_key, selector, variant, repo_root)`` for one memoized answer.
+TimelineKey = tuple[str, str, str, str]
+
+
 @dataclass
 class TimelineEntry:
-    """One memoized timeline: the wire plus its freshness markers."""
+    """One memoized answer plus the state of the repo it was read from.
 
-    wire: dict[str, Any]
-    fingerprint: tuple[Any, ...]
+    ``token`` is the HEAD-plus-note token taken before the query, and
+    ``path`` the note file it covers. ``failures`` counts failed queries
+    since the last answer; ``wire`` is then the older answer, if any.
+    """
+
+    wire: dict[str, Any] | None
+    path: str
+    token: tuple[Any, ...] | None
     validated_at: float
+    error: Exception | None = None
+    failures: int = 0
 
 
 @dataclass
@@ -58,9 +70,9 @@ class HistoryQueryBase:
         self._service = service if service is not None else shared_history_service()
         self._clock = _clock or _time.monotonic
         self._lock = threading.RLock()
-        self._timeline_memo: dict[tuple[str, str, bool], TimelineEntry] = {}
+        self._timeline_memo: OrderedDict[TimelineKey, TimelineEntry] = OrderedDict()
         self._flights: dict[tuple[Any, ...], _Flight] = {}
-        self._revalidating: set[tuple[str, str, bool]] = set()
+        self._revalidating: set[TimelineKey] = set()
         self._body_lru: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         self._comparison_lru: OrderedDict[tuple[str, str, str], dict[str, Any]] = (
             OrderedDict()
@@ -74,7 +86,7 @@ class HistoryQueryBase:
             tuple[str, ...], tuple[tuple[Any, ...], dict[str, Any]]
         ] = {}
         self._seen_tokens: dict[tuple[str, str], tuple[Any, ...]] = {}
-        self._git_dirs: dict[str, Path | None] = {}
+        self._git_dirs: dict[str, tuple[Path, Path]] = {}
 
     @property
     def service(self) -> Any:

@@ -152,7 +152,9 @@ class AgentDisplayWorkerMixin(
                 # publish) and row resolution is never delayed by chip I/O.
                 # Only visible rows plus the launch row resolve.
                 try:
-                    merged = enrich_memory_versions(merged, agent)
+                    merged = enrich_memory_versions(
+                        merged, agent, history=self._memory_history()
+                    )
                     merged = with_detail_header_summary_lane_tokens(
                         merged, frozenset({"memory"}), force=True
                     )
@@ -170,6 +172,15 @@ class AgentDisplayWorkerMixin(
         if merged is None:
             return None
         return merged
+
+    def _memory_history(self) -> Any | None:
+        """Return the app-scoped history, or ``None`` outside a live app."""
+        try:
+            from sase.ace.tui.memory_history import ace_memory_history
+
+            return ace_memory_history(self.app)  # type: ignore[attr-defined]
+        except Exception:
+            return None
 
     @staticmethod
     def _should_resolve_bead_display(agent: Agent) -> bool:

@@ -303,7 +303,7 @@ def resolve_launch_row(
         return _launch_row_from_snapshot(entry, scope=scope, history=history)
     head = evidence.get("workspace_head")
     if isinstance(head, str) and head.strip():
-        return _launch_row_from_head(head.strip(), scope=scope, service=service)
+        return _launch_row_from_head(head.strip(), scope=scope, history=history)
     return None
 
 
@@ -438,11 +438,11 @@ def _launch_row_from_snapshot(
 
 
 def _launch_row_from_head(
-    head: str, *, scope: Any, service: Any
+    head: str, *, scope: Any, history: Any
 ) -> MemoryLaunchRow | None:
     """Build the launch row from a ``workspace_head`` commit fallback."""
     try:
-        resolved = service.resolve(scope, "AGENTS.md", at_commit=head)
+        resolved = history.version_at_commit(scope, "AGENTS.md", head)
     except Exception:
         return None
     version = resolved.get("version") if isinstance(resolved, dict) else None
@@ -457,7 +457,9 @@ def _launch_row_from_head(
     blob = version.get("blob_oid")
     blob_oid = str(blob) if isinstance(blob, str) and blob else None
     try:
-        timeline = service.timeline(scope, "AGENTS.md", include_hidden=True)
+        timeline = history.timeline(
+            scope, "AGENTS.md", include_hidden=True, wait_for_change=True
+        )
         committed = [
             int(row.get("ordinal", 0) or 0)
             for row in timeline.get("versions", ())
