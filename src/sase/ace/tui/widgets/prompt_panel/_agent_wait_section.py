@@ -446,18 +446,13 @@ def build_wait_lanes(
         multiplier = wait_agent.queue_capacity_multiplier
         threshold = capacity if capacity is not None else 0
         if multiplier is not None and capacity is None:
-            from sase.macro.queue_directive import (
-                format_queue_capacity_multiplier,
-                resolve_queue_capacity_multiplier,
-            )
+            from sase.macro.queue_directive import format_queue_capacity_multiplier
 
             formatted = format_queue_capacity_multiplier(multiplier)
             if formatted is not None:
                 if value.plain:
                     value.append(" · ", style="dim #AF87FF")
-                resolved = resolve_queue_capacity_multiplier(
-                    multiplier, wait_agent.runner_effective_limit
-                )
+                resolved = authored_admission_limit(wait_agent)
                 label = f"capacity budget {formatted}"
                 if resolved is not None:
                     label += f" ({format_capacity_value(resolved)})"
@@ -471,15 +466,21 @@ def build_wait_lanes(
                     " (exact-weight drain budget)",
                     style="bold #AF87FF",
                 )
-            elif threshold == 1:
-                value.append("capacity budget 1", style=_WAITING_VALUE_STYLE)
-                if _capacity_budget_runs_alone(wait_agent, threshold):
-                    value.append(" (runs alone)", style="bold #AF87FF")
             else:
                 value.append(
                     f"capacity budget {threshold}",
                     style=_WAITING_VALUE_STYLE,
                 )
+                notes = []
+                resolved = authored_admission_limit(wait_agent)
+                if resolved is not None and resolved > threshold:
+                    notes.append(f"raised to {format_capacity_value(resolved)}")
+                if threshold == 1 and _capacity_budget_runs_alone(
+                    wait_agent, threshold
+                ):
+                    notes.append("runs alone")
+                if notes:
+                    value.append(f" ({', '.join(notes)})", style="bold #AF87FF")
         position = wait_agent.runner_slot_queue_position
         queue_size = wait_agent.runner_slot_queue_size
         if position is not None and queue_size is not None:
@@ -594,6 +595,35 @@ def _runner_free_capacity(agent: Agent) -> float | None:
     return max(agent.runner_effective_limit - agent.runner_occupied_capacity, 0.0)
 
 
+def authored_admission_limit(agent: Agent) -> float | None:
+    """Return the units that *agent*'s authored budget resolves to.
+
+    The waiter's own admission snapshot wins. Without one, the shared Rust rule
+    applies the machine limit and lifts the budget to the agent's weight.
+    """
+    if agent.runner_admission_limit is not None:
+        return agent.runner_admission_limit
+    if agent.queue_weight_invalid:
+        return None
+    from sase.macro.queue_directive import queue_admission_limit
+
+    return queue_admission_limit(
+        capacity=(
+            agent.queue_capacity
+            if agent.queue_capacity is not None
+            else agent.wait_runners
+        ),
+        explicit=agent.queue_capacity_explicit or agent.wait_runners_explicit,
+        multiplier=agent.queue_capacity_multiplier,
+        weight=(
+            agent.queue_weight
+            if agent.queue_weight is not None
+            else DEFAULT_QUEUE_WEIGHT
+        ),
+        effective_limit=agent.runner_effective_limit,
+    )
+
+
 def _capacity_budget_runs_alone(agent: Agent, threshold: int) -> bool:
     weight = (
         agent.queue_weight if agent.queue_weight is not None else DEFAULT_QUEUE_WEIGHT
@@ -690,5 +720,6 @@ __all__ = [
     "WAIT_SECTION_ID",
     "ResponsiveWaitSection",
     "WaitLane",
+    "authored_admission_limit",
     "build_wait_lanes",
 ]

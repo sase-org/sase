@@ -17,11 +17,12 @@ from sase.core.agent_launch_facade import (
 from sase.core.agent_launch_wire import AgentUnitWire
 from sase.macro.directives import DirectiveError, extract_prompt_directives
 from sase.macro.queue_directive import (
+    queue_admission_limit,
+    raise_capacity_to_weight,
     collect_queue_fields,
     format_queue_capacity_multiplier,
     format_queue_directive,
     parse_queue_capacity_value,
-    resolve_queue_capacity_multiplier,
     validate_queue_capacity,
 )
 
@@ -126,7 +127,6 @@ def test_capacity_multiplier_extracts_formats_and_rebuilds() -> None:
 
     assert parsed == {"queue_capacity_multiplier": 1.5}
     assert format_queue_capacity_multiplier(1.5) == "1.5x"
-    assert resolve_queue_capacity_multiplier(1.5, 5) == 7.5
     assert format_queue_directive(capacity_multiplier=1.5, weight=0.25) == (
         "%queue(capacity=1.5x, weight=0.25)"
     )
@@ -268,3 +268,42 @@ def test_validate_queue_capacity_rejects_booleans_and_invalid_numbers() -> None:
         validate_queue_capacity("4294967296")
     with pytest.raises(ValueError):
         validate_queue_capacity("true")
+
+
+@pytest.mark.parametrize(
+    ("capacity", "multiplier", "weight", "limit", "expected"),
+    [
+        (None, 1.5, 1.0, 5.0, 7.5),
+        (None, 0.5, 4.0, 4.0, 4.0),
+        (None, 1.5, 1.0, None, None),
+        (1, None, 1.25, None, 1.25),
+        (6, None, 4.0, 5.0, 6.0),
+    ],
+)
+def test_the_admission_limit_resolves_and_lifts_an_authored_budget(
+    capacity: int | None,
+    multiplier: float | None,
+    weight: float,
+    limit: float | None,
+    expected: float | None,
+) -> None:
+    assert (
+        queue_admission_limit(
+            capacity=capacity,
+            explicit=capacity is not None,
+            multiplier=multiplier,
+            weight=weight,
+            effective_limit=limit,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("capacity", "weight", "expected"),
+    [(1, 4.0, 4), (1, 1.25, 1), (2, 2.5, 2), (5, 4.0, 5), (1, 0.0, 1)],
+)
+def test_only_an_integer_weight_is_written_into_the_budget(
+    capacity: int, weight: float, expected: int
+) -> None:
+    assert raise_capacity_to_weight(capacity, weight) == expected

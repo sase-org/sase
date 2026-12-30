@@ -396,3 +396,56 @@ def test_implicit_integer_capacity_renders_no_badge() -> None:
     text = Text()
     assert append_agent_queue_badges(text, agent) is False
     assert "c4" not in text.plain
+
+
+def _capacity_lane(agent) -> str:
+    lanes = build_wait_lanes(
+        agent,
+        agent_status_buckets=None,
+        clan_wait_member_statuses=None,
+        tribe_wait_bindings=None,
+        wait_bead_statuses=None,
+    )
+    return next(value for tag, value in lanes if tag == "capacity").plain
+
+
+@pytest.mark.parametrize("admission_limit", [4.0, None])
+def test_a_multiplier_below_the_weight_shows_the_lifted_units(
+    admission_limit: float | None,
+) -> None:
+    agent = _multiplier_agent(
+        queue_capacity_multiplier=0.5,
+        queue_weight=4.0,
+        queue_weight_explicit=True,
+        runner_effective_limit=4.0,
+        runner_admission_limit=admission_limit,
+    )
+
+    header, _ = build_header_text(agent, cheap=True)
+    assert "0.5x budget (4.0 capacity units)" in header.plain
+    assert "capacity budget 0.5x (4.0)" in _capacity_lane(agent)
+
+
+@pytest.mark.parametrize("admission_limit", [4.0, None])
+@pytest.mark.parametrize(
+    ("capacity", "note"),
+    [(1, "raised to 4.0, runs alone"), (2, "raised to 4.0")],
+)
+def test_a_lifted_integer_shows_requested_and_effective_units(
+    admission_limit: float | None, capacity: int, note: str
+) -> None:
+    agent = make_agent(
+        status="QUEUED",
+        agent_name="alpha",
+        queue_capacity=capacity,
+        queue_capacity_explicit=True,
+        queue_weight=4.0,
+        queue_weight_explicit=True,
+        slot_requested_at="2026-07-25T12:00:00Z",
+        runner_effective_limit=8.0,
+        runner_admission_limit=admission_limit,
+    )
+
+    header, _ = build_header_text(agent, cheap=True)
+    assert f"{capacity} capacity units (raised to 4.0)" in header.plain
+    assert f"capacity budget {capacity} ({note})" in _capacity_lane(agent)

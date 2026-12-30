@@ -13,6 +13,7 @@ import os
 from typing import Any
 
 from sase.axe.commit_expectation_stamp import consume_commit_expectation_request
+from sase.axe.queue_weight_stamp import consume_queue_weight_role_env
 from sase.axe.run_agent_directive_clans import record_clan_attributes_at_launch
 from sase.axe.run_agent_directive_identity import (
     prepare_agent_name_request,
@@ -69,6 +70,7 @@ def extract_directives_and_write_meta(
     launch_environment.pop(SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV, None)
     epic_work_metadata = epic_work_metadata_from_env()
     commit_expectation_request = consume_commit_expectation_request()
+    requested_queue_weight_role = consume_queue_weight_role_env()
 
     # Parse user-prompt frontmatter to extract local macros.
     from sase.agent.multi_prompt import parse_multi_prompt
@@ -228,6 +230,8 @@ def extract_directives_and_write_meta(
         wait_for_epics_of=wait_for_epics_of,
         bare_wait=bare_wait_for_meta,
         commit_expectation_request=commit_expectation_request,
+        queue_weight_role=requested_queue_weight_role,
+        artifacts_timestamp=os.path.basename(artifacts_dir.rstrip("/")) or None,
     )
     identity = resolve_agent_identity(
         name_request,

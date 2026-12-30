@@ -145,6 +145,35 @@ not per host, so it is unrelated to the concurrency cap in
 Source: `src/sase/default_config.yml`, `src/sase/config/core.py`,
 `src/sase/main/pipe_handler.py`
 
+<a id="queuerole_weights"></a>
+
+## queue.role_weights
+
+The capacity units that a session claims from the turn where it first becomes a `coder`,
+an `epic_phase` agent, or an `epic_land` agent. Its later turns keep that weight. Each
+value is a positive number, or `null` for no role weight, which is the default for all
+three.
+
+```yaml
+queue:
+  role_weights:
+    coder: 4
+    epic_phase: 4
+    epic_land: 4
+```
+
+With [`max_running_agents`](#maxrunningagents) at `20`, this runs five coders at once,
+or twenty planners. Keep the limit at or above the largest role weight: an agent heavier
+than the limit never starts unless its launch authors a budget.
+
+A `%q(w=...)` in the turn's own prompt wins over the role weight, and
+[Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims) lists the
+full order. An invalid value logs a warning and counts as `null`.
+
+[Generated reference for `queue`](agents.md#queue)
+
+Source: `src/sase/default_config.yml`, `src/sase/core/runner_slots/_queue_weight.py`
+
 <a id="runnerslots"></a>
 
 ## runner_slots

@@ -55,3 +55,6 @@ class AgentMetadataInputs:
     wait_for_epics_of: list[str] | None = None
     bare_wait: dict[str, Any] | None = None
     commit_expectation_request: CommitExpectationRequest | None = None
+    # Role named by the launcher, and the claim key a turn of its own weight uses.
+    queue_weight_role: str | None = None
+    artifacts_timestamp: str | None = None

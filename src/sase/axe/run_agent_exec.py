@@ -28,6 +28,7 @@ from sase.axe.run_agent_exec_types import (
     AgentExecResult as _AgentExecResult,
     LoopState,
 )
+from sase.axe.run_agent_successor_admission import admit_inprocess_successor
 from sase.axe.run_agent_workspace_identity import (
     rebind_agent_workspace_identity_from_output,
 )
@@ -411,6 +412,16 @@ def _run_execution_loop_bound(
                 else ctx.agent_name
             ),
         )
+        try:
+            admit_inprocess_successor(ctx, state)
+        except StartRefusedError as refusal:
+            state.refuse_next_step(refusal)
+            break
+        except SystemExit:
+            if not was_killed():
+                raise
+            state.loop_outcome = _handle_killed_iteration(ctx, state) or "killed"
+            break
         from sase.bead.changes.session import start_change_session
 
         start_change_session(

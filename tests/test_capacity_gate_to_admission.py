@@ -140,11 +140,12 @@ def test_tale_gate_capacity_reaches_weighted_admission(gate_home: Path) -> None:
     with patched_plan_deps():
         _, state, _ = run_plan_approval(gate_home, approval=approval)
     coder = _expanded_directives(state.current_prompt)
-    assert coder.wait_runners == 2
+    # Rounding up to 2 would admit the coder beside a load of 0.75.
+    assert coder.wait_runners == 1
     assert coder.queue_weight == 1.25
     assert coder.queue_weight_explicit
 
-    for load, expected in [(0.75, ("started", False)), (1.0, (None, True))]:
+    for load, expected in [(0.0, ("started", False)), (0.25, (None, True))]:
         occupied = artifact(
             gate_home,
             f"occupied-{load}",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import ceil
 from typing import Literal
 
 from ._directive_collect import collect_queue_directive_occurrences
@@ -13,7 +12,7 @@ from ._directive_edit_core import (
     set_prompt_directive,
 )
 from ._exceptions import DirectiveError
-from .queue_directive import format_queue_directive
+from .queue_directive import format_queue_directive, raise_capacity_to_weight
 
 AutoMode = Literal["plan", "tale", "epic"]
 
@@ -144,7 +143,9 @@ def set_prompt_queue_capacity(
 ) -> str:
     """Replace the budget, retaining authored priority and weight.
 
-    Inherited weight sets a floor for admission but must remain implicit.
+    Inherited weight sets a floor for admission but must remain implicit. A
+    floor that is not an integer stays out of the prompt: admission lifts the
+    budget to exactly that weight.
     """
     priority, weight = _existing_queue_priority_and_weight(prompt)
     effective_weight = weight if weight is not None else inherited_weight
@@ -153,7 +154,7 @@ def set_prompt_queue_capacity(
     try:
         return set_prompt_queue(
             prompt,
-            capacity=max(capacity, ceil(effective_weight)),
+            capacity=raise_capacity_to_weight(capacity, effective_weight),
             priority=priority,
             weight=weight,
         )

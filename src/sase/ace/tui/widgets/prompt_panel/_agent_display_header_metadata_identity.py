@@ -30,6 +30,7 @@ from ._agent_page_section import (
     AGENT_PAGE_SECTION_ID,
     ResponsiveAgentPageSection,
 )
+from ._agent_wait_section import authored_admission_limit
 from ._helpers import project_display_label
 
 
@@ -265,11 +266,7 @@ def _append_capacity_fields(text: Text, agent: Agent) -> None:
         multiplier=multiplier,
     )
     if multiplier is not None and capacity is None:
-        from sase.macro.queue_directive import resolve_queue_capacity_multiplier
-
-        resolved = resolve_queue_capacity_multiplier(
-            multiplier, wait_agent.runner_effective_limit
-        )
+        resolved = authored_admission_limit(wait_agent)
         text.append(f"{value} budget", style=value_style)
         if resolved is not None:
             text.append(
@@ -282,6 +279,11 @@ def _append_capacity_fields(text: Text, agent: Agent) -> None:
     else:
         text.append(value, style=value_style)
         text.append(" capacity units", style=value_style)
+        resolved = authored_admission_limit(wait_agent)
+        if resolved is not None and capacity is not None and resolved > capacity:
+            text.append(
+                f" (raised to {format_capacity_value(resolved)})", style="dim #87AFD7"
+            )
     text.append("\n")
 
 

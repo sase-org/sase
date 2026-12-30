@@ -40,12 +40,12 @@ already live; after a processless gate releases capacity, the successor must tra
 still-live claim or reacquire capacity normally. Workflow Python/bash steps and axe
 Patch runners hold none of this capacity.
 
-The bundled task, phase, and lander macros used by `sase bead work` do not set an
-authored wait priority or a non-default queue weight, so they claim the default `1.0`
-capacity unit and default priority once eligible. A project, user, config, or plugin
-override of any bundled macro supplies its own body and may author a different priority
-or weight. `sase bead work --capacity N` still raises a segment to `ceil(weight)` when
-an override authors a weight greater than `N`.
+The bundled task, phase, and lander macros used by `sase bead work` author neither a
+wait priority nor a queue weight. They run at the default priority, and at the weight
+that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the role
+weight for a phase or lander. A project, user, config, or plugin override of any bundled
+macro supplies its own body and may author a different priority or weight. A
+`sase bead work --capacity N` below an agent's weight is lifted to exactly that weight.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
 capacity-aware order. Its `N ahead` count is the number of earlier ladder entries.
@@ -174,6 +174,31 @@ admitted, later work can still start whenever its own admission budgets permit. 
 records translate to the launch's own weight so already-parked upgrades keep the same
 run-alone behavior.
 
+## Which weight a turn claims
+
+A turn takes the first weight that applies:
+
+| Order | Weight from                                                                                                                                      |
+| :---: | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+|   1   | `%queue(weight=...)` / `%q(w=...)` in this turn's own prompt                                                                                     |
+|   2   | [`queue.role_weights`](config/agents-and-runners.md#queuerole_weights), when the session first becomes a coder, an epic phase agent, or a lander |
+|   3   | The turn before it                                                                                                                               |
+|   4   | `1.0`                                                                                                                                            |
+
+- **The weight lasts for the session.** The turn that starts a role records it as
+  `queue_weight_role` in `agent_meta.json`. Its later turns, such as those after a
+  question, a gate, a pipe, or a monitor, keep that weight and claim.
+- **A session starts one role.** A phase agent that plans first keeps the phase weight,
+  and so does its coder. A planner's own `%q(w=...)` does not reach its coder once the
+  `coder` role has a weight.
+- **A turn that changes the weight takes a claim of its own.** A heavier coder never
+  collides with an approval gate that still holds the planner's claim. When both run in
+  one process, the planner's capacity is released first, and the coder is `QUEUED` until
+  its own weight fits.
+- **A role weight set after launch still counts.** A phase that waits on dependencies
+  reads the setting again when it asks for capacity. A launch that is already queued
+  keeps the weight in its `waiting.json`.
+
 ## What holds capacity
 
 Run `sase agent load` to see this machine's capacity the way admission sees it. The
@@ -201,7 +226,8 @@ workflows reconcile the recorded identity at the retry invocation. Every row bel
 the stated amount to `occupied_capacity`, or nothing for the stated reason:
 
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
-  weight.
+  weight. With a [role weight](#which-weight-a-turn-claims), a coder, phase agent, or
+  lander adds that instead.
 - **A verify monitor** adds its starter's weight (usually `1.0`). Monitors inherit
   `queue_weight` unless started with an override.
 - **A `-w 0` wait or epic-launch monitor** adds `0`. The explicit zero weight is a real

@@ -12,6 +12,7 @@ from sase.axe.agent_meta import (
 )
 from sase.axe.commit_expectation_plan import tale_commit_expectation_request
 from sase.axe.commit_expectation_stamp import COMMIT_EXPECTATION_REQUEST_FIELD
+from sase.axe.queue_weight_stamp import current_turn_record
 from sase.axe.run_agent_exec_plan_accept_models import (
     custom_coder_prompt_model,
     plan_followup_base_meta,
@@ -206,12 +207,20 @@ def build_coder_successor_request(
         )
     capacity = getattr(plan_result, "capacity", None)
     if capacity is not None:
-        from sase.core.runner_slots import inheritable_queue_weight
+        from sase.core.runner_slots import (
+            CODER_WEIGHT_ROLE,
+            resolve_turn_queue_weight,
+        )
         from sase.macro.directive_edit import set_prompt_queue_capacity
 
-        weight, _ = inheritable_queue_weight(seeded_meta)
+        # The weight the coder gets without a ``%q(w=...)`` of its own, not the
+        # planner's: a heavy planner must not raise a light coder's budget.
+        coder_weight = resolve_turn_queue_weight(
+            predecessor=current_turn_record(state.current_artifacts_dir, seeded_meta),
+            turn_role=CODER_WEIGHT_ROLE,
+        )
         successor_prompt = set_prompt_queue_capacity(
-            successor_prompt, capacity, inherited_weight=weight
+            successor_prompt, capacity, inherited_weight=coder_weight.weight
         )
     return SuccessorRequest(
         base_meta=followup_base_meta,

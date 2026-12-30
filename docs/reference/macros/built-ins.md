@@ -106,9 +106,9 @@ To see the exact body of any built-in inline macro, run
 Use `sase macro explain <name>` for workflows; the explain command takes the workflow
 name without a `#` or `#!` marker.
 
-Bundled task, phase, and lander workers do not author a priority wait or a non-default
-queue weight, so they use the runner's default priority (`10`) and the default `1.0`
-capacity unit when otherwise eligible. Higher-precedence project, user, config, and
+Bundled task, phase, and lander workers do not author a priority wait or a queue weight,
+so they use the runner's default priority (`10`) and the default `1.0` capacity unit, or
+a phase's or lander's [role weight](../runner-slots.md#which-weight-a-turn-claims). Higher-precedence project, user, config, and
 plugin overrides supply their own bodies and may choose a different priority or weight.
 
 The bundled task worker reads, completes, and closes its assigned task. The epic lander

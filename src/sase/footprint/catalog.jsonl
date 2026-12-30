@@ -1,4 +1,4 @@
-{"count": 3911, "rev": "01f01917171c", "schema": "sase.footprint.catalog/1"}
+{"count": 3914, "rev": "3559daf6e7f0", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3074,6 +3074,9 @@
 {"area": "config.procs", "id": "config:procs.log_lock_orphan_max_removals", "kind": "config", "label": "Log lock orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_horizon_seconds", "kind": "config", "label": "Runtime orphan horizon seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.procs", "id": "config:procs.runtime_orphan_max_removals", "kind": "config", "label": "Runtime orphan max removals", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.queue", "id": "config:queue.role_weights.coder", "kind": "config", "label": "Coder", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.queue", "id": "config:queue.role_weights.epic_land", "kind": "config", "label": "Epic land", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.queue", "id": "config:queue.role_weights.epic_phase", "kind": "config", "label": "Epic phase", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.reboot", "id": "config:reboot.continue_after_unplanned", "kind": "config", "label": "Continue after unplanned", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.reboot", "id": "config:reboot.recover_agents", "kind": "config", "label": "Recover agents", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.repos", "id": "config:repos.linked", "kind": "config", "label": "Linked", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

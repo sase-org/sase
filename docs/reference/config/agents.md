@@ -130,6 +130,16 @@ dash means the schema has no finite allowed-value list.
 | --------------------------------------------------- | ------- | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | <a id="max_running_agents"></a>`max_running_agents` | integer | `10`    | —              | Host-wide runner-capacity budget. Normal launches claim 1.0 capacity unit; %queue(weight=...) / %q(w=...) may request non-negative finite weights (%q(w=0) adds no load). Serial sessions share one live claim, while independent clan members and parallel session members each hold their own claim. |
 
+## `queue`
+
+| Config key                                                                | Type           | Default                                             | Allowed values | Description                                                                                           |
+| ------------------------------------------------------------------------- | -------------- | --------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------- |
+| <a id="queue"></a>`queue`                                                 | object         | {`role_weights`} (values below)                     | —              | Defaults for the capacity that queued agents claim.                                                   |
+| <a id="queue-role_weights"></a>`queue.role_weights`                       | object         | {`coder`, `epic_phase`, `epic_land`} (values below) | —              | Capacity units a session claims from the turn where it first takes a role. null means no role weight. |
+| <a id="queue-role_weights-coder"></a>`queue.role_weights.coder`           | number \| null | `null`                                              | —              | Queue weight of the coder of an approved plan.                                                        |
+| <a id="queue-role_weights-epic_phase"></a>`queue.role_weights.epic_phase` | number \| null | `null`                                              | —              | Queue weight of an epic phase agent and of the turns that continue it.                                |
+| <a id="queue-role_weights-epic_land"></a>`queue.role_weights.epic_land`   | number \| null | `null`                                              | —              | Queue weight of an epic land agent and of the turns that continue it.                                 |
+
 ## `runner_slots`
 
 | Config key                                                                                    | Type    | Default                                                                | Allowed values | Description                                                                        |

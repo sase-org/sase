@@ -9,14 +9,28 @@ from typing import Any, TYPE_CHECKING
 from sase.axe._run_agent_directive_metadata_shared import (
     invalid_queue_weight_message,
 )
+from sase.axe.queue_weight_stamp import (
+    epic_weight_role,
+    session_weight_role,
+    stamp_turn_queue_weight,
+)
 from sase.axe.run_agent_directive_metadata_inputs import (
     AgentMetadataInputs,
     DEFAULT_QUEUE_WEIGHT,
 )
 from sase.axe.run_agent_directive_metadata_preserved import session_root_tab
 from sase.core.process_identity import process_identity_token
-from sase.core.runner_slots import inheritable_queue_weight
-from sase.plan_chain import AGENT_SESSION_KEY, set_agent_session_fields
+from sase.core.runner_slots import (
+    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
+    QUEUE_WEIGHT_ROLE_KEY,
+    queue_weight_role,
+    resolve_turn_queue_weight,
+)
+from sase.plan_chain import (
+    AGENT_SESSION_KEY,
+    agent_session_role_value,
+    set_agent_session_fields,
+)
 
 if TYPE_CHECKING:
     from sase.agent.clan_membership import ClanMembershipPlan
@@ -210,6 +224,14 @@ def build_agent_meta(
         agent_meta.setdefault("cl_name", inputs.cl_name)
     if agent_session_attach_plan:
         _add_agent_session_metadata(agent_meta, agent_session_attach_plan)
+    _apply_queue_weight(
+        agent_meta,
+        inputs,
+        prompt_weight=(
+            authored_queue_weight if authored_queue_weight_explicit else None
+        ),
+        agent_session_attach_plan=agent_session_attach_plan,
+    )
     _apply_recovery_lineage_metadata(agent_meta)
     if clan_membership_plan:
         _add_clan_metadata(
@@ -233,7 +255,6 @@ def _apply_launch_bindings(
 ) -> None:
     """Bind the commit expectation, bead and recovery goal after role selection."""
     from sase.axe.commit_expectation_stamp import apply_launch_commit_expectation
-    from sase.plan_chain import agent_session_role_value
 
     predecessor_meta: dict[str, Any] | None = None
     if agent_session_attach_plan is not None and getattr(
@@ -380,38 +401,91 @@ def _read_parent_agent_meta(
     return parent_meta if isinstance(parent_meta, dict) else None
 
 
-def _parent_queue_weight(
+def _apply_queue_weight(
+    agent_meta: dict[str, Any],
+    inputs: AgentMetadataInputs,
+    *,
+    prompt_weight: float | None,
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
+) -> None:
+    """Stamp the turn's weight, weight role, and claim after role selection."""
+    preserved = inputs.preserved
+    if preserved.get(QUEUE_WEIGHT_ROLE_KEY) and prompt_weight in (
+        None,
+        preserved.get("queue_weight"),
+    ):
+        # A re-exec continues a turn whose weight is settled.
+        return
+    if prompt_weight is None and preserved.get("queue_weight_explicit") is True:
+        prompt_weight = preserved.get("queue_weight")
+
+    host_composed = bool(
+        agent_session_attach_plan is not None
+        and getattr(agent_session_attach_plan, "host_composed", False)
+    )
+    turn_role = (
+        inputs.queue_weight_role
+        or queue_weight_role(preserved.get(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY))
+        or session_weight_role(agent_session_role_value(agent_meta))
+    )
+    if turn_role is None and agent_session_attach_plan is None:
+        # Only a new epic worker starts its role here. The bead ids that a
+        # continuation carries say what the work is for, not who does it.
+        turn_role = epic_weight_role({**preserved, **inputs.epic_work})
+
+    predecessor = (
+        _queue_weight_predecessor(
+            agent_session_attach_plan, host_composed=host_composed
+        )
+        if agent_session_attach_plan is not None
+        else None
+    )
+    resolved = resolve_turn_queue_weight(
+        predecessor=predecessor,
+        turn_role=turn_role,
+        prompt_weight=prompt_weight,
+    )
+    # A person who attaches to a running session with another weight still gets
+    # the conflict from admission. The host has no one to show it to.
+    may_own_claim = host_composed or resolved.source == "role"
+    stamp_turn_queue_weight(
+        agent_meta,
+        resolved,
+        turn_role=turn_role,
+        predecessor=predecessor,
+        own_claim_key=inputs.artifacts_timestamp if may_own_claim else None,
+    )
+
+
+def _queue_weight_predecessor(
     agent_session_attach_plan: AgentSessionAttachLaunchPlan,
-) -> tuple[float | None, bool]:
-    parent_meta = _read_parent_agent_meta(agent_session_attach_plan)
-    if parent_meta is None:
-        return None, False
-    if parent_meta.get("queue_weight_invalid") is True:
+    *,
+    host_composed: bool,
+) -> dict[str, Any]:
+    """Return the record that this turn continues, or ``{}`` when none is readable.
+
+    The weight, its role, and the claim all come from this one record. Its own
+    ``agent_meta.json`` (rather than a live scan) keeps the claim's owner key
+    known once a ``capacity_only`` runner-slot scan drops the directory of a
+    predecessor that is done.
+    """
+    record: dict[str, Any] | None = None
+    if host_composed:
+        # The attach parent is the session's first turn, not the one before.
+        record = _read_agent_meta(
+            _host_composed_predecessor_dir(agent_session_attach_plan)
+        )
+    if record is None:
+        record = _read_parent_agent_meta(agent_session_attach_plan)
+    if record is None:
+        return {}
+    if record.get("queue_weight_invalid") is True:
         raise RuntimeError(
             invalid_queue_weight_message(
-                "agent-session parent metadata",
-                parent_meta.get("queue_weight"),
+                "agent-session predecessor metadata", record.get("queue_weight")
             )
         )
-    return inheritable_queue_weight(parent_meta)
-
-
-def _parent_runner_claim_owner_key(
-    agent_session_attach_plan: AgentSessionAttachLaunchPlan,
-) -> str | None:
-    """Return the parent's durable claim owner key, straight off its own file.
-
-    Reading the parent's own ``agent_meta.json`` (rather than a live scan)
-    means this lineage link survives a ``capacity_only`` runner-slot scan
-    dropping the parent's directory once it is done: the child carries its
-    predecessor's owner key forward durably instead of needing to re-derive
-    it from a scan that may no longer include the parent at all.
-    """
-    parent_meta = _read_parent_agent_meta(agent_session_attach_plan)
-    if parent_meta is None:
-        return None
-    owner_key = parent_meta.get("runner_claim_owner_key")
-    return owner_key if isinstance(owner_key, str) and owner_key else None
+    return record
 
 
 def _parent_clan_launch_tribe(
@@ -488,16 +562,6 @@ def _add_agent_session_metadata(
         agent_meta["patch_name"] = agent_session_attach_plan.parent_cl_name
         agent_meta["changespec_name"] = agent_session_attach_plan.parent_cl_name
         agent_meta["cl_name"] = agent_session_attach_plan.parent_cl_name
-    if agent_meta.get("queue_weight_explicit") is not True:
-        parent_queue_weight, parent_explicit = _parent_queue_weight(
-            agent_session_attach_plan
-        )
-        if parent_queue_weight is not None:
-            agent_meta["queue_weight"] = parent_queue_weight
-            agent_meta["queue_weight_explicit"] = parent_explicit
-    parent_owner_key = _parent_runner_claim_owner_key(agent_session_attach_plan)
-    if parent_owner_key is not None:
-        agent_meta["runner_claim_owner_key"] = parent_owner_key
     if agent_session_attach_plan.parent_agent_clan:
         from sase.agent.clan_membership import (
             AGENT_CLAN_FIELD,

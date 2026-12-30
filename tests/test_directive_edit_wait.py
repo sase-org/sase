@@ -212,7 +212,7 @@ def test_set_prompt_queue_capacity_replaces_only_live_budget(existing: str) -> N
 @pytest.mark.parametrize(
     ("authored", "expected"),
     [
-        ("%q:4 %q(p=20, w=1.25)", "capacity=2, priority=20, weight=1.25"),
+        ("%q:4 %q(p=20, w=1.25)", "capacity=1, priority=20, weight=1.25"),
         ("%q(p=0, w=0)", "capacity=1, priority=0, weight=0"),
         ("%q(p=0)", "capacity=3, priority=0"),
     ],

@@ -22,6 +22,7 @@ _MONITOR_INHERITED_METADATA_FIELDS = (
     "agent_tab",
     "queue_weight",
     "queue_weight_explicit",
+    "queue_weight_role",
     "runner_claim_owner_key",
 )
 

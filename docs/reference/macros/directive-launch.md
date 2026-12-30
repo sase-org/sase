@@ -312,7 +312,9 @@ starts only after admission, so admitted capacity includes that preparation work
 
 The effective global `max_running_agents` value is an integer capacity budget
 (configured default `10`; an active `~/.sase/max_running_agents_override.json` value
-wins). A launch without an authored weight claims `1.0` unit. `%queue(weight=W)` /
+wins). A launch without an authored weight claims `1.0` unit, or the
+[role weight](../runner-slots.md#which-weight-a-turn-claims) of a coder, phase agent, or
+lander. `%queue(weight=W)` /
 `%q(w=W)` requests a non-negative finite capacity weight such as `0`, `0.25`, `1.0`,
 `2`, `.25`, or `2.5e-1`; negative, boolean, NaN, infinity, overflow, and underflow to
 zero are rejected. An authored zero is stored as `+0.0` and formats as `weight=0`. A

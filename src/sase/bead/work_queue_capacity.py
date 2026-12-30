@@ -1,32 +1,38 @@
 """Per-segment ``--capacity`` resolution for epic ``sase bead work``.
 
 ``sase bead work --capacity N`` stamps a ``%queue(capacity=...)`` budget into
-every phase and land segment. A macro that authors a queue weight greater
-than ``N`` is raised to ``ceil(weight)``, so a uniform ``N=1`` stays
-satisfiable for the default-weight builtin lander.
+every phase and land segment. Admission lifts a budget below an agent's weight
+to exactly that weight, so a uniform ``N=1`` stays satisfiable for every agent.
 
 This module probes only the queue-relevant macro text (never ``%id``,
-``%clan``, ``%w``, ``%model``, or VCS prefixes), then translates ``N`` into a
-per-agent budget: ``max(N, ceil(authored_weight))``. A colliding
-macro-authored ``capacity`` is a pre-flight error so the runner never sees it.
+``%clan``, ``%w``, ``%model``, or VCS prefixes) to report which agents run on
+more than ``N``. An authored integer weight is also written into the segment.
+A fractional weight, or one from ``queue.role_weights``, is not: rounding would
+let the agent start beside load it has to wait for, and the setting can change
+before the agent starts. A colliding macro-authored ``capacity`` is a pre-flight
+error so the runner never sees it.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from sase.bead.work import EpicWorkPlan, phase_requires_plan
+from sase.core.runner_slots import (
+    EPIC_LAND_WEIGHT_ROLE,
+    EPIC_PHASE_WEIGHT_ROLE,
+    queue_role_weights,
+)
 from sase.macro._exceptions import MacroError
 from sase.macro.directives import extract_prompt_directives
 from sase.macro.processor import (
     LAUNCH_DEFERRED_MACRO_NAMES,
     process_macro_references,
 )
-from sase.macro.queue_directive import format_queue_directive
+from sase.macro.queue_directive import format_queue_directive, raise_capacity_to_weight
 from sase.macro.workflow_models import Workflow
 
 if TYPE_CHECKING:
@@ -37,17 +43,17 @@ _DEFAULT_QUEUE_WEIGHT = 1.0
 
 
 class _RaisedQueueCapacity(NamedTuple):
-    """One segment whose rendered budget is higher than the requested ``N``."""
+    """One agent whose effective budget is higher than the requested ``N``."""
 
     agent_name: str
     requested: int
-    effective: int
+    effective: float
     weight: float
 
 
 @dataclass(frozen=True)
 class _EpicQueueCapacityResolution:
-    """Per-agent effective capacities for one epic launch.
+    """Per-agent authored capacities for one epic launch.
 
     ``segment_capacity`` is empty when ``capacity`` was omitted, so default
     launches skip rendering ``%queue`` and pay no expansion cost.
@@ -74,7 +80,7 @@ class EpicQueueCapacityConflictError(ValueError):
 
 @dataclass(frozen=True)
 class _AuthoredQueueFields:
-    weight: float
+    weight: float | None
     capacity: int | None
 
 
@@ -127,7 +133,7 @@ def format_raised_capacity_line(entry: _RaisedQueueCapacity) -> str:
     """Render one work-plan summary line for a raised segment budget."""
     return (
         f"  Capacity: requested {entry.requested} · {entry.agent_name} "
-        f"raised to {entry.effective} (queue weight {_format_weight(entry.weight)})"
+        f"raised to {entry.effective:g} (queue weight {_format_weight(entry.weight)})"
     )
 
 
@@ -139,7 +145,7 @@ def resolve_epic_queue_capacities(
     *,
     extra_macros: Mapping[str, Macro] | None = None,
 ) -> _EpicQueueCapacityResolution:
-    """Probe each segment and return per-agent effective capacities.
+    """Probe each segment and return per-agent capacities to author.
 
     When *capacity* is ``None`` this returns an empty mapping and does not
     expand macros. Remaining queue conflicts raise
@@ -151,13 +157,14 @@ def resolve_epic_queue_capacities(
             raised=(),
         )
 
+    role_weights = queue_role_weights()
     probe_cache: dict[str, PromptDirectives] = {}
     authored_by_shape: dict[tuple[str, bool], _AuthoredQueueFields] = {}
     composed_ok: set[tuple[str, bool, int]] = set()
     mapping: dict[str, int] = {}
     raised: list[_RaisedQueueCapacity] = []
 
-    for agent_name, macro_name, refs in _segment_specs(
+    for agent_name, macro_name, refs, role in _segment_specs(
         plan, work_phase_macro, land_epic_macro
     ):
         include_plan = "#plan" in refs
@@ -180,13 +187,18 @@ def resolve_epic_queue_capacities(
                 agent_name=agent_name,
                 macro_name=macro_name,
             )
-        effective = max(capacity, math.ceil(authored.weight))
-        composed_key = (macro_name, include_plan, effective)
+        rendered = capacity
+        weight = authored.weight
+        if weight is not None:
+            rendered = raise_capacity_to_weight(capacity, weight)
+        else:
+            weight = role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
+        composed_key = (macro_name, include_plan, rendered)
         if composed_key not in composed_ok:
             composed = _queue_probe_text(
                 macro_name=macro_name,
                 macro_arg=_macro_arg(refs[0]),
-                capacity=effective,
+                capacity=rendered,
                 include_plan=include_plan,
             )
             _probe_named(
@@ -197,11 +209,9 @@ def resolve_epic_queue_capacities(
                 cache=probe_cache,
             )
             composed_ok.add(composed_key)
-        mapping[agent_name] = effective
-        if effective > capacity:
-            raised.append(
-                _RaisedQueueCapacity(agent_name, capacity, effective, authored.weight)
-            )
+        mapping[agent_name] = rendered
+        if weight > capacity:
+            raised.append(_RaisedQueueCapacity(agent_name, capacity, weight, weight))
 
     return _EpicQueueCapacityResolution(
         segment_capacity=MappingProxyType(mapping),
@@ -213,19 +223,27 @@ def _segment_specs(
     plan: EpicWorkPlan,
     work_phase_macro: Workflow,
     land_epic_macro: Workflow,
-) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
-    specs: list[tuple[str, str, tuple[str, ...]]] = []
+) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
+    specs: list[tuple[str, str, tuple[str, ...], str]] = []
     for wave in plan.waves:
         for assignment in wave:
             refs = [f"#{work_phase_macro.name}:{assignment.bead_id}"]
             if phase_requires_plan(assignment.size):
                 refs.append("#plan")
-            specs.append((assignment.agent_name, work_phase_macro.name, tuple(refs)))
+            specs.append(
+                (
+                    assignment.agent_name,
+                    work_phase_macro.name,
+                    tuple(refs),
+                    EPIC_PHASE_WEIGHT_ROLE,
+                )
+            )
     specs.append(
         (
             plan.land_agent_name,
             land_epic_macro.name,
             (f"#{land_epic_macro.name}:{plan.epic_id}",),
+            EPIC_LAND_WEIGHT_ROLE,
         )
     )
     return tuple(specs)
@@ -246,12 +264,10 @@ def _authored_fields(
         extra_macros=extra_macros,
         cache=cache,
     )
-    weight = (
-        directives.queue_weight
-        if directives.queue_weight is not None
-        else _DEFAULT_QUEUE_WEIGHT
+    return _AuthoredQueueFields(
+        weight=directives.queue_weight if directives.queue_weight_explicit else None,
+        capacity=directives.wait_runners,
     )
-    return _AuthoredQueueFields(weight=weight, capacity=directives.wait_runners)
 
 
 def _probe_named(

@@ -167,6 +167,7 @@ def execute_agent_restart(
         from sase.axe.commit_expectation_stamp import (
             relaunch_commit_expectation_env,
         )
+        from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
 
         restart_segment_envs = [
             None
@@ -186,6 +187,7 @@ def execute_agent_restart(
             **relaunched_launch_bead_env(plan.meta, plan.project),
             **continued_clan_tribe_env(plan.meta),
             **relaunch_commit_expectation_env(plan.meta),
+            **relaunch_queue_weight_role_env(plan.meta),
         }
         if relaunch_env:
             restart_segment_envs = [

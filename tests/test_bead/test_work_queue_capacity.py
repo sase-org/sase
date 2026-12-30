@@ -18,6 +18,7 @@ from sase.bead.work_queue_capacity import (
     _probe_segment_queue_fields,
     _queue_probe_text,
     _segment_specs,
+    format_raised_capacity_line,
     resolve_epic_queue_capacities,
 )
 from sase.macro.directives import extract_prompt_directives
@@ -122,12 +123,30 @@ def test_capacity_3_raises_nothing() -> None:
     assert result.raised == ()
 
 
-def test_fractional_authored_weight_rounds_up() -> None:
+def test_fractional_authored_weight_leaves_the_requested_budget() -> None:
     extras = _land_macro("%q(w=2.5)\nLand the epic.")
     result = _resolve(2, extra_macros=extras)
 
-    assert result.segment_capacity["sase-zp.land"] == 3
-    assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 2, 3, 2.5),)
+    assert result.segment_capacity["sase-zp.land"] == 2
+    assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 2, 2.5, 2.5),)
+    assert format_raised_capacity_line(result.raised[0]) == (
+        "  Capacity: requested 2 · sase-zp.land raised to 2.5 (queue weight 2.5)"
+    )
+
+
+def test_role_weight_is_reported_and_not_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.bead.work_queue_capacity.queue_role_weights",
+        lambda: {"epic_phase": 4.0, "epic_land": 2.0},
+    )
+    extras = _land_macro("%q(w=1)\nLand the epic.")
+
+    result = _resolve(1, extra_macros=extras)
+
+    assert dict(result.segment_capacity) == {"sase-zp.1": 1, "sase-zp.land": 1}
+    assert result.raised == (_RaisedQueueCapacity("sase-zp.1", 1, 4.0, 4.0),)
 
 
 def test_macro_authored_capacity_conflicts_with_cli() -> None:
@@ -156,8 +175,9 @@ def test_omitted_capacity_does_not_expand(
 
 def test_large_phase_probe_includes_plan() -> None:
     specs = _segment_specs(_plan(large_phase=True), _PHASE, _LAND)
-    _phase_name, phase_macro, phase_refs = specs[0]
-    _land_name, land_macro, land_refs = specs[1]
+    _phase_name, phase_macro, phase_refs, phase_role = specs[0]
+    _land_name, land_macro, land_refs, land_role = specs[1]
+    assert (phase_role, land_role) == ("epic_phase", "epic_land")
     assert phase_macro == "bd/work_phase_bead"
     assert phase_refs == ("#bd/work_phase_bead:sase-zp.1", "#plan")
     assert land_macro == "bd/land_epic"

@@ -228,7 +228,7 @@ def test_restarting_an_unstamped_agent_adds_nothing(tmp_path: Path) -> None:
 
 
 def test_spawned_retry_child_continues_the_assignment(tmp_path: Path) -> None:
-    from sase.axe.run_agent_retry_spawn import _commit_expectation_retry_env
+    from sase.axe.run_agent_retry_spawn import _assignment_retry_env
 
     stamp = _new_commit_expectation(SOURCE_ROLE_CODE)
     (tmp_path / "agent_meta.json").write_text(
@@ -236,7 +236,7 @@ def test_spawned_retry_child_continues_the_assignment(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    request = _request(_commit_expectation_retry_env(str(tmp_path), "a--code"))
+    request = _request(_assignment_retry_env(str(tmp_path), "a--code"))
 
     assert request == CommitExpectationRequest(
         source=SOURCE_ROLE_CODE,

@@ -148,6 +148,7 @@ def create_followup_artifacts(
     stamp_creating_process: bool = True,
     prev_artifacts_dir: str | None = None,
     timestamp: str | None = None,
+    prompt_queue_weight: float | None = None,
 ) -> str:
     _sync_patchable_dependencies()
     return _artifacts.create_followup_artifacts(
@@ -163,6 +164,7 @@ def create_followup_artifacts(
         stamp_creating_process=stamp_creating_process,
         prev_artifacts_dir=prev_artifacts_dir,
         timestamp=timestamp,
+        prompt_queue_weight=prompt_queue_weight,
     )
 
 

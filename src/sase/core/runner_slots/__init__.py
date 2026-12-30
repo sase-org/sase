@@ -45,7 +45,16 @@ from ._queue_weight import (
     MONITOR_INHERITED_QUEUE_WEIGHT_KEY,
     MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY,
     QUEUE_WEIGHT_ERROR,
+    CODER_WEIGHT_ROLE,
+    EPIC_LAND_WEIGHT_ROLE,
+    EPIC_PHASE_WEIGHT_ROLE,
+    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
+    QUEUE_WEIGHT_ROLE_KEY,
+    TurnQueueWeight,
     inheritable_queue_weight,
+    queue_role_weights,
+    queue_weight_role,
+    resolve_turn_queue_weight,
     valid_queue_weight,
 )
 from ._scan_cache import (
@@ -157,6 +166,15 @@ def __dir__() -> list[str]:
 _PEP562_HOOKS = (__getattr__, __dir__)
 
 __all__ = [
+    "CODER_WEIGHT_ROLE",
+    "EPIC_LAND_WEIGHT_ROLE",
+    "EPIC_PHASE_WEIGHT_ROLE",
+    "QUEUE_WEIGHT_ROLE_CANDIDATE_KEY",
+    "QUEUE_WEIGHT_ROLE_KEY",
+    "TurnQueueWeight",
+    "queue_role_weights",
+    "queue_weight_role",
+    "resolve_turn_queue_weight",
     "CAPACITY_OVERRIDE_WARNING_AFTER_SECONDS",
     "CAPACITY_REPORT_STALE_AFTER_SECONDS",
     "CapacityGaugeCell",

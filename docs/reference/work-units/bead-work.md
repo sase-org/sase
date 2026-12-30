@@ -34,19 +34,20 @@ multi-target JSON run is newline-delimited JSON, one object per line, including 
 first failing target's error object when the command stops.
 
 `-c/--capacity N` is an epic-only invocation control: every selected phase and land
-segment emits `%queue(capacity=N)`, except that a segment whose macro claims more weight
-gets a budget equal to that weight (`ceil(weight)`). `N` is that launch's own admission
-budget and must be at least 1; `1` means run alone. Omission preserves default queue
+segment emits `%queue(capacity=N)`. `N` is that launch's own admission budget and must
+be at least 1. A budget below an agent's weight is lifted to exactly that weight, so `1`
+means run alone for every weight of at least 1. Omission preserves default queue
 behavior. The option applies to epic bead IDs and to epic or legend plan files. An
 explicit capacity on a standalone task target is an actionable error: earlier successful
-targets stand and processing stops. When a segment is raised above `N`, the work-plan
-summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`. The raise
-always applies: every segment gets `max(N, ceil(authored_weight))`. Before it marks the
-epic ready, preclaims beads, or spawns anything, SASE expands each phase and land macro
-to check the combined queue fields: a macro that sets its own `%queue(capacity=...)`
-conflicts with `--capacity`, and that target fails (under `--dry-run` too) without
-changing any bead or agent state. `-C/--cl-name NAME` retains the existing
-completion-notification behavior and plan-file restriction.
+targets stand and processing stops. When an agent weighs more than `N`, from its macro
+or from [`queue.role_weights`](../config/agents-and-runners.md#queuerole_weights), the
+work-plan summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`.
+The segment itself says `M` only for an integer weight that the macro authors. Before it
+marks the epic ready, preclaims beads, or spawns anything, SASE expands each phase and
+land macro to check the combined queue fields: a macro that sets its own
+`%queue(capacity=...)` conflicts with `--capacity`, and that target fails (under
+`--dry-run` too) without changing any bead or agent state. `-C/--cl-name NAME` retains
+the existing completion-notification behavior and plan-file restriction.
 
 `-w/--wait SPEC` holds launched epic phases until every named dependency finishes.
 `SPEC` accepts comma-separated agent names, `turn=<agent>`, `bead=<id>`, and

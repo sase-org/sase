@@ -240,6 +240,16 @@ class TestPlanFollowupCoderCapacity:
         assert prompt.count("%q") == 1
         _assert_coder_prompt_refs(prompt)
 
+    def test_capacity_uses_the_coder_weight_not_the_planner_weight(
+        self, tmp_path
+    ) -> None:
+        with patch(
+            "sase.core.runner_slots._queue_weight.queue_role_weights",
+            return_value={"coder": 4.0},
+        ):
+            prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=8)
+        assert prompt.startswith("%queue(capacity=4)\n")
+
 
 class TestPlanFollowupCoderWait:
     """Approval waits stamp a canonical ``%wait`` onto the coder successor."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,11 @@ from sase.axe.commit_expectation_stamp import (
     apply_followup_commit_expectation,
     recorded_commit_expectation_request,
 )
+from sase.axe.queue_weight_stamp import (
+    current_turn_record,
+    session_weight_role,
+    stamp_turn_queue_weight,
+)
 from sase.axe.runner_boot_meta import (
     copy_runner_boot_meta,
     restamp_hijack_capability,
@@ -26,7 +31,7 @@ from sase.core.agent_artifact_index_lifecycle import (
 )
 from sase.core.agent_launch_facade import reserve_launch_timestamp_batch
 from sase.core.process_identity import process_identity_token
-from sase.core.runner_slots import inheritable_queue_weight
+from sase.core.runner_slots import resolve_turn_queue_weight
 from sase.plan_chain import (
     PLAN_CHAIN_PARENT_TIMESTAMP_FIELD,
     agent_session_base,
@@ -246,6 +251,7 @@ def create_followup_artifacts(
     stamp_creating_process: bool = True,
     prev_artifacts_dir: str | None = None,
     timestamp: str | None = None,
+    prompt_queue_weight: float | None = None,
 ) -> str:
     """Create a new timestamped artifacts directory for a follow-up agent.
 
@@ -255,6 +261,10 @@ def create_followup_artifacts(
     ``stamp_creating_process`` records this process's pid on both
     ``agent_meta.json`` and ``workflow_state.json``. Agent-session-turn
     members (gates, monitors) pass ``False``: they are not this process.
+
+    ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt.
+    A follow-up in this process that weighs more than the turn before it gets no
+    ``run_started_at``: the execution loop admits it first.
     """
     reserved_timestamp = timestamp or reserve_launch_timestamp_batch(1)[0]
     new_artifacts_dir = create_artifacts_directory(
@@ -316,17 +326,6 @@ def create_followup_artifacts(
         )
         if inherited_effort:
             followup_meta["reasoning_effort"] = inherited_effort
-    inherited_weight, inherited_explicit = inheritable_queue_weight(base_meta)
-    if inherited_weight is not None:
-        followup_meta["queue_weight"] = inherited_weight
-        followup_meta["queue_weight_explicit"] = inherited_explicit
-    runner_claim_owner_key = base_meta.get("runner_claim_owner_key")
-    if isinstance(runner_claim_owner_key, str) and runner_claim_owner_key:
-        # This follow-up always continues the predecessor's own serial
-        # lineage (`parent_timestamp` is set below), so its durable claim
-        # owner carries forward too -- surviving even if the predecessor
-        # later becomes done and drops out of a `capacity_only` scan.
-        followup_meta["runner_claim_owner_key"] = runner_claim_owner_key
     if agent_name_override is not None:
         followup_meta["name"] = agent_name_override
     if workflow_name is not None:
@@ -355,12 +354,34 @@ def create_followup_artifacts(
         session=agent_session_name if agent_session_name else None,
         role=resolved_role if resolved_role else None,
     )
+    # This follow-up always continues the predecessor's own serial lineage, so
+    # at an equal weight its durable claim owner carries forward too, surviving
+    # even if the predecessor later becomes done and drops out of a
+    # `capacity_only` scan.
+    weight_predecessor: Mapping[str, Any] = base_meta
+    if stamp_creating_process and prev_artifacts_dir:
+        weight_predecessor = current_turn_record(prev_artifacts_dir, base_meta)
+    turn_role = session_weight_role(resolved_role)
+    queue_weight = resolve_turn_queue_weight(
+        predecessor=weight_predecessor,
+        turn_role=turn_role,
+        prompt_weight=prompt_queue_weight,
+        same_process=stamp_creating_process,
+    )
+    stamp_turn_queue_weight(
+        followup_meta,
+        queue_weight,
+        turn_role=turn_role,
+        predecessor=weight_predecessor,
+        own_claim_key=os.path.basename(new_artifacts_dir.rstrip("/")),
+    )
     followup_meta["parent_timestamp"] = prev_artifacts_timestamp
     if is_plan_chain_artifact_meta(followup_meta):
         followup_meta[PLAN_CHAIN_PARENT_TIMESTAMP_FIELD] = prev_artifacts_timestamp
     if workspace_num is not None:
         followup_meta["workspace_num"] = workspace_num
-    followup_meta["run_started_at"] = datetime.now(UTC).isoformat()
+    if not (stamp_creating_process and queue_weight.acquires_claim):
+        followup_meta["run_started_at"] = datetime.now(UTC).isoformat()
     if relationships:
         for key, value in relationships.items():
             # Autonomy rides structural inheritance below, never a verbatim

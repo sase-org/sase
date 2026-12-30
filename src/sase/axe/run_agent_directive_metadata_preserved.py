@@ -13,9 +13,14 @@ from sase.axe._run_agent_directive_metadata_shared import (
 from sase.axe.run_agent_directive_metadata_inputs import (
     EPIC_WORK_ENV_METADATA_NAMES,
 )
+from sase.axe.queue_weight_stamp import RUNNER_CLAIM_OWNER_KEY
 from sase.axe.runner_boot_meta import copy_runner_boot_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
-from sase.core.runner_slots import valid_queue_weight
+from sase.core.runner_slots import (
+    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
+    QUEUE_WEIGHT_ROLE_KEY,
+    valid_queue_weight,
+)
 from sase.plan_chain import (
     AGENT_SESSION_KEY,
     AGENT_SESSION_PARALLEL_KEY,
@@ -66,6 +71,9 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
         "reasoning_effort",
         "model_alias",
         "model_alias_origin",
+        QUEUE_WEIGHT_ROLE_KEY,
+        QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
+        RUNNER_CLAIM_OWNER_KEY,
     ):
         value = existing_meta.get(key)
         if isinstance(value, str) and value:

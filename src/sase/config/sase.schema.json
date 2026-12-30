@@ -5895,6 +5895,38 @@
       "minimum": 1,
       "default": 8
     },
+    "queue": {
+      "type": "object",
+      "description": "Defaults for the capacity that queued agents claim.",
+      "additionalProperties": false,
+      "properties": {
+        "role_weights": {
+          "type": "object",
+          "description": "Capacity units a session claims from the turn where it first takes a role. null means no role weight.",
+          "additionalProperties": false,
+          "properties": {
+            "coder": {
+              "type": ["number", "null"],
+              "exclusiveMinimum": 0,
+              "default": null,
+              "description": "Queue weight of the coder of an approved plan."
+            },
+            "epic_phase": {
+              "type": ["number", "null"],
+              "exclusiveMinimum": 0,
+              "default": null,
+              "description": "Queue weight of an epic phase agent and of the turns that continue it."
+            },
+            "epic_land": {
+              "type": ["number", "null"],
+              "exclusiveMinimum": 0,
+              "default": null,
+              "description": "Queue weight of an epic land agent and of the turns that continue it."
+            }
+          }
+        }
+      }
+    },
     "runner_slots": {
       "type": "object",
       "description": "Priority-based deference for runner-slot waiters, bounded by a maximum delay.",

@@ -168,23 +168,6 @@ def format_queue_capacity_multiplier(value: object) -> str | None:
     return str(formatted) if formatted else None
 
 
-def resolve_queue_capacity_multiplier(
-    multiplier: object,
-    effective_limit: object,
-) -> float | None:
-    """Resolve a valid authored multiplier against a live capacity limit."""
-    if isinstance(multiplier, bool) or isinstance(effective_limit, bool):
-        return None
-    try:
-        resolved = require_rust_binding("resolve_queue_capacity_multiplier")(
-            float(str(multiplier)),
-            float(str(effective_limit)),
-        )
-    except (TypeError, ValueError):
-        return None
-    return float(resolved) if resolved is not None else None
-
-
 def validate_queue_capacity(value: object) -> int:
     """Validate a capacity budget through the Rust queue contract.
 
@@ -239,6 +222,47 @@ def validate_queue_capacity(value: object) -> int:
     if capacity is None:
         raise ValueError("%queue(capacity=...) requires a positive integer.")
     return int(capacity)
+
+
+def raise_capacity_to_weight(capacity: int, weight: float) -> int:
+    """Return the integer budget to author for a launch of *weight*.
+
+    Admission lifts any smaller budget to exactly the weight. An integer weight
+    can say so in the prompt. Rounding a fractional one up would let the launch
+    start beside load that it has to wait for.
+    """
+    if weight > capacity and float(weight).is_integer():
+        return int(weight)
+    return capacity
+
+
+def queue_admission_limit(
+    *,
+    capacity: int | None,
+    explicit: bool,
+    multiplier: float | None,
+    weight: float,
+    effective_limit: float | None,
+) -> float | None:
+    """Return the budget that admission uses for an authored one, in units.
+
+    ``None`` when the budget scales with a machine limit that is not known.
+    """
+    if effective_limit is None:
+        if capacity is None:
+            return None
+        # An integer budget does not depend on the machine limit.
+        effective_limit = 1.0
+    payload = require_rust_binding("normalize_persisted_queue_capacity")(
+        capacity,
+        explicit,
+        weight,
+        effective_limit,
+        True,
+        queue_capacity_multiplier=multiplier,
+    )
+    limit = payload.get("admission_limit") if isinstance(payload, Mapping) else None
+    return float(limit) if isinstance(limit, (int, float)) else None
 
 
 def resolve_authored_queue_capacity(
