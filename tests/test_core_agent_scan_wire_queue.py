@@ -10,6 +10,7 @@ from sase.core.agent_scan_wire import (
     agent_scan_wire_from_dict,
     agent_scan_wire_to_json_dict,
 )
+from sase.macro.queue_directive import resolve_authored_queue_capacity_multiplier
 
 
 def test_agent_meta_queue_weight_round_trip() -> None:
@@ -132,12 +133,43 @@ def test_capacity_multiplier_survives_a_json_round_trip() -> None:
 @pytest.mark.parametrize("marker", ["agent_meta", "waiting"])
 @pytest.mark.parametrize("key", ["queue_capacity", "wait_runners"])
 @pytest.mark.parametrize(
-    ("integer", "multiplier"), [(None, 0.6), (0, None), (4, None), ("bad", None)]
+    ("integer", "expected_capacity", "expected_multiplier"),
+    [
+        (None, None, 0.6),
+        (0, 0, None),
+        (4, 4, None),
+        ("bad", None, None),
+        (-1, None, None),
+        (False, None, None),
+    ],
 )
 def test_only_a_null_integer_lets_the_multiplier_through(
-    marker: str, key: str, integer: object, multiplier: float | None
+    marker: str,
+    key: str,
+    integer: object,
+    expected_capacity: int | None,
+    expected_multiplier: float | None,
 ) -> None:
-    (record,) = agent_scan_wire_from_dict(
-        _wire(**{marker: {key: integer, "queue_capacity_multiplier": 0.6}})
-    ).records
-    assert getattr(record, marker).queue_capacity_multiplier == multiplier
+    marker_payload = {
+        key: integer,
+        f"{key}_explicit": False,
+        "queue_capacity_multiplier": 0.6,
+    }
+    assert (
+        resolve_authored_queue_capacity_multiplier(marker_payload)
+        == expected_multiplier
+    )
+
+    snapshot = agent_scan_wire_from_dict(_wire(**{marker: marker_payload}))
+    (record,) = snapshot.records
+    parsed = getattr(record, marker)
+    assert parsed is not None
+    assert parsed.queue_capacity == expected_capacity
+    assert parsed.queue_capacity_multiplier == expected_multiplier
+
+    round_tripped = agent_scan_wire_from_dict(agent_scan_wire_to_json_dict(snapshot))
+    (rt_record,) = round_tripped.records
+    rt_parsed = getattr(rt_record, marker)
+    assert rt_parsed is not None
+    assert rt_parsed.queue_capacity == expected_capacity
+    assert rt_parsed.queue_capacity_multiplier == expected_multiplier

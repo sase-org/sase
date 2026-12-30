@@ -7,17 +7,24 @@ from pathlib import Path
 
 import pytest
 
-from sase.core.agent_scan_wire import AgentArtifactRecordWire
+from sase.core.agent_scan_wire import (
+    AgentArtifactRecordWire,
+    AgentMetaWire,
+    WaitingMarkerWire,
+)
 from sase.core.paths import sase_projects_dir
 from sase.core.runner_slots import (
+    _scan_cache,
     is_runner_slot_user_agent_record,
-    load_or_refresh_runner_slot_scan,
     live_runner_slot_waiters,
+    load_or_refresh_runner_slot_scan,
     runner_capacity_snapshot,
-    running_agent_slot_count,
     runner_slot_candidate_record,
+    running_agent_slot_count,
 )
-from sase.core.runner_slots import _scan_cache
+from sase.core.runner_slots._admission_capacity_records import (
+    capacity_record_from_scan,
+)
 from tests._runner_slots_helpers import _always_live, _live_unless_stopped, _record
 
 
@@ -442,3 +449,108 @@ def test_runner_slot_candidate_record_falls_back_for_unparseable_artifact_dir() 
 
     assert candidate["project_name"] == "proj"
     assert candidate["workflow_dir_name"] == "ace-run"
+
+
+def test_edited_multiplier_marker_clears_stale_meta_integer_capacity() -> None:
+    """Regression for sase-295: a 0.6x marker must not inherit stale meta 3."""
+    base = _record("/edited", requested_at="2026-09-25T12:00:00Z")
+    assert base.agent_meta is not None
+    assert base.waiting is not None
+    edited = replace(
+        base,
+        agent_meta=replace(
+            base.agent_meta,
+            queue_capacity=3,
+            queue_capacity_explicit=True,
+            wait_runners=3,
+            wait_runners_explicit=True,
+        ),
+        waiting=WaitingMarkerWire(
+            slot_requested_at="2026-09-25T12:00:00Z",
+            queue_capacity=None,
+            queue_capacity_explicit=False,
+            wait_runners=None,
+            wait_runners_explicit=False,
+            queue_capacity_multiplier=0.6,
+        ),
+    )
+
+    projected = capacity_record_from_scan(edited, _always_live)
+
+    assert projected["queue_capacity"] is None
+    assert projected["wait_runners"] is None
+    assert projected["queue_capacity_multiplier"] == 0.6
+    assert projected["queue_capacity_explicit"] is False
+    assert projected["wait_runners_explicit"] is False
+
+
+def test_capacity_record_from_scan_handles_legacy_fallback_and_non_parked_precedence() -> (
+    None
+):
+    base = _record("/fallback", requested_at="2026-09-25T12:00:00Z")
+    meta_legacy = AgentMetaWire(pid=100, wait_runners=3, wait_runners_explicit=True)
+
+    implicit_zero = capacity_record_from_scan(
+        replace(
+            base,
+            agent_meta=meta_legacy,
+            waiting=WaitingMarkerWire(
+                slot_requested_at="2026-09-25T12:00:00Z",
+                wait_runners=0,
+                wait_runners_explicit=False,
+            ),
+        ),
+        _always_live,
+    )
+    assert implicit_zero["queue_capacity"] == 3
+    assert implicit_zero["wait_runners"] == 3
+    assert implicit_zero["queue_capacity_explicit"] is True
+    assert implicit_zero["queue_capacity_multiplier"] is None
+
+    explicit_zero = capacity_record_from_scan(
+        replace(
+            base,
+            agent_meta=meta_legacy,
+            waiting=WaitingMarkerWire(
+                slot_requested_at="2026-09-25T12:00:00Z",
+                wait_runners=0,
+                wait_runners_explicit=True,
+            ),
+        ),
+        _always_live,
+    )
+    assert explicit_zero["queue_capacity"] == 0
+    assert explicit_zero["queue_capacity_explicit"] is True
+
+    implicit_default = capacity_record_from_scan(
+        replace(
+            base,
+            agent_meta=AgentMetaWire(pid=100),
+            waiting=WaitingMarkerWire(
+                slot_requested_at="2026-09-25T12:00:00Z",
+                queue_capacity=0,
+                queue_capacity_explicit=False,
+            ),
+        ),
+        _always_live,
+    )
+    assert implicit_default["queue_capacity"] == 0
+    assert implicit_default["queue_capacity_explicit"] is False
+    assert implicit_default["queue_capacity_multiplier"] is None
+
+    non_parked = capacity_record_from_scan(
+        replace(
+            base,
+            agent_meta=meta_legacy,
+            waiting=WaitingMarkerWire(
+                queue_capacity=5,
+                wait_runners=2,
+                queue_capacity_multiplier=0.5,
+                queue_capacity_explicit=False,
+            ),
+        ),
+        _always_live,
+    )
+    assert non_parked["queue_capacity"] == 5
+    assert non_parked["queue_capacity_multiplier"] is None
+    assert non_parked["queue_capacity_explicit"] is False

@@ -11,6 +11,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -23,7 +24,18 @@ from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
 from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
 from sase.ace.tui.widgets.prompt_panel._agent_display_parts import build_header_text
 from sase.axe import run_agent_wait_markers, run_agent_wait_slots
+from sase.axe.run_agent_wait_slot_state import (
+    marker_queue_capacity_multiplier_state,
+    marker_runner_condition_state,
+)
 from sase.core.agent_scan_wire import AgentArtifactRecordWire
+from sase.core.runner_slots import (
+    DEFAULT_WAIT_PRIORITY,
+    load_or_refresh_runner_slot_scan,
+    runner_capacity_snapshot,
+    runner_slot_candidate_record,
+)
+from sase.core.runner_slots import _scan_cache
 
 from tests._runner_slot_fixtures import artifact
 
@@ -255,3 +267,296 @@ def test_capacity_blocked_head_then_high_budget_launch_uses_real_scan(
     assert started == "started"
     assert not parked
     assert not (later / "waiting.json").exists()
+
+
+def test_multiplier_blocked_waiter_does_not_park_the_queue_behind_it(
+    tmp_path: Path,
+) -> None:
+    live_pid = os.getpid()
+    artifact(
+        tmp_path,
+        "20260913094000",
+        live_pid,
+        queue_weight=20.0,
+        queue_weight_explicit=True,
+        run_started_at="2026-09-13T09:40:00+00:00",
+    )
+    half = artifact(
+        tmp_path,
+        "20260913094001",
+        live_pid,
+        queue_capacity_multiplier=0.5,
+    )
+    plain = artifact(tmp_path, "20260913094002", live_pid)
+
+    with (
+        patch.object(
+            run_agent_wait_slots,
+            "_scan_runner_slot_records",
+            side_effect=run_agent_wait_slots._collect_runner_slot_records,
+        ),
+        patch.object(run_agent_wait_slots, "is_process_alive", return_value=True),
+        patch.object(run_agent_wait_slots, "get_max_running_agents", return_value=32),
+        patch.object(
+            run_agent_wait_markers,
+            "update_agent_artifact_index_for_marker_mutation",
+        ),
+        patch.dict("os.environ", {"SASE_HOME": str(tmp_path / ".sase")}),
+    ):
+        claimed, parked = run_agent_wait_slots._try_claim_runner_slot(
+            artifacts_dir=str(half),
+            cl_name="cl",
+            timestamp=half.name,
+            directive_threshold=None,
+            directive_queue_capacity_multiplier=0.5,
+            claim=lambda: "unexpected",
+        )
+        assert claimed is None
+        assert parked is True
+
+        scanned_records = run_agent_wait_slots._collect_runner_slot_records()
+        (half_record,) = [
+            record for record in scanned_records if record.artifact_dir == str(half)
+        ]
+        assert half_record.waiting is not None
+        assert half_record.waiting.queue_capacity is None
+        assert half_record.waiting.queue_capacity_multiplier == 0.5
+
+        snapshot = runner_capacity_snapshot(
+            scanned_records,
+            lambda _record: True,
+            effective_limit=32.0,
+        )
+        (half_waiter,) = [
+            waiter
+            for waiter in snapshot["waiters"]
+            if waiter["artifact_dir"] == str(half)
+        ]
+        assert half_waiter["admission_limit"] == 16.0
+
+        started, plain_parked = run_agent_wait_slots._try_claim_runner_slot(
+            artifacts_dir=str(plain),
+            cl_name="cl",
+            timestamp=plain.name,
+            directive_threshold=None,
+            claim=lambda: "started",
+        )
+
+    assert started == "started"
+    assert plain_parked is False
+    assert not (plain / "waiting.json").exists()
+    assert (half / "waiting.json").exists()
+
+
+def _waiter_admission_limit(snapshot: dict[str, Any], artifact_dir: Path) -> float:
+    (waiter,) = [
+        entry
+        for entry in snapshot["waiters"]
+        if entry["artifact_dir"] == str(artifact_dir)
+    ]
+    return float(waiter["admission_limit"])
+
+
+def _assert_readers_agree_on_admission_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    meta_fields: dict[str, object],
+    waiting_fields: dict[str, object],
+    launch_threshold: int | None,
+    launch_multiplier: float | None,
+    expected_limit: float,
+) -> None:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    waiter_dir = artifact(tmp_path, "20260913095000", os.getpid(), **meta_fields)
+    waiting_payload = {
+        "slot_requested_at": "2026-09-13T09:50:00+00:00",
+        **waiting_fields,
+    }
+    (waiter_dir / "waiting.json").write_text(json.dumps(waiting_payload))
+
+    raw_waiting = json.loads((waiter_dir / "waiting.json").read_text())
+    cand_cap, cand_explicit = marker_runner_condition_state(
+        raw_waiting, launch_threshold
+    )
+    cand_mult = marker_queue_capacity_multiplier_state(
+        raw_waiting, launch_multiplier, integer_capacity=cand_cap
+    )
+    candidate = runner_slot_candidate_record(
+        artifacts_dir=str(waiter_dir),
+        timestamp=waiter_dir.name,
+        slot_requested_at=str(raw_waiting["slot_requested_at"]),
+        queue_capacity=cand_cap,
+        queue_capacity_explicit=cand_explicit,
+        queue_capacity_multiplier=cand_mult,
+        wait_priority=DEFAULT_WAIT_PRIORITY,
+        queue_weight=1.0,
+        queue_weight_explicit=False,
+        eligible_since=None,
+    )
+    candidate_snapshot = runner_capacity_snapshot(
+        [], lambda _record: True, effective_limit=32.0, candidate=candidate
+    )
+
+    cache_path = _scan_cache._runner_slot_scan_cache_path()
+    _scan_cache._invalidate_parsed_scan_cache(cache_path)
+    fresh_records = load_or_refresh_runner_slot_scan(
+        run_agent_wait_slots._collect_runner_slot_records,
+        max_age=60.0,
+        now=1000.0,
+        token="reader-parity",
+    )
+    assert cache_path.exists()
+
+    _scan_cache._invalidate_parsed_scan_cache(cache_path)
+
+    def _fail_if_rescanned() -> list[AgentArtifactRecordWire]:
+        raise AssertionError("expected disk cache read, not a rescan")
+
+    cached_records = load_or_refresh_runner_slot_scan(
+        _fail_if_rescanned,
+        max_age=60.0,
+        now=1001.0,
+        token="reader-parity",
+    )
+
+    fresh_snapshot = runner_capacity_snapshot(
+        fresh_records, lambda _record: True, effective_limit=32.0
+    )
+    cached_snapshot = runner_capacity_snapshot(
+        cached_records, lambda _record: True, effective_limit=32.0
+    )
+
+    assert _waiter_admission_limit(candidate_snapshot, waiter_dir) == expected_limit
+    assert _waiter_admission_limit(fresh_snapshot, waiter_dir) == expected_limit
+    assert _waiter_admission_limit(cached_snapshot, waiter_dir) == expected_limit
+
+
+@pytest.mark.parametrize(
+    (
+        "meta_fields",
+        "waiting_fields",
+        "launch_threshold",
+        "launch_multiplier",
+        "expected",
+    ),
+    [
+        pytest.param(
+            {},
+            {"queue_capacity": 0, "queue_capacity_explicit": False},
+            None,
+            None,
+            32.0,
+            id="default",
+        ),
+        pytest.param(
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            3,
+            None,
+            3.0,
+            id="int-3",
+        ),
+        pytest.param(
+            {"queue_capacity_multiplier": 0.5},
+            {"queue_capacity_multiplier": 0.5},
+            None,
+            0.5,
+            16.0,
+            id="mult-0.5x",
+        ),
+        pytest.param(
+            {"queue_capacity_multiplier": 1.5},
+            {"queue_capacity_multiplier": 1.5},
+            None,
+            1.5,
+            48.0,
+            id="mult-1.5x",
+        ),
+        pytest.param(
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            {"queue_capacity_multiplier": 0.5},
+            3,
+            None,
+            16.0,
+            id="edited-3-to-0.5x",
+        ),
+    ],
+)
+def test_every_reader_agrees_on_waiter_admission_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    meta_fields: dict[str, object],
+    waiting_fields: dict[str, object],
+    launch_threshold: int | None,
+    launch_multiplier: float | None,
+    expected: float,
+) -> None:
+    _assert_readers_agree_on_admission_limit(
+        tmp_path,
+        monkeypatch,
+        meta_fields=meta_fields,
+        waiting_fields=waiting_fields,
+        launch_threshold=launch_threshold,
+        launch_multiplier=launch_multiplier,
+        expected_limit=expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("meta_fields", "waiting_fields", "expected"),
+    [
+        pytest.param(
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            {},
+            3.0,
+            id="canonical-empty",
+        ),
+        pytest.param(
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            {"queue_capacity": 0, "queue_capacity_explicit": False},
+            3.0,
+            id="canonical-implicit-zero",
+        ),
+        pytest.param(
+            {"queue_capacity": 3, "queue_capacity_explicit": True},
+            {"queue_capacity": 0, "queue_capacity_explicit": True},
+            1.0,
+            id="canonical-explicit-zero",
+        ),
+        pytest.param(
+            {"wait_runners": 3, "wait_runners_explicit": True},
+            {},
+            3.0,
+            id="legacy-empty",
+        ),
+        pytest.param(
+            {"wait_runners": 3, "wait_runners_explicit": True},
+            {"wait_runners": 0, "wait_runners_explicit": False},
+            3.0,
+            id="legacy-implicit-zero",
+        ),
+        pytest.param(
+            {"wait_runners": 3, "wait_runners_explicit": True},
+            {"wait_runners": 0, "wait_runners_explicit": True},
+            1.0,
+            id="legacy-explicit-zero",
+        ),
+    ],
+)
+def test_slot_marker_fallback_and_explicit_zero_agree_across_readers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    meta_fields: dict[str, object],
+    waiting_fields: dict[str, object],
+    expected: float,
+) -> None:
+    _assert_readers_agree_on_admission_limit(
+        tmp_path,
+        monkeypatch,
+        meta_fields=meta_fields,
+        waiting_fields=waiting_fields,
+        launch_threshold=3,
+        launch_multiplier=None,
+        expected_limit=expected,
+    )

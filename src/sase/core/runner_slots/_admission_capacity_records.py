@@ -6,7 +6,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from sase.core.agent_scan_wire import AgentArtifactRecordWire
+from sase.core.agent_scan_wire import (
+    AgentArtifactRecordWire,
+    AgentMetaWire,
+    WaitingMarkerWire,
+)
 
 from ._admission_types import RecordLiveness, finite_positive_float
 from ._queue_weight import valid_queue_weight
@@ -64,61 +68,78 @@ def _record_wait_priority(record: AgentArtifactRecordWire) -> int | None:
     return meta.wait_priority
 
 
-def _record_queue_capacity(record: AgentArtifactRecordWire) -> int | None:
-    waiting = record.waiting
-    if (
-        waiting is not None
-        and type(waiting.queue_capacity) is int
-        and waiting.queue_capacity >= 0
-    ):
-        return waiting.queue_capacity
-    if (
-        waiting is not None
-        and type(waiting.wait_runners) is int
-        and waiting.wait_runners >= 0
-    ):
-        return waiting.wait_runners
-    meta = record.agent_meta
-    if (
-        meta is not None
-        and type(meta.queue_capacity) is int
-        and meta.queue_capacity >= 0
-    ):
-        return meta.queue_capacity
-    if meta is not None and type(meta.wait_runners) is int and meta.wait_runners >= 0:
-        return meta.wait_runners
-    return None
-
-
-def _record_queue_capacity_multiplier(record: AgentArtifactRecordWire) -> float | None:
-    """Return the marker-preferred multiplier unless an integer shares its source."""
+def _source_queue_capacity(
+    source: WaitingMarkerWire | AgentMetaWire,
+) -> tuple[int | None, float | None, bool]:
+    """Return ``(capacity, multiplier, explicit)`` from one wire marker."""
     from sase.macro.queue_directive import resolve_authored_queue_capacity_multiplier
 
+    raw_source: dict[str, Any] = {}
+    raw_capacity: object = None
+    if source.queue_capacity is not None:
+        raw_capacity = source.queue_capacity
+        raw_source["queue_capacity"] = source.queue_capacity
+    elif source.wait_runners is not None:
+        raw_capacity = source.wait_runners
+        raw_source["wait_runners"] = source.wait_runners
+    if source.queue_capacity_multiplier is not None:
+        raw_source["queue_capacity_multiplier"] = source.queue_capacity_multiplier
+
+    capacity = raw_capacity if type(raw_capacity) is int and raw_capacity >= 0 else None
+    explicit = bool(source.queue_capacity_explicit or source.wait_runners_explicit)
+    multiplier = resolve_authored_queue_capacity_multiplier(raw_source)
+    return capacity, multiplier, explicit
+
+
+def _has_authored_capacity(
+    capacity: int | None,
+    multiplier: float | None,
+    explicit: bool,
+) -> bool:
+    return (capacity is not None and explicit) or multiplier is not None
+
+
+def _has_any_capacity(
+    capacity: int | None,
+    multiplier: float | None,
+    explicit: bool,
+) -> bool:
+    return capacity is not None or multiplier is not None or explicit
+
+
+def _record_queue_capacity_state(
+    record: AgentArtifactRecordWire,
+) -> tuple[int | None, float | None, bool]:
+    """Return ``(capacity, multiplier, explicit)`` from one source.
+
+    Parked records (``slot_requested_at``) follow
+    ``marker_runner_condition_state`` and
+    ``marker_queue_capacity_multiplier_state``: an authored budget in the
+    waiting marker (a valid explicit integer, including zero, or a valid
+    multiplier) wins; otherwise an authored budget in ``agent_meta`` wins;
+    otherwise implicit defaults stay intact. Records without a slot request
+    keep waiting-over-meta precedence while taking all three fields together.
+    """
     waiting = record.waiting
-    if waiting is not None and (
-        waiting.queue_capacity is not None
-        or waiting.wait_runners is not None
-        or waiting.queue_capacity_multiplier is not None
-    ):
-        source: dict[str, Any] = {}
-        if waiting.queue_capacity is not None:
-            source["queue_capacity"] = waiting.queue_capacity
-        elif waiting.wait_runners is not None:
-            source["wait_runners"] = waiting.wait_runners
-        if waiting.queue_capacity_multiplier is not None:
-            source["queue_capacity_multiplier"] = waiting.queue_capacity_multiplier
-        return resolve_authored_queue_capacity_multiplier(source)
     meta = record.agent_meta
-    if meta is None:
-        return None
-    source = {}
-    if meta.queue_capacity is not None:
-        source["queue_capacity"] = meta.queue_capacity
-    elif meta.wait_runners is not None:
-        source["wait_runners"] = meta.wait_runners
-    if meta.queue_capacity_multiplier is not None:
-        source["queue_capacity_multiplier"] = meta.queue_capacity_multiplier
-    return resolve_authored_queue_capacity_multiplier(source)
+    waiting_state = _source_queue_capacity(waiting) if waiting is not None else None
+    meta_state = _source_queue_capacity(meta) if meta is not None else None
+
+    if waiting is not None and bool(waiting.slot_requested_at):
+        assert waiting_state is not None
+        if _has_authored_capacity(*waiting_state):
+            return waiting_state
+        if meta_state is not None and _has_authored_capacity(*meta_state):
+            return meta_state
+        if _has_any_capacity(*waiting_state) or meta_state is None:
+            return waiting_state
+        return meta_state
+
+    if waiting_state is not None and _has_any_capacity(*waiting_state):
+        return waiting_state
+    if meta_state is not None:
+        return meta_state
+    return (None, None, False)
 
 
 def with_queue_capacity_alias(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -211,6 +232,9 @@ def capacity_record_from_scan(
     queue_weight, queue_weight_explicit, queue_weight_invalid = _record_queue_weight(
         record
     )
+    queue_capacity, queue_capacity_multiplier, queue_capacity_explicit = (
+        _record_queue_capacity_state(record)
+    )
     payload = with_queue_capacity_alias(
         {
             "artifact_dir": record.artifact_dir,
@@ -260,17 +284,9 @@ def capacity_record_from_scan(
             "queue_weight_invalid": queue_weight_invalid,
             "queue_weight_inherited": _record_queue_weight_inherited(record),
             "slot_requested_at": None if waiting is None else waiting.slot_requested_at,
-            "queue_capacity": _record_queue_capacity(record),
-            "queue_capacity_multiplier": _record_queue_capacity_multiplier(record),
-            "queue_capacity_explicit": (
-                waiting.queue_capacity_explicit or waiting.wait_runners_explicit
-                if waiting is not None
-                else (
-                    meta.queue_capacity_explicit or meta.wait_runners_explicit
-                    if meta is not None
-                    else False
-                )
-            ),
+            "queue_capacity": queue_capacity,
+            "queue_capacity_multiplier": queue_capacity_multiplier,
+            "queue_capacity_explicit": queue_capacity_explicit,
             "wait_priority": _record_wait_priority(record),
             "eligible_since": None if waiting is None else waiting.eligible_since,
         }
