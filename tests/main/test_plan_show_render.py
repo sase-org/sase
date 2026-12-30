@@ -443,7 +443,13 @@ def test_full_render_covers_legend_with_research_and_epic_support_counts() -> No
     record = _record(
         plan=_plan(
             tier="legend",
-            research=("research:202612/program.md",),
+            research=("research:202612/program.md", "docs/costs.md"),
+            frontmatter={
+                "research": [
+                    {"ref": "research:202612/program.md", "why": "Sets the waves"},
+                    "docs/costs.md",
+                ]
+            },
             phases=phases,
             waves=(("core",), ("surface",), ("smoke",)),
         )
@@ -453,7 +459,9 @@ def test_full_render_covers_legend_with_research_and_epic_support_counts() -> No
 
     assert "2 epics · 1 support" in rendered
     assert "research" in rendered
-    assert "research:202612/program.md" in rendered
+    shown = [line.strip() for line in rendered.splitlines()]
+    first = next(i for i, li in enumerate(shown) if "research:202612/program.md" in li)
+    assert shown[first + 1 : first + 3] == ["Sets the waves", "docs/costs.md"]
     assert "legend" in rendered
     assert "PHASES  3 phases (2 epics · 1 support) · 3 waves" in rendered
     assert "✵ Core architecture" in rendered

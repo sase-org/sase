@@ -19,6 +19,8 @@ from sase.bead_flag_presentation import FlagDuePresentation, flag_due_presentati
 from sase.bead.model import Issue, IssueType
 from sase.bug_links import normalize_external_ref
 from sase.core import time as core_time
+from sase.sdd.plan_research import PlanResearchEntry
+from sase.sdd.plan_tiers import cached_plan_headline, is_multi_phase_tier
 from sase.vcs_provider import IssueWire
 
 from .beads_data_models import (
@@ -101,7 +103,7 @@ def load_beads_snapshot(
     blocked_ids: set[tuple[str, str]] = set()
     plan_links: dict[tuple[str, str], str] = {}
     plan_tiers: dict[tuple[str, str], str] = {}
-    plan_research: dict[tuple[str, str], tuple[str, ...]] = {}
+    plan_research: dict[tuple[str, str], tuple[PlanResearchEntry, ...]] = {}
     errors: dict[str, str] = {}
 
     for item in resolved:
@@ -173,23 +175,11 @@ def load_beads_snapshot(
             )
             plan_links[(project_name, issue.id)] = resolved_link
             if resolved_link:
-                from sase.sdd.plan_tiers import cached_plan_tier
-
-                plan_tier = cached_plan_tier(resolved_link)
-                if plan_tier is not None:
-                    plan_tiers[(project_name, issue.id)] = plan_tier
-                if plan_tier == "legend":
-                    from sase.ace.tui.modals.plan_approval_legend import (
-                        extract_research_refs_from_content,
-                    )
-
-                    try:
-                        plan_text = Path(resolved_link).read_text(encoding="utf-8")
-                    except OSError:
-                        plan_text = ""
-                    refs = extract_research_refs_from_content(plan_text)
-                    if refs:
-                        plan_research[(project_name, issue.id)] = refs
+                headline = cached_plan_headline(resolved_link)
+                if headline.tier is not None:
+                    plan_tiers[(project_name, issue.id)] = headline.tier
+                if is_multi_phase_tier(headline.tier) and headline.research:
+                    plan_research[(project_name, issue.id)] = headline.research
 
     triage_gates = {
         key: gate

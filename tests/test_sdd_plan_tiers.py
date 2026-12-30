@@ -10,6 +10,7 @@ import pytest
 from sase.sdd.links import _list_sdd_files, validate_sdd_tree
 from sase.sdd.plan_tiers import (
     PLAN_TIERS,
+    cached_plan_headline,
     cached_plan_tier,
     classify_plan_file,
     is_multi_phase_tier,
@@ -83,6 +84,28 @@ def test_cached_plan_tier_rechecks_hot_same_signature_rewrite(
     monkeypatch.setattr(plan_tiers, "time_ns", lambda: original_mtime)
 
     assert cached_plan_tier(plan) == "epic"
+
+
+def test_tier_and_research_share_one_file_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write(
+        tmp_path / "plan.md",
+        "---\ntier: epic\nresearch:\n  - ref: research:a.md\n    why: Sets it\n---\n",
+    )
+    old = plan.stat().st_mtime_ns - 10_000_000_000
+    os.utime(plan, ns=(old, old))
+    reads: list[Path] = []
+    read_text = Path.read_text
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda path, **kwargs: reads.append(path) or read_text(path, **kwargs),
+    )
+
+    assert cached_plan_tier(plan) == "epic"
+    assert cached_plan_headline(plan) == ("epic", (("research:a.md", "Sets it"),))
+    assert reads == [plan]
 
 
 def test_cached_plan_tier_recovers_when_missing_file_appears(tmp_path: Path) -> None:

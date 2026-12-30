@@ -197,35 +197,25 @@ def test_load_neutral_plan_modal_data_populates_legend_summary(
     assert loaded.legend_summary.epic_phase_count == 2
     assert loaded.legend_summary.support_phase_count == 1
     assert loaded.legend_summary.wave_count == 3
-    assert (
-        loaded.legend_summary.primary_research == "research:202612/program_research.md"
-    )
     assert loaded.legend_summary.child_epic_policy == "ask"
     assert loaded.legend_summary.child_epic_profile == "manual"
 
 
-def test_legend_subheader_autonomy_policies_and_multiple_research(
+def test_legend_subheader_autonomy_policies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    content = VALID_LEGEND_PLAN.replace(
-        "research: research:202612/program_research.md",
-        "research:\n  - research:202612/first.md\n  - docs/research/second.md\n  - research:202612/third.md",
-    )
     monkeypatch.setattr(
         "sase.ace.tui.modals.plan_approval_legend._epic_phase_child_policy",
         lambda: ("auto", "standard"),
     )
     auto_summary = build_legend_review_summary(
-        plan_content=content, include_autonomy=True
+        plan_content=VALID_LEGEND_PLAN, include_autonomy=True
     )
     auto_text = format_legend_subheader_text(auto_summary).plain
-    assert "∴ Research: research:202612/first.md +2 more" in auto_text
     assert "2 epics (XL) · 1 support phase · 3 waves" in auto_text
     assert "Child epics: auto (standard)" in auto_text
 
     ask_summary = LegendReviewSummary(
-        research_refs=("docs/research/notes.md",),
-        research_count=1,
         epic_phase_count=1,
         support_phase_count=2,
         wave_count=2,
@@ -233,8 +223,6 @@ def test_legend_subheader_autonomy_policies_and_multiple_research(
         child_epic_profile="tale",
     )
     ask_text = format_legend_subheader_text(ask_summary).plain
-    assert "∴ Research: docs/research/notes.md" in ask_text
-    assert "+0 more" not in ask_text
     assert "1 epic (XL) · 2 support phases · 2 waves" in ask_text
     assert "Child epics: ask (tale)" in ask_text
 
@@ -269,7 +257,9 @@ async def test_legend_modal_renders_header_subheader_buttons_and_submits(
 
         subheader_widget = modal.query_one("#plan-legend-subheader", Static)
         subheader_plain = render_plain(subheader_widget.render(), width=200)
-        assert "∴ Research: research:202612/program_research.md" in subheader_plain
+        research_widget = modal.query_one("#plan-research-rows", Static)
+        research_plain = render_plain(research_widget.content, width=200)
+        assert "∴ research:202612/program_research.md" in research_plain
         assert "2 epics (XL) · 1 support phase · 3 waves" in subheader_plain
         assert "Child epics: auto (standard)" in subheader_plain
 

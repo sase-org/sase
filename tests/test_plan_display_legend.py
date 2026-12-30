@@ -11,7 +11,9 @@ from sase.sdd.plan_display import (
     load_plan_display,
     plan_field_rows,
     plan_logical_text,
+    render_plan_lines,
 )
+from sase.sdd.plan_research import PlanResearchEntry
 from tests.plan_validation_helpers import VALID_LEGEND_PLAN
 
 
@@ -46,7 +48,7 @@ def test_plan_field_rows_render_research_after_goal(tmp_path: Path) -> None:
     assert research_value.plain == "research:202612/program_research.md"
 
 
-def test_plan_field_rows_summarize_additional_research_locators() -> None:
+def test_plan_field_rows_show_every_report_with_its_reason() -> None:
     summary = PlanDisplay(
         title="Legend",
         goal="Ship coordinated epics.",
@@ -61,15 +63,38 @@ def test_plan_field_rows_summarize_additional_research_locators() -> None:
         phase_availability="available",
         phases=(),
         validation_ok=True,
-        research=(
-            "research:202612/program_research.md",
-            "docs/research/notes.md",
+        research_entries=(
+            PlanResearchEntry("research:202612/program.md", "Sets the waves"),
+            PlanResearchEntry("docs/research/notes.md", None),
+            PlanResearchEntry(
+                "research:202612/costs.md",
+                "Caps the cost of one run at " + "ten agents " * 2,
+            ),
         ),
     )
 
     rows = plan_field_rows(summary)
     research_value = next(value for label, value in rows if label == "Research: ")
-    assert research_value.plain == "research:202612/program_research.md +1 more"
+    assert research_value.plain.splitlines()[:4] == [
+        "research:202612/program.md",
+        "Sets the waves",
+        "docs/research/notes.md",
+        "research:202612/costs.md",
+    ]
+    # "Research: " is one cell wider than the other labels. Values stay aligned.
+    assert [line.plain.rstrip() for line in render_plan_lines(summary, width=50)] == [
+        "▸ PLAN · legend · 0 phases",
+        "   Title: Legend",
+        "    Goal: Ship coordinated epics.",
+        "Research: research:202612/program.md",
+        "          Sets the waves",
+        "          docs/research/notes.md",
+        "          research:202612/costs.md",
+        "          Caps the cost of one run at ten agents",
+        "          ten agents",
+        "    Path: plans/legend.md",
+    ]
+    assert "\n          Sets the waves\n" in plan_logical_text(summary).plain
 
 
 def test_legend_xlarge_phases_use_star_glyph_and_support_uses_diamond() -> None:
@@ -104,7 +129,6 @@ def test_legend_xlarge_phases_use_star_glyph_and_support_uses_diamond() -> None:
             ),
         ),
         validation_ok=True,
-        research=("research:202612/program_research.md",),
     )
 
     logical = plan_logical_text(summary)

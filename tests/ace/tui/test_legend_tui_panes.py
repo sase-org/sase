@@ -71,6 +71,7 @@ from sase.notification_gates.debug import debug_context_from_notification
 from sase.plan_search.facade import SOURCE_REPO, search
 from sase.plan_search.model import Plan, PlanSearchMatch
 from sase.sdd.plan_display import PlanDisplay
+from sase.sdd.plan_research import PlanResearchEntry
 from tests.ace.tui._legend_tui_review_helpers import legend_notification, render_plain
 from tests.plan_validation_helpers import VALID_LEGEND_PLAN, VALID_TALE_PLAN
 
@@ -372,7 +373,11 @@ def test_beads_and_bead_preview_legend_and_research_display(tmp_path: Path) -> N
         blocked_ids=frozenset(),
         plan_links={("alpha", "alpha-1"): str(plan_file)},
         plan_tiers={("alpha", "alpha-1"): "legend"},
-        plan_research={("alpha", "alpha-1"): ("research:202612/program_research.md",)},
+        plan_research={
+            ("alpha", "alpha-1"): (
+                PlanResearchEntry("research:202612/program_research.md", "Sets it"),
+            )
+        },
         triage_gates={},
         source_key=("k",),
         errors={},
@@ -401,8 +406,8 @@ def test_beads_and_bead_preview_legend_and_research_display(tmp_path: Path) -> N
         plan_path=str(plan_file),
         plan_tier="legend",
         plan_research=(
-            "research:202612/program_research.md",
-            "docs/research/extra.md",
+            PlanResearchEntry("research:202612/program_research.md", "Sets it"),
+            PlanResearchEntry("docs/research/extra.md", None),
         ),
     )
     palette = bead_card_palette(None)
@@ -417,7 +422,8 @@ def test_beads_and_bead_preview_legend_and_research_display(tmp_path: Path) -> N
     meta_plain = render_plain(build_bead_meta(preview))
     assert "✵ LEGEND" in title_plain
     assert "Research" in meta_plain
-    assert "research:202612/program_research.md +1 more" in meta_plain
+    for text in ("research:202612/program_research.md", "Sets it", "extra.md"):
+        assert text in meta_plain
 
 
 def test_agents_tab_legend_statuses_preview_and_help_modal() -> None:

@@ -12,6 +12,10 @@ from sase.main.plan_explain import (
     INVALID_PLAN_TIER_HINT,
     plan_explanation,
 )
+from sase.main.plan_research_reminder import (
+    plan_research_reminder,
+    render_research_reminder,
+)
 from sase.main.plan_validate_render import (
     render_validation_human,
     validation_json_payload,
@@ -67,6 +71,8 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
         else None
     )
 
+    reminder = None if args.quiet else plan_research_reminder(raw_content, tier)
+
     if args.json:
         payload = validation_json_payload(
             validation,
@@ -78,6 +84,8 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
         decision_envelope = _decision_json_envelope(validation, tier=tier)
         if decision_envelope is not None:
             payload["decisions"] = decision_envelope
+        if reminder is not None:
+            payload["research_reminder"] = reminder
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         if tier_hint is not None:
             error_console.print(tier_hint, style="yellow", soft_wrap=True)
@@ -94,6 +102,10 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
         )
 
     _print_decision_summary(validation, tier=tier, to_stdout=not is_json)
+    if reminder is not None and not is_json:
+        output = console if validation.ok else error_console
+        output.print()
+        output.print(render_research_reminder(reminder), soft_wrap=True)
     sys.exit(0 if validation.ok else 1)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from rich.console import RenderableType
 from rich.text import Text
 
 from ..keymaps import GateModalKeymaps
@@ -12,6 +13,7 @@ from .plan_approval_results import PlanApprovalChoice
 from .plan_decision_sheet import PlanDecisionDraft
 
 if TYPE_CHECKING:
+    from sase.sdd.plan_research import PlanResearchEntry
     from sase.tale_followup_routing import TaleFollowupModelRoute
 
     from .plan_approval_legend import LegendReviewSummary
@@ -36,7 +38,7 @@ class PlanApprovalViewState:
     _cached_enter_badge: Text | None
     _legend_summary: LegendReviewSummary | None
     _legend_summary_cache: LegendReviewSummary | None
-    _research_refs_cache: tuple[str, tuple[str, ...]] | None
+    _research_cache: tuple[str, tuple[PlanResearchEntry, ...]] | None
     _cached_tale_coder_route: TaleFollowupModelRoute | None
     _tale_coder_route_content: str | None
 
@@ -62,6 +64,12 @@ class PlanApprovalViewState:
         raise NotImplementedError
 
     def _has_research(self) -> bool:
+        raise NotImplementedError
+
+    def _research_renderable(self) -> RenderableType:
+        raise NotImplementedError
+
+    def _refresh_research(self) -> None:
         raise NotImplementedError
 
     def _tale_coder_route(self) -> TaleFollowupModelRoute | None:

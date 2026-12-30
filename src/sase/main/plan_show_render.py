@@ -35,6 +35,7 @@ from sase.plan_show.model import (
     PlanShowProposal,
     PlanShowRecord,
 )
+from sase.sdd.plan_research import PlanResearchEntry, plan_research_entries
 from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.sdd.plan_display import (
     COLOR_PLAN_EMPTY,
@@ -43,6 +44,7 @@ from sase.sdd.plan_display import (
     COLOR_PLAN_REASON,
     COLOR_PLAN_SUMMARY,
     PLAN_MODEL_ROW_LABEL,
+    PLAN_RESEARCH_ROW_LABEL,
     PLAN_SIZE_ROW_LABEL,
     PlanDisplay,
     PlanDisplayPhase,
@@ -113,8 +115,14 @@ def _plan_display(record: PlanShowRecord) -> PlanDisplay:
         size=size,
         size_defaulted=size_defaulted,
         model=model,
-        research=plan.research,
+        research_entries=_plan_research(plan),
     )
+
+
+def _plan_research(plan: PlanShowPlan) -> tuple[PlanResearchEntry, ...]:
+    """Pair the plan's accepted reports with the reasons in its frontmatter."""
+    reasons = dict(plan_research_entries(plan.frontmatter))
+    return tuple(PlanResearchEntry(ref, reasons.get(ref)) for ref in plan.research)
 
 
 def _plan_model(plan: PlanShowPlan) -> str | None:
@@ -239,7 +247,7 @@ def _properties(record: PlanShowRecord) -> Table:
     )
     table.add_row("", "title", field_values["  Title: "])
     table.add_row("", "goal", field_values["   Goal: "])
-    research_value = field_values.get("Research: ")
+    research_value = field_values.get(PLAN_RESEARCH_ROW_LABEL)
     if research_value is not None:
         table.add_row("", "research", research_value)
     size_value = field_values.get(PLAN_SIZE_ROW_LABEL)

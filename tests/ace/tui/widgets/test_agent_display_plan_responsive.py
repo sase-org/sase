@@ -16,9 +16,9 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_parts import (
     build_header_text,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_plan_section import (
-    PLAN_FIELD_LABEL_WIDTH,
     PLAN_SECTION_MAX_WIDTH,
 )
+from sase.sdd.plan_display import PLAN_FIELD_LABEL_WIDTH
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
 from tests.ace.tui.widgets._agent_display_metadata_helpers import assert_span_covers
 from tests.ace.tui.widgets._agent_display_plan_helpers import (

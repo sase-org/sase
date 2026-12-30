@@ -612,6 +612,48 @@ async def test_syncthing_extra_wide_sheet_plan_gate_decisions_png_snapshot(
     )
 
 
+_RESEARCH = (
+    ("research:202612/takeover.md", "Sets the takeover rules and the two refusals"),
+    (
+        "research:202612/held_launch_unproven/held_launch_unproven__final.md",
+        "Shows that a held launch never proves its agent ran, so the plan checks for "
+        "the first turn before it reports success and retries once when there is none",
+    ),
+    ("research:202611/queue_weights.md", "Caps how many launches one epic may hold"),
+)
+
+
+@pytest.mark.parametrize("tier", ["tale", "epic"])
+@pytest.mark.parametrize("count", [1, 3])
+async def test_plan_gate_research_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    tier: PlanApprovalModalChoice,
+    count: int,
+) -> None:
+    """Every report shows its reason on the next line, on any tier."""
+    entries = "".join(
+        f"  - ref: {ref}\n    why: {why}\n" for ref, why in _RESEARCH[:count]
+    )
+    plan = _plan_file(
+        tmp_path,
+        f"{tier}-research.md",
+        f"---\ntier: {tier}\ntitle: Finish a failed run\n"
+        f"goal: A new agent can finish a failed task\nresearch:\n{entries}---\n\n"
+        "# Finish a failed run\n\nTake over the task, then prove the launch.\n",
+    )
+    await _snapshot_plan_gate(
+        ace_png_visual,
+        monkeypatch,
+        plan=plan,
+        default_choice=tier,
+        snapshot_name=f"plan_gate_{tier}_research_{count}_120x40",
+        title=f"ACE {tier} plan gate with research",
+        svg_contains="takeover.md",
+    )
+
+
 async def test_legend_plan_gate_review_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,

@@ -208,7 +208,6 @@ async def test_legend_modal_renders_1yx_review_subheader_and_research_binding(
         plan_content=SASE_1YX_LEGEND_PLAN, include_autonomy=True
     )
     subheader = format_legend_subheader_text(summary).plain
-    assert f"∴ Research: {SASE_1YX_LEGEND_RESEARCH}" in subheader
     assert "4 epics (XL) · 7 support phases · 6 waves" in subheader
     assert "Child epics: auto (standard)" in subheader
 
@@ -222,6 +221,10 @@ async def test_legend_modal_renders_1yx_review_subheader_and_research_binding(
         await pilot.pause()
         title = str(modal.query_one("#plan-approval-title", Static).render())
         assert "✵ Legend Review" in title
+        research = _render_plain(
+            modal.query_one("#plan-research-rows", Static).content, width=200
+        )
+        assert f"∴ {SASE_1YX_LEGEND_RESEARCH}" in research
         verdict = _render_plain(
             modal.query_one("#plan-verdict-summary", Static).render(), width=200
         )

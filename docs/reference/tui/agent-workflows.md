@@ -119,11 +119,16 @@ across rounds (`--2`, `--3`, and so on). Once a follow-up such as `--code` or
 `--epic` starts, the root row reflects that follow-up.
 
 The modal title is **Plan Review**, **Epic Review**, or **✵ Legend Review**, with
-a provider and model badge when available. Legend Review shows the first research
-reference, the number of additional references, the phase and wave counts, and the
-child epic approval policy when known. Its primary choice is **1 ✵ Legend**.
+a provider and model badge when available. Legend Review shows the phase and wave counts
+and the child epic approval policy when known. Its primary choice is **1 ✵ Legend**.
 
-When a plan lists `research:`, uppercase `R` opens a preview of the first reference.
+When a plan of any tier lists [`research:`](../work-units/plan-format.md#plan-research),
+the modal shows each report above the plan, with what the plan takes from it on the next
+line. A plain-string entry has no reason line. A long list scrolls, and the full-width
+decision sheet hides it. The Agents tab's PLAN section and `sase plan show` print the same
+rows. The Beads pane and bead preview show them for beads with an epic or legend plan.
+
+Uppercase `R` opens a preview of the first report.
 Closing the preview returns to the same scroll position and draft answers. If SASE
 cannot resolve that reference, it shows a warning.
 

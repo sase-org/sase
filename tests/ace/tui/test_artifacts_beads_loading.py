@@ -663,3 +663,48 @@ def test_load_project_beads_falls_back_without_board_binding(
     assert ready_ids == frozenset({task.id})
     assert blocked_ids == frozenset()
     assert calls == ["list", "ready", "blocked"]
+
+
+def test_snapshot_loads_epic_research_from_the_tier_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Epics show their research without a second read of each plan."""
+    plans = {"epic": tmp_path / "epic.md", "tale": tmp_path / "tale.md"}
+    for tier, path in plans.items():
+        path.write_text(
+            f"---\ntier: {tier}\nresearch:\n  - ref: research:a.md\n"
+            "    why: Sets the rules\n---\n",
+            encoding="utf-8",
+        )
+    issues = [
+        Issue("alpha-1", "Epic", issue_type=IssueType.PLAN, design="epic"),
+        Issue("alpha-2", "Task", issue_type=IssueType.TASK, design="tale"),
+    ]
+    monkeypatch.setattr(
+        beads_data,
+        "_load_project_beads",
+        lambda _path: (issues, frozenset(), frozenset()),
+    )
+    _stub_beads_project(tmp_path, monkeypatch, tmp_path / "beads", (("store", 1, 1),))
+    monkeypatch.setattr(
+        beads_data, "_resolve_plan_link", lambda design, **_kwargs: str(plans[design])
+    )
+    reads: list[Path] = []
+    read_text = Path.read_text
+
+    def counted(path: Path, *args: str, **kwargs: str) -> str:
+        reads.append(path)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+
+    snapshot = load_beads_snapshot("alpha", force=True, include_external=False)
+
+    assert snapshot.plan_tiers == {
+        ("alpha", "alpha-1"): "epic",
+        ("alpha", "alpha-2"): "tale",
+    }
+    assert snapshot.plan_research == {
+        ("alpha", "alpha-1"): (("research:a.md", "Sets the rules"),)
+    }
+    assert [path for path in reads if path in plans.values()] == list(plans.values())

@@ -12,9 +12,7 @@ from sase.ace.tui.models.agent_associated_plan import (
     AssociatedPlanSummary,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_display_header import AgentHeader
-from sase.ace.tui.widgets.prompt_panel._agent_plan_section import (
-    PLAN_FIELD_LABEL_WIDTH,
-)
+from sase.sdd.plan_display import PLAN_FIELD_LABEL_WIDTH
 
 
 def plan_summary(

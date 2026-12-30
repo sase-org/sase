@@ -28,6 +28,7 @@ from textual.binding import Binding, BindingsMap
 from textual.screen import ModalScreen
 
 from sase.notification_gates.debug import GateDebugContext
+from sase.sdd.plan_research import PlanResearchEntry
 
 from ..keymaps import (
     GateModalKeymaps,
@@ -173,7 +174,7 @@ class PlanApprovalModal(
         self._cached_enter_badge: Text | None = None
         self._legend_summary: LegendReviewSummary | None = legend_summary
         self._legend_summary_cache: LegendReviewSummary | None = None
-        self._research_refs_cache: tuple[str, tuple[str, ...]] | None = None
+        self._research_cache: tuple[str, tuple[PlanResearchEntry, ...]] | None = None
         self._init_gate_actions(
             actions,
             action_runner,

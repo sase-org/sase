@@ -25,7 +25,7 @@ from tests.test_plan_display_counts import (
 from tests.test_plan_display_legend import (
     test_legend_xlarge_phases_use_star_glyph_and_support_uses_diamond,
     test_plan_field_rows_render_research_after_goal,
-    test_plan_field_rows_summarize_additional_research_locators,
+    test_plan_field_rows_show_every_report_with_its_reason,
     test_shared_loader_rehydrates_legend_research_and_phases,
 )
 from tests.test_plan_display_provenance import (
@@ -76,7 +76,7 @@ __all__ = [
     "test_plan_field_rows_render_legacy_tale_size_as_defaulted",
     "test_plan_field_rows_render_research_after_goal",
     "test_plan_field_rows_report_unavailable_counts_when_phase_data_is_unavailable",
-    "test_plan_field_rows_summarize_additional_research_locators",
+    "test_plan_field_rows_show_every_report_with_its_reason",
     "test_plan_logical_text_appends_trailing_newline_after_decisions",
     "test_provenance_row_summarizes_entries_beyond_the_display_limit",
     "test_provenance_rows_are_absent_without_a_header_block",

@@ -307,6 +307,136 @@ def test_validate_checks_research_only_inside_an_agent(
     assert _validate(missing) == 0
 
 
+def _reminder(
+    path: Path, content: str, capsys: pytest.CaptureFixture[str], *flags: str
+) -> str:
+    """Validate *content* and return the printed reminder, or an empty string."""
+    path.write_text(content, encoding="utf-8")
+    capsys.readouterr()
+    assert _validate(path, *flags) == 0
+    _result, found, reminder = capsys.readouterr().out.partition("RESEARCH · ")
+    return found + reminder
+
+
+@pytest.mark.parametrize("tier", _TIERS)
+def test_validate_reminds_a_planner_who_read_a_report(
+    project: Path, tier: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = project / "plan.md"
+    assert _reminder(plan, _TIERS[tier], capsys) == ""
+    assert handle_read(_args()) == 0
+
+    assert _reminder(plan, _TIERS[tier], capsys) == (
+        "RESEARCH · none named in this plan\n"
+        "  You read 1 report this session. If it shaped the plan, add:\n"
+        "\n"
+        "    research:\n"
+        f"      - ref: {_REF}\n"
+        "        why: <what this plan takes from it>\n"
+        "\n"
+        "  Leave it out if you only checked a fact.\n"
+    )
+    assert _reminder(plan, _plan(tier, _REF), capsys) == ""
+    assert _reminder(plan, _TIERS[tier], capsys, "--quiet") == ""
+
+
+def test_reminder_is_part_of_the_one_json_document(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = project / "plan.md"
+    plan.write_text(VALID_TALE, encoding="utf-8")
+    assert _validate(plan, "--json") == 0
+    assert "research_reminder" not in json.loads(capsys.readouterr().out)
+    assert handle_read(_args()) == 0
+    capsys.readouterr()
+
+    assert _validate(plan, "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["diagnostics"] == []
+    assert payload["research_reminder"]["reports"] == [_REF]
+    assert payload["research_reminder"]["text"].startswith("RESEARCH · none named")
+
+    assert _validate(plan, "--json", "--quiet") == 0
+    assert "research_reminder" not in json.loads(capsys.readouterr().out)
+
+
+def test_reminder_keeps_a_failed_validation_failing(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert handle_read(_args()) == 0
+    plan = project / "plan.md"
+    plan.write_text(VALID_TALE.replace("size: small\n", ""), encoding="utf-8")
+    capsys.readouterr()
+
+    assert _validate(plan) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "RESEARCH · none named" in captured.err
+
+
+def test_reminder_finds_reports_named_in_the_body(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = project / "plan.md"
+    named = _reminder(plan, f"{VALID_TALE}\nSee `{_REF}` and `{_GONE}`.\n", capsys)
+
+    assert "This plan's body names 1 report. If it shaped the plan, add:" in named
+    assert _REF in named and _GONE not in named
+
+
+def test_reminder_lists_at_most_five_reports(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clone = Path(sidecar_repo_clone_dir(project, "research"))
+    refs = [f"research:202608/r{index}.md" for index in range(6)]
+    for ref in refs:
+        path = clone / ref.removeprefix("research:")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Report\n", encoding="utf-8")
+    assert handle_read(_args(ref=refs[0])) == 0
+
+    text = _reminder(project / "plan.md", VALID_TALE + "\n".join(refs), capsys)
+
+    assert "You read 1 report this session, and this plan's body names 5 more" in text
+    assert "(showing 5 of 6)" in text
+    assert [line.split()[-1] for line in text.splitlines() if "- ref:" in line] == (
+        refs[:5]
+    )
+
+
+def test_reminder_skips_reports_the_plan_cannot_or_need_not_name(
+    project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan = project / "plan.md"
+    _project(tmp_path, "orbit", _ORBIT)
+    assert handle_read(_args("orbit")) == 0
+    assert _reminder(plan, VALID_TALE, capsys) == ""
+
+    assert handle_read(_args()) == 0
+    link = (
+        f"links:\n  - ref: {_REF}\n    relation: derives-from\n    description: Why\n"
+    )
+    linked = VALID_TALE.replace("size:", f"{link}size:", 1)
+    assert _reminder(plan, linked, capsys) == ""
+
+    _probe(plans="public", research="private")
+    assert _reminder(plan, VALID_TALE, capsys) == ""
+    _probe(plans="public", research="public")
+    assert _reminder(plan, VALID_TALE, capsys) != ""
+
+    monkeypatch.setenv("SASE_AGENT_NAME", "someone-else")
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", f"{_artifacts_dir()}1")
+    assert _reminder(plan, VALID_TALE, capsys) == ""
+
+    monkeypatch.setenv("SASE_AGENT_NAME", "planner")
+    assert _reminder(plan, VALID_TALE, capsys) != ""
+    monkeypatch.delenv("SASE_AGENT")
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR")
+    assert _reminder(plan, VALID_TALE, capsys) == ""
+
+
 def test_propose_prints_warnings_and_still_stages(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,

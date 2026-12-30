@@ -31,13 +31,13 @@ from sase.ace.tui.widgets.prompt_panel._agent_context_common import (
     COLOR_WORKSPACE_SUBHEADER,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_plan_section import (
-    PLAN_FIELD_LABEL_WIDTH,
     PLAN_PHASE_ID_STYLE,
     PLAN_PHASE_MODEL_STYLE,
     ResponsivePlanSection,
 )
 from sase.ace.tui.widgets.renderable_text import renderable_to_text
 from sase.phase_size_presentation import PHASE_SIZE_STYLES
+from sase.sdd.plan_display import PLAN_FIELD_LABEL_WIDTH
 from tests.ace.tui.widgets._agent_display_plan_helpers import (
     covering_style as _covering_style,
     epic_summary as _epic_summary,

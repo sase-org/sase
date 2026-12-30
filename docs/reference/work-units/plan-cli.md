@@ -213,7 +213,8 @@ ignoring case. Omit it to browse.
 `sase plan validate <plan_file>` infers the validation schema from the authored `tier`;
 it no longer accepts `-t/--tier`. `--explain` prints tier-specific authoring guidance
 before human results or adds it to the JSON envelope, while `--quiet` suppresses only
-the successful human summary. See
+the successful human summary and the
+[research reminder](plan-format.md#research-reminder). See
 [Plan Frontmatter Schema and Validation](plan-format.md#plan-frontmatter-schema-and-validation)
 for diagnostics and exit codes.
 

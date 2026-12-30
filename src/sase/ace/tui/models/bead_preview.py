@@ -36,6 +36,7 @@ from sase.ace.tui.models._bead_preview_routing import (
 )
 from sase.bead.model import Issue, IssueType
 from sase.core.bead_read_facade import show, show_issue_detail
+from sase.sdd.plan_research import PlanResearchEntry
 
 if TYPE_CHECKING:
     from sase.axe.standing_detail import StandingDetail
@@ -57,7 +58,7 @@ class BeadPreview:
     plan_source: PlanSource | None
     plan_path: str | None
     plan_tier: str | None = None
-    plan_research: tuple[str, ...] = ()
+    plan_research: tuple[PlanResearchEntry, ...] = ()
     #: The bead this one works on. ``None`` also when it no longer exists.
     works_on_issue: Issue | None = None
     #: The state, checks and newest runs of a standing task.
@@ -71,21 +72,14 @@ def load_bead_preview(bead_id: str, store: BeadStoreRef) -> BeadPreview:
     plan_reference, plan_source = _resolve_plan_reference(issue, detail.ancestors)
     plan_path = _resolve_plan_path(plan_reference, store)
     plan_tier: str | None = None
-    plan_research: tuple[str, ...] = ()
+    plan_research: tuple[PlanResearchEntry, ...] = ()
     if plan_path is not None:
-        from sase.sdd.plan_tiers import cached_plan_tier
+        from sase.sdd.plan_tiers import cached_plan_headline, is_multi_phase_tier
 
-        plan_tier = cached_plan_tier(plan_path)
-        if plan_tier == "legend":
-            from sase.ace.tui.modals.plan_approval_legend import (
-                extract_research_refs_from_content,
-            )
-
-            try:
-                content = Path(plan_path).read_text(encoding="utf-8")
-            except OSError:
-                content = ""
-            plan_research = extract_research_refs_from_content(content)
+        headline = cached_plan_headline(plan_path)
+        plan_tier = headline.tier
+        if is_multi_phase_tier(plan_tier):
+            plan_research = headline.research
     return BeadPreview(
         issue=issue,
         ancestors=detail.ancestors,

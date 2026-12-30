@@ -137,6 +137,15 @@ session. A report written during the same effort is allowed.
 Like `sase artifact read`, the check looks in the local checkout first and then in the
 project's own clone of the research repository.
 
+<a id="research-reminder"></a>
+
+Inside an agent session, `sase plan validate` also prints a reminder when a tale or epic
+has no `research:` field and the session read a `research:` report in this project, or
+the plan's body names one. It lists up to 5 reports as entries to paste. Reports that
+already have a `links:` entry, and private reports that a public plan may not name, are
+left out. The reminder is not a diagnostic and never changes the exit code. `--quiet`
+hides it, and `--json` puts it in `research_reminder` as `reports` and `text`.
+
 <a id="epic-example"></a>
 
 In this epic, the command depends on the planner, so the phases run in separate waves.

@@ -15,13 +15,13 @@ from sase.phase_size_presentation import (
     phase_size_chip,
 )
 from sase.sdd.plan_display import (
-    PLAN_FIELD_LABEL_WIDTH,
     PLAN_MISSING_SUFFIX_STYLE,
     PLAN_PHASE_ID_STYLE,
     PLAN_PHASE_MODEL_STYLE,
     PLAN_SECTION_LABEL,
     PLAN_SECTION_MAX_WIDTH,
     plan_field_rows,
+    plan_label_width,
     plan_lane_details,
     plan_lane_header,
     plan_logical_text,
@@ -101,13 +101,15 @@ class ResponsivePlanSection:
         if self.include_header:
             yield self._lane_header()
         width = min(options.max_width, PLAN_SECTION_MAX_WIDTH)
+        rows = self._rows()
+        label_width = plan_label_width(rows)
         table = Table.grid(padding=0)
-        table.add_column(width=PLAN_FIELD_LABEL_WIDTH, no_wrap=True)
+        table.add_column(width=label_width, no_wrap=True)
         table.add_column(overflow="fold")
-        for label, value in self._rows():
+        for label, value in rows:
             value.overflow = "fold"
             value.no_wrap = False
-            table.add_row(Text(label, style=COLOR_SUMMARY), value)
+            table.add_row(Text(label.rjust(label_width), style=COLOR_SUMMARY), value)
         yield from console.render(table, options.update_width(width))
         sheet, decided_by, decided_via = self._decision_sheet_parts()
         if sheet is not None:

@@ -30,6 +30,7 @@ Legends follow ``decisions:research_enforcement = strict``:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
 import os
@@ -61,6 +62,14 @@ _UNREAD_MESSAGE = (
     'Read the research artifact with `sase artifact read <ref> "<reason>"` '
     "before proposing a legend"
 )
+
+
+@dataclass(frozen=True)
+class UnnamedReports:
+    """Reports missing from a plan's ``research:``, by where they turned up."""
+
+    read: tuple[str, ...] = ()
+    named_in_body: tuple[str, ...] = ()
 
 
 def validate_plan_research(
@@ -109,6 +118,54 @@ def validate_plan_research(
                 line=_research_key_line(content),
             )
         ]
+
+
+def unnamed_reports(content: str, artifacts_dir: str) -> UnnamedReports:
+    """Return the reports a planner may have relied on but left unnamed.
+
+    Empty when the plan has a ``research:`` field. A report is skipped when
+    naming it would be refused or would repeat an authored link.
+    """
+    from sase.artifact_ref_operations import scan_artifact_ref_document
+    from sase.sdd.frontmatter import frontmatter_span
+    from sase.sdd.plan_tiers import parse_plan_frontmatter
+
+    frontmatter, error = parse_plan_frontmatter(content)
+    in_agent, agent_name = _agent_turn_context(artifacts_dir)
+    if error is not None or "research" in frontmatter or not in_agent:
+        return UnnamedReports()
+    links = frontmatter.get("links")
+    linked = {
+        link.get("ref")
+        for link in (links if isinstance(links, list) else ())
+        if isinstance(link, dict)
+    }
+    workspace_root = _workspace_root()
+    sources = _ReportSources(workspace_root)
+
+    def usable(refs: Iterable[str | None]) -> tuple[str, ...]:
+        """Keep each report of this project that the plan may name, once."""
+        kept: dict[str, None] = {}
+        for ref in dict.fromkeys(refs):
+            if ref is None or not ref.startswith("research:") or ref in linked:
+                continue
+            found = _find_report(ref, workspace_root)
+            if found.status == "found" and (
+                sources.visible_in_plans(ref, found.role) is not False
+            ):
+                kept[found.canonical or ref] = None
+        return tuple(ref for ref in kept if ref not in linked)
+
+    read = usable(
+        event.ref
+        for event in _chain_read_events(artifacts_dir)
+        if _read_by_session(event, artifacts_dir, agent_name)
+    )
+    end = frontmatter_span(content)
+    body = content if end is None else content[end:]
+    scan = scan_artifact_ref_document(body, known_kinds=("research",))
+    named = usable(link.artifact_reference for link in scan.links)
+    return UnnamedReports(read, tuple(ref for ref in named if ref not in read))
 
 
 def _validate_entries(
@@ -654,20 +711,26 @@ def _was_read_in_chain(
     if canonical is not None and canonical.strip():
         wanted.add(canonical.strip())
     for event in events:
-        if getattr(event, "target_project", None) is not None:
-            continue
         ref = getattr(event, "ref", None)
-        if not isinstance(ref, str) or ref.strip() not in wanted:
-            continue
-        if getattr(event, "artifacts_dir", None) == artifacts_dir:
-            return True
-        if agent_name is not None and getattr(event, "agent_name", None) == agent_name:
-            return True
-        if agent_name is not None and _same_session(
-            str(getattr(event, "agent_name", "") or ""), agent_name
+        if (
+            isinstance(ref, str)
+            and ref.strip() in wanted
+            and _read_by_session(event, artifacts_dir, agent_name)
         ):
             return True
     return False
+
+
+def _read_by_session(event: Any, artifacts_dir: str, agent_name: str | None) -> bool:
+    """Return whether the session made this read, in its own project."""
+    if getattr(event, "target_project", None) is not None:
+        return False
+    if getattr(event, "artifacts_dir", None) == artifacts_dir:
+        return True
+    if agent_name is None:
+        return False
+    event_agent = str(getattr(event, "agent_name", "") or "")
+    return event_agent == agent_name or _same_session(event_agent, agent_name)
 
 
 def _same_session(event_agent: str, agent_name: str) -> bool:
@@ -677,9 +740,10 @@ def _same_session(event_agent: str, agent_name: str) -> bool:
     except Exception:  # noqa: BLE001 - fall back to exact matching.
         return False
     try:
-        return bool(event_agent) and agent_session_base(
-            event_agent
-        ) == agent_session_base(agent_name)
+        # A name outside any session chain has no base, and stands for itself.
+        return bool(event_agent) and (
+            agent_session_base(event_agent) or event_agent
+        ) == (agent_session_base(agent_name) or agent_name)
     except Exception:  # noqa: BLE001 - fall back to exact matching.
         return False
 
@@ -748,4 +812,4 @@ def _research_item_lines(content: str, count: int) -> list[int | None]:
     return lines
 
 
-__all__ = ["validate_plan_research"]
+__all__ = ["UnnamedReports", "unnamed_reports", "validate_plan_research"]

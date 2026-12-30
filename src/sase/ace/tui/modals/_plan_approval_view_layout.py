@@ -46,6 +46,14 @@ class PlanApprovalLayoutMixin(PlanApprovalViewState):
                     id="plan-legend-subheader",
                     classes="plan-legend-subheader",
                 )
+            with VerticalScroll(
+                id="plan-research",
+                classes=(
+                    "plan-research" if self._has_research() else "plan-research hidden"
+                ),
+                can_focus=False,
+            ):
+                yield Static(self._research_renderable(), id="plan-research-rows")
 
             with Container(classes="gate-review-body"):
                 # Decision rails are a plain Vertical: every card stays
@@ -208,7 +216,7 @@ class PlanApprovalLayoutMixin(PlanApprovalViewState):
         self._plan_content = content
         self._legend_summary = None
         self._legend_summary_cache = None
-        self._research_refs_cache = None
+        self._research_cache = None
         # Reload, not a keypress: refresh spans exactly once per content.
         try:
             self._ensure_callout_spans(content)
@@ -225,6 +233,7 @@ class PlanApprovalLayoutMixin(PlanApprovalViewState):
         except Exception:
             pass
         self._refresh_legend_subheader()
+        self._refresh_research()
         # Reload, not a keypress: refresh the cached coder route so in-gate
         # edits to `model:` appear immediately in the verdict summary.
         try:

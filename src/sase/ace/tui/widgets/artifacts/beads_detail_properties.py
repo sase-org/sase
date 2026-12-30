@@ -48,6 +48,7 @@ from sase.phase_size_presentation import (
     PHASE_SIZE_VALUES,
     normalize_phase_size,
 )
+from sase.sdd.plan_display import plan_research_text
 
 from .beads_data import BeadsSnapshot
 from .beads_standing import shown_runs
@@ -146,12 +147,9 @@ def plan_reference_properties(
     resolved = resolved_plan_path(issue, snapshot, project=project)
     rows: list[DetailProperty] = []
     if snapshot is not None:
-        research_refs = snapshot.plan_research.get((project, issue.id))
-        if research_refs:
-            research_text = Text(research_refs[0], style="#87D7FF")
-            if len(research_refs) > 1:
-                research_text.append(f" +{len(research_refs) - 1} more", style="dim")
-            rows.append(("Research", research_text))
+        research = snapshot.plan_research.get((project, issue.id))
+        if research:
+            rows.append(("Research", plan_research_text(research)))
     if resolved is None:
         rows.extend(
             (

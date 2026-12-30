@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from sase.ace.tui.modals.plan_approval_legend import extract_research_refs_from_content
+from sase.ace.tui.modals.plan_approval_legend import (
+    format_plan_research,
+    research_entries_from_content,
+)
 from sase.sdd.plan_research import plan_research_entries
+from tests.ace.tui._legend_tui_review_helpers import render_plain
 
 
 @pytest.mark.parametrize(
@@ -44,4 +48,11 @@ def test_approval_screen_sees_reports_that_carry_a_reason() -> None:
         "  - ref: research:a.md\n    why: Sets the rules\n"
         "  - docs/b.md\n---\nBody\n"
     )
-    assert extract_research_refs_from_content(content) == ("research:a.md", "docs/b.md")
+    entries = research_entries_from_content(content)
+    assert entries == (("research:a.md", "Sets the rules"), ("docs/b.md", None))
+    lines = render_plain(format_plan_research(entries), width=60).splitlines()
+    assert [line.rstrip() for line in lines] == [
+        "∴ research:a.md",
+        "  Sets the rules",
+        "∴ docs/b.md",
+    ]

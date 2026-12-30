@@ -12,6 +12,7 @@ from sase.sdd.plan_header_block import (
     PlanHeaderSectionKind,
     parse_plan_header_block,
 )
+from sase.sdd.plan_research import PlanResearchEntry
 from sase.sdd.plan_tiers import (
     is_multi_phase_tier,
     normalize_plan_tier,
@@ -97,7 +98,7 @@ def load_plan_display(
         size=metadata.size,
         size_defaulted=metadata.size_defaulted,
         model=metadata.model,
-        research=metadata.research,
+        research_entries=metadata.research_entries,
     )
 
 
@@ -175,7 +176,7 @@ def plan_file_metadata_from_content(
 
     phase_availability: PlanPhaseAvailability = "not-applicable"
     phases: tuple[PlanDisplayPhase, ...] = ()
-    research: tuple[str, ...] = ()
+    research_entries: tuple[PlanResearchEntry, ...] = ()
     validation_ok = False
     diagnostics: tuple[str, ...] = ()
     if authored_tier is None:
@@ -197,7 +198,7 @@ def plan_file_metadata_from_content(
                 title = _normalized_optional_text(validation.plan.title)
                 goal = _normalized_optional_text(validation.plan.goal)
                 model = _normalized_optional_text(validation.plan.model)
-                research = tuple(validation.plan.research)
+                research_entries = validation.plan.research_entries
                 if is_multi_phase_tier(authored_tier):
                     try:
                         phases = tuple(
@@ -236,7 +237,7 @@ def plan_file_metadata_from_content(
         size=size,
         size_defaulted=size_defaulted,
         model=model,
-        research=research,
+        research_entries=research_entries,
     )
 
 

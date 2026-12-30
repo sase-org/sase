@@ -65,15 +65,18 @@ def test_sase_plan_skill_does_not_expose_internal_model_aliases() -> None:
         assert internal_name not in body
 
 
-def test_sase_plan_skill_mentions_artifact_read_derivation() -> None:
+def test_sase_plan_skill_shows_the_research_entry() -> None:
     src = get_sase_package_skills_dir() / "sase_plan.md"
     body = src.read_text(encoding="utf-8")
     flat = collapse_whitespace(body)
 
+    assert "SASE derives your plan's links" not in flat
+    assert "If a report shaped the plan, name it" in flat
     assert (
-        "SASE derives your plan's links from the artifacts you read this turn; "
-        "use `sase artifact read` for context you actually used."
-    ) in flat
+        "research:\n  - ref: research:202612/held_launch_unproven.md\n    why: " in body
+    )
+    assert '"Lead research report" is not' in flat
+    assert "Leave `research:` out if no report shaped the plan" in flat
 
 
 def test_sase_plan_skill_teaches_the_commit_opt_out() -> None:

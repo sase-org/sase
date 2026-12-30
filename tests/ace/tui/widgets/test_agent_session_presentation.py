@@ -28,13 +28,13 @@ from sase.ace.tui.widgets.prompt_panel._agent_pending_gate import (
     pending_custom_gate_turns,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_plan_section import (
-    PLAN_FIELD_LABEL_WIDTH,
     ResponsivePlanSection,
 )
 from sase.ace.tui.widgets.prompt_panel._section_navigation import (
     SECTION_FOLD_ONLY_META_KEY,
     SECTION_MARKER_META_KEY,
 )
+from sase.sdd.plan_display import PLAN_FIELD_LABEL_WIDTH
 from tests._sync_io_guard import forbid_sync_file_io
 from tests.ace.tui.widgets._agent_bead_touch_rows_shared import make_bead_touch_entry
 from tests.ace.tui.widgets._agent_context_helpers import (

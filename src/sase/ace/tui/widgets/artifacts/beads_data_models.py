@@ -12,6 +12,7 @@ from sase.ace.tui.relations.artifact_links import (
 from sase.ace.patch.models import Patch
 from sase.bead_flag_presentation import FlagDuePresentation
 from sase.bead.model import Issue
+from sase.sdd.plan_research import PlanResearchEntry
 from sase.vcs_provider import IssueWire
 
 ExternalIssueRelation = Literal["mirrored", "referenced"]
@@ -139,7 +140,9 @@ class BeadsSnapshot:
         default_factory=empty_artifact_links_snapshot
     )
     plan_tiers: dict[tuple[str, str], str] = field(default_factory=dict)
-    plan_research: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+    plan_research: dict[tuple[str, str], tuple[PlanResearchEntry, ...]] = field(
+        default_factory=dict
+    )
     standing: dict[tuple[str, str], StandingRuns] = field(default_factory=dict)
 
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from rich.console import RenderableType
 from rich.text import Text
+from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from ._plan_approval_view_state import PlanApprovalViewState
@@ -12,6 +14,7 @@ from .gate_branch_controls import GateBranchControls
 from .plan_decision_sheet import verdict_for_selection
 
 if TYPE_CHECKING:
+    from sase.sdd.plan_research import PlanResearchEntry
     from sase.tale_followup_routing import TaleFollowupModelRoute
     from .plan_approval_legend import LegendReviewSummary
 
@@ -72,15 +75,10 @@ class PlanApprovalVerdictMixin(PlanApprovalViewState):
         self._legend_summary_cache = summary
         return summary
 
-    def _research_refs(self) -> tuple[str, ...]:
-        from .plan_approval_legend import extract_research_refs_from_content
+    def _research_entries(self) -> tuple[PlanResearchEntry, ...]:
+        from .plan_approval_legend import research_entries_from_content
 
-        summary = getattr(self, "_legend_summary", None) or getattr(
-            self, "_legend_summary_cache", None
-        )
-        if summary is not None and summary.research_refs:
-            return tuple(summary.research_refs)
-        cached = getattr(self, "_research_refs_cache", None)
+        cached = getattr(self, "_research_cache", None)
         content = getattr(self, "_plan_content", None)
         if content is None:
             # Path-only modals: reuse the first-paint cache on keypress so
@@ -99,12 +97,27 @@ class PlanApprovalVerdictMixin(PlanApprovalViewState):
             return cached[1]
         if not isinstance(content, str):
             return ()
-        refs = extract_research_refs_from_content(content)
-        self._research_refs_cache = (content, refs)
-        return refs
+        entries = research_entries_from_content(content)
+        self._research_cache = (content, entries)
+        return entries
 
     def _has_research(self) -> bool:
-        return bool(self._research_refs())
+        return bool(self._research_entries())
+
+    def _research_renderable(self) -> RenderableType:
+        from .plan_approval_legend import format_plan_research
+
+        return format_plan_research(self._research_entries())
+
+    def _refresh_research(self) -> None:
+        try:
+            rows = self.query_one("#plan-research", VerticalScroll)  # type: ignore[attr-defined]
+            rows.set_class(not self._has_research(), "hidden")
+            self.query_one("#plan-research-rows", Static).update(  # type: ignore[attr-defined]
+                self._research_renderable()
+            )
+        except Exception:
+            pass
 
     def _legend_subheader_text(self) -> Text:
         from .plan_approval_legend import format_legend_subheader_text

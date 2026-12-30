@@ -16,6 +16,7 @@ from sase.bead_time_presentation import (
     bead_age_label,
     bead_created_label,
 )
+from sase.sdd.plan_display import plan_research_text
 from sase.task_types import (
     TASK_TYPE_BODY_SEPARATOR,
     render_task_type_display_block,
@@ -58,12 +59,7 @@ def build_bead_meta(
     if plan_row is not None:
         rows.append(plan_row)
     if preview.plan_research:
-        research_text = Text(preview.plan_research[0], style="#87D7FF")
-        if len(preview.plan_research) > 1:
-            research_text.append(
-                f" +{len(preview.plan_research) - 1} more", style=COLOR_MUTED
-            )
-        rows.append(("Research", research_text))
+        rows.append(("Research", plan_research_text(preview.plan_research)))
     if issue.assignee:
         rows.append(("Assignee", issue.assignee))
     if issue.owner:

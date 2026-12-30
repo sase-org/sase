@@ -521,11 +521,11 @@ class PlanApprovalControlsMixin:
 
     def action_preview_research(self) -> None:
         """Resolve and push ``PreviewPanelModal`` for the plan's research artifact."""
-        refs = self._research_refs()  # type: ignore[attr-defined]
-        if not refs:
+        entries = self._research_entries()  # type: ignore[attr-defined]
+        if not entries:
             return
-        primary = refs[0]
-        total_refs = len(refs)
+        primary = entries[0].ref
+        total_refs = len(entries)
         plan_file = self._plan_file
 
         async def _open_research() -> None:

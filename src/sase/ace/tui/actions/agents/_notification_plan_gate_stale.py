@@ -235,6 +235,7 @@ def _apply_stale_reloaded(
                 pass
             try:
                 modal._refresh_legend_subheader()  # type: ignore[attr-defined]
+                modal._refresh_research()  # type: ignore[attr-defined]
                 modal._refresh_verdict_summary()  # type: ignore[attr-defined]
             except Exception:
                 pass

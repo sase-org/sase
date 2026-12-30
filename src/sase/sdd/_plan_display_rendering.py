@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 import os
 import re
@@ -18,6 +19,7 @@ from sase.phase_size_presentation import (
 )
 from sase.sdd.plan_header_block import PlanHeaderSectionKind
 from sase.sdd.plan_refs import PLAN_REFERENCE_PREFIX
+from sase.sdd.plan_research import PlanResearchEntry
 from sase.sdd.plan_tiers import is_multi_phase_tier
 from sase.sdd.plan_waves import plan_phase_waves
 
@@ -30,6 +32,7 @@ from ._plan_display_models import (
 PLAN_SECTION_LABEL = "PLAN"
 PLAN_SECTION_MAX_WIDTH = 80
 PLAN_FIELD_LABEL_WIDTH = cell_len("  Title: ")
+PLAN_RESEARCH_ROW_LABEL = "Research: "
 PLAN_SIZE_ROW_LABEL = "   Size: "
 PLAN_MODEL_ROW_LABEL = "  Model: "
 BEAD_PAGE_ROW_LABEL = "   Page: "
@@ -39,6 +42,7 @@ COLOR_PLAN_PRIMARY = "bold #D7AFFF"
 COLOR_PLAN_PATH = "#87AFFF"
 COLOR_PLAN_PATH_BASENAME = "bold #87AFFF"
 COLOR_PLAN_REASON = "#D7D7AF"
+COLOR_PLAN_RESEARCH = "#87D7FF"
 COLOR_PLAN_SUMMARY = "dim"
 COLOR_PLAN_EMPTY = "dim italic"
 PLAN_MISSING_SUFFIX_STYLE = "dim italic #FF8787"
@@ -129,8 +133,10 @@ def plan_field_rows(
         ("  Title: ", _title_value(summary)),
         ("   Goal: ", _goal_value(summary)),
     ]
-    if summary.research:
-        rows.append(("Research: ", _research_value(summary)))
+    if summary.research_entries:
+        rows.append(
+            (PLAN_RESEARCH_ROW_LABEL, plan_research_text(summary.research_entries))
+        )
     if summary.authored_tier == "tale":
         rows.append((PLAN_SIZE_ROW_LABEL, _size_value(summary)))
     if is_multi_phase_tier(summary.authored_tier) and summary.model:
@@ -145,6 +151,21 @@ def plan_field_rows(
         rows.append((" Counts: ", _counts_value(summary)))
     rows.append(("   Path: ", _path_value(summary, hint_number=hint_number)))
     return tuple(rows)
+
+
+def plan_label_width(rows: Iterable[tuple[str, Text]]) -> int:
+    """Return the label column width that keeps every row's value aligned."""
+    return max(PLAN_FIELD_LABEL_WIDTH, *(cell_len(label) for label, _value in rows))
+
+
+def plan_research_text(entries: Iterable[PlanResearchEntry]) -> Text:
+    """Build one line per report, each followed by a line with its reason."""
+    lines: list[Text] = []
+    for entry in entries:
+        lines.append(Text(entry.ref, style=COLOR_PLAN_RESEARCH))
+        if entry.why:
+            lines.append(Text(entry.why, style=COLOR_PLAN_REASON))
+    return Text("\n").join(lines)
 
 
 def plan_provenance_rows(summary: PlanDisplay) -> tuple[tuple[str, Text], ...]:
@@ -194,10 +215,10 @@ def bead_page_url_text(url: str) -> Text:
     return text
 
 
-def _bead_page_line(url: str) -> Text:
+def _bead_page_line(url: str, *, label_width: int) -> Text:
     """Compose the page label and complete URL as one reflowable line."""
     line = Text()
-    line.append(BEAD_PAGE_ROW_LABEL, style=COLOR_PLAN_SUMMARY)
+    line.append(BEAD_PAGE_ROW_LABEL.rjust(label_width), style=COLOR_PLAN_SUMMARY)
     line.append_text(bead_page_url_text(url))
     return line
 
@@ -259,8 +280,11 @@ def plan_logical_text(
         *plan_field_rows(summary, hint_number=hint_number),
         *plan_provenance_rows(summary),
     )
+    label_width = plan_label_width(rows)
     for label, value in rows:
-        text.append(label, style=COLOR_PLAN_SUMMARY)
+        text.append(label.rjust(label_width), style=COLOR_PLAN_SUMMARY)
+        if label == PLAN_RESEARCH_ROW_LABEL:
+            value = Text("\n" + " " * label_width).join(value.split("\n"))
         text.append_text(value)
         text.append("\n")
     if sheet is not None:
@@ -315,6 +339,7 @@ def render_plan_document(
         hint_number=hint_number,
         include_counts=include_counts,
     )
+    label_width = plan_label_width(field_rows)
     for index, (label, value) in enumerate(field_rows):
         preferred_break_before: int | None = None
         preferred_segment_width: int | None = None
@@ -327,6 +352,7 @@ def render_plan_document(
                 label,
                 value,
                 width=width,
+                label_width=label_width,
                 preferred_break_before=preferred_break_before,
                 preferred_segment_width=preferred_segment_width,
             )
@@ -337,12 +363,14 @@ def render_plan_document(
             continue
         label = _PROVENANCE_ROW_LABELS[section.kind]
         value = _provenance_value(section)
-        intro.extend(_render_field_lines(label, value, width=width))
+        intro.extend(
+            _render_field_lines(label, value, width=width, label_width=label_width)
+        )
         if bead_page_url is not None and section.kind is PlanHeaderSectionKind.BEAD:
-            intro.append(_bead_page_line(bead_page_url))
+            intro.append(_bead_page_line(bead_page_url, label_width=label_width))
             page_rendered = True
     if bead_page_url is not None and not page_rendered:
-        intro.append(_bead_page_line(bead_page_url))
+        intro.append(_bead_page_line(bead_page_url, label_width=label_width))
 
     phase_blocks: list[tuple[Text, ...]] = []
     if summary.phase_availability == "available":
@@ -436,10 +464,11 @@ def _render_field_lines(
     value: Text,
     *,
     width: int,
+    label_width: int,
     preferred_break_before: int | None = None,
     preferred_segment_width: int | None = None,
 ) -> tuple[Text, ...]:
-    value_width = max(width - PLAN_FIELD_LABEL_WIDTH, 1)
+    value_width = max(width - label_width, 1)
     wrapped = _wrap(
         value,
         width=value_width,
@@ -452,7 +481,7 @@ def _render_field_lines(
     for index, value_line in enumerate(wrapped):
         line = Text()
         line.append(
-            label if index == 0 else " " * PLAN_FIELD_LABEL_WIDTH,
+            label.rjust(label_width) if index == 0 else " " * label_width,
             style=COLOR_PLAN_SUMMARY,
         )
         line.append_text(value_line)
@@ -466,14 +495,6 @@ def _phase_glyph(
     if authored_tier == "legend" and phase.size == "xlarge":
         return "✵ ", "bold #FF8700"
     return "◆ ", COLOR_PLAN_SUBHEADER
-
-
-def _research_value(summary: PlanDisplay) -> Text:
-    primary, *rest = summary.research
-    text = Text(primary, style=COLOR_PLAN_REASON)
-    if rest:
-        text.append(f" +{len(rest)} more", style=COLOR_PLAN_EMPTY)
-    return text
 
 
 def _render_phase_block(
@@ -607,17 +628,20 @@ __all__ = [
     "PLAN_PROVENANCE_AGENT_STYLE",
     "PLAN_PROVENANCE_COMMIT_STYLE",
     "PLAN_PROVENANCE_ENTRY_LIMIT",
+    "PLAN_RESEARCH_ROW_LABEL",
     "PLAN_SECTION_LABEL",
     "PLAN_SECTION_MAX_WIDTH",
     "PLAN_SIZE_ROW_LABEL",
     "bead_page_url_text",
     "plan_field_rows",
+    "plan_label_width",
     "plan_lane_details",
     "plan_lane_header",
     "plan_logical_text",
     "plan_phase_logical_text",
     "plan_phase_metadata",
     "plan_provenance_rows",
+    "plan_research_text",
     "render_plan_document",
     "render_plan_lines",
 ]

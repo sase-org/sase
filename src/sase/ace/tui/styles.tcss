@@ -1913,6 +1913,17 @@ SudoRequestModal > #sudo-request-container {
     margin-bottom: 1;
 }
 
+/* Reports a plan names. Long lists scroll, so they never crowd out the plan. */
+.plan-research {
+    height: auto;
+    max-height: 30%;
+    margin-bottom: 1;
+}
+
+PlanApprovalModal.-decision-sheet .plan-research {
+    display: none;
+}
+
 .gate-review-body {
     height: 1fr;
 }

@@ -1,4 +1,4 @@
-"""Legend review summary formatting and off-thread research preview loading."""
+"""Legend summary, research rows, and off-thread research preview loading."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from rich.table import Table
 from rich.text import Text
 
 from sase.ace.tui.widgets._prompt_preview_target import PreviewPayload
-from sase.sdd.plan_research import plan_research_entries
+from sase.sdd.plan_display import plan_research_text
+from sase.sdd.plan_research import PlanResearchEntry, plan_research_entries
 from sase.sdd.plan_summary import decode_plan_counts, plan_counts_summary
 from sase.sdd.plan_tiers import parse_plan_frontmatter
 from sase.sdd.plan_validate import validate_plan
@@ -36,31 +38,36 @@ _EXTENSION_LEXERS: dict[str, str] = {
 class LegendReviewSummary:
     """Compact summary metadata displayed by the Legend Review modal."""
 
-    research_refs: tuple[str, ...] = ()
-    research_count: int = 0
     epic_phase_count: int = 0
     support_phase_count: int = 0
     wave_count: int | None = None
     child_epic_policy: Literal["auto", "ask"] | None = None
     child_epic_profile: str | None = None
 
-    @property
-    def primary_research(self) -> str | None:
-        return self.research_refs[0] if self.research_refs else None
 
-    @property
-    def effective_research_count(self) -> int:
-        return max(len(self.research_refs), self.research_count)
-
-
-def extract_research_refs_from_content(plan_content: str | None) -> tuple[str, ...]:
-    """Return declared ``research:`` locators from in-memory plan frontmatter."""
+def research_entries_from_content(
+    plan_content: str | None,
+) -> tuple[PlanResearchEntry, ...]:
+    """Return the ``research:`` entries of an in-memory plan."""
     if not plan_content:
         return ()
     frontmatter, error = parse_plan_frontmatter(plan_content)
     if error is not None or not frontmatter:
         return ()
-    return tuple(entry.ref for entry in plan_research_entries(frontmatter))
+    return plan_research_entries(frontmatter)
+
+
+def format_plan_research(entries: tuple[PlanResearchEntry, ...]) -> Table:
+    """Render each report with its reason below it, for any plan tier."""
+    table = Table.grid(padding=0)
+    table.add_column(no_wrap=True)
+    table.add_column(overflow="fold")
+    for entry in entries:
+        table.add_row(
+            Text(f"{_RESEARCH_GLYPH} ", style=_LEGEND_STYLE),
+            plan_research_text((entry,)),
+        )
+    return table
 
 
 def _epic_phase_child_policy() -> tuple[Literal["auto", "ask"], str]:
@@ -100,9 +107,7 @@ def build_legend_review_summary(
     action_data: Mapping[str, str] | None = None,
     include_autonomy: bool = True,
 ) -> LegendReviewSummary:
-    """Derive legend counts, research refs, and autonomy policy without touching files."""
-    research_refs = extract_research_refs_from_content(plan_content)
-    research_count = len(research_refs)
+    """Derive legend counts and autonomy policy without touching files."""
     epic_phase_count = 0
     support_phase_count = 0
     wave_count: int | None = None
@@ -117,9 +122,6 @@ def build_legend_review_summary(
             epic_phase_count = counts.epic_phase_count
             support_phase_count = counts.support_phase_count
             wave_count = counts.wave_count
-            if validation.plan is not None and validation.plan.research:
-                research_refs = tuple(validation.plan.research)
-                research_count = len(research_refs)
 
     if action_data and (epic_phase_count == 0 and support_phase_count == 0):
         decoded = decode_plan_counts(action_data)
@@ -128,10 +130,6 @@ def build_legend_review_summary(
             support_phase_count = decoded.support_phase_count
             if wave_count is None:
                 wave_count = decoded.wave_count
-            if not research_refs and decoded.primary_research:
-                research_refs = (decoded.primary_research,)
-            if decoded.research_count > research_count:
-                research_count = decoded.research_count
 
     policy: Literal["auto", "ask"] | None = None
     profile: str | None = None
@@ -139,8 +137,6 @@ def build_legend_review_summary(
         policy, profile = _epic_phase_child_policy()
 
     return LegendReviewSummary(
-        research_refs=research_refs,
-        research_count=research_count,
         epic_phase_count=epic_phase_count,
         support_phase_count=support_phase_count,
         wave_count=wave_count,
@@ -156,14 +152,6 @@ def _plural(count: int, singular: str, plural: str) -> str:
 def format_legend_subheader_text(summary: LegendReviewSummary) -> Text:
     """Render the compact subheader for ``✵ Legend Review``."""
     text = Text()
-    if summary.primary_research is not None:
-        text.append(f"{_RESEARCH_GLYPH} Research: ", style=_LEGEND_STYLE)
-        text.append(summary.primary_research, style="#87D7FF")
-        extra = summary.effective_research_count - 1
-        if extra > 0:
-            text.append(f" +{extra} more", style="dim")
-        text.append("\n")
-
     shape_parts: list[str] = [
         f"{_plural(summary.epic_phase_count, 'epic', 'epics')} (XL)",
         _plural(summary.support_phase_count, "support phase", "support phases"),
@@ -291,8 +279,9 @@ def _candidate_research_roots(plan_file: str) -> tuple[Path, ...]:
 __all__ = [
     "LegendReviewSummary",
     "build_legend_review_summary",
-    "extract_research_refs_from_content",
     "format_legend_subheader_text",
     "format_legend_verdict_prefix",
+    "format_plan_research",
+    "research_entries_from_content",
     "resolve_research_preview_payload",
 ]

@@ -234,3 +234,35 @@ def test_load_bead_preview_epic_phase_inheritance_and_missing(
         assert prefix is not None
         with pytest.raises(KeyError):
             load_bead_preview(f"{prefix}-zzzz", store)
+
+
+@pytest.mark.parametrize(("tier", "shown"), [("epic", True), ("tale", False)])
+def test_epic_and_phase_previews_load_the_plans_research(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tier: str, shown: bool
+) -> None:
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        f"---\ntier: {tier}\nresearch:\n  - ref: research:a.md\n"
+        "    why: Sets the rules\n---\n# Plan\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "sase.ace.tui.models.bead_preview._resolve_plan_path",
+        lambda _reference, _store: str(plan),
+    )
+    with BeadProject.init(tmp_path, beads_dirname="beads") as project:
+        epic = project.create(
+            "Epic", IssueType.PLAN, design="plan.md", tier=BeadTier.EPIC
+        )
+        phase = project.create(
+            "Phase", IssueType.PHASE, parent_id=epic.id, size="small"
+        )
+        store = BeadStoreRef(
+            project_key="sase",
+            project_label="sase",
+            beads_dir=tmp_path / "beads",
+            primary_workspace=tmp_path,
+        )
+        expected = (("research:a.md", "Sets the rules"),) if shown else ()
+        for bead in (epic, phase):
+            assert load_bead_preview(bead.id, store).plan_research == expected

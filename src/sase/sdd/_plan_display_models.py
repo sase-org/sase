@@ -7,6 +7,7 @@ from typing import Literal
 
 from sase.phase_size_presentation import PhaseSizeValue
 from sase.sdd.plan_header_block import PlanHeaderSectionKind
+from sase.sdd.plan_research import PlanResearchEntry
 
 PlanDisplayTier = Literal["plan", "tale", "epic", "legend"]
 AuthoredPlanTier = Literal["tale", "epic", "legend"]
@@ -63,7 +64,12 @@ class PlanFileMetadata:
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
     model: str | None = None
-    research: tuple[str, ...] = ()
+    research_entries: tuple[PlanResearchEntry, ...] = ()
+
+    @property
+    def research(self) -> tuple[str, ...]:
+        """Return the reports the plan names, without their reasons."""
+        return tuple(entry.ref for entry in self.research_entries)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +95,12 @@ class PlanDisplay:
     # True when launch-mode compatibility supplied a legacy tale's missing size.
     size_defaulted: bool = False
     model: str | None = None
-    research: tuple[str, ...] = ()
+    research_entries: tuple[PlanResearchEntry, ...] = ()
+
+    @property
+    def research(self) -> tuple[str, ...]:
+        """Return the reports the plan names, without their reasons."""
+        return tuple(entry.ref for entry in self.research_entries)
 
 
 __all__ = [
