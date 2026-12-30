@@ -549,6 +549,82 @@ async def test_blank_weight_tracks_the_selected_action(
                 assert str(display.render()) == f"Default · {expected}"
 
 
+def _multi_phase_plan(tmp_path: Path, sizes: tuple[str, ...], tier: str) -> str:
+    phases = "".join(
+        f"  - id: p{index}\n    title: Part {index}\n    depends_on: []\n"
+        f"    size: {size}\n    description: Build part {index}.\n"
+        for index, size in enumerate(sizes)
+    )
+    path = tmp_path / "plan.md"
+    path.write_text(
+        f"---\ntier: {tier}\ntitle: Ship it\ngoal: Ship it.\n"
+        f"{'research: research:202612/x.md' if tier == 'legend' else ''}\n"
+        f"phases:\n{phases}---\n"
+        "# Plan\n\nBuild the parts.\n",
+        encoding="utf-8",
+    )
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("sizes", "roles", "expected", "alone"),
+    [
+        (("small", "medium"), (4, 4), "4 (phases and lander)", True),
+        (("small", "large"), (4, 4), "phases 4, large phases 1, lander 4", True),
+        (("small", "large"), (0.5, 4), "phases 0.5, large phases 1, lander 4", False),
+        (("large", "xlarge"), (4, 4), "large phases 1, lander 4", True),
+        (("large",), (4, 0.5), "large phases 1, lander 0.5", False),
+        (("small", "large"), (None, None), "1", True),
+        # Two xlarge phases make it a legend.
+        (("xlarge", "xlarge"), (4, 4), "large phases 1, lander 4", True),
+        (
+            ("small", "xlarge", "xlarge"),
+            (4, 4),
+            "phases 4, large phases 1, lander 4",
+            True,
+        ),
+    ],
+)
+async def test_blank_epic_weight_names_the_phases_that_plan_first(
+    tmp_path: Path,
+    sizes: tuple[str, ...],
+    roles: tuple[float | None, float | None],
+    expected: str,
+    alone: bool,
+) -> None:
+    from tests._queue_role_weight_helpers import role_weights
+
+    tier = "legend" if sizes.count("xlarge") > 1 else "epic"
+    plan_file = _multi_phase_plan(tmp_path, sizes, tier)
+    async with ApproveOptionsApp().run_test() as pilot:
+        with role_weights({"epic_phase": roles[0], "epic_land": roles[1]}):
+            modal = ApproveOptionsModal(choice="epic", capacity=1, plan_file=plan_file)
+            await pilot.app.push_screen(modal)
+            await pilot.app.workers.wait_for_complete()
+            weight = modal.query_one("#approval-weight-display", Static)
+            capacity = modal.query_one("#approval-capacity-display", Static)
+            assert str(weight.render()) == f"Default · {expected}"
+            assert ("alone" in str(capacity.render())) is alone
+
+
+@pytest.mark.parametrize("content", [None, "not a plan", "---\ntier: epic\n---\n"])
+async def test_an_unreadable_plan_keeps_the_plain_epic_weight(
+    tmp_path: Path, content: str | None
+) -> None:
+    from tests._queue_role_weight_helpers import role_weights
+
+    plan_file = tmp_path / "plan.md"
+    if content is not None:
+        plan_file.write_text(content, encoding="utf-8")
+    async with ApproveOptionsApp().run_test() as pilot:
+        with role_weights({"epic_phase": 4, "epic_land": 2}):
+            modal = ApproveOptionsModal(choice="epic", plan_file=str(plan_file))
+            await pilot.app.push_screen(modal)
+            await pilot.app.workers.wait_for_complete()
+            weight = modal.query_one("#approval-weight-display", Static)
+            assert str(weight.render()) == "Default · phases 4, lander 2"
+
+
 @pytest.mark.parametrize(
     ("prompt", "expected"),
     [

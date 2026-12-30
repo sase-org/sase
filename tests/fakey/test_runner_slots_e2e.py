@@ -230,7 +230,7 @@ def test_explicit_runner_priority_and_weight_survive_real_parking(
     harness.join(barrier)
 
 
-def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
+def test_installed_research_swarm_members_weigh_one_capacity_unit_each(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -249,6 +249,10 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
         pytest.skip(
             "installed sase-research-artifacts plugin still uses retired "
             "%wait(priority=...) syntax"
+        )
+    if "w=0.25" in research_swarm.content:
+        pytest.skip(
+            "installed sase-research-artifacts plugin still authors a quarter weight"
         )
     # The member name may follow a force-reuse prefix: `%id({{ reuse }}linker, …)`.
     swarm_has_linker = "linker, clan=" in research_swarm.content
@@ -269,7 +273,7 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
     assert [
         (unit.payload.queue_weight, unit.payload.queue_weight_explicit)
         for unit in default_plan.units
-    ] == [(0.25, True)] * 3
+    ] == [(None, False)] * 3
     assert [unit.payload.wait_runners for unit in default_plan.units] == [None] * 3
     assert [unit.payload.wait_priority for unit in default_plan.units] == [None] * 3
     assert [
@@ -291,8 +295,8 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
     )
     assert len(explicit_one_plan.units) == (5 if swarm_has_linker else 4)
     for unit in explicit_one_plan.units:
-        assert unit.payload.queue_weight == pytest.approx(0.25)
-        assert unit.payload.queue_weight_explicit is True
+        assert unit.payload.queue_weight is None
+        assert unit.payload.queue_weight_explicit is False
         assert unit.payload.wait_runners == 1
         assert unit.payload.wait_priority == 0
     assert [wait.name for wait in explicit_one_plan.units[0].waits] == ["upstream"]
@@ -331,7 +335,7 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
             assert [
                 (unit.payload.queue_weight, unit.payload.queue_weight_explicit)
                 for unit in plan.units
-            ] == [(0.25, True)] * (researcher_count + 1)
+            ] == [(None, False)] * (researcher_count + 1)
             assert [
                 [wait.logical_id for wait in unit.waits] for unit in plan.units
             ] == [[]] * researcher_count + [
@@ -356,8 +360,8 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
             )
 
         # A written-in codex disable drops the codex researcher even though
-        # its boolean input stays true; every surviving unit keeps weight
-        # 0.25.
+        # its boolean input stays true; every surviving unit keeps the default
+        # weight.
         disable_provider("codex", 900.0, source="test")
         _assert_swarm_shape(
             plan_typed_launch_units(
@@ -369,15 +373,10 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
             1,
         )
 
-    harness = _RunnerSlotFakeyHarness(tmp_path, monkeypatch, cap=1)
+    harness = _RunnerSlotFakeyHarness(tmp_path, monkeypatch, cap=4)
     agents = [
-        harness.create_agent(
-            40 + index,
-            name=f"research-unit-{index + 1}",
-            queue_weight=float(unit.payload.queue_weight),
-            queue_weight_explicit=unit.payload.queue_weight_explicit,
-        )
-        for index, unit in enumerate(capacity_plan.units)
+        harness.create_agent(40 + index, name=f"research-unit-{index + 1}")
+        for index, _unit in enumerate(capacity_plan.units)
     ]
 
     for agent in agents:
@@ -386,7 +385,7 @@ def test_installed_research_swarm_quarter_weights_fill_one_fakey_capacity_unit(
     assert harness.max_active_roots == 4
     assert [
         harness.agent_meta(agent)["queue_weight"] for agent in agents
-    ] == pytest.approx([0.25, 0.25, 0.25, 0.25])
+    ] == pytest.approx([1.0, 1.0, 1.0, 1.0])
 
     for agent in agents:
         harness.release_agent(agent)

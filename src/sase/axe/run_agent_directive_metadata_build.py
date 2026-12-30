@@ -224,14 +224,6 @@ def build_agent_meta(
         agent_meta.setdefault("cl_name", inputs.cl_name)
     if agent_session_attach_plan:
         _add_agent_session_metadata(agent_meta, agent_session_attach_plan)
-    _apply_queue_weight(
-        agent_meta,
-        inputs,
-        prompt_weight=(
-            authored_queue_weight if authored_queue_weight_explicit else None
-        ),
-        agent_session_attach_plan=agent_session_attach_plan,
-    )
     _apply_recovery_lineage_metadata(agent_meta)
     if clan_membership_plan:
         _add_clan_metadata(
@@ -242,6 +234,15 @@ def build_agent_meta(
         )
     _qualify_agent_identity_metadata(agent_meta)
     _apply_launch_bindings(agent_meta, inputs, agent_session_attach_plan)
+    # The commit stamp tells a phase that implements from one that plans first.
+    _apply_queue_weight(
+        agent_meta,
+        inputs,
+        prompt_weight=(
+            authored_queue_weight if authored_queue_weight_explicit else None
+        ),
+        agent_session_attach_plan=agent_session_attach_plan,
+    )
     return agent_meta
 
 
@@ -431,7 +432,7 @@ def _apply_queue_weight(
     if turn_role is None and agent_session_attach_plan is None:
         # Only a new epic worker starts its role here. The bead ids that a
         # continuation carries say what the work is for, not who does it.
-        turn_role = epic_weight_role({**preserved, **inputs.epic_work})
+        turn_role = epic_weight_role(agent_meta)
 
     predecessor = (
         _queue_weight_predecessor(

@@ -83,7 +83,8 @@ queue:
     # Coders of approved plans (replaces the planner's own `%q(w=...)`) and
     # agents of jobs that use `with_coder_weight`, such as `refresh_docs`.
     coder: null
-    # Epic phase agents launched by `sase bead work` / epic plan approval.
+    # Epic phase agents that implement directly. A `large` or `xlarge` phase plans
+    # first, so it weighs 1.0 like any planner and its coder takes `coder`.
     epic_phase: null
     # Epic land agents.
     epic_land: null

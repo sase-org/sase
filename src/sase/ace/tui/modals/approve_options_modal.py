@@ -452,7 +452,10 @@ class ApproveOptionsModal(
 
     async def _load_weight_defaults(self) -> None:
         self._defaults = await asyncio.to_thread(
-            weight_defaults, self._planner_action_data, self._coder_prompt
+            weight_defaults,
+            self._planner_action_data,
+            self._coder_prompt,
+            self._plan_file,
         )
         if self.is_mounted:
             self._update_queue_display()

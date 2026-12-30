@@ -24,10 +24,14 @@ from sase.axe.run_agent_successor_admission import (
     prompt_queue_weight,
 )
 from tests._queue_role_weight_helpers import (
+    LANDER,
+    PHASE,
+    RELAUNCHED_ROLES,
     ROLE_WEIGHTS,
     STARTED,
     attach_plan,
     boot_turn,
+    direct_phase_request,
     finish,
     machine,
     occupied,
@@ -43,7 +47,6 @@ from tests._queue_role_weight_helpers import (
 ROOT = "20261229120000"
 CODER = "20261229120100"
 LATER = "20261229120200"
-PHASE = {"epic_bead_id": "sase-9", "phase_bead_id": "sase-9.1"}
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +70,16 @@ def _coder(home: Path, root: Path, **kwargs: Any) -> Path:
     return boot_turn(home, CODER, plan=attach_plan(root, role="code"), **kwargs)
 
 
+def _phase(home: Path, timestamp: str, *, expect_commit: bool = True) -> Path:
+    """Boot a phase that implements directly."""
+    return boot_turn(
+        home,
+        timestamp,
+        epic_work=PHASE,
+        commit_request=direct_phase_request(expect_commit=expect_commit),
+    )
+
+
 # -- turns in their own process ----------------------------------------------
 
 
@@ -76,7 +89,7 @@ def test_without_role_weights_every_launch_keeps_its_weight_and_claim(
     root = planner(home, queue_weight=2.0)
     with role_weights({}):
         assert _stamp(boot_turn(home, LATER)) == (1.0, False, None, None)
-        assert _stamp(boot_turn(home, "20261229120300", epic_work=PHASE)) == (
+        assert _stamp(_phase(home, "20261229120300")) == (
             1.0,
             False,
             None,
@@ -85,16 +98,52 @@ def test_without_role_weights_every_launch_keeps_its_weight_and_claim(
         assert _stamp(_coder(home, root)) == (2.0, False, None, ROOT)
 
 
-@pytest.mark.parametrize(
-    ("epic_work", "role"),
-    [(PHASE, "epic_phase"), ({"epic_bead_id": "sase-9"}, "epic_land")],
-)
-def test_an_epic_worker_starts_its_role(
-    home: Path, epic_work: dict[str, Any], role: str
+@pytest.mark.parametrize("expect_commit", [True, False])
+def test_a_direct_phase_starts_its_role(home: Path, expect_commit: bool) -> None:
+    with role_weights({"epic_phase": 4}):
+        path = _phase(home, CODER, expect_commit=expect_commit)
+    assert _stamp(path) == (4.0, True, "epic_phase", None)
+
+
+def test_a_lander_starts_its_role(home: Path) -> None:
+    with role_weights({"epic_land": 4}):
+        path = boot_turn(home, CODER, epic_work=LANDER)
+    assert _stamp(path) == (4.0, True, "epic_land", None)
+
+
+def test_a_phase_that_plans_first_weighs_what_a_planner_does(home: Path) -> None:
+    with role_weights(ROLE_WEIGHTS):
+        # The second boot is a re-exec, which has used up the launch values.
+        for epic_work in (PHASE, None):
+            path = boot_turn(home, ROOT, epic_work=epic_work)
+            assert _stamp(path) == (1.0, False, None, None)
+            assert "queue_weight_role_candidate" not in read_turn(path)
+            assert read_turn(path)["phase_bead_id"] == "sase-9.1"
+        with machine(5):
+            assert try_admit(path)
+            coder = _coder(home, path)
+            assert _stamp(coder) == (4.0, True, "coder", CODER)
+            assert try_admit(coder)
+    assert occupied() == {ROOT: 1.0, CODER: 4.0}
+
+
+def test_a_waiting_planner_phase_stays_light_when_the_setting_is_newer(
+    home: Path,
 ) -> None:
-    with role_weights({role: 4}):
-        path = boot_turn(home, CODER, epic_work=epic_work)
-    assert _stamp(path) == (4.0, True, role, None)
+    with role_weights({}):
+        path = boot_turn(home, ROOT, epic_work=PHASE)
+    meta = read_turn(path)
+    bootstrap = SimpleNamespace(
+        info=SimpleNamespace(queue_weight=1.0, queue_weight_explicit=False),
+        agent_meta=meta,
+    )
+    with role_weights(ROLE_WEIGHTS):
+        request = admission._admission_queue_weight(
+            SimpleNamespace(artifacts_dir=str(path)),  # type: ignore[arg-type]
+            bootstrap,  # type: ignore[arg-type]
+        )
+    assert request == (1.0, False)
+    assert _stamp(path) == (1.0, False, None, None)
 
 
 def test_copied_bead_ids_do_not_start_a_role(home: Path) -> None:
@@ -182,7 +231,7 @@ def test_a_re_exec_keeps_the_settled_weight_and_claim(home: Path) -> None:
     root = planner(home)
     with role_weights(ROLE_WEIGHTS):
         before = _stamp(_coder(home, root))
-        phase = boot_turn(home, LATER, epic_work=PHASE)
+        phase = _phase(home, LATER)
     # The setting changed and the launch values are used up by the second boot.
     with role_weights({"coder": 7, "epic_phase": 7}):
         assert _stamp(_coder(home, root)) == before
@@ -234,17 +283,17 @@ def test_a_budget_of_one_runs_a_heavy_coder_alone(home: Path) -> None:
         assert try_admit(coder, capacity=1)
 
 
-def test_a_new_attempt_is_told_its_role(home: Path) -> None:
-    role = {SASE_QUEUE_WEIGHT_ROLE_ENV: "epic_phase"}
-    assert relaunch_queue_weight_role_env({"queue_weight_role": "epic_phase"}) == role
-    assert (
-        relaunch_queue_weight_role_env({"queue_weight_role_candidate": "epic_phase"})
-        == role
-    )
-    assert relaunch_queue_weight_role_env({"agent_session_role": "code"}) == {
-        SASE_QUEUE_WEIGHT_ROLE_ENV: "coder"
-    }
-    assert relaunch_queue_weight_role_env({"queue_weight": 4.0}) == {}
+@pytest.mark.parametrize("case", RELAUNCHED_ROLES)
+def test_a_new_attempt_is_told_its_role(home: Path, case: str) -> None:
+    meta, role = RELAUNCHED_ROLES[case]
+    env = relaunch_queue_weight_role_env(meta)
+    assert env == ({SASE_QUEUE_WEIGHT_ROLE_ENV: role} if role else {})
+    with role_weights(ROLE_WEIGHTS):
+        # Nothing but the role says what the new attempt is.
+        told = consume_queue_weight_role_env(env)
+        assert _stamp(boot_turn(home, CODER, role=told))[0] == (4.0 if role else 1.0)
+        light = boot_turn(home, LATER, role=told, prompt="%q(w=0.5)\nGo")
+    assert _stamp(light)[0] == 0.5
 
 
 # -- a setting that is newer than the launch ---------------------------------
@@ -256,7 +305,7 @@ def test_a_waiting_phase_takes_the_weight_when_it_asks_for_capacity(
     home: Path, refreshed: bool, requested: bool
 ) -> None:
     with role_weights({}):
-        path = boot_turn(home, CODER, epic_work=PHASE)
+        path = _phase(home, CODER)
     marker = path / "waiting.json"
     if requested:
         marker.write_text(json.dumps({"slot_requested_at": STARTED}), "utf-8")
@@ -328,6 +377,19 @@ def _successor(root: Path, *, prompt: str = "Implement", suffix: str = "--code")
 def _loop(root: Path, successor: str, prompt: str = "Implement") -> tuple[Any, Any]:
     ctx = SimpleNamespace(artifacts_dir=str(root), cl_name="cl", agent_meta={})
     return ctx, SimpleNamespace(current_artifacts_dir=successor, current_prompt=prompt)
+
+
+def test_a_planner_phases_coder_takes_a_claim_in_the_same_process(home: Path) -> None:
+    phase = planner(home, **PHASE, **own_process_fields())
+    with role_weights(ROLE_WEIGHTS):
+        coder = _successor(phase)
+    own_key = Path(coder).name
+    assert _stamp(coder) == (4.0, True, "coder", own_key)
+    ctx, state = _loop(phase, coder)
+    with machine(4):
+        admit_inprocess_successor(ctx, state)
+    assert occupied() == {own_key: 4.0}
+    assert _stamp(phase) == (1.0, False, None, own_key)
 
 
 def test_a_phases_coder_keeps_the_claim_in_the_same_process(home: Path) -> None:

@@ -21,6 +21,10 @@ from collections.abc import Mapping, MutableMapping
 from typing import Any
 
 from sase.axe.agent_meta import read_live_agent_meta
+from sase.axe.commit_expectation_stamp import (
+    COMMIT_EXPECTATION_FIELD,
+    coerce_commit_expectation,
+)
 from sase.core.runner_slots import (
     CODER_WEIGHT_ROLE,
     EPIC_LAND_WEIGHT_ROLE,
@@ -52,12 +56,15 @@ def relaunch_queue_weight_role_env(meta: Mapping[str, Any]) -> dict[str, str]:
     """Return the launch value for a new attempt at *meta*'s work.
 
     A restart or retry replays the prompt, but not the epic launch values or the
-    session that told the first attempt its role.
+    session that told the first attempt its role. An epic worker launched before
+    roles existed recorded none, so its first turn is judged by what it was
+    launched with.
     """
     role = (
         queue_weight_role(meta.get(QUEUE_WEIGHT_ROLE_KEY))
         or queue_weight_role(meta.get(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY))
         or session_weight_role(agent_session_role_value(meta))
+        or (None if meta.get("parent_timestamp") else epic_weight_role(meta))
     )
     return queue_weight_role_env(role) if role is not None else {}
 
@@ -77,11 +84,17 @@ def session_weight_role(agent_session_role: object) -> str | None:
     return None
 
 
-def epic_weight_role(epic_work: Mapping[str, Any]) -> str | None:
-    """Return the weight role of a worker launched with *epic_work*."""
-    if epic_work.get("phase_bead_id"):
-        return EPIC_PHASE_WEIGHT_ROLE
-    if epic_work.get("epic_bead_id"):
+def epic_weight_role(meta: Mapping[str, Any]) -> str | None:
+    """Return the weight role of the epic worker that *meta* describes.
+
+    A large phase plans first, so it has no role: it weighs what any planner
+    does, and its coder starts the ``coder`` role. The launch stamps a commit
+    expectation on every phase that implements directly and never on a planner.
+    """
+    if meta.get("phase_bead_id"):
+        stamp = coerce_commit_expectation(meta.get(COMMIT_EXPECTATION_FIELD))
+        return EPIC_PHASE_WEIGHT_ROLE if stamp is not None else None
+    if meta.get("epic_bead_id"):
         return EPIC_LAND_WEIGHT_ROLE
     return None
 

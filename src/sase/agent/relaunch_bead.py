@@ -1,4 +1,4 @@
-"""Keep the launch bead when a person edits and relaunches an agent in the TUI.
+"""Keep what an agent was launched as when a person edits and relaunches it.
 
 Every member of a research swarm records the bead it was launched for, but only
 one of them names it in its prompt. The TUI relaunches an agent from its prompt
@@ -6,9 +6,14 @@ alone, so without this the others would lose the bead, and canceling it would
 leave them running. The tribe that the swarm was launched in goes along for the
 same reason: a relaunched member only joins its clan, so no prompt names it.
 
+Its queue weight role goes along too. A prompt does not say that its agent is an
+epic phase, a lander, or a coder, so without the role a relaunched one would run
+at the weight of a planner. The role describes the work and not the swarm, so an
+agent keeps it when it leaves its clan.
+
 ``sase run`` asks here for launches that the TUI submits, and a phone retry asks
-for the agent it names. ``sase agent restart``, automatic retries, the hijack start-over and ``sase bead work`` pass
-both on themselves.
+for the agent it names. ``sase agent restart``, automatic retries, the hijack
+start-over and ``sase bead work`` pass all of it on themselves.
 """
 
 from __future__ import annotations
@@ -23,8 +28,8 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 _LOOKUP_FAILED = (
-    "Could not find the launch bead of a relaunched agent, or the tribe of its "
-    "clan; starting it without them"
+    "Could not find the launch bead of a relaunched agent, the tribe of its clan, "
+    "or its weight role; starting it without them"
 )
 
 _SegmentEnvs = list[dict[str, str] | None]
@@ -38,7 +43,8 @@ def with_relaunched_launch_beads(
 ) -> _SegmentEnvs | None:
     """Return *segment_envs* plus what each agent *prompt* replaces hands on.
 
-    That is its launch bead and the tribe its clan was launched in.
+    That is its launch bead, the tribe its clan was launched in, and its queue
+    weight role.
 
     The launcher wants one environment for each segment of *prompt*, or for each
     of *launch_units* when there are any. Without anything to add, this
@@ -109,7 +115,7 @@ def _replaced_agent_env(segment: str) -> dict[str, str]:
 
 def _find_replaced_agent_env(segment: str) -> dict[str, str]:
     directive = _named_agent(segment)
-    if directive is None or (directive.bead_id and directive.clan is None):
+    if directive is None:
         return {}
     replaced = _replaced_agent_name(directive)
     if replaced is None:
@@ -117,16 +123,54 @@ def _find_replaced_agent_env(segment: str) -> dict[str, str]:
 
     from sase.agent.names import find_named_agent
     from sase.axe.agent_meta import read_live_agent_meta
+    from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
     from sase.finalizers.commit_expectation_facts import project_name_for_artifacts_dir
 
     agent = find_named_agent(replaced, include_dead=True)
     if agent is None:
         return {}
+    meta = read_live_agent_meta(agent.artifacts_dir)
+    role_meta: Mapping[str, Any] = meta
+    if directive.force_reuse and directive.agent_session_attach_parent is None:
+        # A session's name stands for its latest turn, but kill-and-edit replays
+        # the prompt of its first: a planner again, not the coder after it.
+        role_meta = _first_turn_meta(agent.artifacts_dir, meta)
+    if directive.bead_id and directive.clan is None:
+        return relaunch_queue_weight_role_env(role_meta)
     return _handed_on_env(
         directive,
-        read_live_agent_meta(agent.artifacts_dir),
+        meta,
         project_name_for_artifacts_dir(agent.artifacts_dir),
+        role_meta=role_meta,
     )
+
+
+def _first_turn_meta(artifacts_dir: str, meta: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the metadata of the turn that started *meta*'s session.
+
+    This is the earliest turn whose record is still there.
+    """
+    from sase.axe.agent_meta import read_live_agent_meta
+    from sase.core.agent_artifact_paths import (
+        parse_agent_artifact_path,
+        resolve_agent_artifact_timestamp_path,
+    )
+
+    path = parse_agent_artifact_path(artifacts_dir)
+    if path is None:
+        return meta
+    seen = {path.timestamp}
+    while (parent := meta.get("parent_timestamp")) and parent not in seen:
+        seen.add(parent)
+        earlier = read_live_agent_meta(
+            resolve_agent_artifact_timestamp_path(
+                path.project_name, path.workflow_dir_name, parent
+            )
+        )
+        if not earlier:
+            break
+        meta = earlier
+    return meta
 
 
 def _named_agent(segment: str) -> Any | None:
@@ -138,15 +182,25 @@ def _named_agent(segment: str) -> Any | None:
 
 
 def _handed_on_env(
-    directive: Any, meta: Mapping[str, Any], project: str | None
+    directive: Any,
+    meta: Mapping[str, Any],
+    project: str | None,
+    *,
+    role_meta: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Return what *meta*'s agent hands on to the launch that *directive* names."""
+    """Return what *meta*'s agent hands on to the launch that *directive* names.
+
+    *role_meta* is the turn whose prompt is replayed, when that is another one.
+    """
     from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
+    from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
 
+    role_env = relaunch_queue_weight_role_env(meta if role_meta is None else role_meta)
     if project is None or not _stays_in_clan(directive, meta.get("agent_clan")):
-        return {}
+        return role_env
     return {
+        **role_env,
         # The runner records a bead that the prompt names.
         **({} if directive.bead_id else relaunched_launch_bead_env(meta, project)),
         **continued_clan_tribe_env(meta),

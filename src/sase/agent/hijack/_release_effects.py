@@ -363,10 +363,11 @@ def _default_execute_restart(plan: Any) -> Any:
 
 
 def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
-    """Launch the replacement for the held agent's launch bead and clan tribe."""
+    """Launch the replacement for the held agent's bead, clan tribe, and role."""
     from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.axe.agent_meta import read_live_agent_meta
+    from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
 
     artifacts_dir = clean_string(record.get("artifacts_dir"))
     project_file = clean_string(record.get("project_file"))
@@ -377,6 +378,7 @@ def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
     env = {
         **relaunched_launch_bead_env(meta, Path(project_file).parent.name),
         **continued_clan_tribe_env(meta),
+        **relaunch_queue_weight_role_env(meta),
     }
     if env:
         segment_envs[:] = [{**env, **(segment or {})} for segment in segment_envs]

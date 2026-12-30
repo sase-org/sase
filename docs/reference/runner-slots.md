@@ -43,10 +43,11 @@ Patch runners hold none of this capacity.
 The bundled task, phase, and lander macros used by `sase bead work` author neither a
 wait priority nor a queue weight. They run at the default priority, and at the weight
 that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the role
-weight for a phase or lander. A project, user, config, or plugin override of any bundled
-macro supplies its own body and may author a different priority or weight. A
-`sase bead work --capacity N` below an agent's weight is lifted to exactly that weight.
-The option also takes `<M>x`, a multiple of the machine limit, with the same lift.
+weight for a lander or a phase that implements directly. A project, user, config, or
+plugin override of any bundled macro supplies its own body and may author a different
+priority or weight. A `sase bead work --capacity N` below an agent's weight is lifted to
+exactly that weight. The option also takes `<M>x`, a multiple of the machine limit, with
+the same lift.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
 capacity-aware order. Its `N ahead` count is the number of earlier ladder entries.
@@ -181,19 +182,21 @@ run-alone behavior.
 
 A turn takes the first weight that applies:
 
-| Order | Weight from                                                                                                                                      |
-| :---: | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-|   1   | `%queue(weight=...)` / `%q(w=...)` in this turn's own prompt                                                                                     |
-|   2   | [`queue.role_weights`](config/agents-and-runners.md#queuerole_weights), when the session first becomes a coder, an epic phase agent, or a lander |
-|   3   | The turn before it                                                                                                                               |
-|   4   | `1.0`                                                                                                                                            |
+| Order | Weight from                                                                                                                                                               |
+| :---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|   1   | `%queue(weight=...)` / `%q(w=...)` in this turn's own prompt                                                                                                              |
+|   2   | [`queue.role_weights`](config/agents-and-runners.md#queuerole_weights), when the session first becomes a coder, an epic phase agent that implements directly, or a lander |
+|   3   | The turn before it                                                                                                                                                        |
+|   4   | `1.0`                                                                                                                                                                     |
 
 - **The weight lasts for the session.** The turn that starts a role records it as
   `queue_weight_role` in `agent_meta.json`. Its later turns, such as those after a
   question, a gate, a pipe, or a monitor, keep that weight and claim.
-- **A session starts one role.** A phase agent that plans first keeps the phase weight,
-  and so does its coder. A planner's own `%q(w=...)` does not reach its coder once the
-  `coder` role has a weight.
+- **A session starts one role.** A `large` or `xlarge` phase plans first, so it has no
+  role and weighs `1.0` like any planner. Its coder starts the `coder` role. A planner's
+  own `%q(w=...)` does not reach its coder once the `coder` role has a weight.
+- **A new attempt keeps the role.** Restarts, retries, and an edited relaunch start with
+  the role of the agent they replace. A `%q(w=...)` in the relaunched prompt still wins.
 - **A turn that changes the weight takes a claim of its own.** A heavier coder never
   collides with an approval gate that still holds the planner's claim. When both run in
   one process, the planner's capacity is released first, and the coder is `QUEUED` until
@@ -229,8 +232,8 @@ workflows reconcile the recorded identity at the retry invocation. Every row bel
 the stated amount to `occupied_capacity`, or nothing for the stated reason:
 
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
-  weight. With a [role weight](#which-weight-a-turn-claims), a coder, phase agent, or
-  lander adds that instead.
+  weight. With a [role weight](#which-weight-a-turn-claims), a coder, direct phase
+  agent, or lander adds that instead.
 - **A verify monitor** adds its starter's weight (usually `1.0`). Monitors inherit
   `queue_weight` unless started with an override.
 - **A `-w 0` wait or epic-launch monitor** adds `0`. The explicit zero weight is a real

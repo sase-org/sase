@@ -160,6 +160,24 @@ def test_role_weight_is_reported_and_not_written(
     assert result.raised == (_RaisedQueueCapacity("sase-zp.1", 1, 4.0, 4.0),)
 
 
+def test_a_large_phase_counts_as_a_planner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "sase.bead.work_queue_capacity.queue_role_weights",
+        lambda: {"epic_phase": 4.0, "epic_land": 4.0},
+    )
+    result = _resolve(1, large_phase=True)
+    assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 1, 4.0, 4.0),)
+
+    # An explicit weight still applies to every phase.
+    result = resolve_epic_queue_capacities(
+        _plan(large_phase=True), _PHASE, _LAND, 1, weight=2.0
+    )
+    assert [entry.agent_name for entry in result.raised] == [
+        "sase-zp.1",
+        "sase-zp.land",
+    ]
+
+
 def test_macro_authored_capacity_conflicts_with_cli() -> None:
     extras = _land_macro("%q:4\nLand the epic.")
     with pytest.raises(EpicQueueCapacityConflictError, match="capacity=4") as exc:
@@ -188,7 +206,8 @@ def test_large_phase_probe_includes_plan() -> None:
     specs = _segment_specs(_plan(large_phase=True), _PHASE, _LAND)
     _phase_name, phase_macro, phase_refs, phase_role = specs[0]
     _land_name, land_macro, land_refs, land_role = specs[1]
-    assert (phase_role, land_role) == ("epic_phase", "epic_land")
+    assert (phase_role, land_role) == (None, "epic_land")
+    assert _segment_specs(_plan(), _PHASE, _LAND)[0][3] == "epic_phase"
     assert phase_macro == "bd/work_phase_bead"
     assert phase_refs == ("#bd/work_phase_bead:sase-zp.1", "#plan")
     assert land_macro == "bd/land_epic"

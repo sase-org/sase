@@ -25,6 +25,7 @@ from sase.agent.launch_bead import (
 from sase.agent.launcher import AgentLaunchResult
 from sase.agent.names import rebuild_name_registry
 from sase.agent.running import KillResult
+from sase.axe.queue_weight_stamp import SASE_QUEUE_WEIGHT_ROLE_ENV
 import sase.instructions._readout_build as readout
 import sase.integrations._mobile_agent_deps as deps
 from sase.integrations import mobile_agents
@@ -32,6 +33,7 @@ from sase.integrations._mobile_agent_common import MobileAgentBridgeError
 from sase.integrations._mobile_agent_lifecycle import retry_mobile_agent
 from tests import test_parallel_agent_session_metadata as session_metadata
 from tests._multi_prompt_launcher_launch_helpers import spawn_result_with_planned_name
+from tests._queue_role_weight_helpers import RELAUNCHED_ROLES
 
 _GENERATION = "20260716010101"
 
@@ -333,6 +335,18 @@ def test_a_retry_outside_any_clan_keeps_its_launch_bead(phone: _PhoneRetries) ->
     assert (meta["name"], meta["launch_bead_id"]) == ("alpha.r0", "sase-9")
     [unrelated] = phone.retry("alpha", prompt_override="%id:solo\nOther work")
     assert "launch_bead_id" not in unrelated
+
+
+@pytest.mark.parametrize("override", [None, "%id:sase-9.cdx.r0\nOn its own"])
+@pytest.mark.parametrize("case", RELAUNCHED_ROLES)
+def test_a_retry_keeps_the_weight_role_inside_and_outside_its_clan(
+    phone: _PhoneRetries, case: str, override: str | None
+) -> None:
+    facts, role = RELAUNCHED_ROLES[case]
+    phone.member("cdx", "%id(!cdx, clan=sase-9)\nWork", **facts)
+    phone.retry("sase-9.cdx", **({"prompt_override": override} if override else {}))
+    [spawn] = phone.spawns
+    assert spawn["extra_env"].get(SASE_QUEUE_WEIGHT_ROLE_ENV) == role
 
 
 def test_a_dry_run_validates_the_joined_name_and_starts_nothing(

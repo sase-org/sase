@@ -27,6 +27,7 @@ from sase.agent.launch_bead import (
 from sase.agent._launch_spawn_env import _remove_inherited_executor_ownership_env
 from sase.axe._run_agent_runner_bootstrap_bead import record_assigned_launch_bead
 from sase.axe._run_agent_runner_bootstrap_meta import write_bootstrap_agent_meta
+from sase.axe.queue_weight_stamp import SASE_QUEUE_WEIGHT_ROLE_ENV
 from sase.axe.run_agent_helpers import create_followup_artifacts
 from sase.bead.changes.origin import BeadEventOrigin, bead_event_origin
 from sase.bead.model import BeadTier, IssueType, PhaseSize, Resolution
@@ -42,6 +43,7 @@ from sase.gate_turn.member import create_gate_turn_member
 from sase.main.plan_direct_approval_launch import _host_composed_attach_env
 from sase.main.plan_direct_approval_types import CoderPlacement
 from sase.monitor.member import create_monitor_member
+from tests._queue_role_weight_helpers import RELAUNCHED_ROLES
 
 LAUNCH = {LAUNCH_BEAD_ID_FIELD: "sase-9", LAUNCH_BEAD_CLOSE_EVENT_FIELD: "event-1"}
 LAUNCH_ENV = {
@@ -338,7 +340,8 @@ def test_only_a_persons_restart_accepts_a_cancel_that_came_first(
     assert env == launch_bead_env(task, closed.close_event_id if deliberate else None)
 
 
-def test_a_restart_passes_the_launch_bead_to_the_new_agent(tmp_path: Path) -> None:
+def _restarted_env(tmp_path: Path, meta: Mapping[str, Any]) -> dict[str, str] | None:
+    """Return the environment that a restart of *meta*'s agent launches with."""
     from sase.agent.restart import execute_agent_restart
     from tests._agent_restart_helpers import (
         dummy_plan,
@@ -359,8 +362,36 @@ def test_a_restart_passes_the_launch_bead_to_the_new_agent(tmp_path: Path) -> No
         patch("sase.agent.force_reuse_launch.apply_force_reuse_launch"),
         patch("sase.agent.launch_cwd.launch_agents_from_cwd", side_effect=launch),
     ):
-        execute_agent_restart(dummy_plan(artifacts, meta=dict(LAUNCH)))
-    assert [_launch_env(env) for env in launched["segment_extra_env"]] == [LAUNCH_ENV]
+        execute_agent_restart(dummy_plan(artifacts, meta=dict(meta)))
+    [env] = launched["segment_extra_env"]
+    return env
+
+
+def test_a_restart_passes_the_launch_bead_to_the_new_agent(tmp_path: Path) -> None:
+    assert _launch_env(_restarted_env(tmp_path, LAUNCH)) == LAUNCH_ENV
+
+
+@pytest.mark.parametrize("case", RELAUNCHED_ROLES)
+def test_every_new_attempt_keeps_the_weight_role(tmp_path: Path, case: str) -> None:
+    from sase.agent.hijack._release_effects import _carry_launch_bead
+    from sase.axe.run_agent_retry_spawn import _assignment_retry_env
+
+    meta, role = RELAUNCHED_ROLES[case]
+    held = _write_meta(tmp_path / "held", meta)
+    reuse_plan = SimpleNamespace(segment_envs=[None])
+    _carry_launch_bead(
+        {
+            "artifacts_dir": str(held),
+            "project_file": str(tmp_path / "proj" / "proj.sase"),
+        },
+        reuse_plan,
+    )
+    for env in (
+        _restarted_env(tmp_path / "restart", meta),
+        _assignment_retry_env(str(held), "worker"),
+        *reuse_plan.segment_envs,
+    ):
+        assert (env or {}).get(SASE_QUEUE_WEIGHT_ROLE_ENV) == role
 
 
 def test_a_hijack_start_over_keeps_the_launch_bead(tmp_path: Path) -> None:

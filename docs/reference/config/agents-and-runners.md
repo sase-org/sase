@@ -76,10 +76,10 @@ Source: `src/sase/default_config.yml`, `src/sase/autonomy/roles.py`
 
 The configured global runner-capacity budget across all projects. The key remains an
 integer and the packaged default remains `10`, but the value is interpreted as capacity
-units. A normal launch claims `1.0`, and a coder, epic phase agent, or lander claims its
-[role weight](#queuerole_weights) if one is set; `%queue(weight=...)` / `%q(w=...)` can
-request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
-turn).
+units. A normal launch claims `1.0`, and a coder, direct epic phase agent, or lander
+claims its [role weight](#queuerole_weights) if one is set; `%queue(weight=...)` /
+`%q(w=...)` can request a non-negative finite weight (`%q(w=0)` adds no load but still
+takes its queue turn).
 
 A standalone agent owns one claim of its effective weight. A live serial session shares
 one claim across its agent, monitor, and serial successor turns; serial continuations
@@ -155,7 +155,9 @@ Source: `src/sase/default_config.yml`, `src/sase/config/core.py`,
 ## queue.role_weights
 
 The capacity units that a session claims from the turn where it first becomes a `coder`,
-an `epic_phase` agent, or an `epic_land` agent. Its later turns keep that weight. Each
+an `epic_phase` agent, or an `epic_land` agent. Its later turns keep that weight.
+`epic_phase` covers the phases that implement directly. A `large` or `xlarge` phase
+plans first, so it weighs `1.0` like any planner, and its coder takes `coder`. Each
 value is a positive number, or `null` for no role weight, which is the default for all
 three.
 

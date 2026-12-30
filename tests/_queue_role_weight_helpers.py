@@ -12,6 +12,12 @@ from unittest.mock import patch
 
 from sase.agent._agent_session_attach_types import AgentSessionAttachLaunchPlan
 from sase.axe import run_agent_wait_slots
+from sase.axe.commit_expectation_plan import phase_commit_expectation_env
+from sase.axe.commit_expectation_stamp import (
+    COMMIT_EXPECTATION_FIELD,
+    CommitExpectationRequest,
+    consume_commit_expectation_request,
+)
 from sase.axe.run_agent_directive_metadata import (
     AgentMetadataInputs,
     preserved_agent_metadata,
@@ -23,6 +29,52 @@ from sase.macro.directives import extract_prompt_directives
 
 ROLE_WEIGHTS = {"coder": 4.0, "epic_phase": 4.0, "epic_land": 4.0}
 STARTED = "2026-12-29T12:00:00+00:00"
+PHASE = {"epic_bead_id": "sase-9", "phase_bead_id": "sase-9.1"}
+LANDER = {"epic_bead_id": "sase-9"}
+STAMP = {
+    COMMIT_EXPECTATION_FIELD: {
+        "mode": "required",
+        "source": "tag:work_phase_bead",
+        "assignment_id": "a1",
+    }
+}
+_LATER_TURN = {"parent_timestamp": "20261229120000"}
+
+#: What an agent recorded, and the role that a new attempt at its work starts.
+RELAUNCHED_ROLES: dict[str, tuple[dict[str, Any], str | None]] = {
+    "phase": ({**PHASE, **STAMP, "queue_weight_role": "epic_phase"}, "epic_phase"),
+    "phase-candidate": (
+        {**PHASE, **STAMP, "queue_weight_role_candidate": "epic_phase"},
+        "epic_phase",
+    ),
+    "old-phase": ({**PHASE, **STAMP}, "epic_phase"),
+    "phase-planner": (PHASE, None),
+    "lander": ({**LANDER, "queue_weight_role": "epic_land"}, "epic_land"),
+    "old-lander": (LANDER, "epic_land"),
+    "coder": (
+        {
+            **PHASE,
+            **_LATER_TURN,
+            "agent_session_role": "code",
+            "queue_weight_role": "coder",
+        },
+        "coder",
+    ),
+    "old-coder": ({**PHASE, **_LATER_TURN, "agent_session_role": "code"}, "coder"),
+    "old-later-turn": ({**PHASE, **STAMP, **_LATER_TURN}, None),
+    "plain": ({"queue_weight": 4.0}, None),
+}
+
+
+def direct_phase_request(*, expect_commit: bool = True) -> CommitExpectationRequest:
+    """Return what ``sase bead work`` asks of a phase that implements directly."""
+    request = consume_commit_expectation_request(
+        phase_commit_expectation_env(
+            expect_commit=expect_commit, plan_ref="plan:202612/x.md", phase_id="one"
+        )
+    )
+    assert request is not None
+    return request
 
 
 @contextmanager
@@ -118,6 +170,7 @@ def boot_turn(
     plan: AgentSessionAttachLaunchPlan | None = None,
     epic_work: dict[str, Any] | None = None,
     role: str | None = None,
+    commit_request: CommitExpectationRequest | None = None,
 ) -> Path:
     """Build and write one turn's metadata as its own process would.
 
@@ -150,6 +203,7 @@ def boot_turn(
         epic_work=epic_work or {},
         cl_name=None,
         queue_weight_role=role,
+        commit_expectation_request=commit_request,
         artifacts_timestamp=timestamp,
     )
     with patch(

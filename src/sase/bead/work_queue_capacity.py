@@ -246,7 +246,11 @@ def resolve_epic_queue_capacities(
         rendered = capacity
         effective_weight = weight if weight is not None else authored.weight
         if effective_weight is None:
-            effective_weight = role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
+            effective_weight = (
+                role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
+                if role is not None
+                else _DEFAULT_QUEUE_WEIGHT
+            )
         elif isinstance(capacity, int):
             rendered = raise_capacity_to_weight(capacity, effective_weight)
         composed_key = (macro_name, include_plan, rendered)
@@ -290,19 +294,26 @@ def _segment_specs(
     plan: EpicWorkPlan,
     work_phase_macro: Workflow,
     land_epic_macro: Workflow,
-) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
-    specs: list[tuple[str, str, tuple[str, ...], str]] = []
+) -> tuple[tuple[str, str, tuple[str, ...], str | None], ...]:
+    """Return each segment's agent, macro, probe references, and weight role.
+
+    A phase that plans first has no role; ``epic_weight_role`` decides the same
+    for the launched agent.
+    """
+    specs: list[tuple[str, str, tuple[str, ...], str | None]] = []
     for wave in plan.waves:
         for assignment in wave:
             refs = [f"#{work_phase_macro.name}:{assignment.bead_id}"]
+            role: str | None = EPIC_PHASE_WEIGHT_ROLE
             if phase_requires_plan(assignment.size):
                 refs.append("#plan")
+                role = None
             specs.append(
                 (
                     assignment.agent_name,
                     work_phase_macro.name,
                     tuple(refs),
-                    EPIC_PHASE_WEIGHT_ROLE,
+                    role,
                 )
             )
     specs.append(

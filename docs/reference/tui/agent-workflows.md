@@ -278,7 +278,9 @@ defaults.
   **Additional prompt** takes precedence over role defaults and an inherited
   phase weight. An explicit Weight overrides that prompt weight and leaves the
   priority intact. Epic and Legend show separate defaults when phases and the
-  lander differ. See [runner slots](../runner-slots.md).
+  lander differ, or when the plan has `large` or `xlarge` phases, which plan first
+  and weigh 1. An explicit Weight applies to those phases too, but not to the coders
+  of their plans. See [runner slots](../runner-slots.md).
 - **Coder model** — Select an LLM model for the next follow-up agent instead of using
   the role default. For Approve and Tale that agent is the coder. Shows all registered
   models grouped by provider (Claude, Codex, Antigravity, Qwen, OpenCode, Muse Code,

@@ -1,9 +1,10 @@
-"""An agent that a person edits and relaunches in the TUI keeps its launch bead."""
+"""An agent that a person edits and relaunches in the TUI keeps its launch bead and role."""
 
 from __future__ import annotations
 
 import shutil
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -13,6 +14,10 @@ from sase.agent.bead_cancel import CanceledBead, canceled_launches, covering_can
 from sase.agent.launch_bead import (
     launch_bead_env,
     launch_bead_fields_from_env,
+)
+from sase.axe.queue_weight_stamp import (
+    SASE_QUEUE_WEIGHT_ROLE_ENV,
+    queue_weight_role_env,
 )
 from sase.agent.names import allocate_retry_name, retry_source_name
 from sase.agent.relaunch_prompt import (
@@ -26,6 +31,7 @@ from tests._bead_cancel_helpers import (
     cancel_world,  # noqa: F401 (registers the world fixture)
 )
 from tests._force_reuse_launch_seam_helpers import run_authorized_launch_query
+from tests._queue_role_weight_helpers import PHASE, RELAUNCHED_ROLES, STAMP
 
 CLAN = "research.sase-9"
 CLD = f"{CLAN}.cld"
@@ -214,6 +220,96 @@ def test_an_agent_taken_into_another_clan_loses_the_bead(
 ) -> None:
     _member(world, "other.cld", world.task())
     assert relaunch("%id(!cld, clan=other)\nGo") == [None]
+
+
+# --- The queue weight role ---------------------------------------------------
+
+
+def _role_env(role: str | None) -> Env:
+    return queue_weight_role_env(role) if role else None
+
+
+@pytest.mark.parametrize("make_prompt", MAKE_PROMPT)
+@pytest.mark.parametrize("case", RELAUNCHED_ROLES)
+def test_a_relaunched_agent_keeps_its_weight_role(
+    world: CancelWorld,
+    relaunch: Relaunch,
+    make_prompt: Callable[[], str],
+    case: str,
+) -> None:
+    meta, role = RELAUNCHED_ROLES[case]
+    _member(world, CLD, None, **meta)
+    [env] = relaunch(make_prompt()) or [None]
+    assert (env or None) == _role_env(role)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        pytest.param(f"%id:!{CLD}\nGo", id="left-its-clan"),
+        pytest.param(f"%id(!{CLD}, bead=sase-1)\nGo", id="names-a-bead"),
+    ],
+)
+def test_an_agent_keeps_its_role_but_not_its_bead_outside_the_clan(
+    world: CancelWorld, relaunch: Relaunch, prompt: str
+) -> None:
+    _member(world, CLD, world.task(), **PHASE, **STAMP)
+    [env] = relaunch(prompt) or [None]
+    assert env is not None
+    assert env[SASE_QUEUE_WEIGHT_ROLE_ENV] == "epic_phase"
+    assert launch_bead_fields_from_env(env) == {}
+
+
+@pytest.mark.parametrize(
+    ("root", "role"), [(PHASE, None), ({**PHASE, **STAMP}, "epic_phase")]
+)
+def test_a_relaunched_session_starts_over_as_its_first_turn(
+    world: CancelWorld, relaunch: Relaunch, root: dict[str, Any], role: str | None
+) -> None:
+    """The prompt is the planner's, although the session's latest turn coded."""
+    name = f"{CLAN}.1"
+    first = world.turn(name=f"{name}--plan", workflow_name=name, **root)
+    second = world.turn(
+        name=f"{name}--1",
+        workflow_name=name,
+        parent_timestamp=Path(first).name,
+    )
+    world.turn(
+        name=f"{name}--code",
+        workflow_name=name,
+        agent_session_role="code",
+        queue_weight_role="coder",
+        parent_timestamp=Path(second).name,
+    )
+    prompt = prepare_kill_and_edit_prompt(
+        f"%id:{name}\nPlan it",
+        f"{name}--plan",
+        agent_session_name=name,
+        role_suffix="--plan",
+        is_agent_session_root=True,
+    )
+    [env] = relaunch(prompt) or [None]
+    assert (env or None) == _role_env(role)
+
+
+def test_a_relaunched_coder_is_still_a_coder(
+    world: CancelWorld, relaunch: Relaunch
+) -> None:
+    name = f"{CLAN}.1"
+    first = world.turn(name=f"{name}--plan", workflow_name=name, **PHASE)
+    world.turn(
+        name=f"{name}--code",
+        workflow_name=name,
+        agent_session_role="code",
+        parent_timestamp=Path(first).name,
+    )
+    prompt = prepare_kill_and_edit_prompt(
+        "Implement it",
+        f"{name}--code",
+        agent_session_name=name,
+        role_suffix="--code",
+    )
+    assert relaunch(prompt) == [_role_env("coder")]
 
 
 def test_a_failing_lookup_is_logged_and_does_not_stop_the_launch(

@@ -5915,7 +5915,7 @@
               "type": ["number", "null"],
               "exclusiveMinimum": 0,
               "default": null,
-              "description": "Queue weight of an epic phase agent and of the turns that continue it."
+              "description": "Queue weight of an epic phase agent that implements directly and of the turns that continue it. Large and xlarge phases plan first and weigh 1.0."
             },
             "epic_land": {
               "type": ["number", "null"],
