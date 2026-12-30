@@ -168,7 +168,9 @@ than the limit never starts unless its launch authors a budget.
 
 A `%q(w=...)` in the turn's own prompt wins over the role weight, and
 [Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims) lists the
-full order. An invalid value logs a warning and counts as `null`.
+full order. The `coder` weight also applies to agents of jobs that use
+`with_coder_weight`, such as `refresh_docs`. An invalid value logs a warning and counts
+as `null`.
 
 [Generated reference for `queue`](agents.md#queue)
 

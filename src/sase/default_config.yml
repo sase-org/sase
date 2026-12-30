@@ -80,7 +80,8 @@ queue:
   # weight. `null` means no role weight: the turn keeps the weight of the turn
   # before it, or 1.0. A `%q(w=...)` in the turn's own prompt wins.
   role_weights:
-    # Coders of approved plans. Replaces the planner's own `%q(w=...)`.
+    # Coders of approved plans (replaces the planner's own `%q(w=...)`) and
+    # agents of jobs that use `with_coder_weight`, such as `refresh_docs`.
     coder: null
     # Epic phase agents launched by `sase bead work` / epic plan approval.
     epic_phase: null

@@ -11,6 +11,7 @@ import pytest
 from sase.axe.chop_proposals import prepare_chop_proposals, proposal_previews
 from sase.axe.chop_script_context import ChopScriptContext, write_chop_context
 from sase.chops.builtin import run_builtin_chop
+from sase.macro.directives import extract_prompt_directives
 from sase.scripts.sase_chop_refresh_docs import (
     DEFAULT_POLISH_PROMPT,
     DEFAULT_UPDATE_PROMPT,
@@ -19,9 +20,10 @@ from sase.scripts.sase_chop_refresh_docs import (
 
 @pytest.fixture(autouse=True)
 def _isolate_chop_result_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep an outer chop runner from overriding each test context."""
+    """Keep an outer chop runner or user config from leaking into tests."""
 
     monkeypatch.delenv("SASE_CHOP_RESULT_FILE", raising=False)
+    monkeypatch.setattr("sase.config.load_merged_config", lambda: {})
 
 
 def _run_refresh_docs(
@@ -159,7 +161,14 @@ def test_prepared_chop_runs_use_non_colliding_agent_names() -> None:
     ]
 
 
-def test_refresh_docs_accepts_prompt_overrides(tmp_path: Path) -> None:
+def test_refresh_docs_accepts_prompt_overrides(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.config.load_merged_config",
+        lambda: {"queue": {"role_weights": {"coder": 4}}},
+    )
     result = _run_refresh_docs(
         tmp_path,
         target={"name": "sase", "workspace": "gh:sase-org/sase"},
@@ -174,6 +183,70 @@ def test_refresh_docs_accepts_prompt_overrides(tmp_path: Path) -> None:
     assert [proposal["prompt"] for proposal in proposals] == [
         "Write the operator guide.",
         "Fact-check the operator guide.",
+    ]
+
+
+def test_refresh_docs_weighs_default_prompts_like_coders(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.config.load_merged_config",
+        lambda: {"queue": {"role_weights": {"coder": 4}}},
+    )
+    result = _run_refresh_docs(
+        tmp_path,
+        target={"name": "sase", "workspace": "gh:sase-org/sase"},
+    )
+
+    proposals = result["proposed_launches"]
+    assert isinstance(proposals, list)
+    assert [proposal["prompt"] for proposal in proposals] == [
+        f"%queue(weight=4)\n{DEFAULT_UPDATE_PROMPT.format(project='sase').strip()}",
+        f"%queue(weight=4)\n{DEFAULT_POLISH_PROMPT.format(project='sase').strip()}",
+    ]
+
+    prepared = prepare_chop_proposals(
+        "refresh_docs",
+        result,
+        target_key="sase",
+        run_id="20260719T072506_123456",
+        lumberjack_wait_runners=20,
+    )
+    previews = proposal_previews(prepared)
+    for preview in previews:
+        prompt = preview["prompt"]
+        assert "%queue(capacity=20)" in prompt
+        assert "%queue(weight=4)" in prompt
+        _, directives = extract_prompt_directives(prompt)
+        assert directives.queue_capacity == 20
+        assert directives.wait_runners == 20
+        assert directives.queue_weight == 4.0
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"queue": {"role_weights": {"coder": None, "epic_phase": 4}}},
+    ],
+)
+def test_refresh_docs_without_role_weights_keeps_default_prompts(
+    tmp_path: Path,
+    config: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sase.config.load_merged_config", lambda: config)
+    result = _run_refresh_docs(
+        tmp_path,
+        target={"name": "sase", "workspace": "gh:sase-org/sase"},
+    )
+
+    proposals = result["proposed_launches"]
+    assert isinstance(proposals, list)
+    assert [proposal["prompt"] for proposal in proposals] == [
+        DEFAULT_UPDATE_PROMPT.format(project="sase").strip(),
+        DEFAULT_POLISH_PROMPT.format(project="sase").strip(),
     ]
 
 

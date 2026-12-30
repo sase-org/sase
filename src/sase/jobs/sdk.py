@@ -22,6 +22,7 @@ from sase.chops.sdk import (
     parse_summary,
     resolve_chop_result_file,
     validate_chop_report,
+    with_coder_weight,
     write_chop_result,
 )
 
@@ -98,5 +99,6 @@ __all__ = [
     "parse_summary",
     "resolve_job_result_file",
     "validate_job_report",
+    "with_coder_weight",
     "write_job_result",
 ]

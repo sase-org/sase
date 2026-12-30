@@ -5909,7 +5909,7 @@
               "type": ["number", "null"],
               "exclusiveMinimum": 0,
               "default": null,
-              "description": "Queue weight of the coder of an approved plan."
+              "description": "Queue weight of the coder of an approved plan and of agents of jobs that use with_coder_weight (such as refresh_docs)."
             },
             "epic_phase": {
               "type": ["number", "null"],

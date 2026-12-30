@@ -288,6 +288,24 @@ def launch_proposal(
     return proposal
 
 
+def with_coder_weight(prompt: str) -> str:
+    """Prefix *prompt* with ``%queue(weight=...)`` from ``queue.role_weights.coder``.
+
+    Returns *prompt* unchanged when no coder role weight is configured.
+    """
+
+    from sase.core.runner_slots import queue_role_weights
+    from sase.macro.queue_directive import format_queue_directive
+
+    weight = queue_role_weights().get("coder")
+    if weight is None:
+        return prompt
+    directive = format_queue_directive(weight=weight)
+    if directive is None:
+        return prompt
+    return f"{directive}\n{prompt}"
+
+
 @dataclass
 class ChopResultBuilder:
     """Builder for a schema-versioned structured chop result."""
@@ -528,5 +546,6 @@ __all__ = [
     "parse_summary",
     "resolve_chop_result_file",
     "validate_chop_report",
+    "with_coder_weight",
     "write_chop_result",
 ]

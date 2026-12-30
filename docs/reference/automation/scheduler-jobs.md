@@ -237,10 +237,10 @@ proposal, AXE relinks that runner wait to the nearest earlier proposal that actu
 launched; if no ancestor launched, it dispatches without a named wait. A batch with no
 active `%if`/`%proc` directive keeps using the plain launch path unchanged.
 
-Python job packages should use the public `sase.jobs` SDK (`load_job_invocation`,
-`JobLogger`, `JobReport`, `JobResultBuilder`, and `launch_proposal`) for argument
-parsing, summaries, reports, validation, and atomic result writes. A job that names a
-standing task also [reports findings](../work-units/standing-tasks.md#report-findings).
+Python job packages should use `sase.jobs` (`load_job_invocation`, `JobLogger`,
+`JobReport`, `JobResultBuilder`, `launch_proposal`, `with_coder_weight`) for argument
+parsing, summaries, reports, prompt weights, validation, and atomic writes. Jobs with a
+standing task also [report findings](../work-units/standing-tasks.md#report-findings).
 
 ### Interrupted Launch Batches
 
@@ -496,13 +496,13 @@ axe:
             vcs: [git, gh]
 ```
 
-The builtin supplies plain-language update and polish prompts that are strictly scoped
-to documentation files. They direct agents to document the current behavior and report
-suspected code bugs instead of changing source code, tests, build configuration, or
-other non-documentation files. Override the defaults with non-blank `vars.prompt` and
-`vars.polish_prompt` strings; operators are responsible for including appropriate scope
-restrictions in replacement prompts. The script only proposes work; it never calls
-`sase run` or updates marker files.
+The builtin's update and polish prompts are strictly docs-only: agents document current
+behavior and report suspected code bugs instead of editing code, tests, or build files.
+When [`queue.role_weights.coder`](../config/agents-and-runners.md#queuerole_weights) is
+set, both default prompts prepend it via `with_coder_weight`. Non-blank `vars.prompt`
+and `vars.polish_prompt` override the defaults; replacements must supply their own scope
+rules and `%q(w=...)` weight. The script only proposes work; it never calls `sase run`
+or updates marker files.
 
 ## Manual Job Runs
 

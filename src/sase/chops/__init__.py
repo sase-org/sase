@@ -17,6 +17,7 @@ from .sdk import (
     parse_summary,
     resolve_chop_result_file,
     validate_chop_report,
+    with_coder_weight,
     write_chop_result,
 )
 
@@ -37,5 +38,6 @@ __all__ = [
     "parse_summary",
     "resolve_chop_result_file",
     "validate_chop_report",
+    "with_coder_weight",
     "write_chop_result",
 ]
