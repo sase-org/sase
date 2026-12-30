@@ -25,6 +25,7 @@ from sase.reboot.operation_models import (
     Question,
     RebootResult,
     Stage,
+    Step,
     Topic,
 )
 from sase.reboot.owner import RebootOwned, own_reboot
@@ -609,7 +610,92 @@ def test_nobody_can_answer(empty: World, kind: str) -> None:
     result = empty.run(yes=True)
     assert result.outcome is Outcome.CANCELED and "poet" in result.reason
     _called_off(empty, result)
-    assert empty.clock == pytest.approx(180 if kind == "finishing" else 0, abs=3)
+    # An agent without a workspace may only be starting.
+    assert empty.clock == pytest.approx(180 if kind == "finishing" else 10, abs=3)
+
+
+# --- An agent that just left the queue --------------------------------------
+
+
+def _starting_steps(world: World) -> list[Step]:
+    return [
+        step
+        for step in world.steps
+        if step.stage is Stage.WAITING and step.rows[0].text == "is starting"
+    ]
+
+
+@pytest.mark.parametrize("interactive", [True, False], ids=["person", "nobody"])
+def test_a_starting_agent_gets_its_workspace_and_is_paused(
+    empty: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interactive: bool,
+) -> None:
+    fleet = _fleet(empty, tmp_path, monkeypatch, 0)
+    empty.interactive = interactive
+    empty.on_authentication = lambda: empty.others.append(other("late", "risk"))
+
+    def claim() -> None:
+        empty.others.clear()
+        fleet.start(1)
+
+    empty.at[3] = claim
+    _reboots(empty)
+
+    assert empty.run(yes=True).outcome is Outcome.RESTARTED
+
+    assert not empty.questions and fleet.stopped == [501]
+    assert 3 <= empty.clock < 6
+    steps = _starting_steps(empty)
+    assert steps and steps[0].seconds == 10
+    assert {row.name for step in steps for row in step.rows} == {"late"}
+
+
+def test_an_agent_that_never_gets_a_workspace_is_asked_about(empty: World) -> None:
+    empty.on_authentication = lambda: empty.others.append(other("late", "risk"))
+    asked: list[float] = []
+
+    def choose(question: Question) -> Choice:
+        asked.append(empty.clock)
+        return Choice.PROCEED
+
+    empty.answers = [choose]
+    _reboots(empty)
+
+    assert empty.run().outcome is Outcome.RESTARTED
+
+    assert asked == [pytest.approx(10, abs=0.5)]
+    (question,) = empty.questions
+    assert question.topic is Topic.RISKS
+    # Whoever was left behind once is not waited for again.
+    assert empty.clock == pytest.approx(asked[0], abs=0.5)
+
+
+def test_an_agreed_risk_causes_no_wait(empty: World) -> None:
+    empty.others = [other("known", "risk")]
+    _reboots(empty)
+    assert empty.run().outcome is Outcome.RESTARTED
+    assert empty.clock < 1 and not _starting_steps(empty)
+
+
+@pytest.mark.parametrize("trouble", ["cancel", "lose_helper"])
+def test_it_can_be_called_off_while_an_agent_starts(empty: World, trouble: str) -> None:
+    empty.on_authentication = lambda: empty.others.append(other("late", "risk"))
+    held: list[list[str]] = []
+
+    def disrupt() -> None:
+        held.append(empty.holds())
+        getattr(empty, trouble)()
+
+    empty.at[4] = disrupt
+
+    result = empty.run()
+
+    canceled = trouble == "cancel"
+    assert result.outcome is (Outcome.CANCELED if canceled else Outcome.FAILED)
+    assert 4 <= empty.clock < 5 and held[0] and not empty.questions
+    _called_off(empty, result)
 
 
 # --- What changes on the way ------------------------------------------------
@@ -625,6 +711,8 @@ def test_only_new_risks_need_an_answer(work: Paused, world: World) -> None:
     world.answers = [Choice.PROCEED]
     _reboots(world)
     assert world.run().outcome is Outcome.RESTARTED
+    # The late one could still have got its workspace.
+    assert world.clock == pytest.approx(10, abs=3)
     (question,) = world.questions
     assert question.topic is Topic.RISKS
     assert question.choices == (Choice.PROCEED, Choice.CANCEL)

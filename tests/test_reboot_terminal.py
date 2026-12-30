@@ -38,11 +38,15 @@ from sase.reboot.preview_models import PreviewRow
 from sase.reboot.readiness import Readiness
 from sase.reboot.returns import ReturnResult
 from sase.reboot.rollback import Rollback
+from tests._load_tolerant import LOAD_TOLERANT_TIMEOUT
 from tests._reboot_helpers import Machine, write_json
 from tests._reboot_operation_helpers import Helper, World, other
 from tests.test_reboot_preview import Service
 from tests.test_reboot_successor import Paused, _same_boot
 from tests.workspace_provider.test_rescue._helpers import redirect_state
+
+
+_CONFIRM = b"Restart athena? [y/N] "
 
 
 @contextmanager
@@ -80,13 +84,17 @@ def _read_available(fd: int, *, timeout: float = 1.0) -> bytes:
     return buf
 
 
-def _read_until(fd: int, needle: bytes, *, timeout: float = 5.0) -> bytes:
+def _read_until(
+    fd: int, needle: bytes, *, ended: Callable[[], bool] = lambda: False
+) -> bytes:
     buf = b""
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + LOAD_TOLERANT_TIMEOUT
     while time.monotonic() < deadline:
-        remaining = deadline - time.monotonic()
-        ready, _, _ = select.select([fd], [], [], min(max(remaining, 0.01), 0.1))
+        is_last = ended()
+        ready, _, _ = select.select([fd], [], [], 0.05)
         if not ready:
+            if is_last:
+                break
             continue
         try:
             chunk = os.read(fd, 4096)
@@ -97,7 +105,67 @@ def _read_until(fd: int, needle: bytes, *, timeout: float = 5.0) -> bytes:
         buf += chunk
         if needle in buf:
             return buf
-    raise AssertionError(f"timed out waiting for {needle!r}; got {buf!r}")
+    raise AssertionError(f"{needle!r} never came; got {buf!r}")
+
+
+class _Person:
+    """Whoever sits at the terminal while a command runs."""
+
+    def __init__(self, master: int) -> None:
+        self._master = master
+        self._has_ended = threading.Event()
+        self.seen: list[bytes] = []
+
+    def wait_for(self, prompt: bytes) -> None:
+        self.seen.append(
+            _read_until(self._master, prompt, ended=self._has_ended.is_set)
+        )
+
+    def press(self, keys: bytes) -> None:
+        os.write(self._master, keys)
+
+    def hang_up(self) -> None:
+        """Close the terminal, but keep its number, so nothing else gets that."""
+        null = os.open(os.devnull, os.O_RDWR)
+        os.dup2(null, self._master)
+        os.close(null)
+
+
+@contextmanager
+def _person(master: int, act: Callable[[_Person], object]) -> Iterator[_Person]:
+    """Let a person *act* in a thread while the block runs.
+
+    A prompt waits for its answer forever. If the person fails, the terminal
+    hangs up, so that the prompt ends, and the test fails with the reason.
+    """
+    person = _Person(master)
+    problems: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            act(person)
+        except BaseException as problem:  # noqa: BLE001 - raised in the test below.
+            problems.append(problem)
+            person.hang_up()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    try:
+        yield person
+    finally:
+        person._has_ended.set()
+        thread.join(timeout=LOAD_TOLERANT_TIMEOUT)
+        if problems:
+            raise AssertionError("the person at the terminal failed") from problems[0]
+        assert not thread.is_alive(), "the person at the terminal never got done"
+
+
+def _answers(prompt: bytes, keys: bytes) -> Callable[[_Person], None]:
+    def act(person: _Person) -> None:
+        person.wait_for(prompt)
+        person.press(keys)
+
+    return act
 
 
 def _deps_for(world: World) -> _RebootDeps:
@@ -184,21 +252,11 @@ def test_affirmative_y_confirms_and_renders_progress(
     signals_before = _signal_snapshot()
     with _pty_pair() as (master, slave, slave_name):
         termios_before = termios.tcgetattr(slave)
-        seen_prompt: list[bytes] = []
-
-        def answer() -> None:
-            seen_prompt.append(_read_until(master, b"Restart athena? [y/N] "))
-            os.write(master, reply)
-
-        feeder = threading.Thread(target=answer, daemon=True)
-        feeder.start()
-        code = _cli(world=world, tty_path=slave_name)
-        feeder.join(timeout=5)
-        assert not feeder.is_alive()
+        with _person(master, _answers(_CONFIRM, reply)):
+            code = _cli(world=world, tty_path=slave_name)
         assert termios.tcgetattr(slave) == termios_before
     assert _signal_snapshot() == signals_before
     assert code == 0
-    assert seen_prompt
     out = capsys.readouterr().out
     assert "Restart preview for athena" in out
     assert "Authenticating with sudo" in out
@@ -218,15 +276,8 @@ def test_non_y_replies_decline_without_effects(
     signals_before = _signal_snapshot()
     with _pty_pair() as (master, slave, slave_name):
         termios_before = termios.tcgetattr(slave)
-
-        def answer() -> None:
-            _read_until(master, b"Restart athena? [y/N] ")
-            os.write(master, reply)
-
-        feeder = threading.Thread(target=answer, daemon=True)
-        feeder.start()
-        code = _cli(world=world, tty_path=slave_name)
-        feeder.join(timeout=5)
+        with _person(master, _answers(_CONFIRM, reply)):
+            code = _cli(world=world, tty_path=slave_name)
         assert termios.tcgetattr(slave) == termios_before
     assert _signal_snapshot() == signals_before
     assert code == 130
@@ -244,15 +295,8 @@ def test_esc_and_ctrl_c_cancel_at_confirmation(
     before = work.machine.store.path.read_bytes()
     with _pty_pair() as (master, slave, slave_name):
         termios_before = termios.tcgetattr(slave)
-
-        def cancel() -> None:
-            _read_until(master, b"Restart athena? [y/N] ")
-            os.write(master, cancel_key)
-
-        feeder = threading.Thread(target=cancel, daemon=True)
-        feeder.start()
-        code = _cli(world=world, tty_path=slave_name)
-        feeder.join(timeout=5)
+        with _person(master, _answers(_CONFIRM, cancel_key)):
+            code = _cli(world=world, tty_path=slave_name)
         assert termios.tcgetattr(slave) == termios_before
     assert code == 130
     assert "canceled" in capsys.readouterr().err.lower()
@@ -273,16 +317,9 @@ def test_piped_stdin_is_never_consumed_as_confirmation(
     assert "helper" not in world.log
 
     # Even with a controlling terminal, piped stdin is ignored and /dev/tty decides.
-    with _pty_pair() as (master, slave, slave_name):
-
-        def answer() -> None:
-            _read_until(master, b"Restart athena? [y/N] ")
-            os.write(master, b"n\n")
-
-        feeder = threading.Thread(target=answer, daemon=True)
-        feeder.start()
-        code = _cli(world=world, tty_path=slave_name)
-        feeder.join(timeout=5)
+    with _pty_pair() as (master, _slave, slave_name):
+        with _person(master, _answers(_CONFIRM, b"n\n")):
+            code = _cli(world=world, tty_path=slave_name)
     assert code == 130
     assert fake_stdin.tell() == 0
     assert "helper" not in world.log
@@ -446,16 +483,14 @@ def test_esc_cancels_during_parallel_pause_and_continues_work(
     with _pty_pair() as (master, slave, slave_name):
         termios_before = termios.tcgetattr(slave)
 
-        def send_esc() -> None:
+        def send_esc(person: _Person) -> None:
             assert entered.wait(timeout=10)
-            os.write(master, b"\x1b")
+            person.press(b"\x1b")
             # Release after giving the main loop a tick to observe Esc and disarm.
             threading.Timer(0.25, release.set).start()
 
-        sender = threading.Thread(target=send_esc, daemon=True)
-        sender.start()
-        code = _cli("-y", world=world, tty_path=slave_name)
-        sender.join(timeout=10)
+        with _person(master, send_esc):
+            code = _cli("-y", world=world, tty_path=slave_name)
         assert termios.tcgetattr(slave) == termios_before
     assert code == 130
     assert world.record_state() == "canceled"
@@ -568,22 +603,14 @@ def test_choose_handles_all_topics_invalid_inputs_and_cancel(
     )
     with _pty_pair() as (master, slave, slave_name):
         termios_before = termios.tcgetattr(slave)
-        seen: list[bytes] = []
         with TerminalRebootUI(tty_path=slave_name) as ui:
-
-            def feed() -> None:
-                seen.append(_read_until(master, b"Choice ("))
-                os.write(master, typed)
-
-            feeder = threading.Thread(target=feed, daemon=True)
-            feeder.start()
-            # The operation asks this all the time, and it must not take the keys.
-            got = ui.choose(question, ui.canceled)
-            feeder.join(timeout=5)
-            seen.append(_read_available(master, timeout=0.2))
+            with _person(master, _answers(b"Choice (", typed)) as person:
+                # The operation asks this all the time, and it must not take the keys.
+                got = ui.choose(question, ui.canceled)
+            person.seen.append(_read_available(master, timeout=0.2))
         assert termios.tcgetattr(slave) == termios_before
     assert got is expected
-    rendered = b"".join(seen)
+    rendered = b"".join(person.seen)
     assert b"poet" in rendered and b"snapshot failed" in rendered
 
 
@@ -594,18 +621,30 @@ def test_choose_returns_cancel_promptly_when_ended_turns_true() -> None:
         choices=(Choice.PROCEED, Choice.CANCEL),
     )
     stop = threading.Event()
-    with _pty_pair() as (master, slave, slave_name):
-        with TerminalRebootUI(tty_path=slave_name) as ui:
 
-            def end_soon() -> None:
-                _read_until(master, b"Choice (")
-                stop.set()
+    def end_soon(person: _Person) -> None:
+        person.wait_for(b"Choice (")
+        stop.set()
 
-            watcher = threading.Thread(target=end_soon, daemon=True)
-            watcher.start()
+    with _pty_pair() as (master, _slave, slave_name):
+        with TerminalRebootUI(tty_path=slave_name) as ui, _person(master, end_soon):
             got = ui.choose(question, stop.is_set)
-            watcher.join(timeout=5)
     assert got is Choice.CANCEL
+
+
+def test_a_prompt_nobody_answers_ends_and_fails_its_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "LOAD_TOLERANT_TIMEOUT", 0.3)
+    question = Question(Topic.CHURN, (), (Choice.RETRY, Choice.CANCEL))
+    got: list[Choice] = []
+    with _pty_pair() as (master, _slave, slave_name):
+        with TerminalRebootUI(tty_path=slave_name) as ui:
+            with pytest.raises(AssertionError, match="person") as failed:
+                with _person(master, _answers(b"Another prompt", b"r\n")):
+                    got.append(ui.choose(question, ui.canceled))
+    assert "never came" in str(failed.value.__cause__)
+    assert got == [Choice.CANCEL]
 
 
 # --- Partial recovery and privacy -------------------------------------------
@@ -631,15 +670,13 @@ def test_partial_recovery_exits_3_and_never_leaks_private_paths(
         monkeypatch.setattr(operation, "pause_turn", slow_pause)
         monkeypatch.setattr(Readiness, "of_provider", lambda *a: "claude is offline")
 
-        def send_esc() -> None:
+        def send_esc(person: _Person) -> None:
             assert entered.wait(timeout=10)
-            os.write(master, b"\x1b")
+            person.press(b"\x1b")
             threading.Timer(0.25, release.set).start()
 
-        sender = threading.Thread(target=send_esc, daemon=True)
-        sender.start()
-        code = _cli("-y", world=world, tty_path=slave_name)
-        sender.join(timeout=10)
+        with _person(master, send_esc):
+            code = _cli("-y", world=world, tty_path=slave_name)
     assert code == 3
     err = capsys.readouterr().err
     assert not world.machine.store.seen_path.exists()
@@ -757,7 +794,7 @@ sys.exit(code)
         proc.stdin.write(b"y\n")
         proc.stdin.close()
         try:
-            _read_until(master, b"Restart box? [y/N] ", timeout=15.0)
+            _read_until(master, b"Restart box? [y/N] ")
             os.write(master, b"n\n")
             _read_available(master, timeout=1.0)
             assert proc.wait(timeout=15.0) == 130

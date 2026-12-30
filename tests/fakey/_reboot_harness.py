@@ -360,6 +360,9 @@ def _rename_boot(home: Path, label: str) -> None:
     for path in home.rglob("*"):
         if path.is_symlink() or not path.is_file() or ".git" in path.parts:
             continue
+        if path.name.endswith(("-wal", "-shm")):
+            # They have checksums. SQLite changes these rows with their database.
+            continue
         data = path.read_bytes()
         if data.startswith(b"SQLite format 3"):
             _rename_in_database(path, boot_id, label)

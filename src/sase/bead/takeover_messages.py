@@ -7,6 +7,7 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 from shlex import quote
+from typing import Any
 
 from sase.bead.stranded_presentation import stranded_cause_sentence
 from sase.bead.takeover import BeadTakeoverCheck, session_of
@@ -87,11 +88,22 @@ def _refusal(check: BeadTakeoverCheck, project: str) -> list[str]:
 
 
 def _held_by_live_agent(holder: str, kind: str) -> list[str]:
-    if _is_parked_hijack(holder, kind):
+    from sase.agent.hijack.core import agent_hijack_provenance
+    from sase.reboot.status import resume_command
+
+    parked = _parked_record(holder, kind)
+    if parked is not None:
+        give_up = f"Or give it up with: sase agent recover {holder} -a dismiss"
+        if agent_hijack_provenance(parked)["held_by"] == "reboot":
+            return [
+                f"a restart paused {holder}, and it is parked with its work",
+                f"Continue it with: {resume_command(holder)}",
+                give_up,
+            ]
         return [
             f"{holder} was hijacked and is parked with its work",
             f"Choose how it goes on with: sase agent recover {holder}",
-            f"Or give it up with: sase agent recover {holder} -a dismiss",
+            give_up,
         ]
     doing = _DOING.get(kind, "still has it")
     if kind in _BETWEEN_AGENTS:
@@ -106,17 +118,19 @@ def _held_by_live_agent(holder: str, kind: str) -> list[str]:
     ]
 
 
-def _is_parked_hijack(holder: str, kind: str) -> bool:
-    """Return whether *holder* was hijacked and waits for the user's choice."""
+def _parked_record(holder: str, kind: str) -> dict[str, Any] | None:
+    """Return the pause of *holder* if it waits for the user's choice."""
     from sase.agent.hijack.custody import held_record_for_agent
 
     if kind not in {"asking", "recovery"}:
-        return False
+        return None
     record = held_record_for_agent(holder)
     if record is None:
-        return False
+        return None
     # A pending hijack counts as a recovery even before anybody has chosen one.
-    return kind == "asking" or record.get("state") != "resolving"
+    if kind == "asking" or record.get("state") != "resolving":
+        return record
+    return None
 
 
 def _release(bead_id: str) -> list[str]:

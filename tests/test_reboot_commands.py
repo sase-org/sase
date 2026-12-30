@@ -20,8 +20,12 @@ from sase.bead._stranded_facts_members import member_facts
 from sase.monitor.continuation_delivery import adopt_ordinary_continuation_delivery
 from sase.monitor.resume import MonitorResumeError, resume_monitor
 from sase.monitor_interrupt import MonitorInterrupt, save_interrupt
+from sase.notification_gates.models import GateError
+from sase.reboot import handover
 from sase.reboot.claims import RestartClaims
 from sase.reboot.recovery import look_after_boot
+from sase.reboot.returns import Fate
+from sase.reboot.state import Turn
 from tests._reboot_command_helpers import (
     MONITOR_ID,
     RESUME,
@@ -468,6 +472,58 @@ def test_two_recoveries_at_once_start_one_agent(athena: Commands) -> None:
 
     assert len(athena.launches()) == 1
     assert athena.outcome()[0] == "back"
+
+
+def test_a_second_recovery_leaves_a_hand_over_under_way_alone(
+    athena: Commands, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monitor = athena.watch()
+    athena.machine.boot("b")
+    look_after_boot(athena.machine.store, seconds=60)
+    start = handover._start_agent
+    meanwhile: list[object] = []
+
+    def start_beside_another(turn: Turn) -> Fate:
+        # The start is saved, and no receipt says yet that it goes on.
+        store = athena.machine.store
+        meanwhile.append(handover.settle_hand_overs(store))
+        meanwhile.append(handover.hand_over_command(store, str(monitor)).outcome)
+        meanwhile.append(athena.outcome()[0])
+        return start(turn)
+
+    monkeypatch.setattr(handover, "_start_agent", start_beside_another)
+
+    assert athena.tick().back == 1
+
+    assert meanwhile == [[], "starting", "starting"]
+    assert len(athena.launches()) == 1
+    assert athena.outcome()[0] == "back"
+
+
+def test_a_recovery_that_dies_with_the_lock_does_not_keep_it(
+    athena: Commands,
+) -> None:
+    athena.watch()
+    athena.machine.boot("b")
+    _dies_at("sase.reboot.handover:_start_agent")(athena)
+    assert athena.outcome()[0] == "starting" and athena.launches() == []
+
+    assert athena.tick().back == 1
+
+    assert len(athena.launches()) == 1
+    assert athena.outcome()[0] == "back"
+
+
+def test_only_a_busy_lock_is_passed_over(
+    athena: Commands, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object, **_options: object) -> None:
+        raise GateError("lock_failed", "x", "no locks on this disk")
+
+    monkeypatch.setattr(handover, "file_lock", broken)
+
+    with pytest.raises(GateError, match="no locks"):
+        handover.settle_hand_overs(athena.machine.store)
 
 
 # --- What others must not do meanwhile --------------------------------------

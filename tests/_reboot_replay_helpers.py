@@ -189,6 +189,10 @@ class Returns:
     def assert_runs_once(self, turn: Path) -> None:
         """Check that one process owns the turn, its claim and its record."""
         meta = json.loads((turn / "agent_meta.json").read_text(encoding="utf-8"))
+        for pid in self.processes():
+            if pid != meta["pid"]:
+                # A refused process may still be on its way out.
+                self.wait_until_gone(pid)
         alive = [pid for pid in self.processes() if _is_alive(pid)]
         assert alive == [meta["pid"]]
         assert self.row(turn)["state"] == "back"

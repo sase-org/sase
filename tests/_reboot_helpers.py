@@ -19,7 +19,6 @@ from sase.agent.runner_start import (
 )
 from sase.axe.run_agent_runner_setup import write_submitted_prompt_artifact
 from sase.core.paths import sase_projects_dir, sase_subdir
-from sase.reboot import store as store_module
 from sase.reboot.scan import ScanResult, scan_for_cut_off_agents
 from sase.reboot.state import RebootState
 from sase.reboot.store import RebootStore
@@ -40,9 +39,10 @@ class Machine:
         self._booted_at: datetime | None = None
         for module in ("sase.reboot.store", "sase.core.process_identity"):
             monkeypatch.setattr(f"{module}.current_boot_id", lambda: self.boot_id)
-        monkeypatch.setattr(
-            store_module, "current_boot_time_utc", lambda: self._booted_at
-        )
+        for module in ("sase.reboot.store", "sase.ace.scheduler.stale_running_sweep"):
+            monkeypatch.setattr(
+                f"{module}.current_boot_time_utc", lambda: self._booted_at
+            )
         monkeypatch.setattr("time.time", lambda: self.now)
         # Whoever only asks the store finds the same file.
         monkeypatch.setattr("socket.gethostname", lambda: "athena")

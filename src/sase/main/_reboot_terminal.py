@@ -330,7 +330,7 @@ class TerminalRebootUI:
             noun = "working agent" if len(working) == 1 else "working agents"
             parts.append(f"{len(working)} {noun} ({_format_names(working)})")
         if not parts:
-            parts.append("active local work")
+            parts.append(_format_names(step.rows) or "active local work")
 
         remaining = format_remaining(step.seconds)
         suffix = ""

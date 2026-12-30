@@ -92,6 +92,9 @@ committing), pauses working agents in parallel, rescans live work, gives finishe
 up to 30 seconds to exit, and flushes the reboot order to disk before telling the
 privileged helper to reboot.
 
+An agent that has just left the queue gets up to 10 seconds to claim its workspace
+before SASE asks about it.
+
 Interactive prompts require an explicit answer (defaulting to cancel):
 
 - **Slow finishers** — wait another interval, proceed and leave the named turn for

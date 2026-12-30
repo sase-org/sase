@@ -303,6 +303,10 @@ class _Operation:
                 change.advance(events, turns=listed)
         if news := self._watch.see(turns):
             self._emit(Stage.CHANGED, news)
+        # The core would have the person decide about something that settles itself.
+        starting, seconds = self._watch.starting()
+        if starting:
+            return {"action": "wait", "seconds": seconds, "turns": starting}
         action = self._decide(self._ui.interactive)
         if action["action"] == "ready_to_order":
             leaving, seconds = self._watch.leaving()

@@ -107,6 +107,23 @@ def test_a_parked_hijack_keeps_its_bead(world: TakeoverWorld) -> None:
     )
 
 
+def test_a_reboot_pause_keeps_its_bead_and_is_no_hijack(world: TakeoverWorld) -> None:
+    world.ended_turn("old", outcome="hijacked")
+    record = {"state": "held", "origin": "reboot", "restart_id": "restart-1"}
+    world.monkeypatch.setattr(
+        "sase.agent.hijack.custody.held_record_for_agent",
+        lambda name: record if name == "old" else None,
+    )
+    bead = world.held_bead("old")
+
+    assert world.refused(bead) == (
+        f"Nothing was started for bead {bead}: "
+        "a restart paused old, and it is parked with its work.\n"
+        "Continue it with: sase reboot resume old\n"
+        "Or give it up with: sase agent recover old -a dismiss"
+    )
+
+
 @pytest.mark.parametrize(
     ("state", "why"),
     [
