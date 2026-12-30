@@ -142,7 +142,7 @@ legacy `large`/`xlarge` normalized at launch (see
 [Plan Frontmatter Schema and Validation](../work-units/plan-format.md#plan-frontmatter-schema-and-validation));
 epics and legends omit the `Size` row. A plan that names
 [research](../work-units/plan-format.md#plan-research) also gets a `Research` row after
-`Goal`, with each report followed by what the plan takes from it.
+`Goal`. It lists each report, with the plan's reason for citing it on the next line.
 
 <a id="plan-tier-labels"></a>
 

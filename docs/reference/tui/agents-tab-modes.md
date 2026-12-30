@@ -172,9 +172,10 @@ For a matching name, lookup prefers a live run, then an unfinished run whose pro
 dead, then a completed run. The original launch prompt must still be available;
 planning refuses a missing prompt before stopping anything. Use
 `sase agent restart NAME --dry-run` to preview the relaunch and deletion of the previous
-run's artifacts without changing anything. The chat transcript is kept, and unfinished
-work in the old workspace is
-[saved as a snapshot](../agents/agent-sessions.md#forced-session-name-reuse). A relaunch whose
+run's artifacts without changing anything. The chat transcript is kept. The restart
+frees the old workspace without saving a snapshot. Uncommitted files stay there until
+another launch prepares that workspace and
+[saves them](../agents/agent-sessions.md#forced-session-name-reuse). A relaunch whose
 bead is already closed runs attached to that closed bead and records
 a `CLOSED-BEAD LAUNCH:` audit note, rather than failing; see
 [Bead Claim Lifecycle](../work-units/bead-lifecycles.md#bead-claim-lifecycle).

@@ -39,15 +39,24 @@ uses of `foo`. Before launching the replacement, cleanup rebuilds the name regis
 any record still reserves the name, launch fails with an error identifying that record.
 Reusing a session inside a clan preserves the enclosing clan.
 
-An earlier turn can leave uncommitted files in its numbered workspace. After stopping
-the turn, forced reuse saves a snapshot of each repository in that workspace, frees the
-workspace, and sends a [`workspace-rescue`](../automation/notification-types.md)
-notification that says where the snapshot is. It does not put the files into the
-replacement's workspace, and SASE deletes the snapshot after 30 days. `sase bead work`
-records the snapshot [on the bead](../work-units/bead-work.md#earlier-agents) instead.
-Nothing is deleted while the workspace is under hijack custody, an open gate or a
-restart recovery still needs it, or a process of the turn can still write to it. The
-error names the agent and the reason.
+What happens to an old turn's uncommitted files depends on the state of that turn:
+
+- **A finished turn that [still holds it](workspaces.md#held-workspaces).** Forced reuse
+  saves a snapshot of each repository with unfinished work, frees the workspace, and
+  sends a [`workspace-rescue`](../automation/notification-types.md) notification with
+  the snapshot's location. `sase bead work` notes the snapshot
+  [on the bead](../work-units/bead-work.md#earlier-agents) instead.
+- **A running turn.** It normally frees the workspace itself as it stops, so forced
+  reuse saves no snapshot. The files stay in that checkout until another launch prepares
+  it. That launch saves the snapshot before cleaning the checkout.
+
+The files never move into the replacement's workspace. SASE deletes snapshots after 30
+days.
+
+Forced reuse deletes nothing if the old turn is [hijacked](#hijack-recovery) or
+[paused for a reboot](../automation/reboot-recovery.md#paused-workspaces), if an open
+gate still needs the workspace, if a process of the turn can still write to it, or if
+the work in a held workspace cannot be saved. The error names the agent and the reason.
 
 Before deleting any records, forced reuse verifies that each monitor has finished
 settling and its supervisor has exited. If ownership changes, a monitor is still

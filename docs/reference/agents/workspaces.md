@@ -491,9 +491,8 @@ from the time of the stop. The default is 14 days. Zero disables expiry. Cleanup
 verifies or refreshes snapshots for the main checkout and recorded linked or sidecar
 repositories. If verification fails, the workspace stays held.
 
-Launching a replacement under the same name also releases an ordinary hold, once the
-unfinished work is saved. See
-[forced session-name reuse](agent-sessions.md#forced-session-name-reuse).
+[Forced reuse](agent-sessions.md#forced-session-name-reuse) of the agent's name also
+saves the unfinished work and releases a hold, but refuses both rows above.
 
 For a saved handoff, repair the reported cause before
 [re-adopting it](agent-sessions.md#handoff-recovery). Held-work details name

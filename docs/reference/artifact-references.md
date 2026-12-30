@@ -442,8 +442,8 @@ sase artifact read -p atlas research:202608/report.md "Compare the findings"
 
 Naming the current project changes nothing. A
 [configured project](config/repositories.md#projects) that is not set up on this machine
-fails with the `sase project add` command that sets it up. For document kinds, the
-lookup order depends on the project:
+fails, and the error gives the `sase project add` command to run first. For document
+kinds, the lookup order depends on the project:
 
 - **This project.** The workspace first. If the document is missing there, SASE looks in
   its own hidden clone of the sidecar.
