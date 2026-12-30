@@ -389,6 +389,190 @@ def test_legacy_checkpoint_resumes_scan_then_drains_and_skips(
     assert chop._run(_runtime(tmp_path)).counters["sweep_skipped"] == 1
 
 
+def test_legacy_scan_skips_manual_events(
+    store_and_task: tuple[ArtifactLinkStore, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, task = store_and_task
+    _approve(store, task)
+    old = _SEEDS | {_REF}
+    calls = 0
+
+    def fail_manual_events(_self: tasks.PlanLinkPass) -> set[tuple[str, str]]:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("manual_events should not be read during scan")
+
+    monkeypatch.setattr(
+        tasks.PlanLinkPass, "manual_events", property(fail_manual_events)
+    )
+    report, swept = run_artifact_link_backfill_batch(
+        store,
+        already_swept=old,
+        batch_size=0,
+        upgrade={},
+    )
+    assert calls == 0
+    assert report.upgrade_complete
+    assert report.remaining == 1
+    assert _REF not in swept
+    assert swept == _SEEDS
+
+    batch_report, batch_swept = run_artifact_link_backfill_batch(
+        store,
+        already_swept=old,
+        batch_size=20,
+        upgrade={},
+    )
+    assert calls == 1
+    assert batch_report.upgrade_complete
+    assert batch_report.remaining == 1
+    assert "approved plan checks deferred" in batch_report.errors
+    assert _REF not in batch_swept
+    assert not store.artifact_link_event_snapshot().rows
+
+    monkeypatch.setattr(
+        "sase.bead.attachments.remote_visibility.resolve_remote_visibility",
+        lambda *_args, **_kwargs: "unknown",
+    )
+    unknown_report, unknown_swept = run_artifact_link_backfill_batch(
+        store,
+        already_swept=old,
+        batch_size=0,
+        upgrade={},
+    )
+    assert not unknown_report.upgrade_complete
+    assert _REF in unknown_swept
+
+
+def test_legacy_scan_keeps_progress_when_budget_passes_after_check(
+    store_and_task: tuple[ArtifactLinkStore, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from sase.scripts import _artifact_link_backfill_jobs as jobs
+    from sase.scripts import sase_chop_artifact_link_backfill as chop
+    from sase.scripts._artifact_link_backfill_schedule import (
+        SCHEDULE_FILENAME,
+        BackfillSchedule,
+        read_backfill_schedule,
+        write_backfill_schedule,
+    )
+    from sase.scripts._artifact_link_backfill_state import (
+        STATE_FILENAME,
+        SWEEP_RULE_VERSION,
+        read_sweep_state,
+    )
+    from tests._axe_chop_artifact_link_backfill_helpers import _project, _runtime
+
+    store, task = store_and_task
+    _approve(store, task)
+    project = _project(tmp_path, name=PROJECT_KEY)
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    state_path = state_dir / STATE_FILENAME
+    schedule_path = state_dir / SCHEDULE_FILENAME
+    old = _SEEDS | {_REF}
+    state_path.write_text(
+        json.dumps({"schema_version": 1, "swept": {PROJECT_KEY: sorted(old)}})
+    )
+    schedule = BackfillSchedule()
+    schedule.record_sweep(PROJECT_KEY, "same", complete=True, now=time.time())
+    write_backfill_schedule(schedule_path, schedule)
+    monkeypatch.setattr(chop, "_enabled_project_records", lambda: [project])
+    monkeypatch.setattr(jobs, "document_sweep_fingerprint", lambda _: "same")
+    monkeypatch.setattr(
+        jobs, "machine_document_sidecar_roots", lambda *a, **kw: ((), ())
+    )
+    monkeypatch.setattr(jobs, "_refresh_touch_index_for_project", Mock())
+    monkeypatch.setattr(jobs, "_drain_project", lambda *a, **kw: (False, False))
+    monkeypatch.setattr(jobs, "_reconcile_project", lambda *a, **kw: False)
+    monkeypatch.setattr(
+        jobs, "resolve_machine_artifact_link_store", lambda *a, **kw: store
+    )
+
+    clock = [time.monotonic()]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    expired_once = False
+
+    def expire_during_visibility(*_args: Any, **_kwargs: Any) -> str:
+        nonlocal expired_once
+        if not expired_once:
+            expired_once = True
+            clock[0] += chop._SWEEP_WORK_BUDGET_SECONDS + 1.0
+        return "private"
+
+    monkeypatch.setattr(
+        "sase.bead.attachments.remote_visibility.resolve_remote_visibility",
+        expire_during_visibility,
+    )
+
+    first = chop._run(_runtime(tmp_path))
+    state = read_sweep_state(state_path)[PROJECT_KEY]
+    assert state.version == SWEEP_RULE_VERSION
+    assert not state.checked
+    assert _REF not in state.swept
+    assert set(state.swept) == _SEEDS
+    assert first.counters["sweep_remaining"] == 1
+    assert PROJECT_KEY not in read_backfill_schedule(schedule_path).sweep_fingerprints
+    assert not store.artifact_link_event_snapshot().rows
+
+    second = chop._run(_runtime(tmp_path))
+    state = read_sweep_state(state_path)[PROJECT_KEY]
+    assert second.counters["sweep_skipped"] == 0
+    assert second.counters["sweep_remaining"] == 0
+    assert _REF in state.swept
+    assert store.artifact_link_event_snapshot().durable_event_count == 1
+    beads = tasks.read_link_beads(store)
+    assert beads and beads.approved == {(_REF, task)}
+
+
+def test_legacy_checkpoint_respects_queued_manual_link(
+    store_and_task: tuple[ArtifactLinkStore, str],
+) -> None:
+    from sase.sdd.artifact_link_outbox import append_artifact_link_outbox_event
+    from tests.sdd._artifact_link_event_store_test_helpers import edge_event
+
+    store, task = store_and_task
+    _approve(store, task)
+    append_artifact_link_outbox_event(
+        project_key=PROJECT_KEY,
+        agent_name="agent:manual.athena.worker",
+        run_id="run-1",
+        event=edge_event(
+            "a" * 32,
+            source=_REF,
+            relation="implements",
+            target=f"bead:{task}",
+            description="manual reason",
+            origin="manual",
+        ),
+    )
+    beads = tasks.read_link_beads(store)
+    assert beads is not None and not beads.manual
+
+    old = _SEEDS | {_REF}
+    report, swept = run_artifact_link_backfill_batch(
+        store,
+        already_swept=old,
+        batch_size=20,
+        upgrade={},
+    )
+    assert report.upgrade_complete
+    assert report.persisted == 0
+    assert report.remaining == 0
+    assert not report.errors
+    assert _REF in swept
+    snapshot = store.artifact_link_event_snapshot(include_pending=True, strict=True)
+    assert snapshot.durable_event_count == 0
+    assert len(snapshot.rows) == 1
+    assert snapshot.rows[0]["origin"] == "manual"
+    beads = tasks.read_link_beads(store)
+    assert beads is not None and not beads.approved
+
+
 def test_held_publisher_lock_and_competing_sweep_leave_one_operation(
     store_and_task: tuple[ArtifactLinkStore, str],
     monkeypatch: pytest.MonkeyPatch,

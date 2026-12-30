@@ -137,12 +137,12 @@ def run_artifact_link_backfill_batch(
                 deadline=deadline,
                 checked=upgrade,
             )
-            missing = evidence.missing(plans)
-            if deadline is not None and time.monotonic() >= deadline:
-                raise TimeoutError
-            already_swept = already_swept.difference(missing)
+            candidates = evidence.candidates(plans)
+            already_swept = already_swept.difference(candidates)
             verified = {
-                ref: plan for ref, plan in missing.items() if plan.content is not None
+                ref: plan
+                for ref, plan in candidates.items()
+                if plan.content is not None
             }
         except Exception:
             # New, unrelated documents can still make progress while this
@@ -150,7 +150,17 @@ def run_artifact_link_backfill_batch(
             upgrade_complete = False
 
     if upgrade is not None and deadline is not None and time.monotonic() >= deadline:
-        return _ArtifactLinkBackfillReport(upgrade_complete=False), already_swept
+        if not upgrade_complete:
+            return _ArtifactLinkBackfillReport(upgrade_complete=False), already_swept
+        pending = sweepable_artifact_link_documents(store, already_swept=already_swept)
+        return (
+            _ArtifactLinkBackfillReport(
+                upgrade_complete=True,
+                total_pending=len(pending),
+                remaining=len(pending),
+            ),
+            already_swept,
+        )
     report, updated = _run_pending_batch(
         store,
         already_swept=already_swept,
@@ -241,15 +251,18 @@ def _run_pending_batch(
             store, known_bead_ids=beads.known if beads is not None else ()
         )
         refs = {doc.ref for doc in batch if doc.ref.startswith("plan:")}
-        approvals.update({ref: verified[ref] for ref in refs if ref in verified})
-        refs.difference_update(approvals)
+        to_check = {ref: verified[ref] for ref in refs if ref in verified}
+        unread = refs.difference(to_check)
         try:
-            approved = approved_plans(
-                store.sidecar_roots["plan"], refs, deadline=deadline
-            )
-            refs = set(approved)
-            if approved:
-                approvals.update(evidence.missing(approved))
+            if unread:
+                to_check.update(
+                    approved_plans(
+                        store.sidecar_roots["plan"], unread, deadline=deadline
+                    )
+                )
+            refs = set(to_check)
+            if to_check:
+                approvals.update(evidence.missing(to_check))
         except Exception:
             deferred_refs.update(refs)
         if beads is None:

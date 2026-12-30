@@ -99,8 +99,8 @@ class PlanLinkPass:
             if row["relation"] == "implements" and row["origin"] == "manual"
         }
 
-    def missing(self, plans: Mapping[str, ApprovedPlan]) -> dict[str, ApprovedPlan]:
-        """Find the approved links we can add. Raise on inconclusive evidence."""
+    def candidates(self, plans: Mapping[str, ApprovedPlan]) -> dict[str, ApprovedPlan]:
+        """Find approved plans that may need a link without reading link events."""
         sdd = self.store.sdd_store
         if (
             sdd is None
@@ -122,8 +122,15 @@ class PlanLinkPass:
             return {}
         if self.visible is None:
             raise RuntimeError("plan visibility unverified")
+        return missing
+
+    def missing(self, plans: Mapping[str, ApprovedPlan]) -> dict[str, ApprovedPlan]:
+        """Find the approved links we can add. Raise on inconclusive evidence."""
+        candidates = self.candidates(plans)
+        if not candidates:
+            return {}
         return {
             ref: plan
-            for ref, plan in missing.items()
+            for ref, plan in candidates.items()
             if (ref, plan.sponsor) not in self.manual_events
         }
