@@ -180,10 +180,10 @@ def test_show_surfaces_legend_research_on_epic_and_phase_beads(
     phase_out = _show(phase, capsys)
 
     assert "Tier: epic (legend plan)" in epic_out
-    assert "RESEARCH\n  research:202612/program_research.md" in epic_out
+    assert "RESEARCH (1)\n  ∴ research:202612/program_research.md" in epic_out
     assert "EPIC PLAN" in phase_out
-    assert "RESEARCH\n  research:202612/program_research.md" in phase_out
-    assert phase_out.index("EPIC PLAN") < phase_out.index("RESEARCH")
+    assert "RESEARCH (1)\n  ∴ research:202612/program_research.md" in phase_out
+    assert "    from plan:202607/legend.md\n" in phase_out
 
 
 def _rust_plan_section(issue: Issue, plans_root: Path) -> str:

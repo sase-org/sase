@@ -403,15 +403,11 @@ class _ReportSources:
 
     def visible_in_plans(self, entry: str, role: str | None) -> bool | None:
         """Return ``False`` for a private report in a public plans repository."""
-        from sase.sdd.repo_visibility import source_visible_from
+        from sase.sdd.repo_visibility import source_visible_in_role
 
         store = self._store
         if store is None:
             return None
-        plans_url = store.remote_url_for_kind("plans")
-        if not plans_url:
-            # With no plans remote, the plan is published nowhere.
-            return None if "plans" in store.unresolved_sidecars else True
         if ":" in entry:
             source_url = store.remote_url_for_kind(role) if role else None
         else:
@@ -419,7 +415,9 @@ class _ReportSources:
 
             source_url = checkout_origin_url(self._workspace_root)
         if source_url not in self._answers:
-            self._answers[source_url] = source_visible_from(source_url, plans_url)
+            self._answers[source_url] = source_visible_in_role(
+                store, source_url, "plans"
+            )
         return self._answers[source_url]
 
 

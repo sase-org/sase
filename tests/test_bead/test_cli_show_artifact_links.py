@@ -215,7 +215,8 @@ def test_show_mixed_neighborhood_and_json_shape(
         assert "↔ related · " in out
         assert "→ supersedes · plan:202607/old.md" in out
         assert "← superseded-by · " in out
-        assert "→ derives-from · research:202608/source.md" in out
+        assert "RESEARCH (1)\n  ∴ research:202608/source.md\n    Uses its" in out
+        assert "→ derives-from" not in out
         assert "← derived-into · " in out
         assert "REFERENCED BY (" in out
         assert "← cited-by · agent:alice.athena.reviewer" in out

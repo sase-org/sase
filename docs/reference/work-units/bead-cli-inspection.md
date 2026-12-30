@@ -73,9 +73,9 @@ command's options.
 Read one or more beads and record why. Agents use `read` to consult a bead. Compared
 with [`sase bead show`](#sase-bead-show-id-id2), `read` omits note delivery status and
 fences [task-type sections](#task-type-sections) marked as quoted data. For each
-approved plan, `read` prints a copyable `sase artifact read` command. Replace `<why>`
-with the reason for opening the plan. For a task in another project, the command
-includes `-p` and that project's display name.
+approved plan and research report, `read` prints a copyable `sase artifact read`
+command. Replace `<why>` with the reason for opening it. For a bead in another project,
+the command includes `-p` and that project's display name.
 
 ```bash
 sase bead read <bead-id> -r "Need the epic scope"
@@ -233,6 +233,32 @@ or names another task, the reference takes the place of the title. Sync the proj
 before using the read command. Manual links and links derived only from `bead_id` stay
 in `LINKS`.
 
+`RESEARCH` comes next. It lists the reports behind the bead and what the work took from
+each:
+
+```text
+RESEARCH (1)
+  ∴ Letting a new agent finish a failed Bob task
+    Sets the takeover rules and the two refusals this epic builds
+    from plan:202612/bob_failed_run_takeover.md
+    → sase artifact read research:202612/bob_failed_run_takeover.md "<why>"
+```
+
+| Bead                     | Where its research comes from                                      |
+| ------------------------ | ------------------------------------------------------------------ |
+| Task with approved plans | The [`research:` field](plan-format.md#plan-research) of each plan |
+| Epic or phase            | The epic plan's `research:` field                                  |
+| Any bead                 | Its own `derives-from` links to `research:` reports                |
+
+Each report appears once. A plan's reason comes before a direct link's, and the newest
+approved plan's before an older one's. An entry without a reason never hides one that
+has it. The link itself is left out of `LINKS`. A direct link has no `from` line.
+
+The title is the report's first heading, read from the local checkout or SASE's own
+clone. SASE never fetches a report to show a bead. If the report isn't on this machine,
+its reference takes the place of the title. A bead whose plan is a
+[legend](plan-format.md) shows `(none recorded)` when the plan names no research.
+
 Other typed artifact relationships appear after parent/children/dependency blocks and
 before description and notes. They are not scheduling edges: `DEPENDS ON` and `BLOCKS`
 stay backed only by `sase bead dep`. Full output shows every link that touches the bead,
@@ -280,7 +306,15 @@ counterpart ref, reason, origin, actor, timestamp, and uses.
 Tasks with approved plans also include a top-level `approved_plans` array in display
 order. Each entry has `ref`, `title`, `goal`, `tier`, `approved_at` (ISO 8601) and
 `epic_id`. Unknown values are `null`. The links remain in `artifact_links` and
-`issue.links`. Use `--no-links` to omit all three link sections and their JSON fields.
+`issue.links`.
+
+Beads with research include a top-level `research` array in display order. Each entry
+has `ref`, `why`, `title` and `plan`. `why` and `title` are `null` when unknown, and
+`plan` is `null` when the reason comes from a direct link. Those links also remain in
+`artifact_links`.
+
+Use `--no-links` to omit `APPROVED PLANS`, `LINKS`, `REFERENCED BY` and their JSON
+fields. `RESEARCH` then lists only the reports named by an epic's or phase's own plan.
 
 <a id="runs"></a>
 

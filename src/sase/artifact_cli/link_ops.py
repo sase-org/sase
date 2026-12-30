@@ -90,6 +90,7 @@ def add_artifact_link(
         raise ValueError("target artifact reference is required")
     relation = _cli_writable_relation(relation)
     checkout_store = _store()
+    _check_bead_research(checkout_store, source, relation, target)
     store = _publication_store(checkout_store)
     identity = _created_by()
     row = {
@@ -104,6 +105,47 @@ def add_artifact_link(
         "uses": 1,
     }
     return _add_artifact_link_event(store, row)
+
+
+def _check_bead_research(
+    store: ArtifactLinkStore, source: str, relation: str, target: str
+) -> None:
+    """Refuse to name a missing, private or unverified report on a bead."""
+    from sase.artifact_cli.references import resolve_cli_document
+    from sase.sdd.repo_visibility import source_visible_in_role
+
+    if (
+        relation != "derives-from"
+        or kind_of_ref(source) != "bead"
+        or kind_of_ref(target) != "research"
+    ):
+        return
+    sdd_store = store.sdd_store
+    visible = sdd_store and source_visible_in_role(
+        sdd_store, sdd_store.remote_url_for_kind("research"), "beads"
+    )
+    # Neither message names the report, so neither can leak it.
+    if visible is False:
+        raise ValueError(
+            "this report is private and the bead's repository is public; "
+            "leave the report's name out of the bead"
+        )
+    if visible is None:
+        raise ValueError(
+            "SASE could not verify that everyone who can read this bead may know "
+            "the report exists, so it added no link"
+        )
+    result = resolve_cli_document(canonicalize_artifact_link_ref(target))
+    if result.resolution.status in {"exact", "drifted", "vcs_backed"}:
+        return
+    if result.fallback_error:
+        raise ValueError(
+            f"SASE could not check that {target} exists: {result.fallback_error}"
+        )
+    raise ValueError(
+        f"{target} does not exist in this project; check the path, and link a new "
+        "report only after you write it"
+    )
 
 
 def _validated_why(value: str) -> str:

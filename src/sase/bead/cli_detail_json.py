@@ -8,6 +8,7 @@ import sase
 from sase.bead.cli_detail_approved_plans import approved_plans_for_detail
 from sase.bead.cli_detail_decisions import decisions_wire_for_detail
 from sase.bead.cli_detail_links import BeadLinkView
+from sase.bead.cli_detail_research import research_for_detail
 from sase.bead.cli_detail_resolution import IssueDetail, PlanLink
 from sase.bead.close_history_codec import close_history_to_dicts
 from sase.bead.flag_due import flag_removal_due
@@ -105,8 +106,12 @@ def issue_detail_wire_dict(
         envelope["runs"] = []
     if runs := detail.runs:
         envelope["runs"] = [_run_to_wire_dict(run) for run in runs]
+    plans = approved_plans_for_detail(detail, _roots) if emit_links else []
+    research = research_for_detail(detail, plans, plan_roots=_roots, workspace=_cwd)
+    if research.reports:
+        envelope["research"] = [report.to_wire() for report in research.reports]
     if emit_links:
-        if plans := approved_plans_for_detail(detail, _roots):
+        if plans:
             envelope["approved_plans"] = [plan.to_wire() for plan in plans]
         envelope["artifact_links"] = [
             _artifact_link_to_wire_dict(view) for view in detail.artifact_links

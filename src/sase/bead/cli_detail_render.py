@@ -18,6 +18,11 @@ from sase.bead.cli_detail_decisions import (
     decisions_wire_for_detail,
     render_decisions_content_lines,
 )
+from sase.bead.cli_detail_research import (
+    links_without_research,
+    render_research_lines,
+    research_for_detail,
+)
 from sase.bead.cli_detail_resolution import IssueDetail
 from sase.bead.cli_detail_sections import (
     description_and_task_type_lines,
@@ -79,8 +84,13 @@ def render_issue_detail(
     """Render the established human-readable bead detail block."""
     issue = detail.issue
     palette = DetailPalette.for_style(style)
-    legend_research = _legend_research_for_detail(
-        detail, plan_roots=plan_roots, design_cwd=design_cwd
+    approved_plans = approved_plans_for_detail(detail, plan_roots)
+    research = research_for_detail(
+        detail,
+        approved_plans,
+        plan_roots=plan_roots,
+        workspace=design_cwd,
+        reference_context=reference_context,
     )
     status = bead_status_presentation(issue.status)
     label = issue.status.value
@@ -120,7 +130,7 @@ def render_issue_detail(
     tier = (
         f" {palette.separator('·')} {palette.label('Tier:')} "
         f"{palette.tier(issue.tier.value)}"
-        f"{' (legend plan)' if legend_research is not None and issue.issue_type is IssueType.PLAN else ''}"
+        f"{' (legend plan)' if research.legend and issue.issue_type is IssueType.PLAN else ''}"
         if issue.tier
         else ""
     )
@@ -243,10 +253,20 @@ def render_issue_detail(
             ]
         )
 
-    approved_plans = approved_plans_for_detail(detail, plan_roots)
     lines.extend(
         render_approved_plan_lines(
             approved_plans,
+            palette=palette,
+            style=style,
+            wrap=wrap,
+            audited=quote_sections_as_data,
+            project_label=project_label,
+            workspace=design_cwd,
+        )
+    )
+    lines.extend(
+        render_research_lines(
+            research,
             palette=palette,
             style=style,
             wrap=wrap,
@@ -335,7 +355,9 @@ def render_issue_detail(
     if detail.include_links:
         lines.extend(
             render_artifact_link_section_lines(
-                remaining_links(detail.artifact_links, approved_plans),
+                links_without_research(
+                    remaining_links(detail.artifact_links, approved_plans), research
+                ),
                 palette=palette,
                 style=style,
                 wrap=wrap,
@@ -415,13 +437,6 @@ def render_issue_detail(
                 cwd=design_cwd,
             )
         )
-        if legend_research is not None:
-            lines.extend(["", palette.section("RESEARCH")])
-            lines.extend(
-                f"  {palette.path(reference)}" for reference in legend_research
-            )
-            if not legend_research:
-                lines.append(f"  {palette.placeholder('(none recorded)')}")
 
     decisions_wire = decisions_wire_for_detail(
         detail, plan_roots=plan_roots, design_cwd=design_cwd
@@ -454,29 +469,3 @@ def render_issue_detail(
         )
 
     return "\n".join(lines) + "\n"
-
-
-def _legend_research_for_detail(
-    detail: IssueDetail,
-    *,
-    plan_roots: tuple[Path, ...],
-    design_cwd: Path | None,
-) -> tuple[str, ...] | None:
-    """Return the linked legend plan's research refs, if this bead uses one."""
-    plan = detail.plan
-    if plan is None:
-        return None
-    from sase.sdd.plan_ref_display import describe_design_reference
-    from sase.sdd.plan_display import load_plan_display
-
-    cwd = Path.cwd() if design_cwd is None else design_cwd
-    try:
-        reference = describe_design_reference(plan.path, roots=plan_roots, cwd=cwd)
-        if reference.resolved_path is None:
-            return None
-        summary = load_plan_display(reference.resolved_path)
-    except (OSError, RuntimeError, ValueError):
-        return None
-    if summary.authored_tier != "legend":
-        return None
-    return summary.research

@@ -255,6 +255,19 @@ Use artifact links for relationship context between beads:
 sase artifact link add bead:<new-task-id> related bead:<other-bead-id> "<why>"
 ```
 
+Link a bead to the research report that led to it:
+
+```bash
+sase artifact link add bead:<id> derives-from research:<path> "<what this work takes from it>"
+```
+
+The bead shows the report in its
+[`RESEARCH` section](work-units/bead-cli-inspection.md#sase-bead-show-id-id2). For this
+kind of link, SASE first checks that the report exists, starting with the open checkout,
+so a report you haven't committed yet counts. SASE refuses the link if the bead's
+repository is public or unverified and the report isn't verified as public. If an
+approved plan already names the report in `research:`, you don't need the link.
+
 Use bead dependencies only for scheduling:
 
 ```bash

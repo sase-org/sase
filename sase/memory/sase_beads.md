@@ -44,9 +44,10 @@ an epic plan bead selects its land agent's model; on a phase bead it selects tha
 phase's work model.
 
 Legend plans (`tier: legend`) compile onto the same `plan` (`IssueType.PLAN`) +
-`BeadTier.EPIC` bead engine rather than introducing a separate bead tier;
-`sase bead read` surfaces a `RESEARCH` section on legend epic beads and their child
-phase beads.
+`BeadTier.EPIC` bead engine rather than introducing a separate bead tier.
+
+`sase bead read` shows a `RESEARCH` section on any bead with research from a plan or a
+direct link.
 
 A phase bead's description comes from its entry in the epic plan's `phases:` frontmatter
 and starts with that phase's slug ID and `: ` (for example

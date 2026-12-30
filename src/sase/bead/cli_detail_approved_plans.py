@@ -16,6 +16,7 @@ from sase.bead.cli_detail_style import DetailPalette, DetailStyle
 from sase.bead.model import BeadTier, Issue, IssueType
 from sase.bead_status_presentation import bead_status_presentation
 from sase.core.time import parse_local
+from sase.sdd.plan_research import PlanResearchEntry, plan_research_entries
 from sase.sdd.plan_refs import parse_plan_reference
 from sase.sdd.plan_tiers import (
     is_multi_phase_tier,
@@ -34,6 +35,7 @@ class ApprovedPlan:
     tier: str | None = None
     approved_at: datetime | None = None
     epic: Issue | None = None
+    research: tuple[PlanResearchEntry, ...] = ()
 
     def to_wire(self) -> dict[str, str | None]:
         return {
@@ -126,6 +128,7 @@ def _load_plan(ref: str, detail: IssueDetail, archive: Path | None) -> ApprovedP
             if isinstance(stamp, (str, datetime))
             else None,
             epic=epic,
+            research=plan_research_entries(fields),
         )
     except Exception:
         # Optional enrichment must never break a read or log private plan data.
@@ -164,10 +167,7 @@ def render_approved_plan_lines(
 ) -> list[str]:
     if not plans:
         return []
-    command = ["sase", "artifact", "read"]
-    if audited and project_label and not _local_workspace(workspace):
-        command.extend(["-p", project_label])
-
+    command = artifact_read_command(project_label, workspace) if audited else []
     lines = ["", palette.section(f"APPROVED PLANS ({len(plans)})")]
     for plan in plans:
         lines.append(f"  ✓ {palette.title(plan.title or plan.ref)}")
@@ -198,6 +198,16 @@ def render_approved_plan_lines(
         elif plan.title:
             lines.append(f"    {palette.path(plan.ref)}")
     return lines
+
+
+def artifact_read_command(
+    project_label: str | None, workspace: Path | None
+) -> list[str]:
+    """Return the start of the command that reads one of a bead's artifacts."""
+    command = ["sase", "artifact", "read"]
+    if project_label and not _local_workspace(workspace):
+        command.extend(["-p", project_label])
+    return command
 
 
 def _local_workspace(workspace: Path | None) -> bool:

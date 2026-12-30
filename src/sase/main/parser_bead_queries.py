@@ -391,7 +391,8 @@ def _add_bead_view_arguments(
         action="store_true",
         help=(
             "Skip link resolution. Compact output never expands links. "
-            "Full output omits APPROVED PLANS, LINKS and REFERENCED BY. "
+            "Full output omits APPROVED PLANS, LINKS and REFERENCED BY, and "
+            "RESEARCH keeps only the reports named by the bead's own plan. "
             "JSON omits approved_plans, artifact_links and issue.links"
         ),
     )

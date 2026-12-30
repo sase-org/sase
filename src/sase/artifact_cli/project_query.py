@@ -53,6 +53,30 @@ def query_project(project: str) -> tuple[str, SddStore, ArtifactRefContext] | No
     return key, store, context
 
 
+def existing_hidden_document_context(
+    kind: str, context: ArtifactRefContext, workspace: Path
+) -> ArtifactRefContext | None:
+    """Point *context* at the hidden clone already on this machine, if any.
+
+    For displays, which must never fetch. ``None`` means there is no clone.
+    """
+    key = resolve_artifact_link_project_key(workspace)
+    policy = context.document_expansion_for(kind)
+    root = next((r for r in context.document_roots if r.kind == kind), None)
+    if key is None or policy is None or root is None:
+        return None
+    store = resolve_sdd_store(*workspace_context_for_plan_resolution(workspace))
+    remote = store.remote_url_for_kind(policy.role)
+    if not store.is_sidecar_storage or not remote:
+        return None
+    hidden = existing_hidden_sidecar_clone_root(
+        key, policy.role, remote, deadline=time.monotonic() + _CLONE_BUDGET_SECONDS
+    )
+    if hidden is None:
+        return None
+    return replace(context, document_roots=(replace(root, root=hidden),))
+
+
 def resolve_hidden_document(
     value: str,
     parsed: ArtifactRef,

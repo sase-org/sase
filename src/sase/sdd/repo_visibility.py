@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sase.sdd._store_types import SddStore
+
 
 def source_visible_from(
     source_url: str | None, destination_url: str | None
@@ -26,4 +31,15 @@ def source_visible_from(
     return None
 
 
-__all__ = ["source_visible_from"]
+def source_visible_in_role(
+    store: SddStore, source_url: str | None, role: str
+) -> bool | None:
+    """Answer :func:`source_visible_from` for one of *store*'s own repositories."""
+    destination_url = store.remote_url_for_kind(role)
+    if not destination_url:
+        # A repository with no remote is published nowhere.
+        return None if role in store.unresolved_sidecars else True
+    return source_visible_from(source_url, destination_url)
+
+
+__all__ = ["source_visible_from", "source_visible_in_role"]

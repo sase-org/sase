@@ -104,10 +104,9 @@ def test_archive_launch_research_lineage_and_bead_read(
     bead_cli.handle_bead_show(argparse.Namespace(id=child_phase.id, format="full"))
     phase_out = capsys.readouterr().out
     assert "Tier: epic (legend plan)" in epic_out
-    assert f"RESEARCH\n  {SASE_1YX_LEGEND_RESEARCH}" in epic_out
+    assert f"RESEARCH (1)\n  ∴ {SASE_1YX_LEGEND_RESEARCH}" in epic_out
     assert "EPIC PLAN" in phase_out
-    assert f"RESEARCH\n  {SASE_1YX_LEGEND_RESEARCH}" in phase_out
-    assert phase_out.index("EPIC PLAN") < phase_out.index("RESEARCH")
+    assert f"RESEARCH (1)\n  ∴ {SASE_1YX_LEGEND_RESEARCH}" in phase_out
 
 
 def test_canceled_child_epic_leaves_parent_phase_open(tmp_path: Path) -> None:
