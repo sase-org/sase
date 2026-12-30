@@ -538,6 +538,8 @@ _VALUE_HINT_TABLE.update(
 #: ``PATH_OVERRIDES`` so a future split has a home that
 #: ``resolve_value_hint`` already consults.
 HINT_PATH_OVERRIDES: Final[dict[tuple[tuple[str, ...], str], str]] = {
+    (("artifact", "link", "adopt-project"), "apply"): "text",
+    (("artifact", "link", "adopt-project"), "former_key"): "text",
     (("macro", "types"), "type_name"): "text",
     (("project", "suggest"), "owner"): "text",
     (("reboot",), "wait"): "duration",
