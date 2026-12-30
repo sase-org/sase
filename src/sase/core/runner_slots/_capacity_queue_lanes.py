@@ -17,12 +17,15 @@ class CapacityQueueLane:
     ``label`` matches the agent-row badge without its ``c`` prefix. ``over_limit``
     marks a budget the row badge draws in gold. ``limit`` carries the positive
     effective machine limit on the default lane and is ``None`` on explicit lanes.
+    ``units`` is what a multiplier lane comes to at that limit, before admission
+    raises it to a waiter's weight.
     """
 
     label: str | None
     count: int
     over_limit: bool = False
     limit: float | None = None
+    units: float | None = None
 
 
 def capacity_queue_lanes(
@@ -39,10 +42,12 @@ def capacity_queue_lanes(
     counts: dict[str | None, int] = {}
     over_limits: dict[str | None, bool] = {}
     admission_limits: dict[str | None, float] = {}
+    lane_units: dict[str | None, float | None] = {}
     for waiter in waiters:
-        label, over_limit = _authored_budget(waiter, effective_limit)
+        label, over_limit, units = _authored_budget(waiter, effective_limit)
         counts[label] = counts.get(label, 0) + 1
         over_limits[label] = over_limits.get(label, False) or over_limit
+        lane_units[label] = units
         admission_limits[label] = max(
             admission_limits.get(label, 0.0),
             _finite(waiter.get("admission_limit")),
@@ -64,6 +69,7 @@ def capacity_queue_lanes(
             counts[label],
             over_limits[label],
             default_limit if label is None else None,
+            lane_units[label],
         )
         for label in labels
     )
@@ -71,24 +77,29 @@ def capacity_queue_lanes(
 
 def _authored_budget(
     waiter: Mapping[str, Any], effective_limit: float
-) -> tuple[str | None, bool]:
-    """Return one waiter's badge label and whether that badge is gold."""
+) -> tuple[str | None, bool, float | None]:
+    """Return one waiter's badge label, whether it is gold, and multiplier units."""
     if waiter.get("queue_capacity_explicit") is not True:
-        return None, False
+        return None, False, None
     # Threshold restoration can add an implicit integer beside a multiplier, so
     # a multiplier always names the authored budget.
     multiplier = waiter.get("queue_capacity_multiplier")
     if multiplier is not None:
         from sase.macro.queue_directive import format_queue_capacity_multiplier
+        from sase.macro.queue_units import queue_multiplier_units
 
         label = format_queue_capacity_multiplier(multiplier)
-        return label, label is not None and _finite(multiplier) > 1.0
+        return (
+            label,
+            label is not None and _finite(multiplier) > 1.0,
+            queue_multiplier_units(multiplier, effective_limit),
+        )
     capacity = waiter.get("queue_capacity")
     if capacity is None:
         capacity = waiter.get("wait_runners")
     if type(capacity) is not int:
-        return None, False
-    return str(capacity), capacity > effective_limit
+        return None, False, None
+    return str(capacity), capacity > effective_limit, None
 
 
 def _finite(value: object) -> float:

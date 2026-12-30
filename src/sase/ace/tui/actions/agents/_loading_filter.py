@@ -267,6 +267,7 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                     targets.append(row)
 
         changed_rows: dict[int, Agent] = {}
+        multiplier_limit_changed = False
         status_changed = False
         title_changed_identities: set[tuple[Any, ...]] = set()
         for source in row_updates:
@@ -281,6 +282,11 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                     if field_name == "status":
                         status_changed = True
                         title_changed_identities.add(target.identity)
+                    elif (
+                        field_name == "runner_effective_limit"
+                        and target.queue_capacity_multiplier is not None
+                    ):
+                        multiplier_limit_changed = True
                 if changed:
                     changed_rows[id(target)] = target
 
@@ -293,12 +299,15 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
         try_patch = getattr(self, "_try_patch_agent_row", None)
         if getattr(self, "current_tab", None) == "agents" and callable(try_patch):
             patched_identities: set[tuple[Any, ...]] = set()
+            unpatched_rows: list[Agent] = []
             for row in changed_rows.values():
                 try:
                     if try_patch(row, refresh_info=False, refresh_title=False):
                         patched_identities.add(row.identity)
+                        continue
                 except Exception:
                     log.debug("capacity row patch failed", exc_info=True)
+                unpatched_rows.append(row)
             patched_title_identities = title_changed_identities & patched_identities
             if patched_title_identities:
                 index_factory = getattr(self, "_agent_panel_index", None)
@@ -316,6 +325,10 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                     }
                     for key in title_keys:
                         refresh_title(key)
+            if multiplier_limit_changed:
+                from ._capacity_budget_refresh import refresh_changed_budget_units
+
+                refresh_changed_budget_units(self, unpatched_rows)
         self._agent_info_metrics_cache = None  # type: ignore[attr-defined]
 
     def _snapshot_agents_for_local_display(self) -> list[Agent]:

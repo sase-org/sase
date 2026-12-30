@@ -38,10 +38,15 @@ QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE = "#FFD700"
 
 @dataclass(frozen=True, slots=True)
 class QueueBudgetBadge:
-    """The displayed budget label without its ``c`` prefix."""
+    """The authored budget label without its ``c`` prefix.
+
+    ``units`` is what a multiplier comes to on this machine, drawn after ``=``. It
+    stays ``None`` for an integer budget and when the machine limit is unknown.
+    """
 
     label: str
     over_limit: bool
+    units: float | None = None
 
     @property
     def number_style(self) -> str:
@@ -51,11 +56,32 @@ class QueueBudgetBadge:
             else QUEUE_CAPACITY_BADGE_NUMBER_STYLE
         )
 
+    @property
+    def plain(self) -> str:
+        """Return the drawn text, for measuring."""
+        return "".join(part for part, _style in self._segments())
+
+    def _segments(self) -> tuple[tuple[str, str], ...]:
+        segments = (
+            ("c", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
+            (self.label, self.number_style),
+        )
+        if self.units is None:
+            return segments
+        return (
+            *segments,
+            ("=", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
+            (
+                format_capacity_value(self.units, minimum_decimal=False),
+                self.number_style,
+            ),
+        )
+
     def append_to(self, text: Text, *, pad: bool = True) -> None:
         if pad:
             text.append(" ")
-        text.append("c", style=QUEUE_WEIGHT_BADGE_PREFIX_STYLE)
-        text.append(self.label, style=self.number_style)
+        for part, style in self._segments():
+            text.append(part, style=style)
 
 
 def append_queue_weight_badge(
@@ -110,8 +136,8 @@ def append_queue_capacity_badge(
     pad: bool = True,
     multiplier: object | None = None,
 ) -> bool:
-    """Append ``cN`` (or ``c<M>x``) for an authored queue-capacity budget."""
-    badge = _queue_budget_badge(
+    """Append ``cN`` (or ``c<M>x=<U>``) for an authored queue-capacity budget."""
+    badge = queue_budget_badge(
         capacity,
         explicit=explicit,
         effective_limit=effective_limit,
@@ -123,13 +149,14 @@ def append_queue_capacity_badge(
     return True
 
 
-def _queue_budget_badge(
+def queue_budget_badge(
     capacity: object,
     *,
     explicit: bool,
     effective_limit: object | None,
     multiplier: object | None,
 ) -> QueueBudgetBadge | None:
+    """Return the badge for one authored budget, or ``None`` when none shows."""
     value = format_queue_capacity_badge_value(
         capacity, explicit=explicit, multiplier=multiplier
     )
@@ -141,8 +168,13 @@ def _queue_budget_badge(
         effective_limit=effective_limit,
         multiplier=multiplier,
     )
+    units: float | None = None
+    if _queue_capacity_int(capacity) is None:
+        from sase.macro.queue_units import queue_multiplier_units
+
+        units = queue_multiplier_units(multiplier, effective_limit)
     return QueueBudgetBadge(
-        value, number_style == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+        value, number_style == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE, units
     )
 
 
@@ -200,7 +232,7 @@ def agent_queue_budget_badge(agent: Agent) -> QueueBudgetBadge | None:
         if wait_agent.queue_capacity is not None
         else wait_agent.wait_runners
     )
-    return _queue_budget_badge(
+    return queue_budget_badge(
         capacity,
         explicit=wait_agent.queue_capacity_explicit or wait_agent.wait_runners_explicit,
         effective_limit=wait_agent.runner_effective_limit,

@@ -245,6 +245,57 @@ def runner_slot_queue_window_agents() -> list[Agent]:
     return rows
 
 
+def multiplier_queue_agents() -> list[Agent]:
+    """Return 16 occupied units, then two ``0.6x`` waiters and a fixed ``c3``."""
+    rows = [
+        Agent(
+            agent_type=AgentType.RUNNING,
+            cl_name=f"visual-multiplier-busy-{index}",
+            project_file="/workspace/sase/visual_project.sase",
+            status="RUNNING",
+            start_time=datetime(2026, 7, 30, 12, index, 0),
+            run_start_time=datetime(2026, 7, 30, 12, index, 0),
+            raw_suffix=f"202607301200{index:02d}",
+            artifacts_dir=f"/workspace/sase/artifacts/ace-run/202607301200{index:02d}",
+            agent_name=f"busy-{index}",
+            pid=5100 + index,
+            queue_weight=weight,
+            queue_weight_explicit=True,
+            llm_provider="codex",
+            model="gpt-5",
+        )
+        for index, weight in enumerate((8.0, 6.0, 2.0))
+    ]
+    budgets: tuple[tuple[str, int | None, float | None], ...] = (
+        ("scaled-first", None, 0.6),
+        ("fixed-three", 3, None),
+        ("scaled-second", None, 0.6),
+    )
+    for index, (name, capacity, multiplier) in enumerate(budgets):
+        rows.append(
+            Agent(
+                agent_type=AgentType.RUNNING,
+                cl_name=f"visual-multiplier-{name}",
+                project_file="/workspace/sase/visual_project.sase",
+                status="WAITING",
+                start_time=datetime(2026, 7, 30, 12, 4 + index, 0),
+                raw_suffix=f"202607301204{index:02d}",
+                artifacts_dir=(
+                    f"/workspace/sase/artifacts/ace-run/202607301204{index:02d}"
+                ),
+                agent_name=name,
+                pid=5110 + index,
+                queue_capacity=capacity,
+                queue_capacity_explicit=True,
+                queue_capacity_multiplier=multiplier,
+                slot_requested_at=f"2026-07-30T16:{4 + index:02d}:00Z",
+                llm_provider="codex",
+                model="gpt-5",
+            )
+        )
+    return rows
+
+
 def weighted_runner_capacity_agents() -> list[Agent]:
     """Return weighted capacity rows covering sessions, terminals, and waiters."""
     project_file = "/workspace/sase/visual_project.sase"

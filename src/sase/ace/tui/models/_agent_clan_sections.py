@@ -463,8 +463,12 @@ def _waiting_digest(row: Agent) -> tuple[str, ...]:
         parts.append(f"until {row.wait_until}")
     if row.wait_runners is not None:
         parts.append(f"c{row.wait_runners}")
-    elif row.queue_capacity is None:
-        formatted = _authored_multiplier_label(row.queue_capacity_multiplier)
+    elif row.queue_capacity is None and row.queue_capacity_multiplier is not None:
+        from ._multiplier_budget import format_multiplier_budget
+
+        formatted = format_multiplier_budget(
+            row.queue_capacity_multiplier, row.runner_effective_limit
+        )
         if formatted is not None:
             parts.append(f"c{formatted}")
     if row.runner_slot_queue_position is not None:
@@ -473,15 +477,6 @@ def _waiting_digest(row: Agent) -> tuple[str, ...]:
             queue += f"/{row.runner_slot_queue_size}"
         parts.append(queue)
     return tuple(parts)
-
-
-def _authored_multiplier_label(multiplier: object) -> str | None:
-    """Return the formatted multiplier when it stands in for absent capacity."""
-    if multiplier is None:
-        return None
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-
-    return format_queue_capacity_multiplier(multiplier)
 
 
 def _retry_digest(row: Agent) -> tuple[str, ...]:

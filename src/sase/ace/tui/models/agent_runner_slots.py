@@ -272,6 +272,7 @@ def _apply_runner_capacity_snapshot(
         if agent is None:
             continue
         blockers = _blocker_tuple(waiter.get("blockers"))
+        waiter_multiplier = _waiter_capacity_multiplier(waiter)
         queue_position = _positive_int(waiter.get("queue_position")) or index
         if display_agent is not None:
             queue_positions[id(display_agent)] = queue_position
@@ -292,13 +293,18 @@ def _apply_runner_capacity_snapshot(
                     or agent.cl_name
                     or "unassigned"
                 ),
-                threshold=_waiter_threshold(waiter),
+                # Threshold restoration can add an implicit integer beside the
+                # waiter's own multiplier, which is the budget it was given.
+                threshold=(
+                    None if waiter_multiplier is not None else _waiter_threshold(waiter)
+                ),
                 wait_runners_explicit=(
                     agent.wait_runners_explicit or agent.queue_capacity_explicit
                 ),
                 capacity_multiplier=(
-                    _waiter_capacity_multiplier(waiter)
-                    or agent.queue_capacity_multiplier
+                    waiter_multiplier
+                    if waiter_multiplier is not None
+                    else agent.queue_capacity_multiplier
                 ),
                 priority=normalize_wait_priority(waiter.get("priority")),
                 slot_requested_at=_text_value(waiter.get("slot_requested_at")),

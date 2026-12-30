@@ -43,9 +43,9 @@ from sase.macro.queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
     format_queue_directive,
-    queue_multiplier_units,
     raise_capacity_to_weight,
 )
+from sase.macro.queue_units import queue_multiplier_units
 from sase.macro.workflow_models import Workflow
 
 if TYPE_CHECKING:

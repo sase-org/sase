@@ -266,13 +266,16 @@ def _append_capacity_fields(text: Text, agent: Agent) -> None:
         multiplier=multiplier,
     )
     if multiplier is not None and capacity is None:
-        resolved = authored_admission_limit(wait_agent)
+        from ._multiplier_budget import append_multiplier_budget_note
+
         text.append(f"{value} budget", style=value_style)
-        if resolved is not None:
-            text.append(
-                f" ({format_capacity_value(resolved)} capacity units)",
-                style=value_style,
-            )
+        append_multiplier_budget_note(
+            text,
+            wait_agent,
+            style=value_style,
+            raised_style="dim #87AFD7",
+            unit=" capacity units",
+        )
     elif value == "0":
         text.append("legacy 0", style=value_style)
         text.append(" (exact-weight drain budget)", style="dim #87AFD7")

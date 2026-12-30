@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
+
+import pytest
 
 from sase.core.agent_scan_wire import AgentArtifactRecordWire
 from sase.core.paths import sase_projects_dir
 from sase.core.runner_slots import (
     is_runner_slot_user_agent_record,
+    load_or_refresh_runner_slot_scan,
     live_runner_slot_waiters,
     runner_capacity_snapshot,
     running_agent_slot_count,
     runner_slot_candidate_record,
 )
+from sase.core.runner_slots import _scan_cache
 from tests._runner_slots_helpers import _always_live, _live_unless_stopped, _record
 
 
@@ -86,6 +91,69 @@ def test_multiplier_waiter_projects_resolved_admission_limit() -> None:
     assert waiter.queue_capacity is None
     assert waiter.queue_capacity_multiplier == 1.5
     assert waiter.admission_limit == 7.5
+
+
+def _multiplier_queue_records() -> list[AgentArtifactRecordWire]:
+    """16 of 20 units in use, then a ``0.6x`` waiter ahead of a default one."""
+    scaled = _record("/scaled", requested_at="2026-12-30T12:00:00Z")
+    assert scaled.waiting is not None and scaled.agent_meta is not None
+    return [
+        _record(
+            "/busy", run_started=True, queue_weight=16.0, queue_weight_explicit=True
+        ),
+        replace(
+            scaled,
+            agent_meta=replace(scaled.agent_meta, queue_capacity_multiplier=0.6),
+            waiting=replace(scaled.waiting, queue_capacity_multiplier=0.6),
+        ),
+        _record("/default", requested_at="2026-12-30T12:01:00Z"),
+    ]
+
+
+def _through_the_cache_file(
+    records: list[AgentArtifactRecordWire],
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[AgentArtifactRecordWire]:
+    """Write *records* to the shared scan cache and read them as another process."""
+    monkeypatch.setenv("SASE_HOME", str(home))
+    options = {"max_age": 60.0, "now": 1_000.0, "token": "token"}
+    load_or_refresh_runner_slot_scan(lambda: records, **options)  # type: ignore[arg-type]
+    assert (home / "runner_slots.scan.json").is_file()
+    # This process kept its original records, which would hide a lossy read.
+    monkeypatch.setattr(_scan_cache, "_parsed_scan_cache", None)
+
+    def _rescan() -> list[AgentArtifactRecordWire]:
+        raise AssertionError("the cached scan must be reused")
+
+    return load_or_refresh_runner_slot_scan(_rescan, **options)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_multiplier_admission_is_the_same_from_a_scan_and_from_the_cache(
+    cached: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _multiplier_queue_records()
+    if cached:
+        records = _through_the_cache_file(records, tmp_path / "home", monkeypatch)
+        assert records[1].agent_meta is not None and records[1].waiting is not None
+        assert records[1].agent_meta.queue_capacity_multiplier == 0.6
+        assert records[1].waiting.queue_capacity_multiplier == 0.6
+
+    snapshot = runner_capacity_snapshot(records, _always_live, effective_limit=20.0)
+    waiters = {waiter["artifact_dir"]: waiter for waiter in snapshot["waiters"]}
+    assert snapshot["occupied_capacity"] == 16.0
+    assert waiters["/scaled"]["admission_limit"] == 12.0
+    assert waiters["/scaled"]["eligible"] is False
+    assert waiters["/default"]["admission_limit"] == 20.0
+    assert waiters["/default"]["eligible"] is True
+
+    candidate = _candidate_record("/default")
+    decision = runner_capacity_snapshot(
+        records, _always_live, effective_limit=20.0, candidate=candidate
+    )["candidate_decision"]
+    assert decision["eligible"] is True
+    assert decision["blockers"] == []
 
 
 def test_runner_slot_user_agent_record_predicate_covers_admission_cases() -> None:

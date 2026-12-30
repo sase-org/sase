@@ -37,18 +37,26 @@ def _clan(*members: Agent) -> Agent:
 
 
 @pytest.mark.parametrize(
-    ("capacity", "multiplier", "label", "description", "gold"),
+    ("capacity", "multiplier", "label", "units", "description", "gold"),
     [
-        (5, None, "5", "5 capacity units per member", False),
-        (0, None, "0", "legacy 0 per member", False),
-        (None, 1.5, "1.5x", "1.5x budget per member", True),
-        (None, 0.5, "0.5x", "0.5x budget per member", False),
+        (5, None, "5", None, "5 capacity units per member", False),
+        (0, None, "0", None, "legacy 0 per member", False),
+        (
+            None,
+            1.5,
+            "1.5x",
+            12.0,
+            "1.5x budget per member (12 capacity units)",
+            True,
+        ),
+        (None, 0.5, "0.5x", 4.0, "0.5x budget per member (4 capacity units)", False),
     ],
 )
 def test_uniform_clan_matches_member_rows_and_card(
     capacity: int | None,
     multiplier: float | None,
     label: str,
+    units: float | None,
     description: str,
     gold: bool,
 ) -> None:
@@ -58,13 +66,14 @@ def test_uniform_clan_matches_member_rows_and_card(
     clan = _clan(*members)
     budget = clan_queue_budget(clan)
     assert budget.counts == ((label, 2),)
-    assert budget.badge == QueueBudgetBadge(label, gold)
+    assert budget.badge == QueueBudgetBadge(label, gold, units)
+    plain = budget.badge.plain
     for member in members:
         assert agent_queue_budget_badge(member) == budget.badge
     for row in [clan, *members]:
         left = format_agent_option(row, 0, is_selected=False)[0]
-        assert f"c{label} (RUNNING)" in left.plain
-        start = left.plain.index(f"c{label}")
+        assert f"{plain} (RUNNING)" in left.plain
+        start = left.plain.index(plain)
         assert style_at(left, start) == "dim"
         assert style_at(left, start + 1) == ("#FFD700" if gold else "#87AFD7")
     card = build_clan_detail_text(clan).plain.splitlines()
@@ -106,7 +115,7 @@ def test_mixed_integer_and_multiplier_or_unset() -> None:
     assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", False)
     other.queue_capacity_multiplier = 1.5
     assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", True)
-    assert "1.5x ×1 · 5 ×1" in build_clan_detail_text(clan).plain
+    assert "1.5x=12 ×1 · 5 ×1" in build_clan_detail_text(clan).plain
 
 
 def test_empty_or_unbudgeted_clan_has_no_badge_or_capacity_line() -> None:
@@ -193,3 +202,40 @@ def test_charge_stays_after_clan_counts_and_off_budgeted_agent_row() -> None:
     assert format_agent_option(clan, 0, is_selected=False)[0].plain.startswith("c5 (")
     marked = format_agent_option(clan, 0, is_selected=False, is_marked=True)[0]
     assert " c5 (" in marked.plain and "  c5" not in marked.plain
+
+
+@pytest.mark.parametrize(
+    ("limits", "badge", "description"),
+    [
+        ((20, None), "c0.6x=12", "0.6x budget per member (12 capacity units)"),
+        ((20, 10), "c0.6x", "0.6x budget per member"),
+        ((None, None), "c0.6x", "0.6x budget per member"),
+    ],
+)
+def test_units_need_agreement_but_never_split_the_label(
+    limits: tuple[float | None, float | None], badge: str, description: str
+) -> None:
+    members = [_member("one", None), _member("two", None)]
+    for member, limit in zip(members, limits, strict=True):
+        member.queue_capacity_multiplier = 0.6
+        member.runner_effective_limit = limit
+    clan = _clan(*members)
+    budget = clan_queue_budget(clan)
+    assert budget.counts == (("0.6x", 2),)
+    assert budget.badge is not None and budget.badge.plain == badge
+    assert f"Capacity: {description}\n" in build_clan_detail_text(clan).plain
+
+
+def test_mixed_breakdown_names_units_while_the_badge_stays_pooled() -> None:
+    members = [_member("one", None), _member("two", None), _member("three", 3)]
+    for member in members:
+        member.runner_effective_limit = 20
+    for member in members[:2]:
+        member.queue_capacity_multiplier = 0.6
+    clan = _clan(*members)
+    badge = clan_queue_budget(clan).badge
+    assert badge is not None and badge.plain == "c*"
+    assert (
+        "Capacity: varies by member · 0.6x=12 ×2 · 3 ×1\n"
+        in build_clan_detail_text(clan).plain
+    )

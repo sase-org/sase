@@ -102,14 +102,16 @@ budget, and `queue_capacity_explicit` says whether it was authored;
 effective `max_running_agents` value. Older `wait_runners` records still read as the
 legacy spelling. A `1.5x` multiplier resolves to `7.5` against an effective limit of `5`
 (lifted to the launch's own weight when the resolved budget is smaller) and is
-recalculated on each queue poll. A waiter without an authored budget records
-`queue_capacity: 0` with `queue_capacity_explicit: false`, and `runner_admission_limit`
-in `sase agent list -j` shows the admission limit that applies to that waiter.
-`slot_requested_at` is the FIFO request time, and `runner_slot_queue_position` in
-`sase agent list -j` is its current capacity-aware display rank among all live capacity
-waiters. `queue_weight` is the requested capacity units, and `wait_priority` is the
-value used inside each eligible or parked ordering group. `wait_priority_explicit`
-distinguishes a deliberate `priority=N` from the implicit `10` default.
+recalculated on each queue poll. The TUI badge shows the product, `c1.5x=7.5`, and
+leaves any lift to weight to the detail pane. A waiter without an authored budget
+records `queue_capacity: 0` with `queue_capacity_explicit: false`, and
+`runner_admission_limit` in `sase agent list -j` shows the admission limit that applies
+to that waiter. `slot_requested_at` is the FIFO request time, and
+`runner_slot_queue_position` in `sase agent list -j` is its current capacity-aware
+display rank among all live capacity waiters. `queue_weight` is the requested capacity
+units, and `wait_priority` is the value used inside each eligible or parked ordering
+group. `wait_priority_explicit` distinguishes a deliberate `priority=N` from the
+implicit `10` default.
 
 The slot gate runs in each agent process under a global file lock. It does not depend on
 the scheduler, so restarting the scheduler does not release or repair a slot wait.

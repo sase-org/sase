@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import import_module
@@ -260,26 +259,6 @@ def queue_capacity_json_fields(
     return {"capacity": capacity}
 
 
-def queue_multiplier_units(
-    multiplier: float, effective_limit: float | None
-) -> float | None:
-    """Return the units *multiplier* comes to at *effective_limit*.
-
-    ``None`` for an invalid multiplier, or for a limit that is missing, not
-    finite or not above zero.
-    """
-    if (
-        effective_limit is None
-        or not math.isfinite(effective_limit)
-        or effective_limit <= 0
-    ):
-        return None
-    units = require_rust_binding("resolve_queue_capacity_multiplier")(
-        multiplier, float(effective_limit)
-    )
-    return float(units) if units is not None else None
-
-
 def validate_queue_weight(value: object) -> float:
     """Validate an explicit load, including zero, with the Rust queue parser."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
@@ -386,9 +365,12 @@ def resolve_authored_queue_capacity_multiplier(
     """Return the valid multiplier unless this source carries an integer capacity.
 
     The persisted pair is deliberately mutually exclusive.  Integer capacity wins
-    during compatibility reads when an older writer left both keys behind.
+    during compatibility reads when an older writer left both keys behind.  A null
+    integer means absent: the shared scan cache writes every field, so a
+    multiplier record carries both integer keys as null.  Any other value, even an
+    invalid one, still suppresses the multiplier.
     """
-    if "queue_capacity" in data or "wait_runners" in data:
+    if data.get("queue_capacity") is not None or data.get("wait_runners") is not None:
         return None
     raw = data.get("queue_capacity_multiplier")
     if raw is None or isinstance(raw, bool):

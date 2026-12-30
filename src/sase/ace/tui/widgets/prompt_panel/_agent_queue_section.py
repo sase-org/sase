@@ -24,7 +24,7 @@ from .._agent_list_styling import _AGENT_NAME_ANNOTATION_STYLE
 from .._queue_weight_badge import (
     append_queue_capacity_badge,
     append_queue_weight_badge,
-    format_queue_capacity_badge_value,
+    queue_budget_badge,
 )
 from ._helpers import append_section_heading
 
@@ -119,7 +119,7 @@ def append_runner_queue_section(
 
     capacity_width = max(
         (
-            _queue_entry_capacity_badge_width(entry)
+            _queue_entry_capacity_badge_width(entry, selection.effective_limit)
             for entry in queue
             if entry.wait_runners_explicit or _entry_has_authored_multiplier(entry)
         ),
@@ -355,13 +355,16 @@ def _queue_entry_free_capacity(entry: RunnerQueueEntry) -> float | None:
     return None
 
 
-def _queue_entry_capacity_badge_width(entry: RunnerQueueEntry) -> int:
-    value = format_queue_capacity_badge_value(
+def _queue_entry_capacity_badge_width(
+    entry: RunnerQueueEntry, effective_limit: float
+) -> int:
+    badge = queue_budget_badge(
         entry.threshold,
         explicit=entry.wait_runners_explicit,
+        effective_limit=effective_limit,
         multiplier=entry.capacity_multiplier,
     )
-    return 0 if value is None else cell_len(f"c{value}")
+    return 0 if badge is None else cell_len(badge.plain)
 
 
 def _has_capacity_blocker(entry: RunnerQueueEntry) -> bool:

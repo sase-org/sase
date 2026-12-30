@@ -97,6 +97,22 @@ def _digest_parts(*parts: object) -> str:
     return digest.hexdigest()
 
 
+def _member_budget_signature(member: Agent) -> tuple[object, ...]:
+    """Return what a member list shows of one row's queue budget.
+
+    The machine limit is part of it: a multiplier badge names the units it comes
+    to, so the same authored budget reads differently once the limit changes.
+    """
+    return (
+        member.wait_runners,
+        member.wait_runners_explicit,
+        member.queue_capacity,
+        member.queue_capacity_explicit,
+        member.queue_capacity_multiplier,
+        member.runner_effective_limit,
+    )
+
+
 def _member_status_signature(member: Agent) -> tuple[object, ...]:
     bucket = agent_status_bucket(member)
     return (
@@ -105,9 +121,7 @@ def _member_status_signature(member: Agent) -> tuple[object, ...]:
         bucket,
         AGENT_STATUS_BUCKET_GLYPHS.get(bucket, ""),
         row_is_monitoring(member, bucket),
-        member.wait_runners,
-        member.queue_capacity,
-        member.queue_capacity_multiplier,
+        _member_budget_signature(member),
     )
 
 
@@ -327,6 +341,7 @@ def agent_hint_render_cache_key(
                     member.is_gate,
                     member.llm_provider,
                     member.model,
+                    _member_budget_signature(member),
                 )
                 for member in concrete_agent_session_turn_rows(model_container)
             )

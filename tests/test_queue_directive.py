@@ -20,7 +20,6 @@ from sase.macro.queue_directive import (
     QueueCapacityMultiplier,
     queue_admission_limit,
     queue_capacity_json_fields,
-    queue_multiplier_units,
     raise_capacity_to_weight,
     collect_queue_fields,
     format_queue_capacity_multiplier,
@@ -29,6 +28,7 @@ from sase.macro.queue_directive import (
     validate_queue_capacity,
     validate_queue_capacity_or_multiplier,
 )
+from sase.macro.queue_units import queue_multiplier_units
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -373,19 +373,29 @@ def test_capacity_json_fields_keep_the_integer_key_integer_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("multiplier", "limit", "expected"),
+    ("multiplier", "limit", "units"),
     [
+        (0.6, 20, 12.0),
         (0.6, 32, 19.2),
         (0.1, 32, 3.2),
+        (1.15, 3.0, 3.45),
+        (1.5, 5.0, 7.5),
         (1.125, 32, None),
-        (0.6, None, None),
         (0.6, 0, None),
-        (0.6, -1, None),
+        (0.6, -4.0, None),
+        (0.6, None, None),
+        (0.6, True, None),
         (0.6, math.inf, None),
         (0.6, math.nan, None),
+        (None, 20, None),
+        (True, 20, None),
+        (0, 20, None),
+        (-1.5, 20, None),
+        (math.nan, 20, None),
+        ("many", 20, None),
     ],
 )
-def test_multiplier_units(
-    multiplier: float, limit: float | None, expected: float | None
+def test_multiplier_units_are_the_rounded_product_or_unknown(
+    multiplier: object, limit: object, units: float | None
 ) -> None:
-    assert queue_multiplier_units(multiplier, limit) == expected
+    assert queue_multiplier_units(multiplier, limit) == units

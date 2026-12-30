@@ -28,6 +28,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_fixtures import (
     reserved_tribe_wait_agents,
     runner_slot_queue_window_agents,
     runner_slot_wait_agents,
+    multiplier_queue_agents,
     weighted_runner_capacity_agents,
 )
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
@@ -537,6 +538,55 @@ async def test_weighted_runner_capacity_png_snapshots(
             page,
             "agents_weighted_runner_capacity_expanded_80x32",
             title="ACE weighted runner capacity expanded",
+        )
+
+
+async def test_multiplier_capacity_units_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``0.6x`` waiter reads as 12 of 20 units in its row, header and ladder."""
+    rows = multiplier_queue_agents()
+    pin_agents_visual_now(monkeypatch, datetime(2026, 7, 30, 12, 8, 0))
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 20)
+    patch_startup_loaders(monkeypatch, agents=rows)
+
+    async with AcePage(query='"visual"', patches=patches(), size=(180, 40)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await page.expect_state("agent_count", 6)
+        await wait_for_visual_idle(page)
+
+        for _ in range(len(rows) + 1):
+            selected = page.app._agents[page.app.current_idx]
+            if selected.agent_name == "scaled-first":
+                break
+            await page.press("j")
+            await wait_for_visual_idle(page)
+        selected = page.app._agents[page.app.current_idx]
+        assert selected.agent_name == "scaled-first"
+        assert selected.status == "QUEUED"
+        assert selected.runner_occupied_capacity == 16.0
+        assert selected.runner_admission_limit == 12.0
+        entry = page.app._agent_runner_capacity.queue[0]
+        assert entry.identity == selected.identity
+        assert entry.parked is True
+
+        assert_page_svg_styled_text_contains(page, "c0.6x=12 (QUEUED")
+        info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
+        assert "3 queued (2 c0.6x=12, 1 c3)" in info.render_line(0).text
+        prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
+        prompt_text = prompt_header_and_body_text(prompt) or ""
+        assert "Capacity: 0.6x budget (12.0 capacity units)" in prompt_text
+        ladder = prompt_text.split("QUEUE · 3 waiting", 1)[1]
+        row = next(line for line in ladder.splitlines() if "scaled-first" in line)
+        assert "c0.6x=12" in row
+        assert "0.0 free" in row
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_multiplier_capacity_units_180x40",
+            title="ACE agents multiplier capacity units",
         )
 
 

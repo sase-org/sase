@@ -101,4 +101,4 @@ def append_queue_lanes(
         if lane.label is None:
             text.append(" default", style="dim")
         else:
-            QueueBudgetBadge(lane.label, lane.over_limit).append_to(text)
+            QueueBudgetBadge(lane.label, lane.over_limit, lane.units).append_to(text)

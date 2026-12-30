@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
+import pytest
+
+from sase.ace.tui.models._agent_tree import project_clan_tree
+from sase.ace.tui.models.fold_state import FoldLevel
 from sase.ace.tui.util.lazy_syntax import CachedRenderable
 from sase.ace.tui.widgets.prompt_panel._agent_display_header_summary import (
     cache_detail_header_summary,
@@ -13,8 +18,11 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_state import (
 )
 from sase.ace.tui.widgets.prompt_panel._artifact_files import ArtifactFilePath
 
+from ._agent_display_clan_helpers import make_clan_agent
+from ._agent_display_clan_hints_shared import fold_app
 from ._agent_display_helpers import (
     FakePromptPanel,
+    make_agent,
     make_artifact_agent,
     plain_of,
 )
@@ -154,3 +162,84 @@ def test_identity_header_hints_flip_invalidates_hint_cache(tmp_path: Path) -> No
     second = panel.update_display_with_hints(agent)
     assert second is not first
     assert panel.hint_document_is_current(agent)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_member_limit_change_replaces_the_cached_clan_member_list(
+    nested: bool,
+) -> None:
+    root = make_clan_agent(
+        "research.one", status="QUEUED", start=datetime(2026, 12, 30, 12, 0)
+    )
+    rows = [root]
+    member = root
+    if nested:
+        root.agent_session = "research.one"
+        root.agent_session_role = "root"
+        member = make_clan_agent(
+            "research.one--code",
+            status="QUEUED",
+            start=datetime(2026, 12, 30, 12, 1),
+            parent_timestamp=root.raw_suffix,
+            agent_session="research.one",
+        )
+        root.runtime_children = [member]
+        rows.append(member)
+    member.queue_capacity_multiplier = 0.6
+    member.queue_capacity_explicit = True
+    member.runner_effective_limit = 20.0
+    container = project_clan_tree(rows)[0]
+    assert container.is_clan_container
+    panel = FakePromptPanel()
+    panel.app = fold_app(FoldLevel.FULLY_EXPANDED)
+
+    panel.update_display_with_hints(container)
+    assert "c0.6x=12" in plain_of(panel.captured[-1])
+    assert panel.hint_document_is_current(container)
+
+    member.runner_effective_limit = 10.0
+    assert not panel.hint_document_is_current(container)
+    panel.update_display_with_hints(container)
+    updated = plain_of(panel.captured[-1])
+    assert "c0.6x=6" in updated
+    assert "c0.6x=12" not in updated
+
+
+def test_sibling_turn_limit_change_replaces_the_cached_session_list() -> None:
+    root = make_agent(
+        agent_name="demo",
+        agent_session="demo",
+        agent_session_role="root",
+        raw_suffix="20261230120000",
+        status="DONE",
+    )
+    turns = [
+        make_agent(
+            agent_name=f"demo--{role}",
+            agent_session="demo",
+            agent_session_role=role,
+            raw_suffix=f"2026123012010{index}",
+            parent_timestamp=root.raw_suffix,
+            status=status,
+        )
+        for index, (role, status) in enumerate((("plan", "DONE"), ("code", "QUEUED")))
+    ]
+    selected, sibling = turns
+    root.followup_agents = list(turns)
+    root.runtime_children = list(turns)
+    for turn in turns:
+        turn.agent_session_container = root
+    sibling.queue_capacity_multiplier = 0.6
+    sibling.queue_capacity_explicit = True
+    sibling.runner_effective_limit = 20.0
+    panel = FakePromptPanel()
+    panel.app = fold_app(FoldLevel.EXPANDED)
+    for row in (root, selected):
+        cache_detail_header_summary(panel, row, DetailHeaderSummary())
+
+    panel.update_display_with_hints(selected)
+    assert "c0.6x=12" in plain_of(panel.captured[-1])
+    sibling.runner_effective_limit = 10.0
+    assert not panel.hint_document_is_current(selected)
+    panel.update_display_with_hints(selected)
+    assert "c0.6x=6" in plain_of(panel.captured[-1])

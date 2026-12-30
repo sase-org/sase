@@ -452,11 +452,15 @@ def build_wait_lanes(
             if formatted is not None:
                 if value.plain:
                     value.append(" · ", style="dim #AF87FF")
-                resolved = authored_admission_limit(wait_agent)
-                label = f"capacity budget {formatted}"
-                if resolved is not None:
-                    label += f" ({format_capacity_value(resolved)})"
-                value.append(label, style=_WAITING_VALUE_STYLE)
+                from ._multiplier_budget import append_multiplier_budget_note
+
+                value.append(f"capacity budget {formatted}", style=_WAITING_VALUE_STYLE)
+                append_multiplier_budget_note(
+                    value,
+                    wait_agent,
+                    style=_WAITING_VALUE_STYLE,
+                    raised_style="bold #AF87FF",
+                )
         elif capacity_explicit:
             if value.plain:
                 value.append(" · ", style="dim #AF87FF")

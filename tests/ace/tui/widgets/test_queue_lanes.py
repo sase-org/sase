@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 from rich.text import Text
 
 from sase.ace.tui.agent_count_chip import AGENT_COUNT_CHIP_QUEUED_STYLE
+from sase.ace.tui.modals.capacity_inspector_options import _queued_summary
 from sase.ace.tui.widgets import _queue_lanes as queue_lanes_module
 from sase.ace.tui.widgets._queue_lanes import append_queue_lanes, fold_queue_lanes
 from sase.ace.tui.widgets._queue_weight_badge import (
@@ -18,7 +20,11 @@ from sase.ace.tui.widgets._queue_weight_badge import (
 )
 from sase.ace.tui.widgets.agent_info_panel import AgentInfoPanel
 from sase.ace.tui.widgets.agent_load_indicator import _agent_load_tooltip
-from sase.core.runner_slots import CapacityQueueLane, capacity_queue_lanes
+from sase.core.runner_slots import (
+    CapacityQueueLane,
+    capacity_queue_lanes,
+    capacity_view,
+)
 from tests._runner_slots_helpers import _record
 from tests.ace.tui.widgets._agent_info_panel_helpers import (
     collect_rich_text,
@@ -35,6 +41,7 @@ _SEVEN = CapacityQueueLane("7", 1)
 _SIX = CapacityQueueLane("6", 3)
 _FIVE = CapacityQueueLane("5", 2)
 _FOUR = CapacityQueueLane("4", 1)
+_SCALED = {"queue_capacity_multiplier": 0.6, "queue_capacity_explicit": True}
 _AUTHORED = (_NINE, _MULTIPLIER, _SIX, _FIVE, _FOUR)
 
 
@@ -217,6 +224,37 @@ def test_lane_labels_match_row_badges(
     append_queue_lanes(header, lanes)
     assert header.plain == f"1{row.plain}"
     assert header.spans[-1].style == row.spans[-1].style
+
+
+def test_multiplier_units_redraw_when_only_the_machine_limit_changes() -> None:
+    panel = _panel(3, CapacityQueueLane("0.6x", 2, units=12.0), _FOUR)
+    assert "3 queued (2 c0.6x=12, 1 c4)" in collect_rich_text(panel).plain
+    kwargs = stable_state_kwargs(
+        runner_queue_count=3,
+        queue_lanes=(CapacityQueueLane("0.6x", 2, units=6.0), _FOUR),
+    )
+    with patch.object(panel, "update") as update:
+        panel.update_state(**kwargs)  # type: ignore[arg-type]
+        panel.update_state(**kwargs)  # type: ignore[arg-type]
+    update.assert_called_once()
+    assert "3 queued (2 c0.6x=6, 1 c4)" in update.call_args.args[0].plain
+
+
+def test_tooltip_and_inspector_heading_name_multiplier_units() -> None:
+    records = [
+        _record("/w0", requested_at="2026-07-12T12:00:00Z", wait_runners=3),
+        *(
+            replace(record, waiting=replace(record.waiting, **_SCALED))
+            for name in ("/w1", "/w2")
+            for record in [_record(name, requested_at="2026-07-12T12:00:00Z")]
+            if record.waiting is not None
+        ),
+    ]
+    report = _report_from_records(records, override=20)
+    tooltip = _agent_load_tooltip(20.0, 0.0, source="authoritative", report=report)
+    assert "3 queued: 2 c0.6x=12, 1 c3" in tooltip.split("\n")
+    heading = _queued_summary(capacity_view(report), 100)
+    assert heading.plain == "3 waiting · 2 c0.6x=12, 1 c3"
 
 
 @pytest.mark.parametrize("changed", [_FIVE, CapacityQueueLane("6", 3, True)])

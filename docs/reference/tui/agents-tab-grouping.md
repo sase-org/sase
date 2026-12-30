@@ -380,6 +380,10 @@ same on the clan row and CLAN `Status:` line; two queued members stay generic `Q
 with no rank.
 
 Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
+A multiplier adds the units it comes to: `c0.6x=12` at a machine limit of 20. The units
+follow the limit in effect now, including a temporary override. They are the plain
+product, so the detail pane says `raised to N` when the agent's weight needs more. Rows
+from other machines show `c0.6x` alone, because those machines do not report their limit.
 It turns gold when the budget exceeds the known effective limit or the multiplier
 exceeds `1x`. A clan shows the budget its unfinished members share, including members
 paused for input. Once all members are **Done** or **Failed**, it counts them all.
