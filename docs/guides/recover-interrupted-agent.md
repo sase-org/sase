@@ -30,6 +30,10 @@ inspect any saved changes.
 
 - For a [held handoff](../reference/agents/agent-sessions.md#handoff-recovery), fix the
   cause and run `sase agent readopt NAME` with the name of the turn that handed off.
+- For a coder that failed, run `sase plan approve NAME` with the name of its plan, or
+  launch [`#coder:PLAN`](../reference/macros/directive-composition.md#launch-coder).
+  Both give the new coder the plan's bead, even if you dismissed the old session. SASE
+  refuses while the old coder may still be working, and says what to stop.
 - To repeat the turn, clear any marks on the Agents tab, select the run, press `,x`,
   then review and submit the prompt.
 

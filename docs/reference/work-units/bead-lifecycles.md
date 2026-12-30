@@ -256,9 +256,10 @@ launch.
 
 ### Taking over another agent's bead
 
-A launch can name a bead that another agent already has. SASE lets the new agent take
-the bead over only when it can prove that the earlier agent is dead. It applies the
-first of these rules that fits:
+A launch can name a bead that another agent already has, with `%id(…, bead=…)` or
+through the plan that [`#coder`](../macros/directive-composition.md#launch-coder) names.
+SASE lets the new agent take the bead over only when it can prove that the earlier agent
+is dead. It applies the first of these rules that fits:
 
 | The bead                                                           | What happens                                                             |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------ |

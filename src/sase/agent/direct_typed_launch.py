@@ -17,7 +17,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from sase.history.prompt_store import PromptOrigin
 
-from sase.agent.launch_project_scope import launch_project_scope
+from sase.agent.launch_project_scope import launch_notices, launch_project_scope
 from sase.agent.launch_admission_store import UNITS_DIRNAME, admission_dir, read_json
 from sase.agent.launch_request_planning import (
     expand_prompt_for_typed_launch,
@@ -193,6 +193,7 @@ def dispatch_direct_typed_launch(
     from sase.agent.launch_submission import capture_launch_submitted_at
     from sase.core.agent_launch_facade import sanitize_condition_inputs
     from sase.macro.directives import DirectiveError, has_typed_launch_directive
+    from sase.agent.start_refusal import StartRefusedError
     from sase.project_tags import ProjectTagError
 
     launch_submitted_at = capture_launch_submitted_at()
@@ -201,7 +202,7 @@ def dispatch_direct_typed_launch(
 
         remember_launch_targets(prompt)
         expanded_prompt = expand_prompt_for_typed_launch(prompt)
-    except (DirectiveError, ProjectTagError) as exc:
+    except (DirectiveError, ProjectTagError, StartRefusedError) as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
     if not has_typed_launch_directive(expanded_prompt):
         return None
@@ -326,10 +327,11 @@ def typed_launch_run_payload(
         payload["admission_summary"] = agent_launch_wire_to_json_dict(result.summary)
     if unit_results:
         payload["unit_results"] = unit_results
+    warnings = launch_notices()
     if unresolved_names:
-        payload["warning_messages"] = [
-            format_unresolved_references_toast(tuple(unresolved_names))
-        ]
+        warnings.insert(0, format_unresolved_references_toast(tuple(unresolved_names)))
+    if warnings:
+        payload["warning_messages"] = warnings
     return payload
 
 

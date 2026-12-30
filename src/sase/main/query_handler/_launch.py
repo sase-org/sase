@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 
-from sase.agent.launch_project_scope import launch_project_scope
+from sase.agent.launch_project_scope import launch_notices, launch_project_scope
 from sase.agent.launch_swap_retry import (
     defer_launch_for_code_swap,
     reexec_after_code_swap,
@@ -440,10 +440,11 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         "request_agents_refresh": True,
         "schedule_agents_refresh": True,
     }
+    warnings = launch_notices()
     if unresolved_names:
-        result_payload["warning_messages"] = [
-            format_unresolved_references_toast(unresolved_names)
-        ]
+        warnings.insert(0, format_unresolved_references_toast(unresolved_names))
+    if warnings:
+        result_payload["warning_messages"] = warnings
     emit_run_launch_result(
         success=True,
         message=f"Started {len(results)} agent(s)",

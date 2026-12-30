@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from sase.agent.launch_project_scope import launch_project_scope
+from sase.agent.launch_project_scope import current_submission, launch_project_scope
 from sase.agent.launch_cwd_common import LaunchHistoryRecorder
 from sase.agent.launch_cwd_fanout import (
     launch_alt_branch_if_applicable,
@@ -254,13 +254,28 @@ def launch_agents_from_cwd_impl(
         return []
 
     from sase.agent.launch_workspace_prompts import prepare_launch_workspaces
+    from sase.agent.plan_coder_bind import bind_plan_coders
+    from sase.agent.start_refusal import StartRefusedError
     from sase.project_tags import ProjectTagError
 
+    submission = current_submission()
+    assert submission is not None
     try:
+        # A repeat launches each round as a prompt of its own.
+        if not submission.coders_bound:
+            coders = bind_plan_coders(
+                expanded_segments,
+                expanded.local_macros,
+                submitted=submitted_query,
+                envs=[extra_env, *(expanded.segment_extra_env or ())],
+            )
+            submission.coders_bound = True
+            expanded_segments = coders.segments
+            expanded.segment_extra_env = coders.segment_envs(expanded.segment_extra_env)
         expanded_segments = prepare_launch_workspaces(
             expanded_segments, expanded.local_macros
         )
-    except ProjectTagError:
+    except (ProjectTagError, StartRefusedError):
         recorder.record_failed()
         raise
 

@@ -161,9 +161,10 @@ def create_launch_approval_request(
             display = _typed_launch_project_display_name(selected_project)
             if display:
                 request["selected_project_display"] = display
-    elif slot_plan.exact:
+    elif slot_plan.exact and slot_plan.units:
         # Freeze what the preview shows: a macro may change before approval. A
         # `$(command)` still has to run, so such a prompt expands at launch.
+        # So does one with a `#coder`, because its bead may change hands.
         request["launch_units"] = launch_units_payload(slot_plan.units)
 
     from sase.agent.launch_configured import review_projects

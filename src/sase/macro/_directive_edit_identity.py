@@ -63,6 +63,35 @@ def set_prompt_name(
     return restore(rewritten)
 
 
+def prompt_id_arguments(prompt: str) -> tuple[tuple[str, ...], dict[str, str]] | None:
+    """Return the arguments of the ``%id`` in *prompt*, or ``None`` without one.
+
+    Unlike extracting all directives, this never looks for a free name.
+    """
+    directive = _find_prompt_id_directive(protect_ignored_regions(prompt)[0])
+    if directive is None:
+        return None
+    from sase.agent.legacy_agent_family_syntax import (
+        normalize_agent_session_directive_args,
+    )
+
+    return directive.positional, normalize_agent_session_directive_args(directive.named)
+
+
+def set_prompt_bead(prompt: str, bead_id: str) -> str:
+    """Return *prompt* with ``bead=<bead_id>`` on its ``%id``, which may be new."""
+    protected, restore = protect_ignored_regions(prompt)
+    directive = _find_prompt_id_directive(protected)
+    if directive is None:
+        id_directive = _format_id_directive(None, {"bead": bead_id})
+        return restore(insert_directive(protected, id_directive))
+    name = directive.positional[0] if directive.positional else None
+    replacement = _format_id_directive(name, {**directive.named, "bead": bead_id})
+    return restore(
+        protected[: directive.start] + replacement + protected[directive.end :]
+    )
+
+
 def demote_prompt_clan_declaration(prompt: str) -> str:
     """Rewrite a declaring clan member into the join form for relaunch."""
     from sase.macro.directives import extract_prompt_directives

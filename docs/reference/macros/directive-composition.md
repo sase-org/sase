@@ -68,6 +68,38 @@ metadata normalize to `@medium`. The recorded follow-up metadata resolves
 the alias to the concrete model the coder actually launches with and keeps the size
 alias as `← @<size>` launch provenance in the coder's `Model:` field.
 
+### Launch `#coder` by hand {#launch-coder}
+
+`#coder:<plan>` in a prompt you type also starts work on the plan's bead. Name the plan
+by its path, its name, or `#coder(plan:202612/example.md)`. Before macros expand, SASE
+looks up the plan and completes the prompt:
+
+| The plan has                         | What SASE adds                                                    |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| a project, and the prompt names none | The project tag.                                                  |
+| a planner whose session can go on    | `%id(<member>, session=<planner>, bead=<bead>)`, to join it.      |
+| only a bead                          | `%id(bead=<bead>)`.                                               |
+| neither a bead nor such a planner    | Nothing. The prompt launches as it is.                            |
+
+If the prompt names an agent, SASE keeps that name and adds only the bead. It leaves a
+prompt that already names a session or a bead alone. An agent behind `%if` never joins a
+session, because it may start much later; it only gets the bead. If one segment names
+several plans or starts several agents, SASE ties no bead to it and says so.
+
+SASE refuses these launches, starts nothing, and prints what to do instead:
+
+- The prompt names another project than the plan. The message has the whole prompt with
+  the right project tag, ready to paste.
+- The bead is closed. The message shows why, and the `sase bead open` command.
+- The plan still waits for your approval, or it is an epic or legend plan.
+- Another agent may still work on the bead. See
+  [Taking over another agent's bead](../work-units/bead-lifecycles.md#taking-over-another-agents-bead).
+- Two segments of the prompt name plans with the same bead.
+- The plan has no bead and its planner is still running. Give the coder a name to start
+  it anyway.
+
+### Approve plans from the command line {#approve-plans-cli}
+
 Outside the TUI, `sase plan` shows the same pending PlanApproval notifications plus
 recent approved and inferred rejected archived plans. Use the plan name from a Proposed
 row with `sase plan approve <name>` to default to a tale; epic-authored plans require an

@@ -8,23 +8,19 @@ from sase.main.plan_direct_approval_types import (
     DirectApprovalRefusal,
     DirectApprovalRequest,
 )
+from sase.plan_target import (
+    canonical_project,
+    enabled_project,
+    plan_planner,
+    project_of_agent,
+)
 
 
 def resolve_planner(source_path: Path, history: object) -> str | None:
     action_data = getattr(history, "action_data", None)
-    if isinstance(action_data, dict):
-        for key in ("agent_name", "agent_cl_name"):
-            value = action_data.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    try:
-        from sase.bead.attribution import plan_proposed_by
-    except Exception:
-        return None
-    try:
-        return plan_proposed_by(source_path)
-    except Exception:
-        return None
+    return plan_planner(
+        source_path, action_data if isinstance(action_data, dict) else None
+    )
 
 
 def resolve_project(
@@ -34,7 +30,7 @@ def resolve_project(
     planner: str | None,
 ) -> str | DirectApprovalRefusal:
     if request.project:
-        canonical = _canonicalize_project(request.project)
+        canonical = canonical_project(request.project)
         if canonical is None:
             return DirectApprovalRefusal(
                 code="unknown_project",
@@ -47,16 +43,8 @@ def resolve_project(
 
     frontmatter_project = read_plan_project_file(source_path)
     if frontmatter_project is not None:
-        canonical = _canonicalize_project(frontmatter_project)
-        try:
-            from sase.bead.cross_project import origin_for_project_ref
-
-            origin = (
-                origin_for_project_ref(canonical) if canonical is not None else None
-            )
-        except Exception:
-            origin = None
-        if origin is None:
+        project_key = enabled_project(frontmatter_project)
+        if project_key is None:
             return DirectApprovalRefusal(
                 code="unknown_project",
                 header=f"\u2717 unknown project {frontmatter_project}",
@@ -66,14 +54,14 @@ def resolve_project(
                 ),
                 hints=("sase project list",),
             )
-        return origin.project_key
+        return project_key
     action_data = getattr(history, "action_data", None)
     if isinstance(action_data, dict) and action_data:
         project = _project_from_action_data(action_data)
         if project:
             return project
     if planner:
-        project = _project_from_planner(planner)
+        project = project_of_agent(planner)
         if project:
             return project
     project = _project_from_marker(source_path)
@@ -113,29 +101,6 @@ def _project_from_action_data(action_data: dict[str, str]) -> str | None:
         return None
 
 
-def _project_from_planner(planner: str) -> str | None:
-    try:
-        from sase.agent.names import find_named_agent
-    except Exception:
-        return None
-    try:
-        named = find_named_agent(planner)
-    except Exception:
-        return None
-    if named is None:
-        return None
-    artifacts_dir = getattr(named, "artifacts_dir", None)
-    if not artifacts_dir:
-        return None
-    try:
-        from sase.core.agent_artifact_paths import parse_agent_artifact_path
-
-        info = parse_agent_artifact_path(artifacts_dir)
-    except Exception:
-        return None
-    return info.project_name if info is not None else None
-
-
 def _project_from_marker(source_path: Path) -> str | None:
     try:
         from sase.workspace_provider.marker import find_marker_from_cwd
@@ -159,28 +124,6 @@ def _project_from_cwd() -> str | None:
     if project_info is None:
         return None
     return project_info[2]
-
-
-def _canonicalize_project(project: str) -> str | None:
-    try:
-        from sase.project_aliases import resolve_project_alias_ref
-    except Exception:
-        resolve_project_alias_ref = None  # type: ignore[assignment]
-    value = project.strip()
-    if resolve_project_alias_ref is not None:
-        try:
-            value = resolve_project_alias_ref(value)
-        except Exception:
-            pass
-    try:
-        from sase.core.paths import is_valid_sase_project_name
-
-        if not is_valid_sase_project_name(value):
-            return None
-    except Exception:
-        if not value:
-            return None
-    return value
 
 
 def display_project_name(project: str) -> str:

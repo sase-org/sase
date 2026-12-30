@@ -25,6 +25,10 @@ class _Submission:
     tags: dict[str, list[str]] = field(default_factory=dict)
     resolved: dict[str, ResolvedRef] = field(default_factory=dict)
     reviewed: object = None
+    coders_bound: bool = False
+    """Set once ``#coder`` was tied to its plan, so that no repeat does it again."""
+    notices: list[str] = field(default_factory=list)
+    """What to tell the person who launched, although the launch goes on."""
 
 
 _submission: ContextVar[_Submission | None] = ContextVar(
@@ -45,9 +49,15 @@ def launch_project_scope() -> Iterator[None]:
         _submission.reset(token)
 
 
+def launch_notices() -> list[str]:
+    """Return what this submission has to tell the person who launched it."""
+    state = _submission.get()
+    return [] if state is None else list(state.notices)
+
+
 def current_submission() -> _Submission | None:
     """Return what this submission has bound so far, or ``None`` outside of one."""
     return _submission.get()
 
 
-__all__ = ["current_submission", "launch_project_scope"]
+__all__ = ["current_submission", "launch_notices", "launch_project_scope"]

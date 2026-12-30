@@ -107,27 +107,51 @@ def refuse_or_stamp_takeover(
     if found is None:
         return launch
     issue, beads_dir = found
-    claimer = _claimer(prompt, launch)
+    permission = _settle(project, issue, beads_dir, _claimer(prompt, launch))
+    if permission is None:
+        return launch
+    if _starts_automatically(launch):
+        raise BeadTakeoverRefusedError(
+            f"Nothing was started for bead {issue.id}: it belongs to "
+            f"{permission.assignee}, and an automatic restart never takes a bead over."
+        )
+    return {**launch, **permission.env()}
 
+
+def refuse_held_bead(project: str, bead_id: str, agent_name: str | None = None) -> None:
+    """Raise unless a new agent may have *bead_id*, whatever session it will join.
+
+    A member of the session that has the bead counts as its owner, so a launch
+    that joins a dead agent's session on its own account has to ask here first.
+    *agent_name* is the name the new agent was given, if any.
+    """
+    from sase.bead.takeover import BeadClaimer, session_of
+
+    found = _read_bead(project, bead_id)
+    if found is not None:
+        _settle(project, *found, BeadClaimer(agent_name, session_of(agent_name)))
+
+
+def _settle(
+    project: str, issue: Issue, beads_dir: Path, claimer: BeadClaimer
+) -> BeadTakeoverPermission | None:
+    """Return the permission *claimer* needs, or ``None`` if it needs none.
+
+    Raises when the bead stays with the agent that has it.
+    """
     from sase.bead.takeover import bead_holder, held_by_another_agent
     from sase.bead.takeover_unpublished import with_unpublished_takeover
     from sase.ops.models import PROC_ID_ENV
 
     if not held_by_another_agent(with_unpublished_takeover(project, issue), claimer):
-        return launch
+        return None
     proc_id = os.environ.get(PROC_ID_ENV, "").strip() or None
     check = _check(project, issue, claimer, beads_dir, proc_id)
     if check.refused:
         raise refusal(check, project)
     if not check.allowed:
-        return launch
-    holder = bead_holder(check.issue)
-    if _starts_automatically(launch):
-        raise BeadTakeoverRefusedError(
-            f"Nothing was started for bead {issue.id}: it belongs to {holder}, "
-            "and an automatic restart never takes a bead over."
-        )
-    return {**launch, **BeadTakeoverPermission(issue.id, holder, proc_id).env()}
+        return None
+    return BeadTakeoverPermission(issue.id, bead_holder(check.issue), proc_id)
 
 
 def refusal(check: BeadTakeoverCheck, project: str) -> BeadTakeoverRefusedError:
@@ -168,13 +192,13 @@ def _launch_bead_id(prompt: str) -> str | None:
     """Return the bead that ``%id(…, bead=…)`` names in *prompt*."""
     if "bead" not in prompt or "%" not in prompt:
         return None
-    from sase.macro.directives import extract_prompt_directives
+    from sase.macro.directive_edit import prompt_id_arguments
 
     try:
-        _cleaned, directives = extract_prompt_directives(prompt)
-    except Exception:  # noqa: BLE001 - the launch itself reports a bad directive.
+        arguments = prompt_id_arguments(prompt)
+    except ValueError:  # The launch itself reports a bad directive.
         return None
-    return (directives.bead_id or "").strip() or None
+    return None if arguments is None else arguments[1].get("bead", "").strip() or None
 
 
 def _read_bead(project: str, bead_id: str) -> tuple[Issue, Path] | None:
@@ -236,5 +260,6 @@ __all__ = [
     "SASE_AGENT_BEAD_TAKEOVER_ENV",
     "consume_bead_takeover_permission",
     "refusal",
+    "refuse_held_bead",
     "refuse_or_stamp_takeover",
 ]

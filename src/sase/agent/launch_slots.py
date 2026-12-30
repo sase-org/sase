@@ -83,7 +83,8 @@ class LaunchSlotPlan:
     """The expanded segments *slots* came from; empty for a typed prompt.
 
     Launching these instead of the prompt starts what was planned, even if a
-    macro changed in the meantime.
+    macro changed in the meantime. Also empty when a ``#coder`` was tied to its
+    plan: who has the plan's bead must be settled when the launch happens.
     """
 
     @property
@@ -145,8 +146,10 @@ def plan_launch_slots(prompt: str, *, approval: bool = False) -> LaunchSlotPlan:
         )
         units: tuple[LaunchUnitInput, ...] = ()
         if typed is None:
-            units, local_macros = _expand_units(prompt)
-            kind, slots = _agent_slots(units, local_macros)
+            expanded = _expand_units(prompt)
+            kind, slots = _agent_slots(expanded)
+            if not expanded.binds_plan:
+                units = expanded.units
         else:
             kind, slots = _typed_slots(typed)
         located = _locate_slots(slots)
@@ -196,39 +199,47 @@ def plan_segment_slots(
     return slots
 
 
-def _expand_units(
-    prompt: str,
-) -> tuple[tuple[LaunchUnitInput, ...], dict[str, Macro]]:
-    """Return *prompt*'s segments after swarm expansion, and its local macros."""
+@dataclass(frozen=True, slots=True)
+class _ExpandedUnits:
+    """A prompt's segments after swarm expansion, and its local macros."""
+
+    units: tuple[LaunchUnitInput, ...]
+    local_macros: dict[str, Macro]
+    binds_plan: bool
+
+
+def _expand_units(prompt: str) -> _ExpandedUnits:
     from sase.agent.launch_guard import LaunchUnitInput
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.multi_prompt import parse_multi_prompt
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
 
     from sase.agent.launch_workspace_prompts import expand_workspace_macros
+    from sase.agent.plan_coder_bind import bind_plan_coders
 
     multi = parse_multi_prompt(canonicalize_project_aliases_in_prompt(prompt))
+    records = expand_macro_swarms_with_metadata(multi.segments, multi.local_macros)
+    coders = bind_plan_coders(
+        [record.prompt for record in records], multi.local_macros, submitted=prompt
+    )
     units = tuple(
         LaunchUnitInput(
-            prompt=expand_workspace_macros(record.prompt, multi.local_macros),
+            prompt=expand_workspace_macros(segment, multi.local_macros),
             template_group=record.template_group,
             swarm_macros=record.swarm_macros,
         )
-        for record in expand_macro_swarms_with_metadata(
-            multi.segments, multi.local_macros
-        )
+        for record, segment in zip(records, coders.segments, strict=True)
     )
-    return units, multi.local_macros
+    return _ExpandedUnits(units, multi.local_macros, bool(coders.bound))
 
 
-def _agent_slots(
-    units: Sequence[LaunchUnitInput], local_macros: dict[str, Macro]
-) -> tuple[str, list[_LaunchSlot]]:
+def _agent_slots(expanded: _ExpandedUnits) -> tuple[str, list[_LaunchSlot]]:
     from sase.macro._parsing import (
         normalize_default_vcs_workflow,
         normalize_default_vcs_workflow_segment,
     )
 
+    units = expanded.units
     sole = len(units) == 1
     normalize = (
         normalize_default_vcs_workflow
@@ -239,7 +250,9 @@ def _agent_slots(
     for unit in units:
         slots.extend(
             plan_segment_slots(
-                normalize(unit.prompt), sole=sole, local_macros=local_macros
+                normalize(unit.prompt),
+                sole=sole,
+                local_macros=expanded.local_macros,
             )
         )
         _check_size(slots)
@@ -306,7 +319,7 @@ def _typed_slots(expanded: str) -> tuple[str, list[_LaunchSlot]]:
 def _unit_agents(unit: AgentUnitWire) -> list[LaunchFanoutSlotWire]:
     from sase.core.agent_launch_facade import agent_unit_dispatch_prompt
 
-    _kind, slots = _agent_slots(*_expand_units(agent_unit_dispatch_prompt(unit)))
+    _kind, slots = _agent_slots(_expand_units(agent_unit_dispatch_prompt(unit)))
     return [slot.fanout for slot in slots]
 
 

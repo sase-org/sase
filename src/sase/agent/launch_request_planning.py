@@ -86,6 +86,7 @@ def normalize_request_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
 def build_preview_plan(prompt: str) -> LaunchSlotPlan:
     """Return everything an approved *prompt* will start."""
     from sase.agent.launch_slots import plan_launch_slots
+    from sase.agent.start_refusal import StartRefusedError
     from sase.project_tags import ProjectTagError
 
     try:
@@ -93,7 +94,7 @@ def build_preview_plan(prompt: str) -> LaunchSlotPlan:
 
         remember_launch_targets(prompt)
         return plan_launch_slots(prompt, approval=True)
-    except ProjectTagError as exc:
+    except (ProjectTagError, StartRefusedError) as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
 
 
@@ -144,6 +145,7 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     """
     from sase.agent.multi_prompt import parse_multi_prompt
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
+    from sase.agent.plan_coder_bind import bind_plan_coders
     from sase.agent.project_axis import split_unit_by_project
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
     from sase.project_tags import (
@@ -163,7 +165,13 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     expanded_records = expand_macro_swarms_with_metadata(
         multi.segments, multi.local_macros
     )
-    expanded_segments = [record.prompt for record in expanded_records]
+    # Dispatch later sees only the expanded text, so `#coder` is bound here.
+    expanded_segments = bind_plan_coders(
+        [record.prompt for record in expanded_records],
+        multi.local_macros,
+        submitted=prompt,
+        may_join=False,
+    ).segments
     expanded: list[str] = []
     for segment in expanded_segments:
         if "#" in segment and prompt_may_reference_macro(segment, multi.local_macros):

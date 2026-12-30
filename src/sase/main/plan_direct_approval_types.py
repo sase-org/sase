@@ -6,13 +6,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from sase.plan_placement import CoderPlacement, PlacementMode
+
 if TYPE_CHECKING:
     from sase.main.plan_direct_approval_recovery import CoderRecovery, PriorCoder
     from sase.main.plan_pending_diagnosis import PlanGateHistory
 
 DirectApprovalKind = Literal["tale", "commit", "approve", "epic", "legend"]
 DirectApprovalLocation = Literal["scratch", "proposal", "committed"]
-PlacementMode = Literal["session", "standalone"]
 RetiredGateState = Literal["orphaned", "expired"]
 
 
@@ -27,17 +28,6 @@ class DirectApprovalRequest:
     project: str | None = None
     cwd: Path | None = None
     decide: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class CoderPlacement:
-    mode: PlacementMode
-    parent: str | None = None
-    member_name: str | None = None
-    agent_session: str | None = None
-    reason: str | None = None
-    planner_artifacts_dir: str | None = None
-    suffix: str = "code"
 
 
 @dataclass(frozen=True)

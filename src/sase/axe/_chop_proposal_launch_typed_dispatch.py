@@ -289,12 +289,13 @@ def maybe_dispatch_typed_chop_proposals(
     )
     from sase.agent.launch_request_types import LaunchRequestError
     from sase.macro.directives import DirectiveError, has_typed_launch_directive
+    from sase.agent.start_refusal import StartRefusedError
     from sase.project_tags import ProjectTagError
 
     query = query_for_plans(plans)
     try:
         expanded_prompt = expand_prompt_for_typed_launch(query)
-    except (DirectiveError, ProjectTagError) as exc:
+    except (DirectiveError, ProjectTagError, StartRefusedError) as exc:
         raise LaunchRequestError("invalid_request", "prompt", str(exc)) from exc
     if not has_typed_launch_directive(expanded_prompt):
         return None
