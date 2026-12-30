@@ -163,6 +163,38 @@ def _reconcile_strand_outcome(
         counts.reconciled += 1
 
 
+def _resolve_stood_down(incident_id: str, *, counts: Counts) -> None:
+    """Resolve an incident whose recovery ended because nobody needed it.
+
+    The bead can still be somebody's open work, so its state says nothing about
+    this attempt. Waiting for a verdict could defer the incident for good, or
+    forward a recovery that never ran.
+    """
+    try:
+        result = apply_incident_event(
+            stamp_event({"event": "resolve", "incident_id": incident_id})
+        )
+    except Exception as exc:  # noqa: BLE001 - the next chop pass retries transition.
+        counts.deferred += 1
+        counts.warnings.append(f"{incident_id}: stand-down transition failed: {exc}")
+        return
+    updated = result.get("incident")
+    if isinstance(updated, dict) and updated.get("state") == "resolved":
+        counts.reconciled += 1
+
+
+def _stood_down_for(
+    incident_id: str, facts: dict[str, Any], artifacts_dir: str
+) -> bool:
+    """Return whether this member is *incident_id*'s own unneeded recovery."""
+    if facts.get("strand_stood_down") is not True:
+        return False
+    from sase.agent.escalation_lineage import read_escalation_lineage
+
+    lineage = read_escalation_lineage(artifacts_dir)
+    return lineage is not None and lineage.incident_id == incident_id
+
+
 def _canceled_recovery(incident: dict[str, Any]) -> CanceledBead | None:
     """Return the cancel over the bead that a strand *incident* recovers."""
     payload = incident.get("payload")
@@ -350,6 +382,11 @@ def _reconcile_one(incident: dict[str, Any], *, now: float, counts: Counts) -> b
         )
         return False
     if chain_member_is_live(facts):
+        return False
+    if trigger == "strand" and _stood_down_for(
+        incident_id, facts, successor.artifacts_dir
+    ):
+        _resolve_stood_down(incident_id, counts=counts)
         return False
     if not successor.is_done:
         if _past_settlement_grace(incident, facts.get("started_at"), now=now):

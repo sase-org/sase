@@ -45,6 +45,28 @@ def planned_strand_successor_name(incident: Mapping[str, Any]) -> str:
     return _strand_successor_name(_text(incident.get("incident_id")) or "")
 
 
+def is_planned_strand_successor(
+    incident: Mapping[str, Any], *, agent_name: str, bead_id: str
+) -> bool:
+    """Return whether *agent_name* is the agent *incident* launched for *bead_id*.
+
+    A later turn that inherited the incident's lineage is not.
+    """
+    from sase.bead.force_reuse import same_current_owner_agent_name
+
+    payload = incident.get("payload")
+    if (
+        incident.get("trigger") != "strand"
+        or not isinstance(payload, Mapping)
+        or payload.get("bead_id") != bead_id
+    ):
+        return False
+    expected = incident.get("successor") or planned_strand_successor_name(incident)
+    return isinstance(expected, str) and same_current_owner_agent_name(
+        agent_name, expected
+    )
+
+
 def strand_launch_proc_id(incident_id: str) -> str:
     """Return the durable proc identity for a strand incident."""
     return f"escalation-strand-{incident_id.strip()}"
@@ -415,6 +437,7 @@ __all__ = [
     "ESCALATION_LINEAGE_ENV",
     "STRAND_ESCALATION_PROC_TAGS",
     "already_escalated_reason",
+    "is_planned_strand_successor",
     "launch_strand_escalation",
     "planned_strand_successor_name",
     "reserve_strand_escalation_incident",

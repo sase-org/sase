@@ -228,6 +228,7 @@ class TestDeferredWorkspaceFlow:
                 "force_reuse_prior_owner": None,
                 "session_owner": None,
                 "strand_escalation_incident_id": None,
+                "recovery": None,
                 "takeover": None,
             }
             events.append("claim-bead")

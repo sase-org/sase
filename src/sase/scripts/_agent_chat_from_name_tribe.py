@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from sase.agent.names._lookup_artifacts import strand_stood_down
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.paths import sase_projects_dir
 from sase.core.wait_dependency_resolution import (
@@ -128,7 +129,13 @@ def _fork_source_from_tribe_candidate(candidate: TribeCandidate) -> ForkSource:
             artifact_dir=member.artifact_dir,
         )
         for member in sorted(candidate.members, key=lambda item: item.timestamp)
+        # A recovery that stood down is complete but has no transcript.
+        if not strand_stood_down(Path(member.artifact_dir))
     )
+    if not members:
+        raise RuntimeError(
+            f"No agent with chat history found for clan: {candidate.name}"
+        )
     newest_member = max(members, key=lambda member: Path(member.artifact_dir).name)
     return ForkSource(
         kind="clan",

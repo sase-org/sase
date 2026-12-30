@@ -31,11 +31,15 @@ from sase.bead.takeover_unpublished import (
 )
 
 if TYPE_CHECKING:
+    from sase.axe.run_agent_runner_strand import StrandRecovery
     from sase.bead.project import BeadProject
     from sase.sdd.store import SddStore
 
 #: How long a claim waits for another claim or a cancel of the same bead.
 _BEAD_LOCK_SECONDS = 60.0
+
+#: The core's code for a bead that was closed after the launch was submitted.
+_CLOSED_WHILE_QUEUED = "closed_while_queued:"
 
 _logger = logging.getLogger(__name__)
 
@@ -80,6 +84,7 @@ def claim_bead_for_agent_launch(
     force_reuse_prior_owner: str | None = None,
     session_owner: str | None = None,
     strand_escalation_incident_id: str | None = None,
+    recovery: StrandRecovery | None = None,
     takeover: BeadTakeoverPermission | None = None,
     on_takeover: Callable[[BeadTakeoverCheck], None] | None = None,
     submitted_at: str | None = None,
@@ -92,6 +97,10 @@ def claim_bead_for_agent_launch(
     taken over with *takeover*, and only if the rule still allows it;
     *on_takeover* then hears about it. Raises
     :class:`~sase.agent.bead_takeover.BeadTakeoverRefusedError` if it does not.
+
+    *recovery* says that this is an automatic recovery of the bead. A bead that
+    was closed since then raises
+    :class:`~sase.axe.run_agent_runner_strand.StrandRecoveryNotNeededError`.
     """
     project = None if project_name == "home" else project_name or None
     try:
@@ -122,6 +131,7 @@ def claim_bead_for_agent_launch(
                 force_reuse_prior_owner=force_reuse_prior_owner,
                 session_owner=session_owner,
                 strand_escalation_incident_id=strand_escalation_incident_id,
+                recovery=recovery,
                 takeover=takeover,
                 submitted_at=submitted_at,
                 run_id=run_id,
@@ -208,6 +218,7 @@ class _BeadClaim:
     force_reuse_prior_owner: str | None
     session_owner: str | None
     strand_escalation_incident_id: str | None
+    recovery: StrandRecovery | None
     takeover: BeadTakeoverPermission | None
     submitted_at: str | None
     run_id: str | None
@@ -255,6 +266,9 @@ class _BeadClaim:
         )
 
         stored = project.show(self.bead_id)
+        # Before anything is written: a close from before the launch would
+        # otherwise attach to the bead and leave a note on it.
+        self._refuse_closed_recovery(stored, beads_dir)
         current = (
             stored
             if self.project is None
@@ -277,12 +291,17 @@ class _BeadClaim:
             else self.agent_name
         )
         taken_over = self._settle_ownership(current, assignee, beads_dir)
-        issue = project.claim_for_agent_launch(
-            self.bead_id,
-            assignee,
-            submitted_at=self.submitted_at,
-            run_id=self.run_id,
-        )
+        try:
+            issue = project.claim_for_agent_launch(
+                self.bead_id,
+                assignee,
+                submitted_at=self.submitted_at,
+                run_id=self.run_id,
+            )
+        except ValueError as exc:
+            if _CLOSED_WHILE_QUEUED in str(exc):
+                self._refuse_closed_recovery(project.show(self.bead_id), beads_dir)
+            raise
         changed = project.mutation_changed
         if taken_over is not None and self.project is not None:
             issue = project.append_note(
@@ -299,6 +318,16 @@ class _BeadClaim:
                 assignee=assignee,
             )
         return _Claimed(issue, changed, assignee, taken_over)
+
+    def _refuse_closed_recovery(self, issue: Issue, beads_dir: Path) -> None:
+        """Raise when this recovers a bead that was closed in the meantime."""
+        if self.recovery is None:
+            return
+        from sase.axe.run_agent_runner_strand import StrandRecoveryNotNeededError
+
+        reason = self.recovery.closed_reason(issue)
+        if reason is not None:
+            raise StrandRecoveryNotNeededError(reason, beads_dir)
 
     def _settle_ownership(
         self, current: Issue, assignee: str, beads_dir: Path
@@ -381,7 +410,7 @@ def _strand_escalation_may_take_over_bead(
         return False
     try:
         from sase.agent.escalation_ledger import incident_by_id
-        from sase.agent.strand_escalation_launch import planned_strand_successor_name
+        from sase.agent.strand_escalation_launch import is_planned_strand_successor
         from sase.bead.force_reuse import same_current_owner_agent_name
         from sase.plan_chain import agent_session_base
 
@@ -390,17 +419,11 @@ def _strand_escalation_may_take_over_bead(
             return False
         payload = incident.get("payload")
         if (
-            incident.get("trigger") != "strand"
-            or incident.get("state") not in {"reserved", "launched"}
+            incident.get("state") not in {"reserved", "launched"}
             or not isinstance(payload, dict)
-            or payload.get("bead_id") != bead_id
-        ):
-            return False
-        expected_successor = incident.get("successor") or planned_strand_successor_name(
-            incident
-        )
-        if not isinstance(expected_successor, str) or not same_current_owner_agent_name(
-            agent_name, expected_successor
+            or not is_planned_strand_successor(
+                incident, agent_name=agent_name, bead_id=bead_id
+            )
         ):
             return False
         stranded_assignee = payload.get("stranded_assignee")

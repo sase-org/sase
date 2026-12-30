@@ -225,8 +225,14 @@ def _resolve_fork_source(
                 f"{done_count}/{len(clan_members_for_fork)} members done"
             )
 
+        # A recovery that stood down is complete but has no transcript.
+        answered = [
+            member for member in clan_members_for_fork if not member.strand_stood_down
+        ]
+        if not answered:
+            raise RuntimeError(f"No agent with chat history found for: {name}")
         clan_members: list[ForkClanMemberSource] = []
-        for member in clan_members_for_fork:
+        for member in answered:
             path = completed_response_path(
                 member.name,
                 member.artifacts_dir,

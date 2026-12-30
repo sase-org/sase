@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from sase.bead.stranded_facts import collect_stranded_work_input
 from sase.core.agent_scan_wire import DoneMarkerWire
@@ -102,8 +106,6 @@ def test_both_agent_members_keep_their_own_declared_action(
 def test_root_mirror_tie_reports_coder_keep_end_to_end(
     monkeypatch, tmp_path: Path
 ) -> None:
-    import json
-
     from sase.axe.run_agent_exec_finalize import _root_done_marker
     from sase.core.stranded_work_facade import reduce_stranded_work
 
@@ -154,6 +156,66 @@ def test_root_mirror_tie_reports_coder_keep_end_to_end(
     assert verdict.reason == "kept"
     assert verdict.last_turn == "sase-1zk.8--code"
     assert verdict.last_turn_artifact_dir == str(coder_dir)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("gated", [False, True])
+def test_late_root_yields_to_its_last_member(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reverse: bool, gated: bool
+) -> None:
+    """The ``dev-3w.1.2`` shape: the ``@large`` root ended 7s after ``--esc``."""
+    from sase.agent.escalation_strand_facts import strand_eligibility
+    from sase.core.stranded_work_facade import reduce_stranded_work
+
+    session = "dev-3w.1.2"
+    ended = NOW - 3600
+    root_stamp, esc_stamp, gate_stamp = (f"2026102212{n:02}00" for n in range(3))
+    members = [
+        ("plan", root_stamp, None, "root", "agent", ended, "@large"),
+        ("esc", esc_stamp, root_stamp, "esc", "agent", ended - 7, "@xlarge"),
+    ]
+    if gated:
+        members.append(
+            ("gate", gate_stamp, esc_stamp, "gate", "gate", ended - 5, "@xlarge")
+        )
+    records = []
+    for name, stamp, parent, role, kind, finished, alias in members:
+        artifact = make_artifact_dir(tmp_path, f"{session}--{name}")
+        meta = {"name": f"{session}--{name}", "model_alias": alias}
+        (artifact / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        done = DoneMarkerWire(outcome="completed", finished_at=finished)
+        base = record(
+            artifact,
+            name=f"{session}--{name}",
+            session=session,
+            timestamp=stamp,
+            turn_kind=kind,
+            done=done,
+        )
+        assert base.agent_meta is not None
+        linked = replace(
+            base.agent_meta, agent_session_role=role, parent_timestamp=parent
+        )
+        records.append(replace(base, agent_meta=linked))
+    write_submission(tmp_path / "artifacts" / f"{session}--esc", "keep")
+    if reverse:
+        records.reverse()
+    wire_collector(monkeypatch, tmp_path, [phase(session, assignee=session)], records)
+
+    report = reduce_stranded_work(collect_stranded_work_input(PROJECT, now=NOW))
+    [verdict] = report.verdicts
+    assert (verdict.state, verdict.reason) == ("stranded", "kept")
+    assert verdict.last_turn == f"{session}--esc"
+    assert verdict.last_turn_artifact_dir == str(
+        tmp_path / "artifacts" / f"{session}--esc"
+    )
+
+    decision, _facts = strand_eligibility(
+        PROJECT, verdict, now=NOW, rollout_cutoff=0.0, ledger={}
+    )
+    assert decision is not None
+    assert decision["eligible"] is False
+    assert decision["reason"] == "at_or_above_floor"
 
 
 def test_failed_and_stopped_lifecycles(monkeypatch, tmp_path: Path) -> None:

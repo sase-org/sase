@@ -648,3 +648,81 @@ def test_delegated_and_unrecorded_strands_defer(
     _wire_leaf(tmp_path, monkeypatch, artifacts_dir, records=False)
     assert _reconcile().deferred == 1
     assert _state()[0] == "launched"
+
+
+# --- recoveries that stood down ---------------------------------------------
+
+
+def _stand_down(artifacts_dir: str) -> None:
+    update_json(Path(artifacts_dir) / "done.json", strand_stood_down=True)
+    rebuild_index()
+
+
+@pytest.mark.parametrize("status", [Status.CLOSED, Status.IN_PROGRESS])
+def test_a_recovery_that_stood_down_resolves_its_incident_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: Status
+) -> None:
+    """The bead can still be owned, so its state must not hold the incident."""
+    recovery = _launched_strand(tmp_path, monkeypatch, ended_at=NOW - 5)
+    _stand_down(recovery)
+    owner = make_member(PROJECT, "20251212000050", ORIGIN_NAME, pid=os.getpid())
+    update_json(Path(owner) / "waiting.json", slot_requested_at="2025-12-12T00:00:50Z")
+    _wire_leaf(tmp_path, monkeypatch, owner, status=status)
+
+    assert _reconcile().reconciled == 1
+    assert _state()[0] == "resolved"
+
+    again = _reconcile(now=NOW + 7_200)
+    assert _state()[0] == "resolved"
+    assert (again.reconciled, again.forwarded, again.failed) == (0, 0, 0)
+
+
+def test_a_failed_incident_stays_failed_after_a_stand_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.agent.escalation_ledger import fail_incident
+
+    recovery = _launched_strand(tmp_path, monkeypatch, ended_at=NOW - 5)
+    _stand_down(recovery)
+    fail_incident(INCIDENT, "successor disappeared")
+
+    _reconcile()
+
+    assert _state() == ("failed", "successor disappeared")
+
+
+def test_another_incidents_stand_down_does_not_resolve_this_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recovery = _launched_strand(tmp_path, monkeypatch, ended_at=NOW - 5)
+    lineage = {**lineage_meta(INCIDENT, trigger="strand"), "incident_id": "other"}
+    update_json(Path(recovery) / "agent_meta.json", escalation_lineage=lineage)
+    _stand_down(recovery)
+    _wire_leaf(tmp_path, monkeypatch, recovery, records=False)
+
+    assert _reconcile().deferred == 1
+    assert _state()[0] == "launched"
+
+
+def test_a_later_strand_is_judged_by_the_turn_that_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.bead.stranded_facts import collect_stranded_work_input
+    from sase.core.stranded_work_facade import reduce_stranded_work
+
+    recovery = _launched_strand(tmp_path, monkeypatch, ended_at=NOW - 3_000)
+    _stand_down(recovery)
+    worker = make_member(
+        PROJECT,
+        "20251212000050",
+        ORIGIN_NAME,
+        done={"outcome": "completed", "finished_at": NOW - 3_500},
+    )
+    records = [record_from_disk(worker), record_from_disk(recovery)]
+    wire_collector(monkeypatch, tmp_path, [phase(BEAD, assignee=LANE)], records)
+
+    facts = collect_stranded_work_input(PROJECT, now=NOW)
+    [verdict] = reduce_stranded_work(facts).verdicts
+
+    assert verdict.state == "stranded"
+    assert (verdict.last_turn, verdict.last_turn_artifact_dir) == (ORIGIN_NAME, worker)

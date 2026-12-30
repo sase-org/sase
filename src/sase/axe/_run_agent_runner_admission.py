@@ -36,6 +36,7 @@ from sase.axe.run_agent_runner_setup import (
     write_agent_meta,
 )
 from sase.axe.run_agent_runner_state import RunnerRunState
+from sase.axe.run_agent_runner_strand import end_unneeded_recovery
 from sase.axe.run_agent_wait_markers import read_json_dict
 from sase.axe.run_agent_wait_progress import has_unfinished_wait
 from sase.axe.runner_signals import was_killed
@@ -252,7 +253,7 @@ def _admission_queue_weight(
 
 def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
     """Claim a runner slot for this run and hand off to the launch phase."""
-    if end_canceled_start(state, bootstrap):
+    if end_canceled_start(state, bootstrap) or end_unneeded_recovery(state, bootstrap):
         return
     # Fork resolution reads mutable parent transcripts. Keep it behind
     # dependency admission, but run it before runner-slot admission or any real
@@ -292,7 +293,7 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
     )
 
     # The queue can hold a run for hours, so ask again now that it is over.
-    if end_canceled_start(state, bootstrap):
+    if end_canceled_start(state, bootstrap) or end_unneeded_recovery(state, bootstrap):
         return
     _finalize_paced_model(state, bootstrap)
     state.active_agent_started = True

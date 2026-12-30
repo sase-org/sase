@@ -81,15 +81,21 @@ def cancel_stops_agents() -> bool:
     return isinstance(cancel, dict) and cancel.get("stops_agents") is True
 
 
-def canceled_start(artifacts_dir: str | Path) -> CanceledBead | None:
-    """Return the cancel that forbids continuing the turn in *artifacts_dir*."""
+def canceled_start(
+    artifacts_dir: str | Path, *, beads_dir: Path | None = None
+) -> CanceledBead | None:
+    """Return the cancel that forbids continuing the turn in *artifacts_dir*.
+
+    Pass *beads_dir* to read another store than the project's usual one.
+    """
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.finalizers.commit_expectation_facts import project_name_for_artifacts_dir
 
     meta = read_live_agent_meta(artifacts_dir)
     if not _bead_of(meta):
         return None
-    return _canceled_launch(project_name_for_artifacts_dir(artifacts_dir), meta)
+    project = project_name_for_artifacts_dir(artifacts_dir)
+    return _canceled_launch(project, meta, beads_dir=beads_dir)
 
 
 def refuse_canceled_start(artifacts_dir: str | Path) -> None:
@@ -123,10 +129,11 @@ def refuse_canceled_spawn(
 
 
 def _canceled_launch(
-    project: str | None, fields: Mapping[str, Any]
+    project: str | None, fields: Mapping[str, Any], *, beads_dir: Path | None = None
 ) -> CanceledBead | None:
     """Return the cancel that covers a launch that recorded *fields*."""
-    return canceled_launches(project, {"launch": fields}).get("launch")
+    launches = {"launch": fields}
+    return canceled_launches(project, launches, beads_dir=beads_dir).get("launch")
 
 
 def canceled_launches(

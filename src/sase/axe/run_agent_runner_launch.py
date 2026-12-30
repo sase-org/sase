@@ -36,6 +36,7 @@ from sase.axe.run_agent_runner_bead import (
     closed_bead_launch_notice,
 )
 from sase.axe.run_agent_runner_bootstrap import RunnerBootstrap
+from sase.axe.run_agent_runner_canceled import end_canceled_start
 from sase.axe.run_agent_runner_finalize import classify_exec_success
 from sase.axe.runner_workspace import WorkspacePreparationError
 from sase.axe.run_agent_runner_setup import (
@@ -49,6 +50,11 @@ from sase.axe.run_agent_runner_setup import (
     write_home_running_marker,
 )
 from sase.axe.run_agent_runner_state import RunnerRunState
+from sase.axe.run_agent_runner_strand import (
+    StrandRecoveryNotNeededError,
+    stand_down,
+    strand_recovery,
+)
 from sase.axe.source_skew import preload_post_gate_modules
 from sase.bead.claims import clear_bead_claim_marker
 from sase.bead.takeover_messages import takeover_notice
@@ -282,6 +288,7 @@ def _promote_bead_claim(
         ),
         session_owner=session_owner,
         strand_escalation_incident_id=strand_escalation_incident_id,
+        recovery=strand_recovery(state, bootstrap),
         takeover=consume_bead_takeover_permission(os.environ, bead_id),
         on_takeover=lambda check: notices.append(takeover_notice(check)),
         submitted_at=submitted_at,
@@ -383,7 +390,13 @@ def launch_agent_run(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
 
     output_variable_namespaces = build_output_variable_namespaces(info.wait_names)
 
-    _promote_bead_claim(state, bootstrap)
+    try:
+        _promote_bead_claim(state, bootstrap)
+    except StrandRecoveryNotNeededError as refusal:
+        # The claim read a newer store than the checks before the queue.
+        if not end_canceled_start(state, bootstrap, beads_dir=refusal.beads_dir):
+            stand_down(state, bootstrap, refusal.reason)
+        return
 
     sdd_base_sha = capture_sdd_base_sha(state.workspace_dir, state.workspace_num)
     if sdd_base_sha:

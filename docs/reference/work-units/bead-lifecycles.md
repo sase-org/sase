@@ -208,7 +208,9 @@ open ──claim──▶ claimed ──promote──▶ in_progress ──close
   Other closes after submission can fail the launch with `closed_while_queued`. The
   error names the bead, its `closed_at`, its resolution (plus the close reason when
   present), the submission time, and the remedy: relaunch to run it against the closed
-  bead deliberately. `sase bead open` remains the path for a premature close.
+  bead deliberately. `sase bead open` remains the path for a premature close. An
+  automatic [strand recovery](#stranded-beads) never fails this way: it ends as
+  completed without starting.
 
 - **Release.** If the owning agent dies before it ever promoted its claim, the bead
   returns to `open` with an empty assignee. The runner shutdown path releases the claim
@@ -333,8 +335,8 @@ By default the
 [scheduler](../automation/scheduler-default-routines.md#waits-10-second-interval) can
 recover a bead left `kept` or `unclosed` by an agent below the
 [strand floor](../config/agents.md#escalation-floors-strand). SASE uses the last agent
-turn's model. When a planner and coder have the same finish time, the one that started
-later wins the tie.
+turn's model. The turn that began a session never counts as its last one once a later
+agent in that session has finished, even if its own finish was recorded later.
 
 The first scan sets a cutoff for each project. Only work stranded after that cutoff
 qualifies. Automatic recovery skips work with no last-turn record and work already in
@@ -342,6 +344,12 @@ recovery. By default it also respects a concrete model pinned in the original ty
 prompt. A recovery agent forks the last turn and takes over the bead. If that agent
 leaves the bead stranded again, SASE [alerts you](../agents/escalation-outcomes.md) for
 review.
+
+A recovery can wait a long time for a runner slot, so it checks the bead again before it
+starts. If the bead was closed, has another live owner, or was handed on to a child
+epic, the recovery ends as completed with a `Not started:` reason in its output. It
+sends no notification, and waits on its session resolve. A bead store that cannot be
+read does not stop a recovery.
 
 The [resolve modal](../tui/artifacts-tab.md#resolving-stranded-work) offers a fork,
 manual escalation, or closure. The editable **Continue** prompt includes

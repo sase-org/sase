@@ -105,8 +105,9 @@ def _settle_failed_staged_workspace(
     The shared Rust policy decides whether work remains. Once a staged failure
     is in scope, this function always suppresses the ordinary cleanup path:
     a stale or unavailable decision must never release a possibly replaced
-    claim. A run that a canceled bead ended takes the same path, because nobody
-    is left to commit what it had not saved.
+    claim. A run that a canceled bead ended takes the same path, and so does a
+    recovery that was not needed, because nobody is left to commit what it had
+    not saved.
     """
     if not state.keep_unsaved_work and (
         state.success or state.exec_outcome != "failed"
@@ -161,6 +162,8 @@ def _settle_failed_staged_workspace(
         or (
             "staged handoff record or receipt was malformed"
             if staged_read_failed
+            else "recovery no longer needed, with unsaved work"
+            if state.keep_unsaved_work and state.exec_outcome == "completed"
             else "bead canceled with unsaved work"
             if state.keep_unsaved_work
             else "staged handoff did not reach a successor"

@@ -11,6 +11,7 @@ from sase.agent.names._lookup_artifacts import (
     done_outcome,
     is_success_outcome,
     read_json_dict,
+    strand_stood_down,
 )
 from sase.core.agent_scan_facade import default_agent_artifact_index_path
 from sase.core.dismissed_agent_completion import (
@@ -42,10 +43,16 @@ class AgentSessionMember:
     outcome: str | None
     parent_timestamp: str | None
     archived_completion: ArchivedAgentCompletion | None = None
+    strand_stood_down: bool = False
 
     @property
     def is_done(self) -> bool:
         return self.outcome is not None
+
+    @property
+    def has_answer(self) -> bool:
+        """Whether the member ran and succeeded, so it can supply a chat."""
+        return is_success_outcome(self.outcome) and not self.strand_stood_down
 
 
 @dataclass(frozen=True)
@@ -79,10 +86,16 @@ class AgentClanMember:
     outcome: str | None
     generation: str
     archived_completion: ArchivedAgentCompletion | None = None
+    strand_stood_down: bool = False
 
     @property
     def is_done(self) -> bool:
         return self.outcome is not None
+
+    @property
+    def has_answer(self) -> bool:
+        """Whether the member ran and succeeded, so it can supply a chat."""
+        return is_success_outcome(self.outcome) and not self.strand_stood_down
 
 
 @dataclass(frozen=True)
@@ -238,6 +251,7 @@ def _session_members_from_selection(
             ),
             parent_timestamp=hit.parent_timestamp,
             archived_completion=archived.get(str(Path(hit.artifact_dir))),
+            strand_stood_down=strand_stood_down(Path(hit.artifact_dir)),
         )
         for hit, _meta, name, outcome in rows
     )
@@ -278,6 +292,7 @@ def _clan_members_from_selection(
             ),
             generation=generation,
             archived_completion=archived.get(str(Path(hit.artifact_dir))),
+            strand_stood_down=strand_stood_down(Path(hit.artifact_dir)),
         )
         for hit, _meta, name, outcome in rows
     )
@@ -312,7 +327,10 @@ def most_recent_completed_clan_member(clan_name: str) -> NamedAgent | None:
     clan = find_agent_clan(clan_name)
     if clan is None or not clan.is_complete:
         return None
-    member = max(clan.members, key=lambda item: item.timestamp)
+    answered = [member for member in clan.members if member.has_answer]
+    if not answered:
+        return None
+    member = max(answered, key=lambda item: item.timestamp)
     return NamedAgent(
         name=member.name,
         artifacts_dir=str(member.artifacts_dir),
@@ -446,9 +464,7 @@ def most_recent_completed_agent_session_member(base_name: str) -> NamedAgent | N
     if agent_session is None:
         return None
 
-    completed = [
-        member for member in agent_session.members if is_success_outcome(member.outcome)
-    ]
+    completed = [member for member in agent_session.members if member.has_answer]
     if not completed:
         return None
 

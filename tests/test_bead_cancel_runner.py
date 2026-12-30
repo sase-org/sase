@@ -355,11 +355,23 @@ def test_a_staged_monitor_that_never_ran_ends_as_stopped(
 # --- What shutdown does with the workspace ---------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        ("stopped", "bead canceled with unsaved work"),
+        # A strand recovery that nobody needed any more.
+        ("completed", "recovery no longer needed, with unsaved work"),
+    ],
+)
 @pytest.mark.parametrize("disposition", ["retain", "release"])
 def test_unsaved_work_keeps_its_workspace_and_a_clean_one_is_released(
-    disposition: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    disposition: str,
+    outcome: str,
+    reason: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    (tmp_path / "done.json").write_text(json.dumps({"outcome": "stopped"}), "utf-8")
+    (tmp_path / "done.json").write_text(json.dumps({"outcome": outcome}), "utf-8")
     owners: list[Any] = []
 
     def settle(owner: Any) -> SimpleNamespace:
@@ -384,8 +396,9 @@ def test_unsaved_work_keeps_its_workspace_and_a_clean_one_is_released(
         context=make_context(tmp_path),
         state=make_state(
             success=True,
-            exec_outcome="stopped",
+            exec_outcome=outcome,
             error_summary=None,
+            suppress_completion_notification=True,
             current_artifacts_dir=str(tmp_path),
             keep_unsaved_work=True,
         ),
@@ -394,11 +407,11 @@ def test_unsaved_work_keeps_its_workspace_and_a_clean_one_is_released(
 
     [owner] = owners
     assert owner.workspace_num == 17
-    assert owner.terminal_reason == "bead canceled with unsaved work"
+    assert owner.terminal_reason == reason
     # The shared retention policy already applied the effect it chose.
     release.assert_not_called()
     hold.assert_not_called()
-    assert read_json(tmp_path, "done.json") == {"outcome": "stopped"}
+    assert read_json(tmp_path, "done.json") == {"outcome": outcome}
     deps.write_error_report.assert_not_called()  # type: ignore[attr-defined]
 
 

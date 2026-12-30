@@ -87,6 +87,10 @@ candidate. If the recovery turn leaves the bead stranded again, the incident bec
 `forwarded` with category `stranded`. A strand has no withheld gate, so a failure
 restores the stranded alert.
 
+A recovery that is [no longer needed](../work-units/bead-lifecycles.md#stranded-beads)
+when its turn comes ends as completed without starting, and its incident becomes
+`resolved`, even if another agent is still working on the bead.
+
 A **voluntary** escalation (`sase_escalate` / `sase agent escalate`) may carry withheld
 questions, a withheld plan, or no payload. The Agents tab Enter target follows that
 shape: `View withheld questions`, `View withheld plan`, or `View escalation`. With no

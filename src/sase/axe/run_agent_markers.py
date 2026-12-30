@@ -153,6 +153,7 @@ def build_done_marker(
     retry_error_category: str | None = None,
     repeat_stopped: bool = False,
     stopped_by: str | None = None,
+    strand_stood_down: bool = False,
     finished_at: float | None = None,
     kill_source: str | None = None,
     kill_evidence: dict[str, Any] | None = None,
@@ -223,6 +224,10 @@ def build_done_marker(
         marker["repeat_stopped"] = True
         if stopped_by:
             marker["stopped_by"] = stopped_by
+    # Like a skipped repeat slot, a recovery nobody needed any more is
+    # ``completed`` for its waiters but never ran.
+    if strand_stood_down:
+        marker["strand_stood_down"] = True
     # Kill provenance is additive and only recorded for killed runs, so
     # lifecycle, retry, and UI consumers keying on ``outcome`` are unaffected.
     if kill_source:

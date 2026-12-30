@@ -195,11 +195,7 @@ def _resolve_wait_dependency_entry(
         clan = find_agent_clan(name)
         if clan is not None and clan.is_complete:
             producers = _matching_group_members(
-                [
-                    member
-                    for member in clan.members
-                    if is_success_outcome(member.outcome)
-                ],
+                [member for member in clan.members if member.has_answer],
                 resume_agent,
             )
             if producers:
@@ -216,11 +212,7 @@ def _resolve_wait_dependency_entry(
             agent_session = find_agent_session(name)
             if agent_session is not None:
                 producers = _matching_group_members(
-                    [
-                        member
-                        for member in agent_session.members
-                        if is_success_outcome(member.outcome)
-                    ],
+                    [member for member in agent_session.members if member.has_answer],
                     resume_agent,
                 )
                 if producers:

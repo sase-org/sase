@@ -76,8 +76,26 @@ def member_facts(record: AgentArtifactRecordWire) -> dict[str, Any]:
         "declared_bead_action": None,
         "started_at": _started_at(record),
         "ended_at": _ended_at(record),
+        **_link_facts(record),
+        "strand_stood_down": bool(
+            record.done is not None and record.done.strand_stood_down
+        ),
     }
     return facts
+
+
+def _link_facts(record: AgentArtifactRecordWire) -> dict[str, str | None]:
+    """Return what ties a member to the session root it came from.
+
+    The core follows these links to see that a root did not run last.
+    """
+    meta = record.agent_meta
+    return {
+        "session": None if meta is None else meta.agent_session,
+        "role": None if meta is None else meta.agent_session_role,
+        "artifact_timestamp": record.timestamp or None,
+        "parent_timestamp": None if meta is None else meta.parent_timestamp,
+    }
 
 
 def _restart_brings_back(record: AgentArtifactRecordWire) -> bool:

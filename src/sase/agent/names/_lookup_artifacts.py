@@ -67,6 +67,16 @@ def done_outcome(artifact_dir: Path) -> str | None:
     return outcome if isinstance(outcome, str) else None
 
 
+def strand_stood_down(artifact_dir: Path) -> bool:
+    """Return whether this run was a strand recovery that ended without running.
+
+    Its marker says ``completed`` so that waits resolve, but it has no
+    transcript, so nothing may read it as a member's latest answer.
+    """
+    done_data = read_json_dict(artifact_dir / "done.json")
+    return done_data is not None and done_data.get("strand_stood_down") is True
+
+
 def meta_parent_timestamp(meta: dict[str, Any]) -> str | None:
     value = meta.get("parent_timestamp")
     return value if isinstance(value, str) and value else None
