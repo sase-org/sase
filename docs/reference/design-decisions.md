@@ -49,6 +49,26 @@ mutation. No other end of the run closes it.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/run-links-to-its-bead.md)
 
+## A Stop Needs A Request {#stop-needs-a-request}
+
+_Status: accepted · Decided: 2026-12-26._
+
+_Also known as: stop-needs-a-request, cut off, stop request._
+
+SASE believes that an agent or watched command was stopped only when someone asked for
+it; an exit with no saved request counts as cut off, so it can come back.
+
+**Claim.** SASE believes a stop only when someone asked for it. Whoever stops an agent
+or a watched command on purpose saves the request before the signal goes out. A process
+that is told to exit and finds no request was cut off: it leaves its records and claims
+as they are, so that the next boot can see what it was doing and bring it back. If the
+machine stayed up, the stale-running sweep ends the agent as killed from outside. Three
+limits hold. A person's stop goes ahead even if its request cannot be saved, and says
+so. A hijack stops nothing in that case. Cleaning up leftover processes is not a
+request, because nobody asked for those stops.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/stop-needs-a-request.md)
+
 ## Adapters Normalize Harnesses {#adapters-normalize-harnesses}
 
 _Status: accepted · Decided: 2026-09-23._
