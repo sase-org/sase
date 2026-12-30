@@ -31,7 +31,7 @@ from .chop_runner_script_lifecycle import (
 )
 from .chop_runner_script_result import process_script_chop_result
 from .chop_runner_trace import NO_PYTHON_TRACEBACK, capture_traceback
-from .chop_runner_types import ChopRunOutcome
+from .chop_runner_types import ChopRunOutcome, RunStart
 from .chop_subprocess_diagnostics import capture_chop_subprocess_diagnostic
 from .chop_script_runner import discover_chop_script, stream_chop_script
 from .chop_swap_guard import (
@@ -79,6 +79,7 @@ def run_script_chop_once(
     launch_agent_from_cwd_fn: Callable[..., Any] | None = None,
     launch_agents_from_cwd_fn: Callable[..., Any] | None = None,
     pause_requested_fn: Callable[[], bool] | None = None,
+    start: RunStart | None = None,
 ) -> ChopRunOutcome:
     resolved_timeout = chop.timeout or chop_timeout_default
     recovery_results = _recover_batches_before_guards(
@@ -172,7 +173,8 @@ def run_script_chop_once(
         lumberjack_name=lumberjack_name,
         chop=chop,
         context_file=context_file,
-        scheduled=source == "scheduled",
+        # The run is judged by the trigger's checkpoint, so it has to move it.
+        scheduled=source == "scheduled" or start is not None,
         force=force,
         now=started_at,
     )
@@ -491,6 +493,7 @@ def run_script_chop_once(
         launch_agents_from_cwd_fn=launch_agents_from_cwd_fn,
         pause_requested_fn=pause_requested_fn,
         code_swap_writer_holder_fn=code_swap_writer_holder_fn,
+        start=start,
     )
 
 

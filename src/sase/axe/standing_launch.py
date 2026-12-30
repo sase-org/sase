@@ -30,9 +30,9 @@ from .chop_runner_script_lifecycle import finalize_script_chop_run
 from .chop_runner_script_result_keys import release_unlaunched_once_per_keys
 from .chop_runner_script_result_launch import launch_accepted_script_chop_proposals
 from .chop_runner_trace import NO_PYTHON_TRACEBACK
-from .chop_runner_types import ChopRunOutcome
+from .chop_runner_types import ChopRunOutcome, RunStart
 from .config import ChopConfig
-from .standing_check import findings_of, proposed_items
+from .standing_check import evidence_of, findings_of, proposed_items, title_of
 from .standing_open_run import OpenRun, adopt_open_runs, job_run_ref
 from .standing_reviewed import ask_for_review, reviewed_runs, unjudged_bead
 from .standing_store import (
@@ -122,18 +122,6 @@ class _Work:
     accepted: list[PreparedChopProposal]
     findings: list[dict[str, Any]]
 
-    @property
-    def title(self) -> str:
-        first = str(self.findings[0].get("title") or self.findings[0]["item"])
-        more = len(self.findings) - 1
-        return f"{first} and {more} more" if more else first
-
-    @property
-    def evidence(self) -> str:
-        if len(self.findings) == 1:
-            return str(self.findings[0]["evidence"])
-        return "\n".join(f"{row['item']}: {row['evidence']}" for row in self.findings)
-
 
 @dataclass(frozen=True)
 class AgentLaunchers:
@@ -156,11 +144,13 @@ def launch_standing_run(
     structured_result: dict[str, Any],
     accepted_proposals: Sequence[PreparedChopProposal],
     launchers: AgentLaunchers,
+    start: RunStart | None = None,
 ) -> ChopRunOutcome:
     """Launch *accepted_proposals* as one run, if the standing task allows it.
 
     Otherwise launches nothing, and the job run says why. It launches nothing
     either when a person reviews each run: then a plugin makes a task for it.
+    *start* is given when somebody asked for the run.
     """
     assert chop.standing is not None
     accepted = list(accepted_proposals)
@@ -197,6 +187,7 @@ def launch_standing_run(
                     project=project,
                     structured_result=structured_result,
                     accepted=accepted,
+                    start=start,
                 )
                 if isinstance(work, str):
                     return nothing(work)
@@ -211,6 +202,7 @@ def launch_standing_run(
                         started_at=started_at,
                         result_path=result_path,
                         preflight=preflight,
+                        start=start,
                     )
                     if isinstance(found, str):
                         return nothing(found)
@@ -235,16 +227,17 @@ def launch_standing_run(
                 findings=work.findings,
                 review=True,
             )
-            return nothing(
-                ask_for_review(
-                    plugins,
-                    asked,
-                    work.task,
-                    title=work.title,
-                    evidence=work.evidence,
-                    proposals=work.accepted,
-                )
+            answer, review_task = ask_for_review(
+                plugins,
+                asked,
+                work.task,
+                title=title_of(work.findings),
+                evidence=evidence_of(work.findings),
+                proposals=work.accepted,
             )
+            outcome = nothing(answer)
+            outcome.review_task = review_task
+            return outcome
     except StandingReviewError as exc:
         return nothing(str(exc), failed=True)
     except (StandingRefusal, StandingStoreError) as exc:
@@ -325,6 +318,7 @@ def _find_work(
     project: str,
     structured_result: Mapping[str, Any],
     accepted: Sequence[PreparedChopProposal],
+    start: RunStart | None,
 ) -> _Work | str:
     """Return what a run may work on now, or why none may start."""
     label = f"{lumberjack_name}/{chop.name}"
@@ -354,6 +348,7 @@ def _find_work(
         proposed_items=proposed_items(
             structured_result, [item.item for item in accepted]
         ),
+        manual=start is not None,
     )
     if not decision["may_start"]:
         return f"{task.id}: {decision['reason']}"
@@ -377,6 +372,7 @@ def _prepare(
     started_at: datetime,
     result_path: Path,
     preflight: ChopPreflight,
+    start: RunStart | None,
 ) -> _StandingLaunch | str:
     """Return the launch for *work*, on file, or why there is none."""
     assert chop.standing is not None
@@ -396,11 +392,16 @@ def _prepare(
         request={
             "standing_id": task.id,
             "external_ref": f"{job_run_ref(lumberjack_name, chop.name)}{run_id}",
-            "title": work.title,
+            "title": title_of(work.findings),
             "size": "small",
             "item": "\n".join(str(finding["item"]) for finding in work.findings),
-            "evidence": work.evidence,
-            "creation_reason": f"{lumberjack_name}/{chop.name} found that {task.id} is not true",
+            "evidence": evidence_of(work.findings),
+            "creation_reason": (
+                start.why
+                if start
+                else f"{lumberjack_name}/{chop.name} found that {task.id} is not true"
+            ),
+            "request_id": (start.request_id if start else "") or None,
         },
         plans=tuple(plans),
         preflight=preflight,
@@ -477,6 +478,7 @@ def _run_launch(
         launch_agents_from_cwd_fn=launchers.many,
         pause_requested_fn=launchers.pause_requested,
     )
+    outcome.run_bead_id = recorded.id
     progress = _progress(launch)
     if progress == "started":
         launch.hand_over()

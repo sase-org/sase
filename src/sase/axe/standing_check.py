@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.core.axe_chop_facade import parse_chop_result
+from sase.notification_gates.durability import file_lock
 
 from . import state
 from .chop_policy import evaluate_chop_preflight
@@ -30,6 +31,13 @@ class StandingCheck:
 
     itemized: bool = True
     """The job names its findings. Otherwise the project is the only one."""
+
+
+def without_threshold(chop: ChopConfig) -> ChopConfig:
+    """Return the job with a trigger that fires on the smallest change."""
+    if "threshold" not in chop.trigger:
+        return chop
+    return replace(chop, trigger={**chop.trigger, "threshold": 1})
 
 
 def run_standing_check(
@@ -72,42 +80,44 @@ def run_standing_check(
     scratch.mkdir(parents=True, exist_ok=True)
     result_path = scratch / "result.json"
     log_path = scratch / "output.log"
-    for path in (result_path, log_path):
-        path.unlink(missing_ok=True)
-    try:
-        env = script_job_env(
-            lumberjack_name,
-            chop,
-            run_id=state.generate_chop_run_id(),
-            result_path=result_path,
-            source="scheduled",
-            dry_run=True,
-            verbose=axe_config.verbose_lumberjack_diagnostics,
-        )
-        context = prepare_chop_run_context(
-            context_file,
-            result_file=str(result_path),
-            destination=str(scratch / "context.json"),
-            dry_run=True,
-            target=chop.target,
-            vars=chop.vars,
-            set_aside=[],
-        )
-        ran = stream_chop_script(
-            script,
-            context,
-            log_path=log_path,
-            timeout=timeout,
-            env=env,
-            cwd=str(state.ensure_lumberjack_dirs(lumberjack_name)),
-        )
-    except Exception as exc:  # noqa: BLE001 - whatever failed, nothing is known.
-        return cannot_tell(f"the check could not run: {exc}")
-    if ran.timed_out:
-        return cannot_tell(f"the check timed out after {timeout}s")
-    if ran.returncode != 0:
-        return cannot_tell(f"the check failed with exit code {ran.returncode}")
-    return _read_result(result_path, project=project)
+    # A person can check while the scheduler does. Each reads its own result.
+    with file_lock(scratch / "check.lock"):
+        for path in (result_path, log_path):
+            path.unlink(missing_ok=True)
+        try:
+            env = script_job_env(
+                lumberjack_name,
+                chop,
+                run_id=state.generate_chop_run_id(),
+                result_path=result_path,
+                source="scheduled",
+                dry_run=True,
+                verbose=axe_config.verbose_lumberjack_diagnostics,
+            )
+            context = prepare_chop_run_context(
+                context_file,
+                result_file=str(result_path),
+                destination=str(scratch / "context.json"),
+                dry_run=True,
+                target=chop.target,
+                vars=chop.vars,
+                set_aside=[],
+            )
+            ran = stream_chop_script(
+                script,
+                context,
+                log_path=log_path,
+                timeout=timeout,
+                env=env,
+                cwd=str(state.ensure_lumberjack_dirs(lumberjack_name)),
+            )
+        except Exception as exc:  # noqa: BLE001 - whatever failed, nothing is known.
+            return cannot_tell(f"the check could not run: {exc}")
+        if ran.timed_out:
+            return cannot_tell(f"the check timed out after {timeout}s")
+        if ran.returncode != 0:
+            return cannot_tell(f"the check failed with exit code {ran.returncode}")
+        return _read_result(result_path, project=project)
 
 
 def _read_result(path: Path, *, project: str) -> StandingCheck:
@@ -144,6 +154,19 @@ def findings_of(
     return [{"item": project, "evidence": said or f"proposed {proposed} launch(es)"}]
 
 
+def title_of(findings: Sequence[Mapping[str, Any]]) -> str:
+    """Return the title of a run that works on *findings*."""
+    first = str(findings[0].get("title") or findings[0]["item"])
+    return first if len(findings) == 1 else f"{first} and {len(findings) - 1} more"
+
+
+def evidence_of(findings: Sequence[Mapping[str, Any]]) -> str:
+    """Return the evidence that a run on *findings* keeps."""
+    if len(findings) == 1:
+        return str(findings[0]["evidence"])
+    return "\n".join(f"{item['item']}: {item['evidence']}" for item in findings)
+
+
 def proposed_items(
     result: Mapping[str, Any], items: Sequence[str | None]
 ) -> list[str] | None:
@@ -158,7 +181,10 @@ def proposed_items(
 
 __all__ = [
     "StandingCheck",
+    "evidence_of",
     "findings_of",
     "proposed_items",
     "run_standing_check",
+    "title_of",
+    "without_threshold",
 ]

@@ -31,6 +31,17 @@ class BeadProjectMutationLifecycleMixin:
         self._refresh_config_after_mutation()
         return issue
 
+    def request_standing_run(self, request: Mapping[str, Any]) -> Issue:
+        """Ask for a run on a standing task, which a person has to approve."""
+        from sase.core import bead_mutation_facade as rust_beads
+
+        issue, outcome = rust_beads.start_standing_run(
+            self.beads_dir, {**request, "ready": True, "now": self._current_time()}
+        )
+        self._record_mutation_outcome(outcome)
+        self._refresh_config_after_mutation()
+        return issue
+
     def close(
         self,
         issue_ids: list[str],

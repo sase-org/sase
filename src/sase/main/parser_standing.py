@@ -12,18 +12,38 @@ def register_standing_parser(subparsers: argparse._SubParsersAction) -> None:
         description=(
             "A standing task names a statement a scheduled job checks. "
             "With no subcommand, `sase standing` defaults to `sase standing list`. "
-            "Only a person can create, pause or resume a task."
+            "Only a person can create, pause or resume a task. An agent's start "
+            "becomes a request that a person approves."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
+            "  sase standing check sase-s1\n"
             "  sase standing list -f json\n"
             '  sase standing new refresh_docs -P sase -t "Docs match the code"\n'
             '  sase standing pause sase-s1 -r "Waiting for the release"\n'
-            "  sase standing resume sase-s1"
+            "  sase standing resume sase-s1\n"
+            '  sase standing start sase-s1 -w "The big refactoring just landed"'
         ),
     )
     commands = parser.add_subparsers(dest="standing_subcommand")
+    check = commands.add_parser(
+        "check",
+        help="Run the check now and print what is false",
+        description=(
+            "Run the job's check now, as a scheduled tick would, and print what is "
+            "false. This starts no agent and changes nothing. With --observed, print "
+            "what a job with runs.observe recorded instead."
+        ),
+    )
+    _add_target(check)
+    check.add_argument(
+        "-o",
+        "--observed",
+        action="store_true",
+        help="Print the comparison records of an observing job and the differences",
+    )
+    _add_project(check)
     listing = commands.add_parser(
         "list", help="Show standing tasks, missing tasks and local check results"
     )
@@ -62,3 +82,28 @@ def register_standing_parser(subparsers: argparse._SubParsersAction) -> None:
         "resume", help="Resume checks and reset accumulated misses"
     )
     resume.add_argument("id", help="Standing task bead ID")
+    start = commands.add_parser(
+        "start",
+        help="Start a run now, or request one from inside an agent",
+        description=(
+            "Check the statement and start a run if it is false. This skips the "
+            "schedule, the trigger's threshold and the daily limit, but never starts "
+            "a second run while one is open. Inside an agent it records a request "
+            "that a person approves, and returns at once."
+        ),
+    )
+    _add_target(start)
+    _add_project(start)
+    start.add_argument(
+        "-w", "--why", required=True, help="Why the run should start now"
+    )
+
+
+def _add_target(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("id", help="Standing task bead ID, or the job's name")
+
+
+def _add_project(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-P", "--project", help="Project to use when a job checks several"
+    )

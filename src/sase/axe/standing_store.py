@@ -79,13 +79,18 @@ def decide_start(
     policy: StandingRunsConfig,
     findings: Sequence[Mapping[str, Any]] | None,
     proposed_items: Sequence[str] | None = None,
+    manual: bool = False,
 ) -> dict[str, Any]:
-    """Ask the core whether a run may start on *task*, and for which items."""
+    """Ask the core whether a run may start on *task*, and for which items.
+
+    The daily limit does not hold for a *manual* start.
+    """
     return start_decision(
         _history(task, runs, project),
         policy=policy,
         findings=findings,
         proposed_items=proposed_items,
+        manual=manual,
         closed=task.status is Status.CLOSED,
         **_pause_facts(task),
     )
@@ -269,6 +274,15 @@ class StandingStore:
         )
         self.publish()
         return settled
+
+    def cancel_request(self, request: Issue, reason: str) -> None:
+        """Close *request*, which never became a run, and publish that."""
+        self._write(
+            lambda: bead_mutation_facade.close(
+                self.beads_dir, [request.id], reason=reason, resolution="canceled"
+            )[0]
+        )
+        self.publish()
 
     def pause(self, task: Issue, reason: str) -> None:
         """Pause *task* and publish that. Safe to repeat."""

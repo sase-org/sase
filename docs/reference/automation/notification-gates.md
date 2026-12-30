@@ -153,7 +153,7 @@ only from `sase sudo answer`, while denial works from any surface; see
 [Sudo Requests](sudo.md).
 
 `TaskTriage` uses `launch OR close OR snooze`, with Launch as the primary branch. The
-preview shows the task title, description, and any notes. Only a human can decide.
+preview shows the title, description, and notes. Only a human can decide.
 
 - **Launch** reuses an active [proc](../glossary.md#proc) for the task or submits
   `sase bead work <bead-id> --yes-to-all` with optional feedback. The response records
@@ -161,7 +161,8 @@ preview shows the task title, description, and any notes. Only a human can decid
   new submission.
 - **Close** cancels the task with the required feedback as its reason.
 - **Snooze** requires a wake time. The task becomes `snoozed` and the next
-  reconciliation replaces the gate with a `BeadSnooze` gate.
+  reconciliation swaps in a `BeadSnooze` gate.
+  [Run requests](../work-units/standing-tasks.md#check-or-start-a-run-yourself) omit it.
 
 Inside a running SASE agent, workflow `HITL` now uses the same gate-turn handoff as
 questions and plans. Historical HITL bundles remain readable and use their compatibility

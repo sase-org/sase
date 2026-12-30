@@ -36,8 +36,10 @@ def ask_for_review(
     title: str,
     evidence: str,
     proposals: Sequence[PreparedChopProposal],
-) -> str:
-    """Get the reviewed task for *asked*, and return what the job run says.
+) -> tuple[str, str | None]:
+    """Get the reviewed task for *asked*.
+
+    Returns what the job run says, and the task if it was made just now.
 
     A task that exists already keeps the findings it was made for. Without a
     file for it here, nobody knows them, and its run counts as neither hit nor
@@ -63,11 +65,11 @@ def ask_for_review(
     if not answer.created:
         if not earlier:
             asked.forget()
-        return f"{task.id}: the last run is still in review: {answer.task}"
+        return f"{task.id}: the last run is still in review: {answer.task}", None
     asked.save()
     for run in earlier:
         run.forget()
-    return f"{task.id}: asked for a run that you review: {answer.task}"
+    return f"{task.id}: asked for a run that you review: {answer.task}", answer.task
 
 
 def _recipe(proposals: Sequence[PreparedChopProposal]) -> str:

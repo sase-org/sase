@@ -33,6 +33,14 @@ class TaskLaunchBlocked(RuntimeError):
         super().__init__(_task_launch_blocked_message(bead_id, blocker_ids))
 
 
+class _RunRequestHeld(TaskLaunchBlocked):
+    """A run that was asked for cannot start now, and keeps waiting."""
+
+    def __init__(self, bead_id: str, reason: str) -> None:
+        super().__init__(bead_id, ())
+        self.args = (f"{bead_id} keeps waiting: {reason}",)
+
+
 def _task_launch_blocked_message(bead_id: str, blocker_ids: Sequence[str]) -> str:
     """Return the teaching message used by every blocked-task launch surface."""
     ids = ", ".join(blocker_ids)
@@ -58,6 +66,19 @@ def _task_launch_blockers(project: str, bead_id: str) -> list[str]:
     if beads_dir is None:
         raise FileNotFoundError(f"bead store is missing for project {project}")
     return list(active_blocker_ids(beads_dir, bead_id))
+
+
+def _run_request_hold(project: str, bead_id: str) -> str | None:
+    """Return why a requested run cannot start now. Other beads have no such hold."""
+    from sase.bead.standing import is_run_request, request_hold
+    from sase.bead.store_locator import canonical_beads_dir_for_project
+    from sase.core.bead_read_facade import show
+
+    beads_dir = canonical_beads_dir_for_project(project)
+    if beads_dir is None:
+        return None
+    issue = show(beads_dir, bead_id)
+    return request_hold(beads_dir, issue) if is_run_request(issue) else None
 
 
 def task_launch_origin_from_gate_source(
@@ -151,6 +172,8 @@ def submit_task_launch_task(
         blockers = _task_launch_blockers(project, task_id)
         if blockers:
             raise TaskLaunchBlocked(task_id, blockers)
+        if held := _run_request_hold(project, task_id):
+            raise _RunRequestHeld(task_id, held)
         lease = acquire_operational_lease(
             project,
             workflow=_TASK_LAUNCH_LEASE_WORKFLOW,

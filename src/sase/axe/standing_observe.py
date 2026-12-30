@@ -39,7 +39,7 @@ _LAUNCHING = frozenset({"launched", "action_failed"})
 
 
 @dataclass(frozen=True)
-class ObservedDifference:
+class _ObservedDifference:
     """One point where the standing task would have done something else."""
 
     at: str
@@ -156,7 +156,7 @@ def read_observed(lumberjack_name: str, chop_name: str) -> list[dict[str, Any]]:
 
 def observed_differences(
     lumberjack_name: str, chop_name: str
-) -> list[ObservedDifference]:
+) -> list[_ObservedDifference]:
     """Return where the standing task would not have done what the job did."""
     differences = []
     for record in read_observed(lumberjack_name, chop_name):
@@ -173,7 +173,7 @@ def observed_differences(
                 today, standing = record["today"], str(record["verdict"])
         if standing:
             differences.append(
-                ObservedDifference(
+                _ObservedDifference(
                     record["at"], record["run_id"], today, standing, record["reason"]
                 )
             )
@@ -242,7 +242,6 @@ def _append(lumberjack_name: str, chop_name: str, record: dict[str, Any]) -> Non
 
 
 __all__ = [
-    "ObservedDifference",
     "observe_end",
     "observe_tick",
     "observed_differences",

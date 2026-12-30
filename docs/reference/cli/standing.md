@@ -12,10 +12,10 @@ Inspect and manage standing tasks across enabled projects
 Reference for `sase standing`. Run `sase standing --help` for the exact output on this checkout.
 
 ```text
-usage: sase standing [-h] {list,new,pause,resume} ...
+usage: sase standing [-h] {check,list,new,pause,resume,start} ...
 ```
 
-A standing task names a statement a scheduled job checks. With no subcommand, `sase standing` defaults to `sase standing list`. Only a person can create, pause or resume a task.
+A standing task names a statement a scheduled job checks. With no subcommand, `sase standing` defaults to `sase standing list`. Only a person can create, pause or resume a task. An agent's start becomes a request that a person approves.
 
 Bare `sase standing` defaults to `sase standing list`.
 
@@ -29,10 +29,34 @@ Subcommands:
 
 | Subcommand             | Summary                                                    |
 | ---------------------- | ---------------------------------------------------------- |
+| `sase standing check`  | Run the check now and print what is false                  |
 | `sase standing list`   | Show standing tasks, missing tasks and local check results |
 | `sase standing new`    | Create or reopen a configured job's standing task          |
 | `sase standing pause`  | Pause new runs and record why                              |
 | `sase standing resume` | Resume checks and reset accumulated misses                 |
+| `sase standing start`  | Start a run now, or request one from inside an agent       |
+
+## `sase standing check`
+
+```text
+usage: sase standing check [-h] id [-o] [-P PROJECT]
+```
+
+Run the job's check now, as a scheduled tick would, and print what is false. This starts no agent and changes nothing. With --observed, print what a job with runs.observe recorded instead.
+
+Options:
+
+| Option                            | Description                                                          | Default |
+| --------------------------------- | -------------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                      | —       |
+| `-o`, `--observed`                | Print the comparison records of an observing job and the differences | `false` |
+| `-P PROJECT`, `--project PROJECT` | Project to use when a job checks several                             | —       |
+
+Arguments:
+
+| Argument | Description                              |
+| -------- | ---------------------------------------- |
+| `id`     | Standing task bead ID, or the job's name |
 
 ## `sase standing list`
 
@@ -106,5 +130,27 @@ Arguments:
 | Argument | Description           |
 | -------- | --------------------- |
 | `id`     | Standing task bead ID |
+
+## `sase standing start`
+
+```text
+usage: sase standing start [-h] id [-P PROJECT] -w WHY
+```
+
+Check the statement and start a run if it is false. This skips the schedule, the trigger's threshold and the daily limit, but never starts a second run while one is open. Inside an agent it records a request that a person approves, and returns at once.
+
+Options:
+
+| Option                            | Description                              | Default |
+| --------------------------------- | ---------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit          | —       |
+| `-P PROJECT`, `--project PROJECT` | Project to use when a job checks several | —       |
+| `-w WHY`, `--why WHY`             | Why the run should start now (required)  | —       |
+
+Arguments:
+
+| Argument | Description                              |
+| -------- | ---------------------------------------- |
+| `id`     | Standing task bead ID, or the job's name |
 
 Related: [CLI command groups](index.md).

@@ -43,7 +43,6 @@ TaskTriageAction = Literal["launch", "close", "snooze"]
 
 TASK_TRIAGE_KIND = "task_triage"
 TASK_TRIAGE_CONTINUATION_MODE = "task_triage"
-TASK_TRIAGE_QUERY = "launch OR close OR snooze"
 TASK_TRIAGE_LAUNCH_OPTION_ID: TaskTriageAction = "launch"
 TASK_TRIAGE_CLOSE_OPTION_ID: TaskTriageAction = "close"
 TASK_TRIAGE_SNOOZE_OPTION_ID: TaskTriageAction = "snooze"
@@ -51,6 +50,12 @@ TASK_TRIAGE_OPTION_IDS: tuple[TaskTriageAction, ...] = (
     TASK_TRIAGE_LAUNCH_OPTION_ID,
     TASK_TRIAGE_CLOSE_OPTION_ID,
     TASK_TRIAGE_SNOOZE_OPTION_ID,
+)
+#: A requested run waits for nothing but this answer, so it cannot be snoozed,
+#: and its prompts come from the job, so they take no feedback.
+_RUN_REQUEST_OPTION_IDS: tuple[TaskTriageAction, ...] = (
+    TASK_TRIAGE_LAUNCH_OPTION_ID,
+    TASK_TRIAGE_CLOSE_OPTION_ID,
 )
 TASK_TRIAGE_PRIMARY_BRANCH = (TASK_TRIAGE_LAUNCH_OPTION_ID,)
 TASK_TRIAGE_PREVIEW_PATH = "task.md"
@@ -77,6 +82,16 @@ TASK_TRIAGE_OPTION_ICONS: dict[TaskTriageAction, str] = {
     TASK_TRIAGE_SNOOZE_OPTION_ID: "◈",
 }
 TASK_TRIAGE_SNOOZE_REASON = "Deferred from triage."
+
+
+def task_triage_option_ids(task_type: str) -> tuple[TaskTriageAction, ...]:
+    """Return the options that a gate for a bead of *task_type* offers."""
+    return _RUN_REQUEST_OPTION_IDS if task_type == "run" else TASK_TRIAGE_OPTION_IDS
+
+
+def task_triage_query(task_type: str) -> str:
+    """Return the query over :func:`task_triage_option_ids`."""
+    return " OR ".join(task_triage_option_ids(task_type))
 
 
 def apply_task_type_gate_presentation(
@@ -157,6 +172,7 @@ def build_task_triage_gate_spec(
     """Build the only request shape accepted by the TaskTriage adapter."""
     stored_fields = dict(task_type_fields or {})
     origin_agent = created_by.strip()
+    option_ids = task_triage_option_ids(task_type)
     evidence = tuple(plus_one_evidence)
     count = len(evidence)
     history = tuple(close_history)
@@ -240,10 +256,10 @@ def build_task_triage_gate_spec(
         "continuation_mode": TASK_TRIAGE_CONTINUATION_MODE,
         "payload": payload,
         "presentation": presentation,
-        "query": TASK_TRIAGE_QUERY,
+        "query": task_triage_query(task_type),
         "primary_branch": list(TASK_TRIAGE_PRIMARY_BRANCH),
         "options": [
-            task_triage_option_spec(option_id) for option_id in TASK_TRIAGE_OPTION_IDS
+            task_triage_option_spec(option_id, task_type) for option_id in option_ids
         ],
         "resources": [
             *[
@@ -252,7 +268,7 @@ def build_task_triage_gate_spec(
                     "role": "command",
                     "content": task_triage_gate_command_script(option_id),
                 }
-                for option_id in TASK_TRIAGE_OPTION_IDS
+                for option_id in option_ids
             ],
             {
                 "path": TASK_TRIAGE_PREVIEW_PATH,
@@ -279,7 +295,9 @@ def build_task_triage_gate_spec(
     }
 
 
-def task_triage_option_spec(option_id: TaskTriageAction) -> dict[str, Any]:
+def task_triage_option_spec(
+    option_id: TaskTriageAction, task_type: str = ""
+) -> dict[str, Any]:
     """Return the only spec one TaskTriage option is accepted with.
 
     Shared with kind validation, which rebuilds each option from this helper
@@ -294,6 +312,8 @@ def task_triage_option_spec(option_id: TaskTriageAction) -> dict[str, Any]:
         "result_schema": task_triage_result_schema(option_id),
         "feedback": TASK_TRIAGE_OPTION_FEEDBACK[option_id],
     }
+    if task_type == "run" and option_id == TASK_TRIAGE_LAUNCH_OPTION_ID:
+        spec["feedback"] = "disabled"
     if option_id == TASK_TRIAGE_SNOOZE_OPTION_ID:
         spec["inputs"] = snooze_duration_inputs()
     return spec

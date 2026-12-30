@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from sase.axe import config, standing_inventory, state
+from sase.axe import config, standing_inventory, standing_start, state
 from sase.bead import cli as bead_cli
 from sase.bead.changes.origin import bead_event_origin
 from sase.bead.cli_detail import (
@@ -75,7 +75,7 @@ def _configure(monkeypatch: pytest.MonkeyPatch, project_dir: Path) -> None:
             project_label="Demo",
             project_refs=frozenset({"gh_team__demo", "Demo"}),
         )
-    for module in (standing_inventory, standing_handler):
+    for module in (standing_inventory, standing_handler, standing_start):
         monkeypatch.setattr(module, "enabled_project_store_snapshots", lambda: (store,))
     monkeypatch.setattr(
         standing_handler,
@@ -191,6 +191,27 @@ def test_agent_mutations_fail_before_store_or_prompt(
     assert "/sase_gate" in capsys.readouterr().err
 
 
+def test_an_agent_can_ask_for_a_run_even_if_the_check_fails(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _configure(monkeypatch, project_dir)
+    with BeadProject(project_dir) as project:
+        task = _task(project)
+    monkeypatch.setenv("SASE_AGENT_NAME", "helper")
+    assert _command("start", task.id, "-w", "The API changed") == 0
+    said = capsys.readouterr().out
+    with BeadProject(project_dir) as project:
+        [request] = [bead for bead in project.list_issues() if bead.task_type == "run"]
+    assert f"Requested {request.id} on {task.id}" in said
+    assert (request.status, request.creation_reason) == (
+        Status.READY,
+        "The API changed",
+    )
+    assert request.task_type_fields["evidence"].startswith("The check could not tell")
+
+
 def test_show_has_bounded_run_history_including_released_holds(
     project: BeadProject,
 ) -> None:
@@ -278,7 +299,9 @@ def test_scheduler_beads_do_not_enter_ordinary_sweeps(
 
     task = _task(project)
     request = project.show(_run(project, task, 1, ready=True))
-    assert not gateable_beads(project.beads_dir, today=date.today(), release="1.0.0")
+    # Only the request needs a person, and only through its own gate.
+    gateable = gateable_beads(project.beads_dir, today=date.today(), release="1.0.0")
+    assert [issue.id for issue in gateable] == [request.id]
     candidates = [task, request]
     assert not payload_for_snapshot("demo", 100, candidates, [])["beads"]
     scan = Mock()

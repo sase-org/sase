@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
+from collections import Counter
 import json
 import sys
+from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 from rich.text import Text
@@ -15,6 +17,7 @@ from sase.axe.standing_inventory import (
     check_label,
     configured_jobs,
     last_check,
+    matching_jobs,
     standing_rows,
 )
 from sase.bead.changes.interrupt import person_is_acting
@@ -29,6 +32,10 @@ from sase.bead.mutation_commit import require_mutation_commit_message
 from sase.bead.operation_context import resolve_operation_context_for_project
 from sase.bead.relocation import resolve_created_bead_id
 from sase.bead.standing import STANDING_STATE_STYLES
+from sase.core.time import parse_local
+
+if TYPE_CHECKING:
+    from sase.axe.standing_start import StandingTarget
 
 
 def _list(args: argparse.Namespace) -> None:
@@ -73,16 +80,9 @@ def _list(args: argparse.Namespace) -> None:
 
 
 def _choose_job(args: argparse.Namespace) -> StandingJob:
-    jobs = [
-        job
-        for job in configured_jobs(enabled_project_store_snapshots())
-        if (not args.job or args.job in {job.label, job.name, job.instance})
-        and (
-            not args.project
-            or args.project.casefold()
-            in {ref.casefold() for ref in job.store.project_refs}
-        )
-    ]
+    jobs = matching_jobs(
+        configured_jobs(enabled_project_store_snapshots()), args.job, args.project
+    )
     if not jobs:
         raise ValueError(
             "No matching enabled project job. Configure a standing key and a project target first."
@@ -172,10 +172,143 @@ def _change_pause(args: argparse.Namespace) -> None:
     )
 
 
+def _check(args: argparse.Namespace) -> int:
+    from sase.axe.standing_start import check_now, find_target
+
+    target = find_target(args.id, args.project)
+    title = target.task.title if target.task else target.job.label
+    console = Console()
+    console.print(
+        Text(f"{target.job.store.origin.project_label} · {title}", style="bold")
+    )
+    if args.observed:
+        _print_observed(console, target.job)
+        return 0
+    checked = check_now(target)
+    if checked.findings is None:
+        glyph, style = STANDING_STATE_STYLES["error"]
+        console.print(Text(f"  {glyph} cannot tell: {checked.reason}", style=style))
+        return 1
+    if not checked.findings:
+        glyph, style = STANDING_STATE_STYLES["true"]
+        console.print(Text(f"  {glyph} true  {checked.reason}", style=style))
+        return 0
+    _print_findings(console, checked.findings)
+    return 0
+
+
+def _print_findings(console: Console, findings: list[dict[str, Any]]) -> None:
+    console.print(Text(f"  ✗ {len(findings)} false now", style="bold yellow"))
+    for finding in findings:
+        console.print(Text(f"    {finding['item']}  {finding['evidence']}"))
+
+
+def _print_observed(console: Console, job: StandingJob) -> None:
+    """Print every launch and its end, and only count the ticks without one."""
+    from sase.axe.standing_observe import observed_differences, read_observed
+
+    records = read_observed(job.routine, job.instance)
+    if not records:
+        console.print("  No records. A job writes them while runs.observe is true.")
+        return
+    quiet = Counter(
+        str(record.get("reason") or "no reason given")
+        for record in records
+        if record["kind"] == "tick" and not record.get("launched")
+    )
+    console.print(f"  {len(records)} records since {_when(records[0]['at'])}")
+    for record in records:
+        if record["kind"] == "end":
+            told = f"{record['today']}, verdict {record['verdict']}"
+        elif record.get("launched"):
+            would = "would start" if record["would_start"] else "would start nothing"
+            told = f"launched, {would}"
+        else:
+            continue
+        items = ", ".join(record.get("items") or [])
+        line = "  ".join(filter(None, (_when(record["at"]), told, items)))
+        console.print(Text(f"    {line} · {record['reason']}"))
+    for reason, count in quiet.most_common():
+        console.print(Text(f"    {count} ticks launched nothing: {reason}", "dim"))
+
+    differences = observed_differences(job.routine, job.instance)
+    console.print(Text(f"  Differences · {len(differences)}", style="bold"))
+    for difference in differences:
+        console.print(
+            Text(
+                f"    {_when(difference.at)}  today {difference.today}, "
+                f"standing task {difference.standing} · {difference.reason} "
+                f"({difference.run_id})"
+            )
+        )
+
+
+def _when(moment: str) -> str:
+    parsed = parse_local(moment)
+    return moment if parsed is None else f"{parsed:%Y-%m-%d %H:%M}"
+
+
+def _start(args: argparse.Namespace) -> int:
+    from sase.axe.chop_runner_types import RunStart
+    from sase.axe.standing_start import find_target, start_now
+
+    why = args.why.strip()
+    if not why:
+        raise ValueError("Say why the run should start now with -w.")
+    target = find_target(args.id, args.project)
+    task = target.the_task()
+    if not person_is_acting():
+        return _request(target, why)
+    result = start_now(target, RunStart(why))
+    if result.state == "already_true":
+        print(f"✓ {task.title} · true now, so nothing started")
+        if result.message:
+            print(f"  {result.message}")
+        return 0
+    if result.state == "in_review":
+        print(f"Asked for a run on {task.id} that you review: {result.message}")
+        return 0
+    if result.state != "launched":
+        raise ValueError(f"No run started on {task.id}: {result.message}")
+    agents = ", ".join(result.agents) or "agents are queued"
+    print(f"Started {result.run_id} on {task.id} · {agents}")
+    if result.message:
+        print(f"  Not every agent started: {result.message}")
+    return 0
+
+
+def _request(target: StandingTarget, why: str) -> int:
+    from sase.axe.standing_start import prepare_request
+    from sase.bead.attribution import acting_agent_name
+
+    task = target.the_task()
+    request = prepare_request(target, why=why, created_by=acting_agent_name())
+    if isinstance(request, str):
+        print(f"✓ {task.title} · true now, so nothing was requested")
+        print(f"  {request}")
+        return 0
+    context = resolve_operation_context_for_project(
+        target.job.store.origin.project_key, for_write=True
+    )
+    with bead_store_mutation(bead_context=context) as mutation:
+        run = mutation.project.request_standing_run(request)
+        mutation.commit(require_mutation_commit_message("create", [run.id]))
+    run_id = resolve_created_bead_id(
+        run.id, getattr(mutation.publication_outcome, "bead_relocations", ())
+    )
+    print(f"Requested {run_id} on {task.id} · {run.title}")
+    print("  A person decides whether it starts. Don't wait for it.")
+    return 0
+
+
 def handle_standing_command(args: argparse.Namespace) -> int:
     try:
         if args.standing_subcommand == "list":
             _list(args)
+        elif args.standing_subcommand == "check":
+            return _check(args)
+        elif args.standing_subcommand == "start":
+            return _start(args)
         elif not person_is_acting():
             raise ValueError(
                 f"Only a person can run sase standing {args.standing_subcommand}. Ask through /sase_gate."

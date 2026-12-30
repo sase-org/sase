@@ -1,8 +1,8 @@
 ---
 title: Standing tasks
 description:
-  List, create, pause and resume standing tasks, see how a run starts and how it is
-  judged, and inspect a task's run history.
+  List, create, check, start, pause and resume standing tasks, see how a run starts and
+  how it is judged, and inspect a task's run history.
 ---
 
 # Standing tasks
@@ -115,6 +115,43 @@ result.write(context=invocation.context)
 now. Skip those and propose the next one. A job that reports no `findings` counts as one
 finding for the whole project whenever it proposes a launch.
 
+## Check or start a run yourself
+
+```bash
+sase standing check sase-s1
+sase standing start sase-s1 -w "The big refactoring just landed"
+```
+
+`check` runs the job's check as a scheduled tick would, prints what is false, and starts
+nothing. Both commands take a bead ID or a job name, and need a machine that has the job
+configured. If the job covers several projects, add `-P PROJECT`.
+
+`start` checks first and starts a run if the statement is false. It skips the schedule,
+the trigger's threshold, the daily limit and `once_per`. The other rules still hold: no
+second run while one is open, no run on a paused task, and nothing for an item that is
+set aside. The job's `inhibit_if` guards apply too. If no run can start, the command
+says why.
+
+Inside an agent, `start` only asks. It records a run that is `ready`, prints its ID, and
+the agent's turn goes on. An agent can have one open request per task. The next
+[TaskTriage gate](../automation/notification-gates.md) shows you the reason and what the
+check said:
+
+- **Launch** checks again and starts the run. If nothing is left to do, the request
+  closes as `already_true`.
+- **Close** cancels the request.
+
+If the job has [`review: each`](#review-every-run), a start asks for a task in which you
+review the run. The bead of that task is the run, so an approved request closes as
+canceled and names the task.
+
+This gate offers no Snooze, and Launch takes no feedback, because the job's
+configuration owns the prompts.
+
+While another run is open or the task is paused, the request keeps waiting and SASE
+raises no gate for it. If you approve one that can't start yet, SASE says why and asks
+again once it can.
+
 ## How a run ends
 
 A run lasts until its last agent has ended. That includes the later turns of an agent
@@ -145,7 +182,8 @@ project.
 
 A documentation refresh advances its own checkpoint once its agents succeed, and the
 trigger looks only at that checkpoint. So `fixed` proves that its agents finished. It
-doesn't prove that the docs are right.
+doesn't prove that the docs are right. For a run that you start below the trigger's
+threshold, `fixed` proves even less, because the trigger wouldn't fire anyway.
 
 ### When SASE stops trying
 
@@ -169,6 +207,9 @@ why, and one per ended launch with the verdict it would have given. The records 
 history for the next decision, so the daily limit, set-aside items and pauses show up in
 them. Observing sends no notifications.
 
+`sase standing check JOB --observed` prints the recorded launches and verdicts, and each
+point where the task would have done something else.
+
 ## Pause, resume and close
 
 ```bash
@@ -180,7 +221,8 @@ sase bead close sase-s1 --note "This project no longer publishes docs"
 Pausing prevents new runs and records the reason. Resuming clears the pause and resets
 the starting point for counting misses. A person can resume an open task before it
 pauses. Agents must ask a person through `/sase_gate` to create, pause or resume a task.
-A `+1` adds evidence without changing the task's status.
+They can [request a run](#check-or-start-a-run-yourself) themselves. A `+1` adds
+evidence without changing the task's status.
 
 Canceling a run stops its agents, also those that still wait in the queue. The task
 stays open, so the next check can start another run. Canceling the standing task cancels

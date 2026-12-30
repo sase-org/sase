@@ -14,6 +14,7 @@ from sase.bead.flag_fields import FLAG_TASK_TYPE, flag_fields
 from sase.bead.flag_gate import FLAG_TRIAGE_KIND
 from sase.bead.model import Issue, SnoozeRecord, Status
 from sase.bead.snooze_gate import BEAD_SNOOZE_KIND
+from sase.bead.standing import is_run_request, request_description
 from sase.bead.task_gate import TASK_TRIAGE_KIND
 from sase.core.time import get_timezone
 from sase.notification_gates.durability import file_lock, read_json_object
@@ -383,7 +384,9 @@ def create_gate(
         "bead_id": bead_id,
         "project": project_name,
         "title": issue.title,
-        "description": issue.description,
+        "description": (
+            request_description(issue) if is_run_request(issue) else issue.description
+        ),
         "notes": issue.notes_text,
         "created_by": issue.created_by,
         "created_at": issue.created_at,

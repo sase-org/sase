@@ -28,11 +28,20 @@ def validate_task_triage_spec(spec: GateSpec) -> None:
     _validate_task_triage_preview(spec, payload, preview_content)
 
 
+def _task_type(spec: GateSpec) -> str:
+    """Return the type that decides which options the gate has to offer."""
+    return str(spec.payload.get("task_type") or "")
+
+
 def _validate_task_triage_structure(spec: GateSpec) -> None:
     from sase.bead.task_gate import (
         TASK_TRIAGE_CONTINUATION_MODE,
-        TASK_TRIAGE_QUERY,
+        task_triage_option_ids,
+        task_triage_query,
     )
+
+    task_type = _task_type(spec)
+    query = task_triage_query(task_type)
 
     if spec.continuation_mode != TASK_TRIAGE_CONTINUATION_MODE:
         raise GateError(
@@ -40,15 +49,12 @@ def _validate_task_triage_structure(spec: GateSpec) -> None:
             "continuation_mode",
             f"task triage gates require {TASK_TRIAGE_CONTINUATION_MODE}",
         )
-    if spec.query != TASK_TRIAGE_QUERY or spec.branches != (
-        ("launch",),
-        ("close",),
-        ("snooze",),
-    ):
+    branches = tuple((option_id,) for option_id in task_triage_option_ids(task_type))
+    if spec.query != query or spec.branches != branches:
         raise GateError(
             "invalid_task_triage_query",
             "query",
-            f"task triage gates require query: {TASK_TRIAGE_QUERY}",
+            f"task triage gates require query: {query}",
         )
     if spec.groups or spec.operations:
         raise GateError(
@@ -67,21 +73,23 @@ def _validate_task_triage_options(spec: GateSpec) -> None:
     differences are caught by the same check.
     """
     from sase.bead.task_gate import (
-        TASK_TRIAGE_OPTION_IDS,
         TaskTriageAction,
+        task_triage_option_ids,
         task_triage_option_spec,
     )
 
-    if tuple(option.id for option in spec.options) != TASK_TRIAGE_OPTION_IDS:
+    task_type = _task_type(spec)
+    option_ids = task_triage_option_ids(task_type)
+    if tuple(option.id for option in spec.options) != option_ids:
         raise GateError(
             "invalid_task_triage_options",
             "options",
-            "task triage gates require launch, close, and snooze options",
+            f"task triage gates require these options: {', '.join(option_ids)}",
         )
     for index, option in enumerate(spec.options):
         typed_option_id = cast(TaskTriageAction, option.id)
         expected = GateOption.from_mapping(
-            task_triage_option_spec(typed_option_id), index
+            task_triage_option_spec(typed_option_id, task_type), index
         )
         if option != expected:
             raise GateError(
@@ -97,11 +105,16 @@ def _validate_task_triage_resources(spec: GateSpec) -> str | None:
         TASK_TRIAGE_COMMAND_PATHS,
         TASK_TRIAGE_PREVIEW_PATH,
         task_triage_gate_command_script,
+        task_triage_option_ids,
     )
 
+    commands = {
+        option_id: TASK_TRIAGE_COMMAND_PATHS[option_id]
+        for option_id in task_triage_option_ids(_task_type(spec))
+    }
     resources = {resource.path: resource for resource in spec.resources}
     expected_paths = {
-        *TASK_TRIAGE_COMMAND_PATHS.values(),
+        *commands.values(),
         TASK_TRIAGE_PREVIEW_PATH,
     }
     if set(resources) != expected_paths:
@@ -122,7 +135,7 @@ def _validate_task_triage_resources(spec: GateSpec) -> str | None:
         code="invalid_task_triage_preview",
         description="task triage preview",
     )
-    for option_id, path in TASK_TRIAGE_COMMAND_PATHS.items():
+    for option_id, path in commands.items():
         command = resources[path]
         if command.role != "command" or not command.executable:
             raise GateError(

@@ -14,6 +14,7 @@ from sase.scripts._bead_task_triage_admission import (
     run_approved_launch_admission as _real_approved_launch_admission,
 )
 from sase.scripts._bead_task_triage_gate_ops import Superseded
+from sase.scripts._bead_task_triage_state import held_requests
 
 
 def reconcile(
@@ -128,6 +129,10 @@ def reconcile(
             blocked_by_id = {issue.id: issue for issue in rust_beads.blocked(beads_dir)}
         except Exception:  # noqa: BLE001 - keep pending gates when the extra read fails
             blocked_by_id = {}
+        try:
+            blocked_by_id |= {run.id: run for run in held_requests(beads_dir)}
+        except Exception:  # noqa: BLE001 - only decides whether their gates stay
+            pass
 
         reconciled_projects.add(project_name)
         project_state = projects.setdefault(project_name, _ProjectState())

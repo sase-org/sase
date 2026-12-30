@@ -68,6 +68,21 @@ def configured_jobs(stores: tuple[BeadStoreSnapshot, ...]) -> list[StandingJob]:
     return jobs
 
 
+def matching_jobs(
+    jobs: list[StandingJob], name: str | None, project: str | None
+) -> list[StandingJob]:
+    """Keep the jobs that a person means by a job name and a project."""
+    return [
+        job
+        for job in jobs
+        if (not name or name in {job.label, job.name, job.instance})
+        and (
+            not project
+            or project.casefold() in {ref.casefold() for ref in job.store.project_refs}
+        )
+    ]
+
+
 def check_label(check: LastCheck | None) -> str:
     if check is None:
         return "No scheduled check recorded on this machine"

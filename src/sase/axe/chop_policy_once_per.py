@@ -31,8 +31,13 @@ def apply_chop_once_per(
     proposals: Sequence[Proposal],
     persist: bool,
     now: datetime | None = None,
+    repeat: bool = False,
 ) -> ChopOncePerOutcome:
-    """Apply bounded event dedupe and dependency-aware proposal filtering."""
+    """Apply bounded event dedupe and dependency-aware proposal filtering.
+
+    With *repeat* somebody asked for the action, so a key that was seen already
+    does not stop it.
+    """
     if chop.once_per is None and not any(p.dedupe_key for p in proposals):
         return ChopOncePerOutcome(
             accepted_indices=tuple(proposal.index for proposal in proposals),
@@ -96,6 +101,9 @@ def apply_chop_once_per(
                 }
             )
             outcome = str(result["outcome"])
+            seen_again = repeat and outcome == "duplicate"
+            if seen_again:
+                outcome = "accept"
             decisions[proposal.index] = {
                 "outcome": outcome,
                 "reason": str(result["reason"]),
@@ -111,8 +119,9 @@ def apply_chop_once_per(
                     relinked_dependency,
                     effective_wait,
                 )
-            document = dict(result["document"])
-            changed = True
+            if not seen_again:
+                document = dict(result["document"])
+                changed = True
             accepted.append(proposal.index)
             effective_waits[proposal.index] = effective_wait
 

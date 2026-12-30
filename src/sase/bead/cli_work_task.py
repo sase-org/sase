@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sase.bead.standing import scheduler_managed
+from sase.bead.standing import is_run_request, scheduler_managed
 from sase.bead._store_contention import (
     BeadStoreContentionError,
     retry_bead_store_mutation,
@@ -59,8 +59,10 @@ if TYPE_CHECKING:
 
 type TaskLaunchState = Literal[
     "already_running",
+    "already_true",
     "declined",
     "dry_run",
+    "in_review",
     "launched",
 ]
 
@@ -182,6 +184,10 @@ def launch_task_bead_work(
             f"sase bead work task launches require a task bead "
             f"(got {issue.issue_type.value} for {task_id})"
         )
+    if is_run_request(issue):
+        from sase.bead.cli_work_run import launch_requested_run
+
+        return launch_requested_run(issue, dry_run=dry_run, yes=yes or yes_to_all)
     if scheduler_managed(issue):
         named = issue.works_on.bead_id if issue.works_on else issue.id
         raise TaskBeadWorkError(

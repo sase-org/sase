@@ -624,8 +624,6 @@ _lint-patch-stitch-terminology: _setup
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
-# sase-26h.1.7 prints the comparison of observing jobs (sase standing check
-# --observed) through the three standing_observe rows and drops them.
 # dev-3m.1.5 exports the claim for a running agent, which sase-bob calls once
 # dev-3m.1.7 lands; that phase swaps the dev-3m.1.7 rows for sase-bob pragmas.
 # Never put a comment
@@ -637,9 +635,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol 'sase-26h.1.7(ObservedDifference)' \
-        --epic-symbol 'sase-26h.1.7(observed_differences)' \
-        --epic-symbol 'sase-26h.1.7(read_observed)' \
         --epic-symbol 'dev-3m.1.7(RunningBeadClaim)' \
         --epic-symbol 'dev-3m.1.7(claim_bead_for_running_agent)' \
         {{ args }}

@@ -157,6 +157,7 @@ _DEFERRED_MODULES = (
     "sase.axe.standing_observe",
     "sase.axe.standing_open_run",
     "sase.axe.standing_settle",
+    "sase.axe.standing_start",
     "sase.axe.standing_store",
     # Only a running scheduler publishes capacity, and the queue breakdown loads
     # once somebody queues with a budget.

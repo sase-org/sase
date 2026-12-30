@@ -43,6 +43,7 @@ from .chop_runner_types import (
     ChopNotFoundError,
     ChopRunOutcome,
     ChopRunOutcomeStatus,
+    RunStart,
     find_configured_chop,
 )
 from .chop_script_runner import discover_chop_script, stream_chop_script
@@ -100,6 +101,7 @@ def _run_script_chop_once(
     force: bool,
     code_swap_writer_holder_fn: Callable[[], str | None] | None = None,
     pause_requested_fn: Callable[[], bool] | None = None,
+    start: RunStart | None = None,
 ) -> ChopRunOutcome:
     return run_script_chop_once(
         lumberjack_name=lumberjack_name,
@@ -121,6 +123,7 @@ def _run_script_chop_once(
         launch_agent_from_cwd_fn=launch_agent_from_cwd,
         launch_agents_from_cwd_fn=launch_agents_from_cwd,
         pause_requested_fn=pause_requested_fn,
+        start=start,
     )
 
 
@@ -139,6 +142,7 @@ def run_configured_chop_once(
     force: bool = False,
     code_swap_writer_holder_fn: Callable[[], str | None] | None = None,
     pause_requested_fn: Callable[[], bool] | None = None,
+    start: RunStart | None = None,
 ) -> ChopRunOutcome:
     """Execute one configured chop once, sharing logic across all callers.
 
@@ -154,6 +158,7 @@ def run_configured_chop_once(
     distinguish scheduled, manual, and CLI one-shot runs without parsing logs.
     ``context_file`` lets the scheduler reuse its per-tick context; when
     ``None`` a fresh context.json is built under the lumberjack's tick dir.
+    ``start`` asks for a run of the job's standing task outside the schedule.
     """
     return _run_script_chop_once(
         lumberjack_name=lumberjack_name,
@@ -169,6 +174,7 @@ def run_configured_chop_once(
         force=force,
         code_swap_writer_holder_fn=code_swap_writer_holder_fn,
         pause_requested_fn=pause_requested_fn,
+        start=start,
     )
 
 

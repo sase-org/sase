@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sase.bead.standing import scheduler_managed
+from sase.bead.standing import is_run_request, request_hold, scheduler_managed
 from sase.bead.flag_due import flag_removal_due
 from sase.bead.flag_fields import flag_fields, is_flag_task_bead
 from sase.bead.model import Issue, IssueType, Status
@@ -157,6 +157,18 @@ def write_state(path: Path, projects: dict[str, ProjectState]) -> None:
         raise
 
 
+def held_requests(beads_dir: Path) -> list[Issue]:
+    """Return the requested runs that nobody could start now.
+
+    Their standing task is paused, or another run on it is open. Asking about
+    them would be pointless, since an approval could not start anything.
+    """
+    _, runs = rust_beads.list_issue_page(
+        beads_dir, statuses=[Status.READY], task_types=["run"]
+    )
+    return [run for run in runs if request_hold(beads_dir, run) is not None]
+
+
 def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]:
     """Read every task bead that owes the user a gate, in one store pass.
 
@@ -170,7 +182,8 @@ def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]
     stay gateable while due even when blocked. ``OPEN`` stays in the
     store-status filter because that is the stored status of a live flag
     task bead; the store read itself no longer returns the retired
-    ``flag`` issue type. *today* and *release* are explicit arguments so
+    ``flag`` issue type. A requested run of a standing task is gateable unless
+    :func:`held_requests` lists it; the scheduler owns every other run. *today* and *release* are explicit arguments so
     tests never need to freeze the clock globally.
     """
     issues = rust_beads.list_issues(
@@ -182,6 +195,8 @@ def gateable_beads(beads_dir: Path, *, today: date, release: str) -> list[Issue]
     gateable: list[Issue] = []
     for issue in issues:
         if scheduler_managed(issue):
+            if is_run_request(issue) and request_hold(beads_dir, issue) is None:
+                gateable.append(issue)
             continue
         if is_flag_task_bead(issue):
             fields = flag_fields(issue)

@@ -317,7 +317,7 @@
 - [Plan format](reference/work-units/plan-format.md) — The fields, validation rules, and decision sections used in SASE plans.
 - [Plans](reference/work-units/plans.md) — Spec-Driven Development storage, artifacts, and plan lifecycle in SASE.
 - [ProjectSpec](reference/work-units/project-spec.md) — The shared project-level file for project metadata and Patch records.
-- [Standing tasks](reference/work-units/standing-tasks.md) — List, create, pause and resume standing tasks, see how a run starts and how it is judged, and inspect a task's run history.
+- [Standing tasks](reference/work-units/standing-tasks.md) — List, create, check, start, pause and resume standing tasks, see how a run starts and how it is judged, and inspect a task's run history.
 - [Workflow Specification](reference/workflows.md) — YAML workflow files, step types, inputs, and execution behavior.
 
 ## Contribute

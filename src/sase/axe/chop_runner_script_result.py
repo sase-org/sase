@@ -27,7 +27,7 @@ from .chop_runner_script_lifecycle import (
 )
 from .chop_runner_script_result_launch import launch_accepted_script_chop_proposals
 from .chop_runner_trace import NO_PYTHON_TRACEBACK, capture_traceback
-from .chop_runner_types import ChopRunOutcome
+from .chop_runner_types import ChopRunOutcome, RunStart
 from .chop_swap_guard import CodeSwapWriterProbe, overlapping_exit_reason
 from .config import ChopConfig
 from .state import ChopRunSource, append_chop_run_output
@@ -55,6 +55,7 @@ def process_script_chop_result(
     pause_requested_fn: Callable[[], bool] | None = None,
     code_swap_writer_holder_fn: CodeSwapWriterProbe | None = None,
     source: ChopRunSource = "manual",
+    start: RunStart | None = None,
 ) -> ChopRunOutcome:
     """Validate a script result, apply dedupe, and launch accepted proposals."""
     from .chop_runner_script_result_keys import release_unlaunched_once_per_keys
@@ -276,6 +277,7 @@ def process_script_chop_result(
             chop=chop,
             proposals=prepared_proposals,
             persist=not dry_run,
+            repeat=start is not None,
         )
     except Exception as exc:
         tb = capture_traceback()
@@ -449,6 +451,7 @@ def process_script_chop_result(
                 pause_requested=pause_requested_fn,
                 chop_verbose=chop_verbose,
             ),
+            start=start,
         )
     if chop.standing is None and source == "scheduled":
         append_chop_run_output(
