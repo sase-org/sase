@@ -68,10 +68,13 @@ def unapproved_removal_refusal(
     for path in sorted(plan.artifact_dirs - approved):
         if path.is_dir():
             return _unapproved(target_name, path)
-    suffixes = {path.name for path in approved}
+    suffixes = {path.name.removesuffix(".json") for path in approved}
     for path in sorted(plan.bundle_paths - approved):
         bundle = read_json_object(path)
         if bundle is None or bundle.get("raw_suffix") in suffixes:
+            continue
+        # The steps of a workflow agent are stored beside its own copy.
+        if path.stem.partition("__c")[0] in suffixes:
             continue
         stored_dir = bundle.get("artifacts_dir")
         if (

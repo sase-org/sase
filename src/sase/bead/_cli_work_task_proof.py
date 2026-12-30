@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.bead._cli_work_cleanup_targets_record import classify_artifact_record
 from sase.bead._cli_work_cleanup_targets_slot import slot_owner_records
 from sase.bead._cli_work_cleanup_targets_task import (
     blocked_target,
@@ -123,13 +124,14 @@ def running_retry_target(
 
 
 def with_linked_turns(
-    targets: Iterable[CleanupTarget], *, task: TaskLaunch, view: AgentOwnerView
+    targets: Iterable[CleanupTarget], *, task: TaskLaunch | None, view: AgentOwnerView
 ) -> tuple[CleanupTarget, ...]:
     """Add the turns that wiping *targets* also removes, or refuse the wipe.
 
     A wipe follows retry and parent links. A finished retry of a replaced agent
     goes with it, and the preview has to list it. A link to a running agent, or
-    to one that is not this task's, stops the cleanup.
+    to one that is not this task's, stops the cleanup. Without a *task*, the
+    linked agent must not work on another bead than the one that leads to it.
     """
     listed = tuple(targets)
     kept = {_target_key(target) for target in listed if target.preserved}
@@ -238,7 +240,7 @@ def _linked_target(
     record: AgentArtifactRecordWire,
     *,
     running: bool,
-    task: TaskLaunch,
+    task: TaskLaunch | None,
     view: AgentOwnerView,
 ) -> CleanupTarget:
     """List *record*, which goes with *target*, or refuse to replace *target*."""
@@ -255,22 +257,42 @@ def _linked_target(
     )
     if running:
         return blocked_target(slot, f"{refusal}it is still in use")
-    ownership = agent_task_ownership(view, agent_records(view, record), task.task_id)
-    if ownership != "owned":
-        return blocked_target(
-            slot,
-            f"{refusal}nothing proves that it was launched for bead {task.task_id} "
-            "alone",
+    if task is not None:
+        ownership = agent_task_ownership(
+            view, agent_records(view, record), task.task_id
         )
+        if ownership != "owned":
+            return blocked_target(
+                slot,
+                f"{refusal}nothing proves that it was launched for bead "
+                f"{task.task_id} alone",
+            )
+    elif (own := _assigned_bead(record)) not in (None, target.expected_bead_id):
+        return blocked_target(slot, f"{refusal}it works on bead {own}")
     try:
-        linked = classify_owned_record(
-            slot, record, owner_name=name, membership="session", view=view
-        )
+        if task is not None:
+            linked = classify_owned_record(
+                slot, record, owner_name=name, membership="session", view=view
+            )
+        else:
+            linked = classify_artifact_record(
+                slot,
+                record,
+                owner_name=name,
+                bead_assignees={},
+                membership="session",
+                view=view,
+            )
     except ForcedReuseCleanupError as exc:
         return blocked_target(slot, f"{refusal}{exc}")
     if not linked.destructive:
         return blocked_target(slot, f"{refusal}it is still in use")
     return replace(linked, detail=f"{linked.detail} (linked to {target.name})")
+
+
+def _assigned_bead(record: AgentArtifactRecordWire) -> str | None:
+    meta = record.agent_meta
+    return None if meta is None else meta.phase_bead_id or meta.bead_id or None
 
 
 def _target_key(target: CleanupTarget) -> str:

@@ -23,6 +23,7 @@ from sase.bead.cli_work_cleanup_targets import (
     unproven_slot_owner,
     with_linked_turns,
     with_ownership_evidence,
+    with_stored_copies,
 )
 from sase.bead.cli_work_cleanup_types import (
     BeadWorkLaunchSelection,
@@ -349,8 +350,22 @@ def select_bead_work_launch(
                 with_linked_turns(targets, task=task, view=view), view
             )
         )
-        blocked_slots.update(target.slot_id for target in targets if target.blocked)
         ownership = ownership_facts(targets, task=task, view=view)
+    else:
+        # A blocked slot loses its launch, so what it links to stays too.
+        stay = {target.slot_id for target in targets if target.blocked}
+        targets = [
+            *(target for target in targets if target.slot_id in stay),
+            *with_stored_copies(
+                with_linked_turns(
+                    (target for target in targets if target.slot_id not in stay),
+                    task=None,
+                    view=view,
+                ),
+                owner_by_name,
+            ),
+        ]
+    blocked_slots.update(target.slot_id for target in targets if target.blocked)
 
     launch_names: set[str] = set()
     seen_slot_ids: set[str] = set()

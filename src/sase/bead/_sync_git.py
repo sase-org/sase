@@ -25,6 +25,7 @@ from sase.bead._sync_git_commits import (
     commit_external_issue_mirror,
     commit_failed_close_recovery,
     commit_failed_work_launch_recovery,
+    commit_saved_work_note,
     commit_recovery_records,
     commit_task_work_launch,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "commit_external_issue_mirror",
     "commit_failed_close_recovery",
     "commit_failed_work_launch_recovery",
+    "commit_saved_work_note",
     "commit_recovery_records",
     "commit_task_work_launch",
     "find_git_root",

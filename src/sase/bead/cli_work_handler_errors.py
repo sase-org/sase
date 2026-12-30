@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 type EpicLaunchState = Literal[
     "already_running",
+    "blocked",
     "declined",
     "dry_run",
     "launched",

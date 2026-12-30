@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -22,7 +23,16 @@ from sase.bead.cli_work_cleanup import (
     revalidate_bead_work_launch_selection,
     rollback_task_work_launch,
 )
-from sase.bead.cli_work_cleanup_types import format_blocked_cleanup_error
+from sase.bead.cli_work_cleanup_loop import (
+    CleanupDeclinedError,
+    CleanupRun,
+    CleanupSteps,
+    clean_up_for_launch,
+)
+from sase.bead.cli_work_cleanup_types import (
+    CleanupPreview,
+    format_blocked_cleanup_error,
+)
 from sase.bead.cli_crud_common import issue_output_title
 from sase.bead.cli_work_commit import (
     TaskLaunchCheckpointError,
@@ -43,6 +53,7 @@ from sase.bead.cli_work_plan import (
     render_blocked_launch_warning,
     render_task_cleanup_preview,
 )
+from sase.bead.cli_work_saved_note import SavedWorkNotes
 from sase.bead.cli_work_task_slots import (
     former_owner_still_running,
     live_former_delivery,
@@ -428,14 +439,9 @@ def launch_task_bead_work(
     if preview.has_destructive_targets or selection.held_targets:
         render_task_cleanup_preview(task_id, preview)
     if preview.has_destructive_targets and not yes_to_all:
-        cleanup_confirmation = confirm_cleanup()
-        if cleanup_confirmation is None:
-            raise TaskBeadWorkError(
-                "refusing destructive agent cleanup with non-interactive "
-                "stdin; re-run with --yes-to-all to proceed non-interactively",
-                refusal=_not_started("the cleanup needs a person to confirm it"),
-            )
-        if not cleanup_confirmation:
+        try:
+            _confirm_task_cleanup()
+        except CleanupDeclinedError:
             print("Aborted.")
             return TaskWorkResult(
                 task_id=task_id,
@@ -468,13 +474,64 @@ def launch_task_bead_work(
                 launch_state="declined",
             )
 
-    with timer.stage("force_reuse_cleanup"):
-        try:
-            selection = revalidate_bead_work_launch_selection(
-                selection,
-                bead_assignees={task_id: issue.assignee},
+    def _read_assignees() -> dict[str, str]:
+        assignee = proj.show(task_id).assignee
+        if assignee != issue.assignee:
+            raise TaskBeadWorkError(
+                f"task {task_id} was assigned to {assignee or 'nobody'} after the "
+                "cleanup was reviewed; rerun to review it again",
+                refusal=_not_started("the bead changed hands"),
             )
-            # A parked member can start between the preview and this rescan.
+        return {task_id: assignee}
+
+    def _confirm_grown_cleanup(grown: BeadWorkLaunchSelection) -> None:
+        if yes_to_all:
+            return
+        print("The agents changed since the preview.", file=sys.stderr)
+        render_task_cleanup_preview(task_id, CleanupPreview(grown.targets, grown))
+        _confirm_task_cleanup()
+
+    def _former_still_runs(current: BeadWorkLaunchSelection) -> bool:
+        # A parked member can start between the preview and a later scan.
+        return bool(live_former_delivery(issue.assignee, research_plan, current))
+
+    run = CleanupRun()
+    steps = CleanupSteps(
+        revalidate=revalidate_bead_work_launch_selection,
+        prepare=prepare_selected_bead_work_force_reuse,
+        read_assignees=_read_assignees,
+        render=lambda current: (
+            research_plan.prompt_for_launch_names(
+                current.launch_names, joins_clan=current.joins_clan
+            )
+            if research_plan is not None
+            else query
+        ),
+        confirm=_confirm_grown_cleanup,
+        is_done=lambda current: _former_still_runs(current) or not current.has_launches,
+    )
+    notes = SavedWorkNotes(
+        proj, run, no_push=no_push, resume_command=f"sase bead work {task_id}"
+    )
+    with notes.kept():
+        with timer.stage("force_reuse_cleanup"):
+            try:
+                selection, launch_query = clean_up_for_launch(
+                    selection, run=run, steps=steps
+                )
+            except CleanupDeclinedError:
+                print("Aborted.")
+                return TaskWorkResult(
+                    task_id=task_id,
+                    agent_name=claim_assignee,
+                    launch_state="declined",
+                )
+            except ForcedReuseCleanupError as exc:
+                raise TaskBeadWorkError(
+                    str(exc),
+                    refusal=_not_started("could not clean up an earlier agent"),
+                ) from exc
+        if launch_query is None:
             former_live = live_former_delivery(issue.assignee, research_plan, selection)
             if former_live:
                 print(former_owner_still_running(task_id, issue.assignee, former_live))
@@ -483,233 +540,234 @@ def launch_task_bead_work(
                     agent_name=issue.assignee,
                     launch_state="already_running",
                 )
-            if not selection.has_launches:
-                return _already_running_result(
-                    task_id,
-                    claim_assignee,
-                    selection,
-                    assignee=issue.assignee,
-                    is_research=research_plan is not None,
-                )
-            launch_query = (
-                research_plan.prompt_for_launch_names(
-                    selection.launch_names, joins_clan=selection.joins_clan
-                )
-                if research_plan is not None
-                else query
+            return _already_running_result(
+                task_id,
+                claim_assignee,
+                selection,
+                assignee=issue.assignee,
+                is_research=research_plan is not None,
             )
-            launch_query = prepare_selected_bead_work_force_reuse(
-                launch_query,
-                selection=selection,
-                bead_assignees={task_id: issue.assignee},
+
+        try:
+            preflight_bead_work_launch_names(
+                selection.launch_names,
+                resume_command=f"sase bead work {task_id}",
+                timer=timer,
             )
         except ForcedReuseCleanupError as exc:
             raise TaskBeadWorkError(
-                str(exc), refusal=_not_started("could not clean up an earlier agent")
+                str(exc), refusal=_not_started("the agent name is not free")
             ) from exc
 
-    try:
-        preflight_bead_work_launch_names(
-            selection.launch_names,
-            resume_command=f"sase bead work {task_id}",
-            timer=timer,
-        )
-    except ForcedReuseCleanupError as exc:
-        raise TaskBeadWorkError(
-            str(exc), refusal=_not_started("the agent name is not free")
-        ) from exc
-
-    prior_status = issue.status
-    prior_assignee = issue.assignee
-    try:
-        # A contended preclaim never reaches the store, so an exhausted retry
-        # budget leaves the task exactly as it was found — nothing to roll back.
-        with timer.stage("preclaim"), bead_event_origin("host"):
-            retry_bead_store_mutation(
-                lambda: proj.update(
-                    task_id,
-                    status=Status.IN_PROGRESS.value,
-                    assignee=claim_assignee,
-                ),
-                beads_dir=proj.beads_dir,
-                what=f"preclaim task {task_id}",
-                resume_command=f"sase bead work {task_id}",
-            )
-    except (BeadStoreContentionError, KeyError, ValueError) as exc:
-        raise TaskBeadWorkError(
-            str(exc), refusal=_not_started("could not claim the bead")
-        ) from exc
-
-    task_relocations: tuple[Any, ...] = ()
-    try:
-        with timer.stage("graph_publication"):
-            checkpoint_result = checkpoint_task_work_launch(
-                proj.beads_dir,
-                task_id,
-                no_push=no_push,
-                timer=timer,
-            )
-            task_relocations = tuple(getattr(checkpoint_result, "bead_relocations", ()))
-    except TaskLaunchCheckpointError as exc:
-        rollback_task_work_launch(
-            proj,
-            task_id,
-            prior_status=prior_status,
-            prior_assignee=prior_assignee,
-            no_push=no_push,
-        )
-        raise TaskBeadWorkError(
-            str(exc), refusal=_not_started(_CHECKPOINT_FAILED)
-        ) from exc
-    except Exception as exc:
-        rollback_task_work_launch(
-            proj,
-            task_id,
-            prior_status=prior_status,
-            prior_assignee=prior_assignee,
-            no_push=no_push,
-        )
-        raise TaskBeadWorkError(
-            f"task launch checkpoint failed before agent launch for {task_id}: {exc}",
-            refusal=_not_started(_CHECKPOINT_FAILED),
-        ) from exc
-
-    if task_relocations:
-        from sase.bead.relocation import (
-            relocations_for_subtree,
-            resolve_own_bead_id,
-        )
-
-        own_relocations = relocations_for_subtree(task_id, task_relocations)
+        prior_status = issue.status
+        prior_assignee = issue.assignee
         try:
-            moved_task_id = resolve_own_bead_id(proj.show, issue, own_relocations)
-        except ValueError as exc:
-            if _pre_publication_task_still_matches(proj, issue, task_id):
-                rollback_task_work_launch(
-                    proj,
-                    task_id,
-                    prior_status=prior_status,
-                    prior_assignee=prior_assignee,
-                    no_push=no_push,
+            # A contended preclaim never reaches the store, so an exhausted retry
+            # budget leaves the task exactly as it was found — nothing to roll back.
+            with timer.stage("preclaim"), bead_event_origin("host"):
+                retry_bead_store_mutation(
+                    lambda: proj.update(
+                        task_id,
+                        status=Status.IN_PROGRESS.value,
+                        assignee=claim_assignee,
+                    ),
+                    beads_dir=proj.beads_dir,
+                    what=f"preclaim task {task_id}",
+                    resume_command=f"sase bead work {task_id}",
                 )
+        except (BeadStoreContentionError, KeyError, ValueError) as exc:
             raise TaskBeadWorkError(
-                f"task launch publication relocated {task_id} but the moved "
-                f"task could not be located: {exc}. "
-                "For broader diagnostics, run `sase doctor -v`.",
-                refusal=_not_started(_RENUMBERED),
+                str(exc), refusal=_not_started("could not claim the bead")
             ) from exc
-        if moved_task_id != task_id:
+
+        # From here on every commit of the launch includes the notes.
+        notes.add_to_launch()
+
+        task_relocations: tuple[Any, ...] = ()
+        try:
+            with timer.stage("graph_publication"):
+                checkpoint_result = checkpoint_task_work_launch(
+                    proj.beads_dir,
+                    task_id,
+                    no_push=no_push,
+                    timer=timer,
+                )
+                task_relocations = tuple(
+                    getattr(checkpoint_result, "bead_relocations", ())
+                )
+        except TaskLaunchCheckpointError as exc:
             rollback_task_work_launch(
                 proj,
-                moved_task_id,
+                task_id,
                 prior_status=prior_status,
                 prior_assignee=prior_assignee,
                 no_push=no_push,
             )
             raise TaskBeadWorkError(
-                f"task {task_id} was renumbered to {moved_task_id} "
-                "during publication; "
-                f"resume with: sase bead work {moved_task_id}",
-                refusal=_not_started(_RENUMBERED),
+                str(exc), refusal=_not_started(_CHECKPOINT_FAILED)
+            ) from exc
+        except Exception as exc:
+            rollback_task_work_launch(
+                proj,
+                task_id,
+                prior_status=prior_status,
+                prior_assignee=prior_assignee,
+                no_push=no_push,
+            )
+            raise TaskBeadWorkError(
+                f"task launch checkpoint failed before agent launch for {task_id}: {exc}",
+                refusal=_not_started(_CHECKPOINT_FAILED),
+            ) from exc
+
+        if task_relocations:
+            from sase.bead.relocation import (
+                relocations_for_subtree,
+                resolve_own_bead_id,
             )
 
-    segment_extra_env = (
-        research_task_work_segment_env(
-            task_id,
-            research_plan.segment_names,
-            lead_name=research_plan.lead_name,
-            launch_names=selection.launch_names,
-            close_events=close_events,
-            extra_env=research_plan.tribe_handoff_env(
-                selection.launch_names, joins_clan=selection.joins_clan
-            ),
-        )
-        if research_plan is not None
-        else task_work_segment_env(
-            task_id,
-            size=issue.size,
-            is_planner=(
-                compiled_block.is_planner if compiled_block is not None else None
-            ),
-            close_events=close_events,
-        )
-    )
-    expected_names = (
-        set(selection.launch_names) if research_plan is not None else {task_id}
-    )
-    expected_count = len(expected_names)
+            own_relocations = relocations_for_subtree(task_id, task_relocations)
+            try:
+                moved_task_id = resolve_own_bead_id(proj.show, issue, own_relocations)
+            except ValueError as exc:
+                if _pre_publication_task_still_matches(proj, issue, task_id):
+                    rollback_task_work_launch(
+                        proj,
+                        task_id,
+                        prior_status=prior_status,
+                        prior_assignee=prior_assignee,
+                        no_push=no_push,
+                    )
+                raise TaskBeadWorkError(
+                    f"task launch publication relocated {task_id} but the moved "
+                    f"task could not be located: {exc}. "
+                    "For broader diagnostics, run `sase doctor -v`.",
+                    refusal=_not_started(_RENUMBERED),
+                ) from exc
+            if moved_task_id != task_id:
+                rollback_task_work_launch(
+                    proj,
+                    moved_task_id,
+                    prior_status=prior_status,
+                    prior_assignee=prior_assignee,
+                    no_push=no_push,
+                )
+                raise TaskBeadWorkError(
+                    f"task {task_id} was renumbered to {moved_task_id} "
+                    "during publication; "
+                    f"resume with: sase bead work {moved_task_id}",
+                    refusal=_not_started(_RENUMBERED),
+                )
 
-    try:
-        with timer.stage("agent_launch"):
-            results = launch_bead_work_agents(
-                launch_query,
-                segment_extra_env=segment_extra_env,
-                expected_names=expected_names,
-                launch_context=vcs_context,
+        segment_extra_env = (
+            research_task_work_segment_env(
+                task_id,
+                research_plan.segment_names,
+                lead_name=research_plan.lead_name,
+                launch_names=selection.launch_names,
+                close_events=close_events,
+                extra_env=research_plan.tribe_handoff_env(
+                    selection.launch_names, joins_clan=selection.joins_clan
+                ),
             )
-    except Exception as exc:
-        launched_results = list(getattr(exc, "results", []))
-        rollback_task_work_launch(
-            proj,
-            task_id,
-            prior_status=prior_status,
-            prior_assignee=prior_assignee,
-            no_push=no_push,
-            launched_results=launched_results,
+            if research_plan is not None
+            else task_work_segment_env(
+                task_id,
+                size=issue.size,
+                is_planner=(
+                    compiled_block.is_planner if compiled_block is not None else None
+                ),
+                close_events=close_events,
+            )
         )
-        resume_command = f"sase bead work {task_id}"
-        collision_detail = explain_bead_work_launch_name_collision(
-            exc,
-            selection.launch_names,
-            resume_command=resume_command,
-            timer=timer,
+        expected_names = (
+            set(selection.launch_names) if research_plan is not None else {task_id}
         )
-        detail = collision_detail if collision_detail is not None else str(exc)
-        raise TaskBeadWorkError(
-            f"agent launch failed for task {task_id}: {detail}\n"
-            "For broader diagnostics, run `sase doctor -v`."
-        ) from exc
+        expected_count = len(expected_names)
 
-    if len(results) != expected_count:
-        rollback_task_work_launch(
-            proj,
-            task_id,
-            prior_status=prior_status,
-            prior_assignee=prior_assignee,
-            no_push=no_push,
-            launched_results=results,
+        try:
+            with timer.stage("agent_launch"):
+                results = launch_bead_work_agents(
+                    launch_query,
+                    segment_extra_env=segment_extra_env,
+                    expected_names=expected_names,
+                    launch_context=vcs_context,
+                )
+        except Exception as exc:
+            launched_results = list(getattr(exc, "results", []))
+            rollback_task_work_launch(
+                proj,
+                task_id,
+                prior_status=prior_status,
+                prior_assignee=prior_assignee,
+                no_push=no_push,
+                launched_results=launched_results,
+            )
+            resume_command = f"sase bead work {task_id}"
+            collision_detail = explain_bead_work_launch_name_collision(
+                exc,
+                selection.launch_names,
+                resume_command=resume_command,
+                timer=timer,
+            )
+            detail = collision_detail if collision_detail is not None else str(exc)
+            raise TaskBeadWorkError(
+                f"agent launch failed for task {task_id}: {detail}\n"
+                "For broader diagnostics, run `sase doctor -v`."
+            ) from exc
+
+        if len(results) != expected_count:
+            rollback_task_work_launch(
+                proj,
+                task_id,
+                prior_status=prior_status,
+                prior_assignee=prior_assignee,
+                no_push=no_push,
+                launched_results=results,
+            )
+            raise TaskBeadWorkError(
+                f"agent launch failed for task {task_id}: expected {expected_count} "
+                f"task agent(s), but launcher returned {len(results)} results"
+            )
+
+        lead_result = next(
+            (
+                result
+                for result in results
+                if getattr(result, "agent_name", None) == claim_assignee
+            ),
+            results[-1],
         )
-        raise TaskBeadWorkError(
-            f"agent launch failed for task {task_id}: expected {expected_count} "
-            f"task agent(s), but launcher returned {len(results)} results"
+        workspace_num = lead_result.workspace_num
+        if research_plan is not None:
+            print(
+                f"✓ Launched research swarm {claim_assignee} "
+                f"({len(results)} agent(s)) for task {task_id} — {display_title} "
+                f"(workspace {workspace_num})"
+            )
+        else:
+            print(
+                f"✓ Launched agent {task_id} for task {task_id} — {display_title} "
+                f"(workspace {workspace_num})"
+            )
+        return TaskWorkResult(
+            task_id=task_id,
+            agent_name=claim_assignee,
+            launch_state="launched",
+            workspace_num=workspace_num,
         )
 
-    lead_result = next(
-        (
-            result
-            for result in results
-            if getattr(result, "agent_name", None) == claim_assignee
-        ),
-        results[-1],
-    )
-    workspace_num = lead_result.workspace_num
-    if research_plan is not None:
-        print(
-            f"✓ Launched research swarm {claim_assignee} "
-            f"({len(results)} agent(s)) for task {task_id} — {display_title} "
-            f"(workspace {workspace_num})"
+
+def _confirm_task_cleanup() -> None:
+    """Ask for the cleanup, or raise if there is no yes."""
+    confirmed = confirm_cleanup()
+    if confirmed is None:
+        raise TaskBeadWorkError(
+            "refusing destructive agent cleanup with non-interactive "
+            "stdin; re-run with --yes-to-all to proceed non-interactively",
+            refusal=_not_started("the cleanup needs a person to confirm it"),
         )
-    else:
-        print(
-            f"✓ Launched agent {task_id} for task {task_id} — {display_title} "
-            f"(workspace {workspace_num})"
-        )
-    return TaskWorkResult(
-        task_id=task_id,
-        agent_name=claim_assignee,
-        launch_state="launched",
-        workspace_num=workspace_num,
-    )
+    if not confirmed:
+        raise CleanupDeclinedError
 
 
 def _pre_publication_task_still_matches(proj: Any, before: Any, task_id: str) -> bool:

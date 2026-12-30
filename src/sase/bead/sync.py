@@ -26,6 +26,7 @@ from sase.bead._sync_git import (
     commit_epic_graph_checkpoint as commit_epic_graph_checkpoint,
     commit_external_issue_mirror as commit_external_issue_mirror,
     commit_failed_work_launch_recovery as commit_failed_work_launch_recovery,
+    commit_saved_work_note as commit_saved_work_note,
     commit_task_work_launch as commit_task_work_launch,
     find_git_root as _find_git_root,
     git_sync as git_sync,

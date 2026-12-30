@@ -140,6 +140,23 @@ def verify_workspace_snapshots(record: Mapping[str, Any]) -> _WorkspaceReadback:
     )
 
 
+def saves_checkout(saved: RepoSnapshot, workspace: str | Path, number: int) -> bool:
+    """Return whether *saved* still holds everything unsaved in its repository.
+
+    A matching fingerprint cannot detect a damaged pack, so this reads the files
+    of the snapshot back and compares them with the checkout.
+    """
+    root = Path(saved.repo)
+    try:
+        state = read_snapshot_source(root)
+        if state is None or not saved.matches_source(asdict(state.fingerprint)):
+            return False
+        _readback(root, state, saved, Path(workspace), number)
+        return read_snapshot_source(root) == state
+    except Exception:  # noqa: BLE001 - whatever is wrong, capture it again.
+        return False
+
+
 def _capture_or_reuse(
     root: Path,
     state: SourceState,

@@ -11,7 +11,7 @@ import pytest
 
 from .test_cli_work_epic_launch_cleanup_abort import (
     test_work_agent_session_cleanup_failure_aborts_before_mutation,
-    test_work_expected_name_container_conflict_aborts_before_mutation,
+    test_work_expected_name_container_conflict_leaves_out_its_slot,
     test_work_force_reuse_cleanup_failure_aborts_before_mutation,
 )
 from .test_cli_work_epic_launch_cleanup_sessions import (
@@ -40,7 +40,7 @@ __all__ = [
     "test_work_conflicting_agent_session_bead_still_blocks",
     "test_work_direct_registry_name_mismatch_without_beads_blocks",
     "test_work_dry_run_renders_blockers_without_mutating",
-    "test_work_expected_name_container_conflict_aborts_before_mutation",
+    "test_work_expected_name_container_conflict_leaves_out_its_slot",
     "test_work_force_reuse_cleanup_failure_aborts_before_mutation",
     "test_work_reports_every_agent_session_blocker_in_one_run",
 ]

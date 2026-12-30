@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from sase.bead.cli_work_cleanup_types import NotStarted
 from sase.bead.cli_work_handler_errors import EpicLaunchState
 
 if TYPE_CHECKING:
@@ -25,6 +26,9 @@ class EpicWorkResult:
     launched_agent_names: tuple[str, ...] = ()
     preserved_agent_names: tuple[str, ...] = ()
     workspace_num: int | None = None
+    not_started: tuple[NotStarted, ...] = ()
+    """The agents that were left out, because one could not be cleared. If that
+    left nothing to launch, the state is ``blocked``."""
 
     @property
     def launched(self) -> bool:

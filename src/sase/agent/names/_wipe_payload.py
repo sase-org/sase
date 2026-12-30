@@ -8,6 +8,18 @@ from pathlib import Path
 from typing import Any
 
 
+def project_dir_from_artifact(path: Path) -> Path | None:
+    """Return the project directory that an artifacts directory lies in."""
+    parts = path.parts
+    try:
+        idx = parts.index("projects")
+    except ValueError:
+        return None
+    if idx + 1 >= len(parts):
+        return None
+    return Path(*parts[: idx + 2])
+
+
 def payload_outgoing_suffixes(payload: Mapping[str, Any] | None) -> set[str]:
     if not payload:
         return set()

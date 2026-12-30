@@ -11,6 +11,8 @@ siblings:
   including session and clan containers
 - :mod:`sase.bead._cli_work_cleanup_targets_task` — owners that ran the same task
   as one worker when it now launches as a swarm, or the reverse
+- :mod:`sase.bead._cli_work_cleanup_stored` — the dismissed copies that go with a
+  replaced name
 - :mod:`sase.bead._cli_work_task_proof` — the proof that a task launch needs
   before it replaces anything
 
@@ -34,6 +36,7 @@ from sase.bead._cli_work_cleanup_targets_task import (
     mark_other_form,
     other_running_targets,
 )
+from sase.bead._cli_work_cleanup_stored import with_stored_copies
 from sase.bead._cli_work_task_ownership import (
     is_task_clan_generation,
     ownership_evidence,
@@ -76,4 +79,5 @@ __all__ = [
     "unproven_slot_owner",
     "with_linked_turns",
     "with_ownership_evidence",
+    "with_stored_copies",
 ]

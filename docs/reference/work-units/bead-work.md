@@ -197,6 +197,33 @@ process with `--yes-to-all`. Feedback follows a single worker's prompt or goes i
 swarm's task brief. A human can invoke `#bd/work_task(<id>)` directly when a launch
 surface refuses a blocked task.
 
+### Earlier agents in the way {#earlier-agents}
+
+An earlier agent can leave uncommitted files in its workspace. Before a launch replaces
+it, SASE stops it, saves a snapshot of every repository in that workspace, and frees the
+workspace. The bead of the agent gets a `SAVED WORK:` note with the commands that bring
+the files back. SASE does not apply them, and it deletes a snapshot after 30 days. If
+the note cannot be written, the command prints the location to stderr.
+
+SASE never removes an agent while its work cannot be saved, something of it can still
+write to the workspace, or somebody else decides about it, such as a hijack, an open
+gate, or a restart that brings it back. It waits two seconds, tries once more, and then:
+
+- **An epic launched by its bead ID** goes on without that agent and without every agent
+  that waits for it, directly or through others. Agents behind it are not stopped. A
+  slot that the preview shows as `BLOCKED` is left out in the same way.
+- **A task, a plan file, and a scheduler recovery** start nothing.
+
+When agents are left out, the command lists each one with its reason and exits 1, also
+if the others started. Fix the reason and run it again: running agents are kept. With
+`--json` the object then has `ok: false`, an `error`, and `not_started`, a list of
+`agent_name`, `bead_id` and `reason`. `launched` and the lists of names still say what
+runs. `launch_state` is `blocked` if nothing was left to start.
+
+If the agents change between the preview and the cleanup, SASE looks again, at most
+twice. It asks again before it removes anything that you did not confirm, unless
+`--yes-to-all` is in effect.
+
 ### Plan-file launches
 
 For an approved epic or legend, `sase bead work` proceeds in this order.
@@ -301,16 +328,18 @@ Once an epic bead exists, the shared launch path:
    is preserved: its slot is not relaunched. An agent that an active
    [hijack](../agents/agent-sessions.md#hijack-recovery) holds for recovery is preserved
    too, along with its session, and the preview prints the command that continues it.
-   This also covers owners that hold the name only as a `workflow_name`. If the
-   forced-reuse cleanup cannot complete (a wipe fails or a name is still reserved
-   afterward), the command aborts before mutating any bead state. A waiting phase, land,
-   or task worker is not considered reusable merely because a signal was sent: SASE
-   records explicit kill intent, waits for the old process group to stop, escalates when
-   needed, and only then removes artifacts, releases workspaces, preclaims beads, or
-   launches the replacement. If two waiting turns share the same selected name, every
-   matching turn must be confirmed stopped before the new turn can reuse that name; an
-   unresolved or still-running duplicate blocks the launch. `--dry-run` performs no
-   cleanup; it only warns which live agents a real launch would force-reuse.
+   This also covers owners that hold the name only as a `workflow_name`. Unfinished work
+   of the replaced agents is saved first, and an agent that cannot be cleared is left
+   out: see [earlier agents in the way](#earlier-agents). If the cleanup fails after it
+   gave back a workspace or removed anything, or a name is still reserved afterward, the
+   command aborts before it assigns any bead. A waiting phase, land, or task worker is
+   not considered reusable merely because a signal was sent: SASE records explicit kill
+   intent, waits for the old process group to stop, escalates when needed, and only then
+   removes artifacts, releases workspaces, preclaims beads, or launches the replacement.
+   If two waiting turns share the same selected name, every matching turn must be
+   confirmed stopped before the new turn can reuse that name; an unresolved or
+   still-running duplicate blocks the launch. `--dry-run` performs no cleanup; it only
+   warns which live agents a real launch would force-reuse.
 
    The itemized preview labels each existing agent with the action cleanup would take —
    `BLOCKED`, `PRESERVE`, `KILL`, `REMOVE`, or `RELEASE`. Rows are grouped in that
@@ -321,9 +350,9 @@ Once an epic bead exists, the shared launch path:
    an unknown live state, or a second still-running turn that holds the same name;
    session and clan members reached without their own bead ids are accepted rather than
    treated as conflicts. Every blocker is listed instead of aborting on the first one,
-   and a real launch still stops before any wipe, bead mutation, or spawn. `--dry-run`
-   renders the `BLOCKED` rows, reports how many blockers would abort a real launch, and
-   still exits `0`.
+   and a real launch leaves out the blocked slots. `--dry-run` renders the `BLOCKED`
+   rows, says which agents a real launch would not start, prints the prompt for the
+   others, and still exits `0`.
 
    A worker that failed before startup completed may have a reserved name but no name or
    bead metadata in its run artifacts. If the name reservation points to those

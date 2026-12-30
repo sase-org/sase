@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
+    from sase.bead.cli_work_cleanup_types import NotStarted
     from sase.macro.queue_directive import QueueCapacity
     from sase.sdd.plan_validate import PlanValidationResult
 
@@ -42,6 +43,7 @@ class _EpicLaunchResultView:
     launched_agent_names: tuple[str, ...] = ()
     preserved_agent_names: tuple[str, ...] = ()
     workspace_num: int | None = None
+    not_started: tuple[NotStarted, ...] = ()
 
 
 class _StructuredEpicLaunchResult(Protocol):
@@ -72,6 +74,7 @@ def normalize_epic_launch_result(
         launched_agent_names=tuple(structured.launched_agent_names),
         preserved_agent_names=tuple(structured.preserved_agent_names),
         workspace_num=structured.workspace_num,
+        not_started=tuple(getattr(result, "not_started", ())),
     )
 
 

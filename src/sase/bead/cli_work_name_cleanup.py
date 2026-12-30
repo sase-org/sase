@@ -16,3 +16,7 @@ from sase.agent.names._forced_reuse import (
     wipe_force_reuse_owners as wipe_force_reuse_owners,
     wipe_force_reuse_owner as wipe_force_reuse_owner,
 )
+
+
+class StaleCleanupPreviewError(ForcedReuseCleanupError):
+    """The agents changed since the preview, so a new preview may still work."""

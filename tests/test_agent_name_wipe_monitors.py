@@ -91,7 +91,6 @@ def test_stop_every_named_owner(
         "wrong_id",
         "wrong_origin",
         "wrong_request",
-        "retained",
         "blocked",
         "changed",
         "successor",
@@ -115,19 +114,6 @@ def test_unverified_stop_blocks_the_entire_batch(
 
         proc_request_sidecar_path(MONITOR_ID).write_text(
             json.dumps({"artifacts_dir": str(tmp_path / "other")})
-        )
-    elif mode == "retained":
-        from sase.monitor.claims import MONITOR_WORKSPACE_CLAIM_WORKFLOW
-
-        reconcile_named_procs()
-        pinned = SimpleNamespace(
-            pinned=True,
-            workflow=MONITOR_WORKSPACE_CLAIM_WORKFLOW,
-            pid=DEAD_PID,
-            artifacts_timestamp=path.name,
-        )
-        monkeypatch.setattr(
-            "sase.running_field.get_claimed_workspaces", lambda *_: [pinned]
         )
     elif mode == "successor":
         _update(
@@ -197,19 +183,13 @@ def test_terminal_monitor_with_remaining_workspace_claim(
     )
     ordinary = tmp_path / "ordinary"
     ordinary.mkdir()
-    running = ordinary / "running.json"
-    running.write_text("{}")
+    (ordinary / "running.json").write_text("{}")
     plan = _plan(path)
     plan.artifact_dirs.add(ordinary)
     result = _wipe_execute.execute_wipe_plan(plan)
-    claims = get_claimed_workspaces(project)
-    if dirty:
-        assert len(claims) == 1 and claims[0].pinned
-        assert result.errors and not result.artifact_dirs_removed
-        assert path.exists() and running.exists()
-    else:
-        assert not claims and not result.errors
-        assert not path.exists() and not ordinary.exists()
+    # Dirty files are saved first; see test_agent_name_wipe_held_work.
+    assert not get_claimed_workspaces(project) and not result.errors
+    assert not path.exists() and not ordinary.exists()
 
 
 def test_named_stop_without_reported_pid(tmp_path: Path) -> None:

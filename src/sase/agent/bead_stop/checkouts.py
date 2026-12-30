@@ -27,13 +27,22 @@ class _TurnCheckouts:
 
 
 def turn_checkouts(
-    turn: TurnFacts, project_file: str, workspace_num: int
+    turn: TurnFacts,
+    project_file: str,
+    workspace_num: int,
+    *,
+    replacing: bool = False,
 ) -> _TurnCheckouts:
     """Find every repository whose unsaved work belongs to *turn*.
 
     Reads the turn's repository baseline, the repositories it opened, what it
     inherited from the turn that started it, and the checkout itself. A
     placeholder claim has no checkout yet, so nothing is found for it.
+
+    *replacing* is for a caller that is about to delete the turn, and must not
+    get stuck on what cannot be lost. A monitor then needs no list of its own if
+    the turn that started it in the same workspace has one, and a checkout that
+    is proven to be gone is no error.
     """
     if workspace_num <= 0:
         return _TurnCheckouts()
@@ -51,14 +60,15 @@ def turn_checkouts(
     from sase.turns.workspace_retention import discover_workspace_retention_repos
     from sase.workspace_provider._snapshot_nested import discover_nested_git_repos
 
-    if not os.path.isdir(checkout):
+    gone = replacing and _is_gone(checkout)
+    if not gone and not os.path.isdir(checkout):
         missing = f"{checkout}: the checkout is missing"
         return _TurnCheckouts(checkout, errors=(missing,))
     own_dir = turn.identity.artifacts_dir
     found: dict[str, WorkspaceRetentionRepo] = {}
     errors: list[str] = []
     for evidence in (own_dir, *_inherited_evidence(turn)):
-        errors.extend(_unreadable_evidence(turn, evidence))
+        errors.extend(_unreadable_evidence(turn, evidence, replacing=replacing))
         for repo in discover_workspace_retention_repos(evidence, checkout)[0]:
             if _is_inside(repo.path, checkout) or (
                 evidence == own_dir
@@ -72,7 +82,8 @@ def turn_checkouts(
         if _is_inside(path, checkout)
     ]
     try:
-        nested += [str(path) for path in discover_nested_git_repos(checkout)]
+        if not gone:
+            nested += [str(path) for path in discover_nested_git_repos(checkout)]
     except Exception as exc:  # noqa: BLE001 - an unreadable directory hides work.
         errors.append(str(exc))
     for path in nested:
@@ -83,7 +94,7 @@ def turn_checkouts(
 
     repos = []
     for path, repo in sorted(found.items()):
-        if _is_clone_in_progress(path):
+        if _is_clone_in_progress(path) or (gone and _is_inside(path, checkout)):
             continue
         if is_worktree_root(path):
             repos.append(repo)
@@ -124,7 +135,9 @@ def _inherited_evidence(turn: TurnFacts) -> Iterator[str]:
         yield starter
 
 
-def _unreadable_evidence(turn: TurnFacts, evidence: str) -> Iterator[str]:
+def _unreadable_evidence(
+    turn: TurnFacts, evidence: str, *, replacing: bool
+) -> Iterator[str]:
     """Say which list of the turn's repositories cannot be trusted.
 
     The readers of these files take a broken one for an empty one.
@@ -141,7 +154,11 @@ def _unreadable_evidence(turn: TurnFacts, evidence: str) -> Iterator[str]:
     baseline = Path(evidence) / FINALIZER_BASELINE_FILENAME
     if load_finalizer_baseline_records(Path(evidence)) is None and (
         baseline.exists()
-        or (evidence == turn.identity.artifacts_dir and _has_worked(turn))
+        or (
+            evidence == turn.identity.artifacts_dir
+            and _has_worked(turn)
+            and not (replacing and _starter_lists_repos(turn))
+        )
     ):
         yield f"{baseline}: the list of its repositories is missing or broken"
     for name in (OPENED_LINKED_FILENAME, OPENED_SIBLINGS_FILENAME):
@@ -161,6 +178,49 @@ def _has_worked(turn: TurnFacts) -> bool:
     return bool(
         turn.meta.get("run_started_at") or turn.meta.get("carried_repositories")
     )
+
+
+def _starter_lists_repos(turn: TurnFacts) -> bool:
+    """Return whether a monitor's starter listed the repositories they share."""
+    from sase.llm_provider.commit_finalizer_baseline import (
+        load_finalizer_baseline_records,
+    )
+
+    workspace = turn.meta.get("workspace_num")
+    if turn.identity.monitor_id is None or not isinstance(workspace, int):
+        return False
+    for starter in _inherited_evidence(turn):
+        try:
+            meta = json.loads(
+                (Path(starter) / "agent_meta.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            continue
+        if (
+            isinstance(meta, dict)
+            and meta.get("workspace_num") == workspace
+            and load_finalizer_baseline_records(Path(starter)) is not None
+        ):
+            return True
+    return False
+
+
+def _is_gone(checkout: str) -> bool:
+    """Return whether *checkout* is proven not to exist.
+
+    An unmounted or unreadable parent directory proves nothing.
+    """
+    try:
+        os.lstat(checkout)
+    except FileNotFoundError:
+        try:
+            with os.scandir(os.path.dirname(checkout)):
+                return True
+        except OSError:
+            return False
+    except OSError:
+        return False
+    return False
 
 
 def _is_shared(path: str) -> bool:

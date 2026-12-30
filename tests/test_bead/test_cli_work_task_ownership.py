@@ -37,13 +37,10 @@ def stops_fixture(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Record every wipe that gets as far as stopping agents, and stop none."""
     stops: list[Any] = []
 
-    def _record(plan: Any, _monitors: Any) -> tuple[int, tuple[str, ...]]:
+    def _record(_paths: Any, plan: Any, *_args: Any) -> None:
         stops.append(sorted(plan.names))
-        return 0, ()
 
-    monkeypatch.setattr(
-        "sase.agent.names._wipe_execute._terminate_live_artifacts", _record
-    )
+    monkeypatch.setattr("sase.agent.names._wipe_execute._stop_and_save", _record)
     return stops
 
 

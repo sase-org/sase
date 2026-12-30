@@ -451,7 +451,9 @@ def wipe_agent_sessions_for_forced_reuse(
                 continue
             emitted_groups.add(key)
             errors.append(
-                _collapsed_member_error_line(
+                "; ".join(key)
+                if getattr(result, "failures", ())
+                else _collapsed_member_error_line(
                     grouped_members[key], key, members_by_agent_session
                 )
             )
@@ -566,8 +568,13 @@ def raise_forced_reuse_batch_errors(
     names: Sequence[str],
     results: Sequence[Any],
 ) -> None:
-    """Raise the shared batch error for forced-reuse cleanup failures."""
+    """Raise the shared batch error for forced-reuse cleanup failures.
+
+    When an agent was in the way and nothing was removed, its reason says it all.
+    Every other name in the batch is untouched and not worth listing.
+    """
     from sase.agent.names._forced_reuse import ForcedReuseCleanupBatchError
+    from sase.agent.names._wipe_attempt import active_wipe_attempt
 
     completed_names = tuple(
         result.target_name
@@ -578,7 +585,22 @@ def raise_forced_reuse_batch_errors(
     )
     completed = set(completed_names)
     remaining_names = tuple(name for name in names if name not in completed)
-    detail = "; ".join(errors)
+    failures = tuple(
+        dict.fromkeys(
+            failure for result in results for failure in getattr(result, "failures", ())
+        )
+    )
+    detail = "; ".join(dict.fromkeys(errors))
+    attempt = active_wipe_attempt()
+    if attempt is not None and attempt.stopped:
+        stopped = ", ".join(dict.fromkeys(attempt.stopped))
+        detail += f"; already stopped: {stopped}"
+    if failures and not (attempt is not None and attempt.removal_started):
+        raise ForcedReuseCleanupBatchError(
+            f"forced reuse cleanup batch failed: {detail}; nothing was removed",
+            remaining_names=tuple(names),
+            failures=failures,
+        )
     if completed_names:
         detail += "; completed cleanup for " + ", ".join(completed_names)
     if remaining_names:
@@ -587,4 +609,5 @@ def raise_forced_reuse_batch_errors(
         "forced reuse cleanup batch failed: " + detail,
         completed_names=completed_names,
         remaining_names=remaining_names,
+        failures=failures,
     )

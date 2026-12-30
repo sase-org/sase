@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -143,6 +144,17 @@ def commit_failed_work_launch_recovery(
         auto_commit_type="beads",
         op_prefix="bead.work_launch_recovery",
         already_locked=already_locked,
+    )
+
+
+def commit_saved_work_note(beads_dir: Path, bead_ids: Sequence[str]) -> bool:
+    """Commit where a launch that did not go through saved earlier work."""
+    return commit_bead_state(
+        beads_dir,
+        message=f"chore(beads): note saved work on {', '.join(bead_ids)}",
+        auto_commit_type="beads",
+        op_prefix="bead.saved_work_note",
+        already_locked=False,
     )
 
 

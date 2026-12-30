@@ -358,7 +358,7 @@ def _still_running(
         pid, process_dir = turn.identity.pid or owner.pid, turn.identity.artifacts_dir
     else:
         # A gate has no process. The claim still names the turn that opened it.
-        pid, process_dir = owner.pid, _gate_creator_dir(turn)
+        pid, process_dir = owner.pid, gate_creator_dir(turn)
     survivors = surviving_agent_processes(pid, artifacts_dir=process_dir)
     unfinished_run = None
     if turn.identity.monitor_id is not None:
@@ -374,7 +374,7 @@ def _still_running(
     return unfinished_run, ()
 
 
-def _gate_creator_dir(turn: TurnFacts) -> str:
+def gate_creator_dir(turn: TurnFacts) -> str:
     from sase.core.agent_artifact_paths import (
         ACE_RUN_WORKFLOW_DIR,
         resolve_agent_artifact_timestamp_path,
@@ -416,6 +416,7 @@ def _result(work: SavedWork, claim: WorkspaceClaim | None = None) -> SaveResult:
 __all__ = [
     "SaveResult",
     "finish_save",
+    "gate_creator_dir",
     "prepare_save",
     "repair_saves",
     "undo_save",

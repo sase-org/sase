@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._wipe_attempt import WipeBlockedError, WipeFailure, blaming
 from ._wipe_payload import read_json_object
 
 if TYPE_CHECKING:
@@ -42,6 +43,10 @@ class MonitorTarget:
     starter_dir: Path | None = None
 
     @property
+    def name(self) -> str:
+        return str(self.meta.get("name") or self.done.get("name") or self.monitor_id)
+
+    @property
     def pid(self) -> int | None:
         if self.proc is not None and self.proc.pid is not None:
             return self.proc.pid
@@ -65,7 +70,7 @@ class MonitorTarget:
         self, was_live: bool, error: str | None = None
     ) -> dict[str, object]:
         return {
-            "name": self.meta.get("name") or self.done.get("name") or self.monitor_id,
+            "name": self.name,
             "artifacts_dir": str(self.path),
             "pid": self.pid,
             "was_live": was_live,
@@ -287,16 +292,31 @@ def discover_monitors(plan: WipePlan) -> dict[Path, MonitorTarget]:
         for path in _owner_paths(proc):
             if path in paths:
                 owners.setdefault(paths[path], set()).add(proc.proc_id)
-    targets = {
-        path: target
-        for path in sorted(plan.artifact_dirs)
-        if (target := _target(path, owners.get(path, set()), snapshot)) is not None
-    }
-    # Refuse an out-of-scope starter before stopping any writer in the batch.
-    for target in targets.values():
-        if target.unstarted_stage:
-            _check_starter_scope(target, paths.keys())
+    targets: dict[Path, MonitorTarget] = {}
+    failures: list[WipeFailure] = []
+    for path in sorted(plan.artifact_dirs):
+        try:
+            with blaming(_turn_name(path), path):
+                target = _target(path, owners.get(path, set()), snapshot)
+                # Refuse an out-of-scope starter before stopping any writer.
+                if target is not None and target.unstarted_stage:
+                    _check_starter_scope(target, paths.keys())
+        except WipeBlockedError as exc:
+            failures.extend(exc.failures)
+            continue
+        if target is not None:
+            targets[path] = target
+    if failures:
+        raise WipeBlockedError(failures)
     return targets
+
+
+def _turn_name(path: Path) -> str:
+    for filename in ("agent_meta.json", "done.json"):
+        name = (read_json_object(path / filename) or {}).get("name")
+        if isinstance(name, str) and name:
+            return name
+    return path.name
 
 
 def _fresh(target: MonitorTarget) -> MonitorTarget:
@@ -405,31 +425,22 @@ def _stop(target: MonitorTarget) -> MonitorTarget:
     return current
 
 
-def _has_remaining_claim(target: MonitorTarget) -> bool:
-    from sase.monitor.claims import MONITOR_WORKSPACE_CLAIM_WORKFLOW
-    from sase.running_field import get_claimed_workspaces
-    from sase.workflows.utils import get_project_file_path
-
-    if target.pid is None:
-        return False
-    found = False
-    for row in get_claimed_workspaces(get_project_file_path(target.project)):
-        if (
-            row.workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW
-            and row.pid == target.pid
-            and row.artifacts_timestamp == target.path.name
-        ):
-            if row.pinned:
-                raise ValueError("monitor workspace is protected by a retained claim")
-            found = True
-    return found
+def check_monitor_custody(targets: dict[Path, MonitorTarget], plan: WipePlan) -> None:
+    """Refuse monitors that somebody else took over, before anybody is stopped."""
+    failures: list[WipeFailure] = []
+    for target in targets.values():
+        try:
+            with blaming(target.name, target.path):
+                _check_custody(target, plan)
+        except WipeBlockedError as exc:
+            failures.extend(exc.failures)
+    if failures:
+        raise WipeBlockedError(failures)
 
 
-def _verify(target: MonitorTarget, plan: WipePlan) -> bool:
-    """Verify exit and custody. Return whether a claim still needs settlement."""
-    from sase.monitor.hijack_settlement import monitor_hijack_pending
+def _verify(target: MonitorTarget, plan: WipePlan) -> None:
+    """Verify exit and custody."""
     from sase.monitor.models import TERMINAL_MONITOR_STATES
-    from sase.monitor_state import MONITOR_HANDOFF_FOLLOWUP_OUTCOMES
     from sase.procs.models import TERMINAL_PROC_STATUSES
 
     if target.alive():
@@ -445,6 +456,14 @@ def _verify(target: MonitorTarget, plan: WipePlan) -> bool:
             raise ValueError("legacy monitor has not settled")
     elif target.done.get("monitor_state") not in TERMINAL_MONITOR_STATES:
         raise ValueError("legacy monitor markers disappeared")
+    _check_custody(target, plan)
+
+
+def _check_custody(target: MonitorTarget, plan: WipePlan) -> None:
+    """Refuse a hijacked monitor, and one whose follow-up agent would stay."""
+    from sase.monitor.hijack_settlement import monitor_hijack_pending
+    from sase.monitor_state import MONITOR_HANDOFF_FOLLOWUP_OUTCOMES
+
     if monitor_hijack_pending(str(target.path), target.meta):
         raise ValueError("monitor is under hijack custody")
     outcome = target.meta.get("monitor_followup_outcome") or target.done.get(
@@ -466,7 +485,6 @@ def _verify(target: MonitorTarget, plan: WipePlan) -> bool:
             raise ValueError(
                 "monitor launched a successor outside the wipe plan; resolve the owner again"
             )
-    return _has_remaining_claim(target)
 
 
 def stop_monitors(
@@ -551,70 +569,68 @@ def discard_unstarted_stages(
     targets: dict[Path, MonitorTarget], plan: WipePlan
 ) -> None:
     """Discard only after stopping the starters and before locking the batch lanes."""
-    from sase.agent.staged_handoff import acquire_adoption_lock
-    from sase.monitor.start_stage_cleanup import cleanup_staged_monitor
-
     stages = [target for target in targets.values() if target.unstarted_stage]
     if not stages:
         return
     paths = {path.resolve() for path in plan.artifact_dirs}
     for target in stages:
-        path = target.path
-        starter = _check_starter_scope(target, paths)
-        # Adoption always locks the handoff before the monitor lane.
-        lock = (
-            acquire_adoption_lock(starter, blocking=False)
-            if starter
-            else nullcontext(True)
-        )
-        with lock as acquired:
-            if not acquired:
+        with blaming(target.name, target.path):
+            targets[target.path] = _discard_stage(target, paths)
+
+
+def _discard_stage(target: MonitorTarget, paths: Set[Path]) -> MonitorTarget:
+    from sase.agent.staged_handoff import acquire_adoption_lock
+    from sase.monitor.start_stage_cleanup import cleanup_staged_monitor
+
+    starter = _check_starter_scope(target, paths)
+    # Adoption always locks the handoff before the monitor lane.
+    lock = (
+        acquire_adoption_lock(starter, blocking=False) if starter else nullcontext(True)
+    )
+    with lock as acquired:
+        if not acquired:
+            raise ValueError(
+                f"staged adoption of monitor {target.monitor_id} is in progress "
+                f"({_stage_agents(target)})"
+            )
+        with lock_monitor_lanes({target.path: target}):
+            _check_stage_owner(target, starter)
+            cleanup_staged_monitor(
+                str(target.path),
+                held=False,
+                starter_artifacts_dir=str(target.starter_dir)
+                if target.starter_dir
+                else None,
+                handoff_lock_held=True,
+            )
+            current = _fresh(target)
+            if (
+                current.meta.get("monitor_state") != "failed"
+                or not current.meta.get("monitor_settled")
+                or current.done.get("monitor_state") != "failed"
+            ):
                 raise ValueError(
-                    f"staged adoption of monitor {target.monitor_id} is in progress "
-                    f"({_stage_agents(target)})"
+                    f"staged monitor did not settle ({_stage_agents(target)})"
                 )
-            with lock_monitor_lanes({path: target}):
-                _check_stage_owner(target, starter)
-                cleanup_staged_monitor(
-                    str(path),
-                    held=False,
-                    starter_artifacts_dir=str(target.starter_dir)
-                    if target.starter_dir
-                    else None,
-                    handoff_lock_held=True,
-                )
-                current = _fresh(target)
-                if (
-                    current.meta.get("monitor_state") != "failed"
-                    or not current.meta.get("monitor_settled")
-                    or current.done.get("monitor_state") != "failed"
-                ):
-                    raise ValueError(
-                        f"staged monitor did not settle ({_stage_agents(target)})"
-                    )
-                targets[path] = current
+            return current
 
 
 def verify_monitors(targets: dict[Path, MonitorTarget], plan: WipePlan) -> None:
-    """Recheck all owners under their lanes, then settle any leftover claims."""
+    """Recheck all owners under their lanes."""
     discovered = discover_monitors(plan)
-    if discovered.keys() - targets.keys():
-        raise ValueError("monitor ownership changed during forced reuse")
-    remaining = []
+    changed = "monitor ownership changed during forced reuse"
+    failures = [
+        WipeFailure(discovered[path].name, str(path), changed)
+        for path in sorted(discovered.keys() - targets.keys())
+    ]
     for path, target in targets.items():
-        if path in discovered and discovered[path].monitor_id != target.monitor_id:
-            raise ValueError(f"monitor at {path} changed during forced reuse")
-        current = _fresh(target)
-        if _verify(current, plan):
-            remaining.append(current)
-
-    # An old terminal member can still own a dirty checkout. If retention pins
-    # it now, preserve the entire batch, including ordinary running markers.
-    for target in remaining:
-        from sase.monitor._settlement_retention import settle_missing_member_claim
-
-        error = settle_missing_member_claim(
-            str(target.path), target.meta, supervisor_pid=target.pid
-        )
-        if error or _has_remaining_claim(target):
-            raise ValueError(error or "monitor workspace claim is unresolved")
+        try:
+            with blaming(target.name, path):
+                found = discovered.get(path)
+                if found is not None and found.monitor_id != target.monitor_id:
+                    raise ValueError(f"monitor at {path} changed during forced reuse")
+                _verify(_fresh(target), plan)
+        except WipeBlockedError as exc:
+            failures.extend(exc.failures)
+    if failures:
+        raise WipeBlockedError(failures)

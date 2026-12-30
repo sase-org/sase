@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from sase.bead._cli_work_cleanup_targets_views import normalized_path_key
@@ -15,14 +17,15 @@ from sase.bead.cli_work_cleanup_types import (
     format_blocked_cleanup_error,
 )
 from sase.bead.cli_work_name_cleanup import (
-    ForcedReuseCleanupBatchError,
     ForcedReuseCleanupError,
+    StaleCleanupPreviewError,
     release_stale_containers,
     wipe_force_reuse_owners,
 )
 
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
+    from sase.agent.names._wipe_attempt import WipeAttempt
     from sase.core.agent_scan_wire import AgentArtifactRecordWire
 
 
@@ -32,8 +35,17 @@ def prepare_selected_bead_work_force_reuse(
     selection: BeadWorkLaunchSelection,
     bead_assignees: dict[str, str],
     timer: LaunchTimingRecorder | None = None,
+    attempt: WipeAttempt | None = None,
+    stop_ranks: Mapping[str, int] | None = None,
 ) -> str:
-    """Guardedly clean only the replacement owners selected for bead work."""
+    """Guardedly clean only the replacement owners selected for bead work.
+
+    *attempt* collects what the cleanup did, also when it fails. *stop_ranks*
+    orders the slots: an agent is stopped only once the slots with a lower rank
+    are clear, so that nothing stops an agent that will not be replaced.
+
+    Raises :class:`StaleCleanupPreviewError` if a new preview may help.
+    """
     from sase.agent.launch_validation import (
         force_reuse_owner_names,
         rewrite_force_reuse_name_directives,
@@ -80,29 +92,39 @@ def prepare_selected_bead_work_force_reuse(
                     timer=timer,
                 )
 
-    # A task launch never removes a turn that its preview did not list.
-    listed_only = selection.task is not None
+    recording: AbstractContextManager[object] = nullcontext()
+    if attempt is not None:
+        from sase.agent.names._wipe_attempt import recording_wipes
+
+        attempt.changed = None
+        attempt.stop_ranks = _path_ranks(destructive_targets, stop_ranks or {})
+        attempt.before_stop = _waiter_check(selection, bead_assignees)
+        recording = recording_wipes(attempt)
     try:
-        if timer is None:
-            _apply_cleanup_targets(destructive_targets, listed_only=listed_only)
-        else:
-            with timer.stage(
-                "process_cleanup",
-                completed_owners=0,
-                total_owners=len(destructive_targets),
-                action="batch",
-            ):
-                _apply_cleanup_targets(
-                    destructive_targets, listed_only=listed_only, timer=timer
-                )
-    except ForcedReuseCleanupBatchError as exc:
-        if not exc.completed_names:
+        with recording:
+            if timer is None:
+                _apply_cleanup_targets(destructive_targets)
+            else:
+                with timer.stage(
+                    "process_cleanup",
+                    completed_owners=0,
+                    total_owners=len(destructive_targets),
+                    action="batch",
+                ):
+                    _apply_cleanup_targets(destructive_targets, timer=timer)
+    except ForcedReuseCleanupError as exc:
+        if attempt is not None and attempt.changed is not None:
+            raise StaleCleanupPreviewError(attempt.changed) from exc
+        completed = getattr(exc, "completed_names", ())
+        if not completed:
             raise
-        raise ForcedReuseCleanupError(
+        error = ForcedReuseCleanupError(
             f"{exc}; bead-work cleanup already wiped "
-            f"{', '.join(exc.completed_names)} before this failure, so the "
+            f"{', '.join(completed)} before this failure, so the "
             "epic now has no live agent for those owners until this is rerun"
-        ) from exc
+        )
+        error.failures = exc.failures
+        raise error from exc
     return rewrite_force_reuse_name_directives(query)
 
 
@@ -111,15 +133,19 @@ def revalidate_bead_work_launch_selection(
     *,
     bead_assignees: dict[str, str],
     timer: LaunchTimingRecorder | None = None,
+    allow_blocked: bool = False,
 ) -> BeadWorkLaunchSelection:
-    """Rescan owners and ensure cleanup does not broaden after confirmation."""
+    """Rescan owners and ensure cleanup does not broaden after confirmation.
+
+    With *allow_blocked* the caller deals with the blocked targets.
+    """
     current = select_bead_work_launch(
         slots=previous.slots,
         bead_assignees=bead_assignees,
         timer=timer,
         task=previous.task,
     )
-    if current.blocked_targets:
+    if current.blocked_targets and not allow_blocked:
         raise ForcedReuseCleanupError(
             format_blocked_cleanup_error(current.blocked_targets)
         )
@@ -128,6 +154,8 @@ def revalidate_bead_work_launch_selection(
         _target_stability_key(target): target for target in previous.targets
     }
     for target in current.targets:
+        if target.blocked:
+            continue
         if target.preserved:
             # Its owner is kept and its replacement segment drops, so this is
             # safe even for a new owner: a waiting agent that started running,
@@ -135,12 +163,12 @@ def revalidate_bead_work_launch_selection(
             continue
         prior = previous_targets.get(_target_stability_key(target))
         if prior is None:
-            raise ForcedReuseCleanupError(
+            raise StaleCleanupPreviewError(
                 "bead-work owner changed after cleanup preview; rerun to review "
                 f"the new owner for {target.name}"
             )
         if target.destructive and not prior.destructive:
-            raise ForcedReuseCleanupError(
+            raise StaleCleanupPreviewError(
                 "bead-work cleanup would become destructive after preview; "
                 f"rerun to review {target.name}"
             )
@@ -148,13 +176,14 @@ def revalidate_bead_work_launch_selection(
             target.artifacts_dir != prior.artifacts_dir
             or target.generation != prior.generation
             or target.expected_bead_id != prior.expected_bead_id
+            or target.stored_copies != prior.stored_copies
         ):
-            raise ForcedReuseCleanupError(
+            raise StaleCleanupPreviewError(
                 "bead-work cleanup target changed after preview; rerun to "
                 f"review {target.name}"
             )
         if target.destructive and target.action != prior.action:
-            raise ForcedReuseCleanupError(
+            raise StaleCleanupPreviewError(
                 "bead-work cleanup action changed after preview; rerun to "
                 f"review {target.name}"
             )
@@ -225,7 +254,7 @@ def _verify_cleanup_target_still_selected(
         )
     matching = _fresh_cleanup_target(target, slot=slot, bead_assignees=bead_assignees)
     if matching is None or not matching.destructive:
-        raise ForcedReuseCleanupError(
+        raise StaleCleanupPreviewError(
             f"bead-work cleanup target {target.name} is no longer eligible for "
             "destructive cleanup"
         )
@@ -235,7 +264,7 @@ def _verify_cleanup_target_still_selected(
         or matching.artifacts_dir != target.artifacts_dir
         or matching.generation != target.generation
     ):
-        raise ForcedReuseCleanupError(
+        raise StaleCleanupPreviewError(
             f"bead-work cleanup target {target.name} changed before wipe; rerun"
         )
 
@@ -265,7 +294,10 @@ def _fresh_cleanup_target(
         if record is None:
             return None
         if target.evidence and ownership_evidence(record) != target.evidence:
-            return None
+            raise ForcedReuseCleanupError(
+                f"bead-work cleanup target {target.name} changed its owner after "
+                "preview and is no longer eligible for destructive cleanup"
+            )
         membership: Literal["registry", "session"] = (
             "session" if slot.owner_name != target.name else "registry"
         )
@@ -325,7 +357,6 @@ def _scan_cleanup_target_artifacts(
 def _apply_cleanup_targets(
     targets: Sequence[CleanupTarget],
     *,
-    listed_only: bool = False,
     timer: LaunchTimingRecorder | None = None,
 ) -> None:
     wipe_names = tuple(
@@ -336,7 +367,8 @@ def _apply_cleanup_targets(
         for target in targets
         if target.action == "RELEASE"
     )
-    approved = _approved_wipe_paths(targets) if listed_only else {}
+    # Nothing that the preview did not list is ever removed.
+    approved = _approved_wipe_paths(targets)
     if timer is None:
         _apply_cleanup_batches(wipe_names, release_targets, approved)
         return
@@ -346,10 +378,44 @@ def _apply_cleanup_targets(
             _apply_cleanup_batches(wipe_names, release_targets, approved)
 
 
+def _path_ranks(
+    targets: Sequence[CleanupTarget], stop_ranks: Mapping[str, int]
+) -> dict[Path, int]:
+    return {
+        Path(normalized_path_key(target.artifacts_dir)): stop_ranks[target.slot_id]
+        for target in targets
+        if target.artifacts_dir and target.slot_id in stop_ranks
+    }
+
+
+def _waiter_check(
+    selection: BeadWorkLaunchSelection, bead_assignees: dict[str, str]
+) -> Callable[[Collection[Path]], None]:
+    """Return a check that a waiting agent did not start since it was approved."""
+    waiters = {
+        Path(normalized_path_key(target.artifacts_dir)): target
+        for target in selection.destructive_targets
+        if target.action == "KILL" and target.artifacts_dir
+    }
+
+    def check(paths: Collection[Path]) -> None:
+        from sase.agent.names._wipe_attempt import WipeTargetChangedError
+
+        for path in sorted(waiters.keys() & set(paths)):
+            try:
+                _verify_cleanup_target_still_selected(
+                    waiters[path], selection=selection, bead_assignees=bead_assignees
+                )
+            except StaleCleanupPreviewError as exc:
+                raise WipeTargetChangedError(str(exc)) from exc
+
+    return check
+
+
 def _approved_wipe_paths(
     targets: Sequence[CleanupTarget],
 ) -> dict[str, frozenset[str]]:
-    """Return what each target of a task launch may remove.
+    """Return what each target of a launch may remove.
 
     A wipe also follows retry and parent links. Here it must stop at the turns
     and the stored copies that the cleanup lists.
@@ -357,7 +423,11 @@ def _approved_wipe_paths(
     listed = frozenset(
         path
         for target in targets
-        for path in (target.artifacts_dir, target.bundle_path)
+        for path in (
+            target.artifacts_dir,
+            target.bundle_path,
+            *target.stored_copies,
+        )
         if path
     )
     return {target.name: listed for target in targets}

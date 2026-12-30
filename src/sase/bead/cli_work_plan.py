@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
     from sase.bead.cli_work_cleanup import BeadWorkSlot
     from sase.bead.cli_work_cleanup import CleanupPreview
-    from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection
+    from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection, NotStarted
     from sase.bead.work import EpicWorkPlan
 
 
@@ -172,6 +172,16 @@ def render_blocked_launch_warning(blocked_count: int) -> None:
     noun = "blocker" if blocked_count == 1 else "blockers"
     print(
         f"{blocked_count} {noun} would abort a real launch.",
+        file=sys.stderr,
+    )
+
+
+def render_left_out(left_out: Sequence[NotStarted], *, resume_command: str) -> None:
+    """Print whom a real launch would leave out."""
+    from sase.bead.cli_work_leave_out import not_started_message
+
+    print(
+        not_started_message(left_out, resume_command=resume_command, dry_run=True),
         file=sys.stderr,
     )
 

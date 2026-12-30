@@ -59,6 +59,8 @@ class CleanupTarget:
     whole_group: bool = False
     #: The stored copy of a dismissed agent, when that is all there is of it.
     bundle_path: str = ""
+    #: Dismissed copies of earlier runs under this name. They go with the name.
+    stored_copies: tuple[str, ...] = ()
 
     @property
     def destructive(self) -> bool:
@@ -71,6 +73,17 @@ class CleanupTarget:
     @property
     def blocked(self) -> bool:
         return self.action == "BLOCKED"
+
+
+@dataclass(frozen=True)
+class NotStarted:
+    """One agent that a launch left out."""
+
+    agent_name: str
+    bead_id: str
+    reason: str
+    #: Something is wrong with this one. The others only wait for such an agent.
+    is_cause: bool = False
 
 
 @dataclass(frozen=True)

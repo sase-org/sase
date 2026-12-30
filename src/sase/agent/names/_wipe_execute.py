@@ -4,17 +4,29 @@ from __future__ import annotations
 
 import shutil
 import time
+from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._wipe_held_work import HeldWork
     from ._wipe_monitors import MonitorTarget
 
 from sase.agent.names._common import is_process_alive
 from sase.agent.names._registry import delete_registered_name, rebuild_name_registry
-from sase.agent.names._wipe_payload import read_json_object
+from sase.agent.names._wipe_attempt import (
+    WipeAttempt,
+    WipeBlockedError,
+    WipeFailure,
+    WipeTargetChangedError,
+    current_wipe_attempt,
+)
+from sase.agent.names._wipe_payload import (
+    project_dir_from_artifact,
+    read_json_object,
+)
 from sase.agent.names._wipe_plan import WipePlan
 from sase.agent.user_kill import request_user_kill
 from sase.core.agent_artifact_index_lifecycle import (
@@ -38,6 +50,8 @@ class _WipeExecution:
     notifications_dismissed: int
     killed_processes: int
     errors: tuple[str, ...]
+    failures: tuple[WipeFailure, ...] = ()
+    """The agents behind *errors*, unless something else went wrong."""
 
 
 @dataclass(frozen=True)
@@ -49,30 +63,108 @@ class _LiveArtifactTarget:
 
 
 def execute_wipe_plan(plan: WipePlan) -> _WipeExecution:
+    """Stop every agent in *plan*, save its work, and remove it.
+
+    Nothing is removed unless all of them are proven to be clear.
+    """
+    from ._wipe_held_work import HeldWork
     from ._wipe_monitors import (
+        check_monitor_custody,
         discard_unstarted_stages,
         discover_monitors,
         lock_monitor_lanes,
         verify_monitors,
     )
 
-    killed = 0
-    with ExitStack() as locks:
+    killed: list[str] = []
+    with current_wipe_attempt() as attempt, ExitStack() as locks:
         try:
             monitors = discover_monitors(plan)
-            killed, errors = _terminate_live_artifacts(plan, monitors)
-            if errors:
-                return _blocked(killed, errors)
+            check_monitor_custody(monitors, plan)
+            work = HeldWork(plan, monitors, attempt)
+            locks.enter_context(work.locked())
+            work.check()
+            observations: list[dict[str, object]] = []
+            for paths in _stop_groups(plan, attempt):
+                if attempt.before_stop is not None and not attempt.removal_started:
+                    attempt.before_stop(paths)
+                _stop_and_save(paths, plan, monitors, work, killed, observations)
+            _require_verified_stops(observations)
             discard_unstarted_stages(monitors, plan)
             locks.enter_context(lock_monitor_lanes(monitors))
             verify_monitors(monitors, plan)
+            work.release()
+        except WipeBlockedError as exc:
+            return _blocked(killed, tuple(map(str, exc.failures)), exc.failures)
+        except WipeTargetChangedError as exc:
+            attempt.changed = str(exc)
+            return _blocked(killed, (str(exc),))
         except Exception as exc:  # noqa: BLE001 - ownership must be proven before reuse
             return _blocked(killed, (f"forced reuse cleanup failed: {exc}",))
-        return _remove_verified_batch(plan, killed, monitors)
+        finally:
+            attempt.stopped.extend(killed)
+        attempt.removal_started = True
+        return _remove_verified_batch(plan, len(killed), monitors)
 
 
-def _blocked(killed: int, errors: tuple[str, ...]) -> _WipeExecution:
-    return _WipeExecution(set(), set(), set(), 0, 0, killed, errors)
+def _blocked(
+    killed: list[str],
+    errors: tuple[str, ...],
+    failures: tuple[WipeFailure, ...] = (),
+) -> _WipeExecution:
+    return _WipeExecution(set(), set(), set(), 0, 0, len(killed), errors, failures)
+
+
+def _stop_groups(plan: WipePlan, attempt: WipeAttempt) -> list[set[Path]]:
+    """Split the plan into the groups that are stopped one after the other."""
+    groups: dict[int, set[Path]] = {}
+    for path in plan.artifact_dirs:
+        groups.setdefault(attempt.stop_ranks.get(path, -1), set()).add(path)
+    return [groups[rank] for rank in sorted(groups)]
+
+
+def _stop_and_save(
+    paths: set[Path],
+    plan: WipePlan,
+    monitors: dict[Path, MonitorTarget],
+    work: HeldWork,
+    killed: list[str],
+    observations: list[dict[str, object]],
+) -> None:
+    """Stop the agents in *paths* and save their work, monitors first.
+
+    A monitor that cannot be cleared leaves the others in *paths* alone.
+    """
+    from ._wipe_monitors import stop_monitors
+
+    in_group = {path: monitors[path] for path in sorted(paths & monitors.keys())}
+    stopped = stop_monitors(in_group, plan)
+    monitors.update(in_group)
+    _add_stops(stopped, killed, observations)
+    work.save(in_group.keys())
+    ordinary = paths - monitors.keys()
+    targets = tuple(
+        target
+        for path in sorted(ordinary)
+        if (target := _live_artifact_target(path)) is not None
+    )
+    if targets:
+        _add_stops(_stop_live_artifact_targets(targets), killed, observations)
+    work.save(ordinary)
+
+
+def _add_stops(
+    stopped: Sequence[dict[str, object]],
+    killed: list[str],
+    observations: list[dict[str, object]],
+) -> None:
+    observations.extend(stopped)
+    killed.extend(
+        str(row["name"])
+        for row in stopped
+        if row.get("was_live") is True and row.get("alive_after_stop") is False
+    )
+    _require_verified_stops(stopped)
 
 
 def _remove_verified_batch(
@@ -125,48 +217,46 @@ def _remove_verified_batch(
     )
 
 
-def _terminate_live_artifacts(
-    plan: WipePlan, monitors: dict[Path, MonitorTarget]
-) -> tuple[int, tuple[str, ...]]:
-    from ._wipe_monitors import stop_monitors
-
-    observations = stop_monitors(monitors, plan)
-    if not any(row["stop_status"] == "error" for row in observations):
-        targets = tuple(
-            target
-            for path in sorted(plan.artifact_dirs)
-            if path not in monitors
-            if (target := _live_artifact_target(path)) is not None
-        )
-        if targets:
-            observations.extend(_stop_live_artifact_targets(targets))
+def _require_verified_stops(observations: Sequence[dict[str, object]]) -> None:
+    """Raise unless the core confirms that every agent has stopped."""
     if not observations:
-        return 0, ()
-    killed = sum(
-        1
-        for observation in observations
-        if observation.get("was_live") is True
-        and observation.get("alive_after_stop") is False
-    )
+        return
     try:
         decision = decide_force_reuse_stop_barrier(observations)
     except Exception as exc:  # noqa: BLE001 - fail closed on stale bindings
-        return killed, (
-            "forced reuse cleanup could not verify process stops through "
-            f"sase_core_rs: {exc}",
-        )
-    if decision.get("proceed") is True and not any(
-        row["stop_status"] == "error" for row in observations
-    ):
-        return killed, ()
-    raw_errors = decision.get("errors")
-    if isinstance(raw_errors, list):
-        errors = tuple(str(error) for error in raw_errors if str(error))
-    else:
-        errors = ()
-    if errors:
-        return killed, errors
-    return killed, ("forced reuse cleanup did not verify every process stop",)
+        raise RuntimeError(
+            f"could not verify process stops through sase_core_rs: {exc}"
+        ) from exc
+    failed = {
+        str(row["artifacts_dir"]): row
+        for row in observations
+        if row["stop_status"] == "error"
+    }
+    if decision.get("proceed") is True and not failed:
+        return
+    by_dir = {str(row["artifacts_dir"]): row for row in observations}
+    unresolved = decision.get("unresolved")
+    for item in unresolved if isinstance(unresolved, list) else []:
+        directory = str(item.get("artifacts_dir")) if isinstance(item, dict) else ""
+        if directory in by_dir:
+            failed.setdefault(directory, {**by_dir[directory], **item})
+    if not failed:
+        raise RuntimeError("the core did not verify every process stop")
+    raise WipeBlockedError(
+        [
+            WipeFailure(str(row["name"]), directory, _stop_failure_reason(row))
+            for directory, row in sorted(failed.items())
+        ]
+    )
+
+
+def _stop_failure_reason(row: dict[str, object]) -> str:
+    """Say why one agent does not count as stopped."""
+    status, detail = row.get("stop_status"), row.get("detail")
+    if row.get("alive_after_stop") is True:
+        reason = f"it is still live after stop attempt ({status})"
+        return f"{reason}: {detail}" if detail else reason
+    return str(detail or f"its stop could not be verified ({status})")
 
 
 def _live_artifact_target(path: Path) -> _LiveArtifactTarget | None:
@@ -266,6 +356,7 @@ def _target_still_alive(target: _LiveArtifactTarget) -> bool:
 
 
 def _release_artifact_workspace(path: Path) -> None:
+    """Drop the running marker and placeholder claims of a turn that goes away."""
     running_json = path / "running.json"
     if running_json.exists():
         try:
@@ -278,7 +369,7 @@ def _release_artifact_workspace(path: Path) -> None:
             except Exception:
                 pass
 
-    project_dir = _project_dir_from_artifact(path)
+    project_dir = project_dir_from_artifact(path)
     if project_dir is None or project_dir.name == "home":
         return
     from sase.ace.patch.project_spec_path import preferred_project_spec_path
@@ -288,20 +379,20 @@ def _release_artifact_workspace(path: Path) -> None:
         return
 
     try:
-        from sase.monitor.claims import MONITOR_WORKSPACE_CLAIM_WORKFLOW
         from sase.running_field import get_claimed_workspaces, release_workspace
 
         for claim in get_claimed_workspaces(str(project_file)):
-            if claim.artifacts_timestamp != path.name:
-                continue
-            if claim.workflow == MONITOR_WORKSPACE_CLAIM_WORKFLOW:
-                # Only the monitor barrier can dispose of these claims.
+            # Only placeholders are left. Whoever has a numbered workspace now
+            # is a new occupant, because the saved ones were released before.
+            if claim.artifacts_timestamp != path.name or claim.workspace_num > 0:
                 continue
             release_workspace(
                 str(project_file),
                 claim.workspace_num,
                 claim.workflow,
                 claim.cl_name,
+                expected_pid=claim.pid,
+                artifacts_timestamp=claim.artifacts_timestamp,
             )
     except Exception:
         pass
@@ -406,14 +497,3 @@ def _dismiss_related_notifications(plan: WipePlan, errors: list[str]) -> int:
     except Exception as exc:
         errors.append(f"failed dismissing notifications: {exc}")
         return 0
-
-
-def _project_dir_from_artifact(path: Path) -> Path | None:
-    parts = path.parts
-    try:
-        idx = parts.index("projects")
-    except ValueError:
-        return None
-    if idx + 1 >= len(parts):
-        return None
-    return Path(*parts[: idx + 2])

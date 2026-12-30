@@ -20,28 +20,23 @@ from .cli_work_helpers import (
 pytestmark = pytest.mark.usefixtures("fake_cli_work_macros")
 
 
-@pytest.mark.parametrize(
-    ("conflict_target", "container_kind"),
-    [
-        pytest.param("phase", "clan", id="phase-clan-container"),
-        pytest.param("land", "clan", id="land-clan-container"),
-    ],
-)
-def test_work_expected_name_container_conflict_aborts_before_mutation(
+@pytest.mark.parametrize("conflict_target", ["phase", "land"])
+def test_work_expected_name_container_conflict_leaves_out_its_slot(
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     conflict_target: str,
-    container_kind: str,
 ) -> None:
+    """A name that a clan holds blocks its own slot and what waits for it."""
     epic_id, phase_ids = seed_diamond(project_dir)
-    conflict_name = phase_ids[0] if conflict_target == "phase" else f"{epic_id}.land"
+    is_phase = conflict_target == "phase"
+    conflict_name = phase_ids[0] if is_phase else f"{epic_id}.land"
     fake_home = project_dir / "home"
     fake_home.mkdir()
     write_bead_agent_meta(
         fake_home,
         f"{conflict_name}.member",
-        bead_id=phase_ids[0] if conflict_target == "phase" else epic_id,
+        bead_id=phase_ids[0] if is_phase else epic_id,
         agent_clan=conflict_name,
     )
     monkeypatch.setattr(Path, "home", lambda: fake_home)
@@ -52,10 +47,6 @@ def test_work_expected_name_container_conflict_aborts_before_mutation(
             launched.append(query) or FakeLaunchResult()
         ),
     )
-    monkeypatch.setattr(
-        "sase.bead.sync.commit_epic_graph_checkpoint",
-        lambda *args, **kwargs: pytest.fail("aborted launch must not commit"),
-    )
 
     with pytest.raises(SystemExit) as excinfo:
         bead_cli.handle_bead_work(make_args(epic_id, yes_to_all=True))
@@ -63,17 +54,23 @@ def test_work_expected_name_container_conflict_aborts_before_mutation(
 
     err = capsys.readouterr().err
     assert (
-        f"agent name '{conflict_name}' is reserved by a populated {container_kind} "
-        "container" in err
+        f"agent name '{conflict_name}' is reserved by a populated clan container" in err
     )
     assert "cannot be force-reused" in err
-    assert launched == []
     with BeadProject(project_dir) as proj:
-        assert proj.show(epic_id).is_ready_to_work is False
-        for phase_id in phase_ids:
-            phase = proj.show(phase_id)
-            assert phase.status == Status.OPEN
-            assert phase.assignee == ""
+        phases = [proj.show(phase_id) for phase_id in phase_ids]
+        epic = proj.show(epic_id)
+    assert epic.assignee == ""
+    if is_phase:
+        # Every other phase waits for the first one, and the land agent too.
+        assert launched == [] and not epic.is_ready_to_work
+        assert "5 agents were not started" in err
+        assert {phase.status for phase in phases} == {Status.OPEN}
+    else:
+        [query] = launched
+        assert f"#bd/land_epic:{epic_id}" not in query
+        assert "1 agent was not started" in err
+        assert [phase.assignee for phase in phases] == phase_ids
 
 
 @pytest.mark.parametrize(

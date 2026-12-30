@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +26,17 @@ from sase.bead.cli_work_cleanup import (
     revalidate_bead_work_launch_selection,
     rollback_work_launch,
 )
-from sase.bead.cli_work_cleanup_types import format_blocked_cleanup_error
+from sase.bead.cli_work_cleanup_loop import (
+    CleanupDeclinedError,
+    CleanupRun,
+    CleanupSteps,
+    clean_up_for_launch,
+)
+from sase.bead.cli_work_cleanup_types import (
+    BeadWorkLaunchSelection,
+    NotStarted,
+    format_blocked_cleanup_error,
+)
 from sase.bead.cli_work_context import (
     resolve_patch_launch_context,
     resolve_vcs_launch_context,
@@ -34,6 +46,7 @@ from sase.bead.cli_work_handler_entry import (
     preload_launch_imports,
 )
 from sase.bead.cli_work_handler_errors import BeadWorkError
+from sase.bead.cli_work_leave_out import blocked_slots, leave_out
 from sase.bead.cli_work_name_preflight import (
     preflight_bead_work_launch_names,
 )
@@ -46,11 +59,13 @@ from sase.bead.cli_work_plan import (
     print_work_plan_summary,
     render_blocked_launch_warning,
     render_cleanup_preview,
+    render_left_out,
 )
 from sase.bead.cli_work_plan_snapshot import (
     atomic_copy_epic_plan,
     snapshot_epic_plan,
 )
+from sase.bead.cli_work_saved_note import SavedWorkNotes
 from sase.bead.project import AlreadyReadyError, BeadProject, NotAPlanError
 
 if TYPE_CHECKING:
@@ -80,6 +95,7 @@ def launch_epic_bead_work(
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
     planner_artifacts_dir: Path | str | None = None,
+    leave_out_stuck: bool = False,
 ) -> EpicWorkResult:
     """Run the epic bead-work path, returning the structured launch outcome.
 
@@ -104,6 +120,10 @@ def launch_epic_bead_work(
     With *planner_artifacts_dir* SASE launches the epic for the agent that
     planned it. Like a recovery, that does not override a cancel of a bead above
     the epic, while a person who launches the epic by hand does.
+
+    With *leave_out_stuck* one agent that cannot be cleared does not stop the
+    launch. Its slot and every slot that waits for it are left out, and the
+    result lists them in ``not_started``. Without it, any such agent raises.
     """
     if timer is None:
         owned_timer = make_bead_work_timer(epic_id, dry_run=dry_run)
@@ -124,6 +144,7 @@ def launch_epic_bead_work(
                 bead_context=bead_context,
                 recovery_guard=recovery_guard,
                 planner_artifacts_dir=planner_artifacts_dir,
+                leave_out_stuck=leave_out_stuck,
             )
 
     if not dry_run:
@@ -318,16 +339,28 @@ def launch_epic_bead_work(
         raise BeadWorkError(str(e)) from e
     assert preview.selection is not None
     selection = preview.selection
+    blocked_count = len(selection.blocked_targets)
+    not_started: tuple[NotStarted, ...] = ()
+    if leave_out_stuck and blocked_count:
+        blocked = selection.blocked_targets
+        selection, not_started = leave_out(selection, plan, blocked_slots(selection))
+        preview = CleanupPreview(
+            targets=(*blocked, *selection.targets), selection=selection
+        )
+    resume = resume_command(epic_id, capacity=capacity, weight=weight)
     timer.add_fields(
         selected_owner_count=len(selection.launch_names),
         preserved_owner_count=len(selection.preserved_names),
         cleanup_owner_count=len(selection.destructive_targets),
-        blocked_owner_count=len(selection.blocked_targets),
+        blocked_owner_count=blocked_count,
     )
 
     if dry_run:
         render_cleanup_preview(epic_id, preview)
-        render_blocked_launch_warning(len(selection.blocked_targets))
+        if selection.has_launches and not_started:
+            render_left_out(not_started, resume_command=resume)
+        else:
+            render_blocked_launch_warning(blocked_count)
         dry_query = _render_prompt(launch_names=selection.launch_names)
         print("\n--- Multi-prompt (dry run) ---")
         print(dry_query)
@@ -336,15 +369,20 @@ def launch_epic_bead_work(
             launch_state="dry_run",
             launched_agent_names=ordered_selected_names(plan, selection.launch_names),
             preserved_agent_names=selection.preserved_names,
+            not_started=not_started,
         )
+
+    if not_started and not selection.has_launches:
+        render_cleanup_preview(epic_id, preview)
+        return _blocked_result(epic_id, selection, not_started)
 
     if selection.blocked_targets:
         render_cleanup_preview(epic_id, preview)
         raise BeadWorkError(format_blocked_cleanup_error(selection.blocked_targets))
 
-    if preview.has_destructive_targets or selection.held_targets:
-        render_cleanup_preview(epic_id, preview)
-    if preview.has_destructive_targets and not yes_to_all:
+    def _confirm_cleanup() -> None:
+        if yes_to_all:
+            return
         cleanup_confirmation = confirm_cleanup()
         if cleanup_confirmation is None:
             raise BeadWorkError(
@@ -352,12 +390,28 @@ def launch_epic_bead_work(
                 "stdin; re-run with --yes-to-all to proceed non-interactively"
             )
         if not cleanup_confirmation:
-            print("Aborted.")
-            return EpicWorkResult(
-                epic_id=epic_id,
-                launch_state="declined",
-                preserved_agent_names=selection.preserved_names,
-            )
+            raise CleanupDeclinedError
+
+    def _confirm_grown_cleanup(grown: BeadWorkLaunchSelection) -> None:
+        print("The agents changed since the preview.", file=sys.stderr)
+        render_cleanup_preview(epic_id, CleanupPreview(grown.targets, grown))
+        _confirm_cleanup()
+
+    def _declined() -> EpicWorkResult:
+        print("Aborted.")
+        return EpicWorkResult(
+            epic_id=epic_id,
+            launch_state="declined",
+            preserved_agent_names=selection.preserved_names,
+        )
+
+    if selection.destructive_targets or selection.held_targets or not_started:
+        render_cleanup_preview(epic_id, preview)
+    if selection.destructive_targets:
+        try:
+            _confirm_cleanup()
+        except CleanupDeclinedError:
+            return _declined()
 
     if not selection.has_launches:
         print(
@@ -381,143 +435,173 @@ def launch_epic_bead_work(
                 "--yes (or --yes-to-all) to proceed non-interactively"
             )
         if not launch_confirmation:
-            print("Aborted.")
-            return EpicWorkResult(
-                epic_id=epic_id,
-                launch_state="declined",
-                preserved_agent_names=selection.preserved_names,
-            )
+            return _declined()
 
-    with timer.stage("force_reuse_cleanup"):
-        try:
-            with timer.stage(
-                "bead_assignee_reads",
-                bead_count=1 + len(plan.phase_bead_ids),
-            ):
-                bead_assignees = epic_bead_assignees(proj, plan)
-            with timer.stage(
-                "target_revalidation",
-                total_owners=len(selection.destructive_targets),
-            ):
-                selection = revalidate_bead_work_launch_selection(
+    run = CleanupRun(not_started=not_started)
+
+    def _read_assignees() -> dict[str, str]:
+        with timer.stage(
+            "bead_assignee_reads", bead_count=1 + len(plan.phase_bead_ids)
+        ):
+            return epic_bead_assignees(proj, plan)
+
+    steps = CleanupSteps(
+        revalidate=revalidate_bead_work_launch_selection,
+        prepare=prepare_selected_bead_work_force_reuse,
+        read_assignees=_read_assignees,
+        render=lambda current: _render_prompt(launch_names=current.launch_names),
+        confirm=_confirm_grown_cleanup,
+    )
+    notes = SavedWorkNotes(
+        proj,
+        run,
+        no_push=no_push or defer_push,
+        resume_command=resume,
+        may_vanish=before_agent_launch is not None,
+    )
+    with notes.kept():
+        with timer.stage("force_reuse_cleanup"):
+            try:
+                selection, cleaned_query = clean_up_for_launch(
                     selection,
-                    bead_assignees=bead_assignees,
+                    run=run,
+                    steps=steps,
+                    leave_out_of=plan if leave_out_stuck else None,
                     timer=timer,
                 )
-            if not selection.has_launches:
-                print(
-                    nothing_to_launch_message(
-                        f"Epic {epic_id}",
-                        selection,
-                        otherwise="already has matching active work",
-                    )
+            except CleanupDeclinedError:
+                return _declined()
+            except ForcedReuseCleanupError as e:
+                raise BeadWorkError(str(e)) from e
+        if cleaned_query is None:
+            if run.not_started:
+                return _blocked_result(epic_id, selection, run.not_started)
+            print(
+                nothing_to_launch_message(
+                    f"Epic {epic_id}",
+                    selection,
+                    otherwise="already has matching active work",
                 )
-                return EpicWorkResult(
-                    epic_id=epic_id,
-                    launch_state="already_running",
-                    preserved_agent_names=selection.preserved_names,
-                )
-            query = _render_prompt(launch_names=selection.launch_names)
-            query = prepare_selected_bead_work_force_reuse(
-                query,
-                selection=selection,
-                bead_assignees=bead_assignees,
+            )
+            return EpicWorkResult(
+                epic_id=epic_id,
+                launch_state="already_running",
+                preserved_agent_names=selection.preserved_names,
+            )
+        query = cleaned_query
+
+        try:
+            preflight_bead_work_launch_names(
+                selection.launch_names,
+                resume_command=resume,
                 timer=timer,
             )
         except ForcedReuseCleanupError as e:
             raise BeadWorkError(str(e)) from e
 
-    try:
-        preflight_bead_work_launch_names(
-            selection.launch_names,
-            resume_command=resume_command(epic_id, capacity=capacity, weight=weight),
-            timer=timer,
-        )
-    except ForcedReuseCleanupError as e:
-        raise BeadWorkError(str(e)) from e
-
-    with timer.stage("plan_snapshot"):
-        plan_snapshot = snapshot_epic_plan(
-            proj,
-            epic_id,
-            plan_ref=issue.design,
-            launch_context=patch_context or vcs_context,
-            copy_plan=atomic_copy_epic_plan,
-        )
-
-    phase_assignments = [
-        (assignment.bead_id, assignment.agent_name)
-        for wave in plan.waves
-        for assignment in wave
-        if assignment.agent_name in selection.launch_names
-    ]
-    marked_ready_this_run = False
-    rollback_preclaims: tuple[EpicPreclaimRollback, ...] = ()
-    if not issue.is_ready_to_work:
-        try:
-            with timer.stage("mark_ready"):
-                retry_bead_store_mutation(
-                    lambda: proj.mark_ready_to_work(epic_id),
-                    beads_dir=proj.beads_dir,
-                    what=f"mark epic {epic_id} ready to work",
-                    resume_command=resume_command(
-                        epic_id, capacity=capacity, weight=weight
-                    ),
-                )
-                marked_ready_this_run = True
-        except AlreadyReadyError:
-            marked_ready_this_run = False
-        except (BeadStoreContentionError, KeyError, NotAPlanError, ValueError) as exc:
-            raise BeadWorkError(str(exc)) from exc
-    try:
-        with timer.stage("preclaim"):
-            rollback_preclaims = retry_bead_store_mutation(
-                lambda: proj.preclaim_epic_work(
-                    epic_id,
-                    phase_assignments,
-                    (
-                        plan.land_agent_name
-                        if plan.land_agent_name in selection.launch_names
-                        else None
-                    ),
-                ),
-                beads_dir=proj.beads_dir,
-                what=f"preclaim epic {epic_id}",
-                resume_command=resume_command(
-                    epic_id, capacity=capacity, weight=weight
-                ),
+        with timer.stage("plan_snapshot"):
+            plan_snapshot = snapshot_epic_plan(
+                proj,
+                epic_id,
+                plan_ref=issue.design,
+                launch_context=patch_context or vcs_context,
+                copy_plan=atomic_copy_epic_plan,
             )
-    except (BeadStoreContentionError, KeyError, NotAPlanError, ValueError) as exc:
-        rollback_work_launch(
+
+        phase_assignments = [
+            (assignment.bead_id, assignment.agent_name)
+            for wave in plan.waves
+            for assignment in wave
+            if assignment.agent_name in selection.launch_names
+        ]
+        marked_ready_this_run = False
+        rollback_preclaims: tuple[EpicPreclaimRollback, ...] = ()
+        if not issue.is_ready_to_work:
+            try:
+                with timer.stage("mark_ready"):
+                    retry_bead_store_mutation(
+                        lambda: proj.mark_ready_to_work(epic_id),
+                        beads_dir=proj.beads_dir,
+                        what=f"mark epic {epic_id} ready to work",
+                        resume_command=resume,
+                    )
+                    marked_ready_this_run = True
+            except AlreadyReadyError:
+                marked_ready_this_run = False
+            except (
+                BeadStoreContentionError,
+                KeyError,
+                NotAPlanError,
+                ValueError,
+            ) as exc:
+                raise BeadWorkError(str(exc)) from exc
+        try:
+            with timer.stage("preclaim"):
+                rollback_preclaims = retry_bead_store_mutation(
+                    lambda: proj.preclaim_epic_work(
+                        epic_id,
+                        phase_assignments,
+                        (
+                            plan.land_agent_name
+                            if plan.land_agent_name in selection.launch_names
+                            else None
+                        ),
+                    ),
+                    beads_dir=proj.beads_dir,
+                    what=f"preclaim epic {epic_id}",
+                    resume_command=resume,
+                )
+        except (BeadStoreContentionError, KeyError, NotAPlanError, ValueError) as exc:
+            rollback_work_launch(
+                proj,
+                epic_id,
+                marked_ready_this_run=marked_ready_this_run,
+                rollback_preclaims=rollback_preclaims,
+                no_push=True,
+            )
+            raise BeadWorkError(str(exc)) from exc
+
+        # From here on every commit of the launch includes the notes.
+        notes.add_to_launch()
+
+        from sase.bead.cli_work_handler_publish import (
+            publish_epic_work_graph_and_launch,
+        )
+
+        result = publish_epic_work_graph_and_launch(
             proj,
             epic_id,
+            plan=plan,
+            issue=issue,
+            selection=selection,
+            query=query,
+            plan_snapshot=plan_snapshot,
             marked_ready_this_run=marked_ready_this_run,
             rollback_preclaims=rollback_preclaims,
-            no_push=True,
+            patch_context=patch_context,
+            vcs_context=vcs_context,
+            timer=timer,
+            capacity=capacity,
+            weight=weight,
+            no_push=no_push,
+            defer_push=defer_push,
+            close_events=close_events,
+            before_agent_launch=before_agent_launch,
         )
-        raise BeadWorkError(str(exc)) from exc
+        return replace(result, not_started=run.not_started)
 
-    from sase.bead.cli_work_handler_publish import publish_epic_work_graph_and_launch
 
-    return publish_epic_work_graph_and_launch(
-        proj,
-        epic_id,
-        plan=plan,
-        issue=issue,
-        selection=selection,
-        query=query,
-        plan_snapshot=plan_snapshot,
-        marked_ready_this_run=marked_ready_this_run,
-        rollback_preclaims=rollback_preclaims,
-        patch_context=patch_context,
-        vcs_context=vcs_context,
-        timer=timer,
-        capacity=capacity,
-        weight=weight,
-        no_push=no_push,
-        defer_push=defer_push,
-        close_events=close_events,
-        before_agent_launch=before_agent_launch,
+def _blocked_result(
+    epic_id: str,
+    selection: BeadWorkLaunchSelection,
+    not_started: tuple[NotStarted, ...],
+) -> EpicWorkResult:
+    """Report that everything left to launch waits for a stuck agent."""
+    return EpicWorkResult(
+        epic_id=epic_id,
+        launch_state="blocked",
+        preserved_agent_names=selection.preserved_names,
+        not_started=not_started,
     )
 
 

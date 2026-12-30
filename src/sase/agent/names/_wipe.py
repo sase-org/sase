@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sase.agent.names._registry import lookup_registered_name
+from sase.agent.names._wipe_attempt import WipeFailure
 from sase.agent.names._wipe_execute import execute_wipe_plan
 from sase.agent.names._wipe_guard import (
     session_root_removal_refusal,
@@ -40,6 +41,10 @@ class AgentNameWipeResult:
     notifications_dismissed: int = 0
     killed_processes: int = 0
     errors: tuple[str, ...] = ()
+    failures: tuple[WipeFailure, ...] = ()
+    """The agents behind *errors*. They can belong to another target, because
+    one agent that is not clear keeps the whole batch. Empty if no single agent
+    is to blame."""
     skipped_container_kind: str | None = None
 
 
@@ -136,7 +141,8 @@ def wipe_agent_names_for_reuse(
             results[index] = AgentNameWipeResult(
                 target_name=resolved[index].target_name,
                 found=True,
-                errors=(refusal,),
+                errors=(refusal.reason,),
+                failures=(refusal,),
             )
     elif plans:
         execution = execute_wipe_plan(merge_wipe_plans(tuple(plans.values())))
@@ -163,6 +169,7 @@ def wipe_agent_names_for_reuse(
                 ),
                 killed_processes=execution.killed_processes if single_plan else 0,
                 errors=execution.errors,
+                failures=execution.failures,
             )
 
     return tuple(
@@ -176,7 +183,7 @@ def wipe_agent_names_for_reuse(
 def _session_root_refusal(
     resolved: Sequence[_ResolvedWipeTarget],
     plans: Mapping[int, WipePlan],
-) -> str | None:
+) -> WipeFailure | None:
     """Return why the batch must not run: it would delete an unrequested session root."""
     batch_names = {resolved[index].target_name for index in plans}
     for index, plan in plans.items():
@@ -184,7 +191,7 @@ def _session_root_refusal(
             resolved[index].target_name, plan, batch_names
         )
         if refusal is not None:
-            return refusal
+            return _target_failure(resolved[index], refusal)
     return None
 
 
@@ -192,7 +199,7 @@ def _unapproved_refusal(
     resolved: Sequence[_ResolvedWipeTarget],
     plans: Mapping[int, WipePlan],
     approved_dirs: Mapping[str, frozenset[str]],
-) -> str | None:
+) -> WipeFailure | None:
     """Return why the batch must not run: it would delete an unlisted turn."""
     for index, plan in plans.items():
         name = resolved[index].target_name
@@ -200,8 +207,13 @@ def _unapproved_refusal(
             continue
         refusal = unapproved_removal_refusal(name, plan, approved_dirs[name])
         if refusal is not None:
-            return refusal
+            return _target_failure(resolved[index], refusal)
     return None
+
+
+def _target_failure(target: _ResolvedWipeTarget, reason: str) -> WipeFailure:
+    directory = None if target.owner is None else target.owner.get("artifacts_dir")
+    return WipeFailure(target.target_name, _str_or_empty(directory), reason)
 
 
 def _resolve_wipe_targets(

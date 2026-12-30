@@ -474,6 +474,8 @@ def _handle_bead_work_locked(
                         weight=weight,
                         bead_context=launch_context,
                         recovery_guard=recovery_guard,
+                        # A guarded recovery launches all of it or nothing.
+                        leave_out_stuck=recovery_guard is None,
                     )
             except cli_work_handler.BeadWorkError as exc:
                 if json_output:
@@ -491,6 +493,18 @@ def _handle_bead_work_locked(
                 else:
                     print(f"Error: {exc}", file=sys.stderr)
                 raise SystemExit(1) from exc
+            not_started = tuple(getattr(launched, "not_started", ()))
+            error = None
+            if not_started and not dry_run:
+                from sase.bead._cli_work_handler_shared import resume_command
+                from sase.bead.cli_work_leave_out import not_started_message
+
+                error = not_started_message(
+                    not_started,
+                    resume_command=resume_command(
+                        target, capacity=capacity, weight=weight
+                    ),
+                )
             if json_output:
                 from sase.bead.cli_work_from_plan_types import (
                     normalize_epic_launch_result,
@@ -511,7 +525,7 @@ def _handle_bead_work_locked(
                 from sase.macro.queue_directive import queue_capacity_json_fields
 
                 success_payload: dict[str, object] = {
-                    "ok": True,
+                    "ok": error is None,
                     "mode": "bead_id",
                     "dry_run": dry_run,
                     "epic_id": target,
@@ -525,7 +539,22 @@ def _handle_bead_work_locked(
                 success_payload.update(queue_capacity_json_fields(capacity))
                 if weight is not None:
                     success_payload["weight"] = weight
+                if launch_view.not_started:
+                    success_payload["not_started"] = [
+                        {
+                            "agent_name": item.agent_name,
+                            "bead_id": item.bead_id,
+                            "reason": item.reason,
+                        }
+                        for item in launch_view.not_started
+                    ]
+                if error is not None:
+                    success_payload["error"] = error
                 print(json.dumps(success_payload, sort_keys=True))
+            elif error is not None:
+                print(f"Error: {error}", file=sys.stderr)
+            if error is not None:
+                raise SystemExit(1)
             return
 
         tier = issue.tier.value if issue.tier else "missing tier"

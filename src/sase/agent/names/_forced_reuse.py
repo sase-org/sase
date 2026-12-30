@@ -17,10 +17,14 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from sase.agent.names._registry_entries import is_agent_session_container_kind
+from sase.agent.names._wipe_attempt import WipeFailure, current_wipe_attempt
 
 
 class ForcedReuseCleanupError(RuntimeError):
     """Raised when forced-name-reuse cleanup cannot be completed."""
+
+    failures: tuple[WipeFailure, ...] = ()
+    """The agents that could not be cleared, if the error comes down to them."""
 
 
 class ForcedReuseCleanupBatchError(ForcedReuseCleanupError):
@@ -32,7 +36,9 @@ class ForcedReuseCleanupBatchError(ForcedReuseCleanupError):
         *,
         completed_names: Sequence[str] = (),
         remaining_names: Sequence[str] = (),
+        failures: Sequence[WipeFailure] = (),
     ) -> None:
+        self.failures = tuple(failures)
         self.completed_names = tuple(completed_names)
         self.remaining_names = tuple(remaining_names)
         super().__init__(message)
@@ -68,7 +74,20 @@ def wipe_force_reuse_owners(
     materialized = _dedupe_names(names)
     if not materialized:
         return
+    with current_wipe_attempt():
+        _wipe_owners(
+            materialized,
+            allow_container_skip=allow_container_skip,
+            approved_dirs=approved_dirs,
+        )
 
+
+def _wipe_owners(
+    materialized: tuple[str, ...],
+    *,
+    allow_container_skip: bool,
+    approved_dirs: Mapping[str, frozenset[str]] | None,
+) -> None:
     results = _wipe_batch_or_raise(
         materialized, materialized=materialized, approved_dirs=approved_dirs
     )
@@ -91,7 +110,11 @@ def wipe_force_reuse_owners(
             if key in emitted_groups:
                 continue
             emitted_groups.add(key)
-            errors.append(_collapsed_result_error_line(grouped_names[key], key))
+            errors.append(
+                "; ".join(key)
+                if getattr(result, "failures", ())
+                else _collapsed_result_error_line(grouped_names[key], key)
+            )
             continue
         if (
             is_agent_session_container_kind(result.skipped_container_kind)
