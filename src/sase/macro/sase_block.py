@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.core.rust import require_rust_binding
 from sase.macro._sase_block_catalog import (
+    MacroWires,
     load_project_macro_wires,
     resolve_project_target_wires,
     serialize_supplied_macros,
@@ -60,7 +61,7 @@ def analyze_sase_block(
     """
     target_wires = resolve_project_target_wires(project_targets)
     if not include_macros:
-        macro_wires: list[dict[str, Any]] = []
+        macro_wires = MacroWires()
     elif macros is not None:
         macro_wires = serialize_supplied_macros(macros)
     else:
@@ -74,7 +75,8 @@ def analyze_sase_block(
         {
             "text": text,
             "project_targets": target_wires,
-            "macros": macro_wires,
+            "macros": macro_wires.entries,
+            "macro_bodies": macro_wires.bodies,
         }
     )
     return analysis_from_wire(text, payload)

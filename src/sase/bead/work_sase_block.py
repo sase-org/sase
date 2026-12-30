@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from contextlib import nullcontext
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,14 +14,19 @@ from sase.bead._work_sase_block_authored import (
     reject_multi_worker_or_unresolved,
     verify_project_override_agreement,
 )
-from sase.bead._work_sase_block_errors import SaseBlockCompileError
+from sase.bead._work_sase_block_errors import (
+    MODEL_SET_TWICE,
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+    diagnostic_compile_error,
+)
 from sase.bead._work_sase_block_jinja import (
     DEFERRED_RUNTIME_VARS,
     shield_deferred_jinja,
 )
 from sase.bead._work_sase_block_probe import (
+    DirectiveProbe,
     effective_macro_catalog,
-    infer_model_arg_value,
     validate_and_probe_directives,
 )
 from sase.bead._work_sase_block_rendered import verify_rendered_block
@@ -146,14 +151,15 @@ def compile_sase_block_task_prompt(
         rendered_block,
         project=effective_macro_project,
     )
-    _raise_on_error_diagnostics(rendered_analysis, task_id=issue.id)
-    verify_rendered_block(
-        authored_analysis,
-        rendered_analysis,
-        authored_block=raw_block,
-        rendered_block=rendered_block,
-        task_id=issue.id,
-    )
+    with _command_output_may_vary(authored_analysis):
+        _raise_on_error_diagnostics(rendered_analysis, task_id=issue.id)
+        verify_rendered_block(
+            authored_analysis,
+            rendered_analysis,
+            authored_block=raw_block,
+            rendered_block=rendered_block,
+            task_id=issue.id,
+        )
 
     if swarm_mode:
         from sase.bead.work_sase_swarm import compile_sase_block_swarm
@@ -178,70 +184,25 @@ def compile_sase_block_task_prompt(
         )
 
     with read_only_expansion():
-        direct_directives, probe_directives = validate_and_probe_directives(
+        probe = validate_and_probe_directives(
             rendered_block,
             rendered_analysis=rendered_analysis,
             project=effective_macro_project,
             launch_authorship=provenance.launch_authorship,
         )
-
-    model_directives = [
-        directive
-        for directive in rendered_analysis.directives
-        if directive.canonical_name == "model"
-    ]
-    model_line: str | None
-    if len(model_directives) > 1:
-        raise SaseBlockCompileError(
-            f"SASE block for task {issue.id} specifies multiple %model directives"
-        )
-    if len(model_directives) == 1:
-        if (
-            infer_model_arg_value(
-                rendered_analysis,
-                project=effective_macro_project,
-            )
-            is not None
-        ):
-            raise SaseBlockCompileError(
-                f"SASE block for task {issue.id} specifies both %model "
-                "directive and a model-setting macro"
-            )
-        directive = model_directives[0]
-        raw_directive = rendered_block[directive.start : directive.end]
-        directive_model = direct_directives.model or ""
-        display_model = _display_model_token(directive_model)
-        if direct_directives.model_alias_overrides or not directive_model:
-            model_line = raw_directive
-        else:
-            model_line = format_model_directive(display_model, short=True)
-        actual_model = display_model or raw_directive
-        body_text = _strip_spans(
-            rendered_block,
-            [(directive.start, directive.end)],
-        )
-    elif probe_directives.model:
-        model_line = None
-        actual_model = _display_model_token(probe_directives.model)
-        body_text = rendered_block
-    elif rendered_analysis.sets_model:
-        model_line = None
-        actual_model = infer_model_arg_value(
-            rendered_analysis,
-            project=effective_macro_project,
-        ) or task_model_directive_value(issue.model, size=issue.size)
-        body_text = rendered_block
-    else:
-        actual_model = task_model_directive_value(issue.model, size=issue.size)
-        model_line = format_model_directive(actual_model, short=True)
-        body_text = rendered_block
+    chosen = _choose_model(
+        issue,
+        rendered_block=rendered_block,
+        analysis=rendered_analysis,
+        probe=probe,
+    )
 
     lines = [
         vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name),
         f"%id(!{issue.id}, bead={issue.id})",
     ]
-    if model_line is not None:
-        lines.append(model_line)
+    if chosen.line is not None:
+        lines.append(chosen.line)
 
     if not rendered_analysis.worker_macros:
         from sase.bead.macros import BeadMacroNotFoundError, resolve_work_task_macro
@@ -249,10 +210,12 @@ def compile_sase_block_task_prompt(
         try:
             work_task_macro = resolve_work_task_macro(project=macro_project)
         except (BeadMacroNotFoundError, ValueError) as exc:
-            raise SaseBlockCompileError(str(exc)) from exc
+            raise SaseBlockCompileError(
+                str(exc), safe_reason="no work macro is available on this machine"
+            ) from exc
         lines.append(f"#{work_task_macro.name}:{issue.id}")
 
-    trimmed_body = _trim_blank_edges(body_text)
+    trimmed_body = _trim_blank_edges(chosen.body)
     if trimmed_body:
         lines.append(trimmed_body)
 
@@ -266,11 +229,104 @@ def compile_sase_block_task_prompt(
 
     return CompiledSaseBlock(
         query="\n".join(lines),
-        model=actual_model,
+        model=chosen.display,
         is_planner=has_planning_marker or needs_auto_plan,
         authored_analysis=authored_analysis,
         rendered_analysis=rendered_analysis,
     )
+
+
+@dataclass(frozen=True)
+class _ChosenModel:
+    """The worker's model line, how to show it, and the block without it."""
+
+    line: str | None
+    display: str
+    body: str
+
+
+def _choose_model(
+    issue: Issue,
+    *,
+    rendered_block: str,
+    analysis: SaseBlockAnalysis,
+    probe: DirectiveProbe,
+) -> _ChosenModel:
+    """Pick the one model line of a single worker.
+
+    The block's own ``%model`` moves to the prompt head. A macro's stays in the
+    macro: for expanded calls the probe says whether it really emits one, so a
+    conditional body that emits none gets the bead or size default.
+    """
+    directives = [
+        directive
+        for directive in analysis.directives
+        if directive.canonical_name == "model"
+    ]
+    if len(directives) > 1:
+        raise SaseBlockRecipeError(
+            f"SASE block for task {issue.id} specifies multiple %model directives",
+            safe_reason=MODEL_SET_TWICE,
+        )
+    expanded_overrides = probe.expanded.model_alias_overrides
+    expansion_sets_model = bool(probe.expanded.model or expanded_overrides)
+    deferred = [
+        macro
+        for macro in analysis.macros
+        if macro.sets_model and macro.name in probe.deferred_names
+    ]
+    if deferred and (len(deferred) > 1 or directives or expansion_sets_model):
+        names = " and ".join(f"#{macro.name}" for macro in deferred)
+        other = "" if len(deferred) > 1 else " and something else in the block"
+        raise SaseBlockRecipeError(
+            f"SASE block for task {issue.id} sets the model twice: "
+            f"{names}{other} set it",
+            safe_reason=MODEL_SET_TWICE,
+        )
+
+    if directives:
+        directive = directives[0]
+        raw_directive = rendered_block[directive.start : directive.end]
+        display_model = _display_model_token(probe.direct.model or "")
+        keep_raw = probe.direct.model_alias_overrides or not display_model
+        return _ChosenModel(
+            line=(
+                raw_directive
+                if keep_raw
+                else format_model_directive(display_model, short=True)
+            ),
+            display=display_model or raw_directive,
+            body=_strip_spans(rendered_block, [(directive.start, directive.end)]),
+        )
+    if probe.expanded.model:
+        display = _display_model_token(probe.expanded.model)
+        return _ChosenModel(line=None, display=display, body=rendered_block)
+    if expanded_overrides:
+        # A second `%m` line would collide with the macro's alias overrides.
+        pairs = ", ".join(f"{key}={value}" for key, value in expanded_overrides.items())
+        return _ChosenModel(line=None, display=f"%m({pairs})", body=rendered_block)
+    if deferred:
+        display = f"set by #{deferred[0].name}"
+        return _ChosenModel(line=None, display=display, body=rendered_block)
+    default = task_model_directive_value(issue.model, size=issue.size)
+    return _ChosenModel(
+        line=format_model_directive(default, short=True),
+        display=default,
+        body=rendered_block,
+    )
+
+
+@contextmanager
+def _command_output_may_vary(authored: SaseBlockAnalysis) -> Iterator[None]:
+    """Do not blame the block for a rendered fault that ``$(...)`` could cause."""
+    try:
+        yield
+    except SaseBlockRecipeError as exc:
+        if not authored.has_command_substitution:
+            raise
+        raise SaseBlockCompileError(
+            str(exc), safe_reason="a command in the block gave unusable output"
+        ) from exc
 
 
 def _format_diagnostic_errors(errors: Sequence[SaseBlockDiagnostic]) -> str:
@@ -284,9 +340,10 @@ def _raise_on_error_diagnostics(
 ) -> None:
     errors = analysis.errors
     if errors:
-        raise SaseBlockCompileError(
+        raise diagnostic_compile_error(
             f"Invalid SASE block for task {task_id}: "
-            f"{_format_diagnostic_errors(errors)}"
+            f"{_format_diagnostic_errors(errors)}",
+            [error.code for error in errors],
         )
 
 
@@ -309,7 +366,7 @@ def _render_authored_block(
             template,
             deferred_vars=deferred_vars,
             guard=guard,
-            syntax_error_cls=SaseBlockCompileError,
+            syntax_error_cls=SaseBlockRecipeError,
         )
         try:
             rendered = render_source_template(

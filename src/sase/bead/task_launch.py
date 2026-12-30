@@ -13,6 +13,7 @@ from sase.bead.epic_launch import (
 )
 
 if TYPE_CHECKING:
+    from sase.bead.launch_refusal import LaunchRefusal
     from sase.notification_gates.models import GateError
     from sase.procs.models import Proc
 
@@ -25,7 +26,12 @@ type TaskLaunchOrigin = EpicLaunchOrigin
 
 
 class TaskLaunchBlocked(RuntimeError):
-    """A task bead cannot launch because it has open dependencies."""
+    """A task bead cannot launch because it has open dependencies.
+
+    ``refusal`` is set only by a launcher that knows it started no agent.
+    """
+
+    refusal: LaunchRefusal | None = None
 
     def __init__(self, bead_id: str, blocker_ids: Sequence[str]) -> None:
         self.bead_id = bead_id

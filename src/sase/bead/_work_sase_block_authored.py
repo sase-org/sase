@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from sase.bead._work_sase_block_errors import SaseBlockCompileError
+from sase.bead._work_sase_block_errors import (
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+)
 from sase.bead.work_types import VCSLaunchContext
 from sase.macro.sase_block import (
     SaseBlockAnalysis,
@@ -69,7 +72,9 @@ def check_local_macro_trust(
     for macro in analysis.macros:
         message = blocked_local_macro_message(macro.name, project=project)
         if message is not None:
-            raise SaseBlockCompileError(message)
+            raise SaseBlockCompileError(
+                message, safe_reason="a local macro is not trusted on this machine"
+            )
 
 
 def reject_multi_worker_or_unresolved(
@@ -78,17 +83,20 @@ def reject_multi_worker_or_unresolved(
     task_id: str,
 ) -> None:
     if analysis.has_unresolved_controls:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block for task {task_id} has unresolvable routing or "
-            "delivery controls"
+            "delivery controls",
+            safe_reason="the block has controls that cannot be resolved",
         )
     workers: tuple[SaseBlockResolvedMacro, ...] = analysis.worker_macros
     if len(workers) > 1:
-        raise SaseBlockCompileError(
-            f"SASE block for task {task_id} names competing workers"
+        raise SaseBlockRecipeError(
+            f"SASE block for task {task_id} names competing workers",
+            safe_reason="the block names more than one worker",
         )
     directives: tuple[SaseBlockResolvedDirective, ...] = analysis.directives
     if any(directive.canonical_name == "repeat" for directive in directives):
-        raise SaseBlockCompileError(
-            f"Single-worker SASE block for task {task_id} cannot use %repeat fan-out"
+        raise SaseBlockRecipeError(
+            f"Single-worker SASE block for task {task_id} cannot use %repeat fan-out",
+            safe_reason="the block repeats its worker",
         )

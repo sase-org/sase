@@ -42,6 +42,7 @@ that grant.
 | Admission is paused                                                 | Hold with `admission paused`                                                      |
 | The bead cannot be found                                            | Hold with `bead unavailable`                                                      |
 | The bead has left `open`                                            | Retire (proves `in_progress` or live-worker reservations; releases unproven ones) |
+| The submitted launch [started no agent](#refused-launches)          | Release the reservation and retire                                                |
 | A dependency is active                                              | Hold with `waiting on <bead>`                                                     |
 | The report is missing, future-dated, or older than `report_max_age` | Hold with `source unknown`                                                        |
 | The source reports `off` or `tripped`                               | Hold with `source paused` or `source tripped`                                     |
@@ -78,6 +79,18 @@ Otherwise the grant holds with `launch unproven` until the launch is proven or y
 [resolve](#cli) it. That covers a launch stopped at or after its submit, a reservation
 older than 15 minutes, and one recorded before SASE tracked submit progress. SASE never
 submits these again on its own.
+
+### Refused launches
+
+A submitted launch can also fail before any agent starts, for example because the task's
+`sase` block sets the model twice. When the launcher knows that, it records the reason
+beside its own [SASE proc](../glossary.md#proc). The next pass then releases the
+reservation and retires the grant, even if a new blocker, the source, or a limit would
+hold new work. The launch still counts toward the daily limit, and SASE does not submit
+it again. A pause still holds it, and any proof of a launch wins.
+
+An exit code alone proves nothing. Without a matching record, the grant holds with
+`launch unproven`.
 
 ## Latency
 
@@ -151,6 +164,10 @@ The `sase.bead.approved_launch` module exposes the same journal to integrations.
 - `launch_proc_status(project, bead_id, proc_id)` inspects the exact task-launch proc
   and returns `"active"`, `"finished"`, `"missing"`, or `"unavailable"` without exposing
   command text, task data, or paths.
+- `launch_refusal(project, bead_id, proc_id)` returns the `kind` and a one-line `reason`
+  when that exact proc failed before any agent started, or `None` when that is unknown.
+  `kind` is `"recipe"` (the same `sase` block fails every time), `"environment"`, or
+  `"blocked"`. The reason quotes no task content, command, or path.
 - `pause(reason)`, `resume()`, and `resolve(bead_id, launched=...)` control admission.
 
 Write operations (`grant`, `revoke`, `report_source`, `pause`, `resume`, and `resolve`)

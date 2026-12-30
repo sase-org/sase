@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from sase.macro._catalog_models import StructuredCatalogEntry
-from sase.macro.models import InputArg, InputType, Macro
+from sase.macro.models import InputArg, InputType, Macro, macro_to_workflow
 from sase.macro.sase_block import analyze_sase_block
 from sase.macro.tags import MacroTag
 from sase.macro.task_dispatch import TaskDispatch
@@ -90,16 +90,19 @@ def _default_macros() -> list[Workflow | Macro | StructuredCatalogEntry]:
         description="Bob worker",
         inputs=[InputArg(name="locator", type=InputType.WORD, default=None)],
     )
-    model_macro = Workflow(
-        name="pick_model",
-        description="Model-setting macro",
-        inputs=[
-            InputArg(
-                name="model",
-                type=InputType.WORD,
-                value_role="model",
-            )
-        ],
+    model_macro = macro_to_workflow(
+        Macro(
+            name="pick_model",
+            content="%m:{{ model }}",
+            description="Model-setting macro",
+            inputs=[
+                InputArg(
+                    name="model",
+                    type=InputType.WORD,
+                    value_role="model",
+                )
+            ],
+        )
     )
     research_unsupported = Workflow(
         name="research_only",
@@ -398,3 +401,55 @@ def test_unknown_macro_is_warning_and_cmdsub_does_not_execute(
         d.code == "unknown_macro" and d.severity == "warning"
         for d in analysis.diagnostics
     )
+
+
+def test_a_macro_sets_the_model_only_through_its_body() -> None:
+    reviewer = Macro(
+        name="grill",
+        content="Ask {{ models }} to review it.",
+        inputs=[
+            InputArg(
+                name="models",
+                type=InputType.WORD,
+                named_type="model",
+                value_role="model",
+                repeatable=True,
+            )
+        ],
+    )
+    macros = {
+        "grill": reviewer,
+        "m_opus": macro_to_workflow(Macro(name="m_opus", content="%model:opus")),
+        "outer": Macro(name="outer", content="First.\n#m_opus"),
+    }
+
+    def analyze(text: str):
+        return analyze_sase_block(text, project_targets=_targets(), macros=macros)
+
+    assert analyze("#grill:opus,sonnet").sets_model is False
+    assert analyze("%m:sonnet #grill:opus").has_errors is False
+    assert analyze("#m_opus").sets_model is True
+    assert analyze("#outer").sets_model is True
+    conflict = analyze("%m:sonnet #outer")
+    assert [error.code for error in conflict.errors] == [
+        "multiple_models_in_sase_block"
+    ]
+
+
+def test_loaded_macros_and_aliases_carry_their_bodies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts = {"m_opus": macro_to_workflow(Macro(name="m_opus", content="%m:opus"))}
+    monkeypatch.setattr(
+        "sase.macro.loader.get_all_prompts", lambda project=None: prompts
+    )
+    monkeypatch.setattr(
+        "sase.config.load_merged_config",
+        lambda: {"macro_aliases": {"o": "m_opus"}},
+    )
+    monkeypatch.setattr(
+        "sase.macro.local_trust.blocked_local_macro_message", lambda *_a, **_k: None
+    )
+
+    for text in ("#m_opus", "#o"):
+        assert analyze_sase_block(text, project_targets=_targets()).sets_model, text

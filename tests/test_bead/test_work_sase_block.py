@@ -176,7 +176,7 @@ def test_model_resolution_precedence_and_macro_conflict() -> None:
         compile_sase_block_task_prompt(conflict_issue, vcs_context=_vcs("sase"))
 
     conflict_role_issue = _bob_task(sase_block="%m:@small #pick_model(@xlarge)")
-    with pytest.raises(SaseBlockCompileError, match="both %model directive"):
+    with pytest.raises(SaseBlockCompileError, match="multiple_models_in_sase_block"):
         compile_sase_block_task_prompt(conflict_role_issue, vcs_context=_vcs("sase"))
 
 

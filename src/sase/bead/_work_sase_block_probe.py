@@ -2,13 +2,30 @@
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from sase.bead._work_sase_block_errors import SaseBlockCompileError
+from sase.bead._work_sase_block_errors import (
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+)
 from sase.macro._exceptions import DirectiveError, MacroError
 from sase.macro.cmdsub_source import generated_provenance
 from sase.macro.models import Macro
 from sase.macro.sase_block import SaseBlockAnalysis
+
+if TYPE_CHECKING:
+    from sase.macro.directives import PromptDirectives
+
+
+@dataclass(frozen=True)
+class DirectiveProbe:
+    """What the block's own text and its expansion each direct."""
+
+    direct: PromptDirectives
+    expanded: PromptDirectives
+    #: Calls left unexpanded, so their directives show only in the analysis.
+    deferred_names: frozenset[str]
 
 
 def effective_macro_catalog(project: str | None) -> dict[str, Macro]:
@@ -48,7 +65,7 @@ def validate_and_probe_directives(
     rendered_analysis: SaseBlockAnalysis,
     project: str | None,
     launch_authorship: str,
-) -> tuple[Any, Any]:
+) -> DirectiveProbe:
     from sase.macro import process_macro_references
     from sase.macro.directives import extract_prompt_directives
     from sase.macro.processor import LAUNCH_DEFERRED_MACRO_NAMES
@@ -87,43 +104,13 @@ def validate_and_probe_directives(
         direct_directives.repeat_count is not None
         or probe_directives.repeat_count is not None
     ):
-        raise SaseBlockCompileError(
-            "Single-worker SASE block cannot use %repeat fan-out"
+        raise SaseBlockRecipeError(
+            "Single-worker SASE block cannot use %repeat fan-out",
+            safe_reason="the block repeats its worker",
         )
 
-    return direct_directives, probe_directives
-
-
-def infer_model_arg_value(
-    analysis: SaseBlockAnalysis,
-    *,
-    project: str | None,
-) -> str | None:
-    from sase.macro.loader import get_all_prompts
-    from sase.macro.project_identity import canonical_macro_project
-
-    canonical_project = canonical_macro_project(project) if project else None
-    loader_project = None if canonical_project == "home" else canonical_project
-    prompts = get_all_prompts(project=loader_project)
-
-    for macro in analysis.macros:
-        if not macro.sets_model:
-            continue
-        wf = prompts.get(macro.resolved_name or macro.name)
-        if wf is None:
-            continue
-        non_kw_inputs = [
-            inp for inp in wf.inputs if not inp.is_step_input and not inp.keyword_only
-        ]
-        positional_idx = 0
-        for arg in macro.args:
-            target_inp = None
-            if arg.name is not None:
-                target_inp = wf.get_input_by_name(arg.name)
-            else:
-                if positional_idx < len(non_kw_inputs):
-                    target_inp = non_kw_inputs[positional_idx]
-                positional_idx += 1
-            if target_inp is not None and target_inp.value_role == "model":
-                return arg.value
-    return None
+    return DirectiveProbe(
+        direct=direct_directives,
+        expanded=probe_directives,
+        deferred_names=frozenset(defer_names),
+    )

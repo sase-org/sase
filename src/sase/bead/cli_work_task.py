@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from sase.bead.standing import is_run_request, scheduler_managed
+from sase.bead._work_sase_block_errors import (
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+)
 from sase.bead._store_contention import (
     BeadStoreContentionError,
     retry_bead_store_mutation,
@@ -47,6 +51,7 @@ from sase.bead.cli_work_task_slots import (
     task_launch,
     task_work_slots,
 )
+from sase.bead.launch_refusal import LaunchRefusal
 from sase.bead.model import IssueType, Status
 
 if TYPE_CHECKING:
@@ -65,6 +70,10 @@ type TaskLaunchState = Literal[
     "in_review",
     "launched",
 ]
+
+
+_CHECKPOINT_FAILED = "could not publish the launch checkpoint"
+_RENUMBERED = "the bead was renumbered during the launch"
 
 
 def _task_output_title(issue: Any) -> str:
@@ -87,7 +96,29 @@ class TaskWorkResult:
 
 
 class TaskBeadWorkError(RuntimeError):
-    """A recoverable standalone task-bead launch failure."""
+    """A recoverable standalone task-bead launch failure.
+
+    ``refusal`` is set only where the launcher knows that it started no agent.
+    Without it, an agent may be running.
+    """
+
+    def __init__(self, message: str, *, refusal: LaunchRefusal | None = None) -> None:
+        super().__init__(message)
+        self.refusal = refusal
+
+
+def _not_started(reason: str) -> LaunchRefusal:
+    """Return the refusal of a launch that this machine could not start now."""
+    return LaunchRefusal("environment", reason)
+
+
+def _render_refusal(exc: Exception) -> LaunchRefusal:
+    """Classify a failed render, before its cause is lost in a launch error."""
+    if isinstance(exc, SaseBlockRecipeError):
+        return LaunchRefusal("recipe", exc.safe_reason)
+    if isinstance(exc, SaseBlockCompileError):
+        return _not_started(exc.safe_reason)
+    return _not_started("could not render the task prompt")
 
 
 def _active_task_agent_name(
@@ -182,7 +213,8 @@ def launch_task_bead_work(
     if issue.issue_type is not IssueType.TASK:
         raise TaskBeadWorkError(
             f"sase bead work task launches require a task bead "
-            f"(got {issue.issue_type.value} for {task_id})"
+            f"(got {issue.issue_type.value} for {task_id})",
+            refusal=_not_started("the bead is not a task"),
         )
     if is_run_request(issue):
         from sase.bead.cli_work_run import launch_requested_run
@@ -191,12 +223,14 @@ def launch_task_bead_work(
     if scheduler_managed(issue):
         named = issue.works_on.bead_id if issue.works_on else issue.id
         raise TaskBeadWorkError(
-            f"{task_id} is managed by the scheduler. Use `sase standing start {named}`."
+            f"{task_id} is managed by the scheduler. Use `sase standing start {named}`.",
+            refusal=_not_started("the scheduler starts this bead"),
         )
     if issue.status not in {Status.OPEN, Status.READY, Status.IN_PROGRESS}:
         raise TaskBeadWorkError(
             f"task {task_id} cannot be launched from status={issue.status.value}; "
-            "expected open, ready, or recoverable in_progress"
+            "expected open, ready, or recoverable in_progress",
+            refusal=_not_started("the bead was no longer open"),
         )
 
     from sase.agent.launch_bead import launch_close_events
@@ -213,7 +247,9 @@ def launch_task_bead_work(
 
     blockers = active_blocker_ids(proj.beads_dir, task_id)
     if blockers:
-        raise TaskLaunchBlocked(task_id, blockers)
+        blocked = TaskLaunchBlocked(task_id, blockers)
+        blocked.refusal = LaunchRefusal("blocked", f"waiting on {blockers[0]}")
+        raise blocked
 
     from sase.bead.work import (
         render_task_prompt,
@@ -245,7 +281,8 @@ def launch_task_bead_work(
             "recipe and cannot launch; add a sase fence with a declared swarm "
             "(for example `#research_swarm`) to the task description and retry. "
             "Legacy `mode=research` without a recipe never launches as a generic "
-            "single worker."
+            "single worker.",
+            refusal=LaunchRefusal("recipe", "the task has no sase block"),
         )
     work_task_macro = None
     if not sase_block_mode:
@@ -253,7 +290,10 @@ def launch_task_bead_work(
             try:
                 work_task_macro = resolve_work_task_macro(project=macro_project)
             except (BeadMacroNotFoundError, ValueError) as exc:
-                raise TaskBeadWorkError(str(exc)) from exc
+                raise TaskBeadWorkError(
+                    str(exc),
+                    refusal=_not_started("no work macro is available on this machine"),
+                ) from exc
     with timer.stage("vcs_context"):
         try:
             vcs_context = (
@@ -262,7 +302,9 @@ def launch_task_bead_work(
                 else resolve_task_vcs_launch_context(bead_context=bead_context)
             )
         except ValueError as exc:
-            raise TaskBeadWorkError(str(exc)) from exc
+            raise TaskBeadWorkError(
+                str(exc), refusal=_not_started("could not resolve the project checkout")
+            ) from exc
 
     research_plan: ResearchPromptPlan | None = None
     compiled_block: CompiledSaseBlock | None = None
@@ -289,7 +331,7 @@ def launch_task_bead_work(
                     feedback=feedback,
                 )
         except (MacroError, ValueError) as exc:
-            raise TaskBeadWorkError(str(exc)) from exc
+            raise TaskBeadWorkError(str(exc), refusal=_render_refusal(exc)) from exc
 
     model = (
         compiled_block.model
@@ -324,7 +366,9 @@ def launch_task_bead_work(
             task=task_launch(task_id, research_plan),
         )
     except ForcedReuseCleanupError as exc:
-        raise TaskBeadWorkError(str(exc)) from exc
+        raise TaskBeadWorkError(
+            str(exc), refusal=_not_started("could not check for earlier agents")
+        ) from exc
     assert preview.selection is not None
     selection = preview.selection
     former_live = live_former_delivery(issue.assignee, research_plan, selection)
@@ -368,7 +412,10 @@ def launch_task_bead_work(
 
     if selection.blocked_targets:
         render_task_cleanup_preview(task_id, preview)
-        raise TaskBeadWorkError(format_blocked_cleanup_error(selection.blocked_targets))
+        raise TaskBeadWorkError(
+            format_blocked_cleanup_error(selection.blocked_targets),
+            refusal=_not_started("an earlier agent blocks the launch"),
+        )
 
     if former_live:
         print(former_owner_still_running(task_id, issue.assignee, former_live))
@@ -385,7 +432,8 @@ def launch_task_bead_work(
         if cleanup_confirmation is None:
             raise TaskBeadWorkError(
                 "refusing destructive agent cleanup with non-interactive "
-                "stdin; re-run with --yes-to-all to proceed non-interactively"
+                "stdin; re-run with --yes-to-all to proceed non-interactively",
+                refusal=_not_started("the cleanup needs a person to confirm it"),
             )
         if not cleanup_confirmation:
             print("Aborted.")
@@ -409,7 +457,8 @@ def launch_task_bead_work(
         if launch_confirmation is None:
             raise TaskBeadWorkError(
                 "refusing agent launch with non-interactive stdin; re-run with "
-                "--yes (or --yes-to-all) to proceed non-interactively"
+                "--yes (or --yes-to-all) to proceed non-interactively",
+                refusal=_not_started("the launch needs a person to confirm it"),
             )
         if not launch_confirmation:
             print("Aborted.")
@@ -455,7 +504,9 @@ def launch_task_bead_work(
                 bead_assignees={task_id: issue.assignee},
             )
         except ForcedReuseCleanupError as exc:
-            raise TaskBeadWorkError(str(exc)) from exc
+            raise TaskBeadWorkError(
+                str(exc), refusal=_not_started("could not clean up an earlier agent")
+            ) from exc
 
     try:
         preflight_bead_work_launch_names(
@@ -464,7 +515,9 @@ def launch_task_bead_work(
             timer=timer,
         )
     except ForcedReuseCleanupError as exc:
-        raise TaskBeadWorkError(str(exc)) from exc
+        raise TaskBeadWorkError(
+            str(exc), refusal=_not_started("the agent name is not free")
+        ) from exc
 
     prior_status = issue.status
     prior_assignee = issue.assignee
@@ -483,7 +536,9 @@ def launch_task_bead_work(
                 resume_command=f"sase bead work {task_id}",
             )
     except (BeadStoreContentionError, KeyError, ValueError) as exc:
-        raise TaskBeadWorkError(str(exc)) from exc
+        raise TaskBeadWorkError(
+            str(exc), refusal=_not_started("could not claim the bead")
+        ) from exc
 
     task_relocations: tuple[Any, ...] = ()
     try:
@@ -503,7 +558,9 @@ def launch_task_bead_work(
             prior_assignee=prior_assignee,
             no_push=no_push,
         )
-        raise TaskBeadWorkError(str(exc)) from exc
+        raise TaskBeadWorkError(
+            str(exc), refusal=_not_started(_CHECKPOINT_FAILED)
+        ) from exc
     except Exception as exc:
         rollback_task_work_launch(
             proj,
@@ -513,7 +570,8 @@ def launch_task_bead_work(
             no_push=no_push,
         )
         raise TaskBeadWorkError(
-            f"task launch checkpoint failed before agent launch for {task_id}: {exc}"
+            f"task launch checkpoint failed before agent launch for {task_id}: {exc}",
+            refusal=_not_started(_CHECKPOINT_FAILED),
         ) from exc
 
     if task_relocations:
@@ -537,7 +595,8 @@ def launch_task_bead_work(
             raise TaskBeadWorkError(
                 f"task launch publication relocated {task_id} but the moved "
                 f"task could not be located: {exc}. "
-                "For broader diagnostics, run `sase doctor -v`."
+                "For broader diagnostics, run `sase doctor -v`.",
+                refusal=_not_started(_RENUMBERED),
             ) from exc
         if moved_task_id != task_id:
             rollback_task_work_launch(
@@ -550,7 +609,8 @@ def launch_task_bead_work(
             raise TaskBeadWorkError(
                 f"task {task_id} was renumbered to {moved_task_id} "
                 "during publication; "
-                f"resume with: sase bead work {moved_task_id}"
+                f"resume with: sase bead work {moved_task_id}",
+                refusal=_not_started(_RENUMBERED),
             )
 
     segment_extra_env = (

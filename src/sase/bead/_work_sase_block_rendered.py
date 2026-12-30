@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from sase.bead._work_sase_block_errors import SaseBlockCompileError
+from sase.bead._work_sase_block_errors import (
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+)
 from sase.bead.work_prompt import contains_top_level_segment_separator
 from sase.macro._exceptions import DirectiveError
 from sase.macro.sase_block import (
@@ -13,6 +16,8 @@ from sase.macro.sase_block import (
     SaseBlockArg,
     SaseBlockResolvedDirective,
 )
+
+_OTHER_BEAD = "the block's worker names another bead"
 
 
 def verify_rendered_block(
@@ -202,10 +207,11 @@ def _verify_call_extents(
                 "",
             )
             if line:
-                raise SaseBlockCompileError(
+                raise SaseBlockRecipeError(
                     f"SASE block for task {task_id}: the line {line!r} follows "
                     f"the payload of '#{macro.name}' and the launcher would "
-                    "bind it into the macro's text; move it before the call"
+                    "bind it into the macro's text; move it before the call",
+                    safe_reason="a line follows a macro's text and would join it",
                 )
         elif rendered_block[python_end : macro.end].strip():
             raise SaseBlockCompileError(
@@ -224,17 +230,19 @@ def _validate_explicit_worker(
     if not workers:
         return
     if len(workers) > 1:
-        raise SaseBlockCompileError(
-            f"SASE block for task {issue_id} names competing workers"
+        raise SaseBlockRecipeError(
+            f"SASE block for task {issue_id} names competing workers",
+            safe_reason="the block names more than one worker",
         )
     worker = workers[0]
     args: tuple[SaseBlockArg, ...] = worker.args
     if worker.name == "bob":
         for arg in args:
             if arg.name == "bead_id" and arg.value != issue_id:
-                raise SaseBlockCompileError(
+                raise SaseBlockRecipeError(
                     f"SASE block worker '#bob' targets bead {arg.value!r}, "
-                    f"which conflicts with task {issue_id!r}"
+                    f"which conflicts with task {issue_id!r}",
+                    safe_reason=_OTHER_BEAD,
                 )
         return
 
@@ -242,9 +250,10 @@ def _validate_explicit_worker(
     if named_bead:
         for arg in named_bead:
             if arg.value != issue_id:
-                raise SaseBlockCompileError(
+                raise SaseBlockRecipeError(
                     f"SASE block worker '#{worker.name}' targets bead "
-                    f"{arg.value!r}, which conflicts with task {issue_id!r}"
+                    f"{arg.value!r}, which conflicts with task {issue_id!r}",
+                    safe_reason=_OTHER_BEAD,
                 )
         return
 
@@ -257,7 +266,8 @@ def _validate_explicit_worker(
     else:
         return
     if supplied != issue_id:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block worker '#{worker.name}' targets bead "
-            f"{supplied!r}, which conflicts with task {issue_id!r}"
+            f"{supplied!r}, which conflicts with task {issue_id!r}",
+            safe_reason=_OTHER_BEAD,
         )

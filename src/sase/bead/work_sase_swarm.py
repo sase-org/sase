@@ -24,7 +24,10 @@ from sase.bead.work_prompt import (
     validate_vcs_context,
     vcs_launch_prefix,
 )
-from sase.bead.work_sase_block import SaseBlockCompileError
+from sase.bead._work_sase_block_errors import (
+    SaseBlockCompileError,
+    SaseBlockRecipeError,
+)
 from sase.bead.work_types import (
     TASK_CLAN_SUMMARY_SCRIPT,
     ResearchPromptPlan,
@@ -62,40 +65,40 @@ def check_swarm_composition(analysis: SaseBlockAnalysis, *, task_id: str) -> Non
     dispatch = analysis.dispatch_macros
     if len(dispatch) != 1:
         names = ", ".join(f"#{macro.name}" for macro in dispatch)
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block for task {task_id} names {len(dispatch)} declared "
             f"swarms ({names}); a task launches exactly one"
         )
     swarm = dispatch[0]
     if swarm.nested or swarm.is_open:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"Declared swarm '#{swarm.name}' on task {task_id} must be a "
             "complete top-level call"
         )
     if analysis.has_unresolved_controls:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block for task {task_id} has unresolvable routing or "
             "delivery controls"
         )
     if analysis.worker_macros:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block for task {task_id} combines declared swarm "
             f"'#{swarm.name}' with a separate worker; the swarm owns delivery"
         )
     if analysis.planning_markers:
-        raise SaseBlockCompileError(
+        raise SaseBlockRecipeError(
             f"SASE block for task {task_id} combines declared swarm "
             f"'#{swarm.name}' with a separate planner; pass `plan=true` to "
             "the swarm instead"
         )
     for directive in analysis.directives:
         if directive.is_identity:
-            raise SaseBlockCompileError(
+            raise SaseBlockRecipeError(
                 f"SASE block for task {task_id} authors %{directive.raw_name}; "
                 f"the declared swarm '#{swarm.name}' owns agent identity"
             )
         if directive.canonical_name == "repeat":
-            raise SaseBlockCompileError(
+            raise SaseBlockRecipeError(
                 f"Declared swarm block for task {task_id} cannot use %repeat fan-out"
             )
 

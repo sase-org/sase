@@ -24,6 +24,11 @@ reservation stays reserved until a later pass proves the launch (a live agent
 names the bead, the bead is in progress, or a done marker exists) or a human
 resolves it. A launch refused for an open blocker releases its reservation, so
 the next pass retires the grant instead of wedging on an unproven hold.
+
+The launch proc can also record that it started no agent. That verified refusal
+settles the failed attempt even when a blocker, a source hold or a cap would hold
+new work: the evaluator answers ``launch_refused``, the reservation is released,
+and the grant retires. Its daily slot stays spent, and nothing is submitted again.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ if TYPE_CHECKING:
     from sase.core.agent_scan_wire import AgentArtifactRecordWire
 
 from sase.bead.approved_launch import (
+    launch_refusal,
     approved_launch_journal_path,
     build_evaluation_input,
     evaluate,
@@ -235,6 +241,8 @@ def _run_pass(
             if not grants:
                 return _counters(admitted, 0, 0, retired)
         try:
+            # Read before the bead and launch proofs, which always win.
+            refusals = _launch_refusals(snapshot, grants)
             project_beads = _read_project_beads(log, stores)
             proofs = _launch_proofs(grants)
         except RuntimeError as exc:
@@ -245,6 +253,7 @@ def _run_pass(
             evaluation_input = build_evaluation_input(
                 project_beads=project_beads,
                 launch_proofs=proofs,
+                launch_refusals=[refusal.identity for refusal in refusals],
                 tick_admitted=tick_slots,
                 snapshot=snapshot,
                 now_unix=observed_at,
@@ -259,7 +268,7 @@ def _run_pass(
             if isinstance(d, dict)
         }
         newly_retired = _apply_retire_decisions(
-            log, grants, by_key, retired_keys, snapshot
+            log, grants, by_key, retired_keys, snapshot, refusals
         )
         retired += newly_retired
         if newly_retired:
@@ -304,10 +313,12 @@ def collect_dry_run_input(
     """
     snapshot = status()
     grants = _active_grants(snapshot)
+    refusals = _launch_refusals(snapshot, grants)
     project_beads = _read_project_beads(log or _quiet_log(), inventory_stores)
     return build_evaluation_input(
         project_beads=project_beads,
         launch_proofs=_launch_proofs(grants),
+        launch_refusals=[refusal.identity for refusal in refusals],
         snapshot=snapshot,
         now_unix=now_unix,
     )
@@ -383,15 +394,71 @@ def _launch_proofs(grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return proofs
 
 
+@dataclass(frozen=True)
+class _RefusedAttempt:
+    """One reservation whose exact proc recorded that it started no agent."""
+
+    identity: dict[str, str]
+    reason: str
+
+
+def _launch_refusals(
+    snapshot: dict[str, Any], grants: list[dict[str, Any]]
+) -> list[_RefusedAttempt]:
+    """Read the refusal of each active grant's submitted attempt, if any.
+
+    Core decides which reservation states a refusal may settle.
+    """
+    active = {
+        (str(grant.get("project")), str(grant.get("request_id"))): grant
+        for grant in grants
+    }
+    refused: list[_RefusedAttempt] = []
+    for row in snapshot.get("reservations", []):
+        if not isinstance(row, dict) or row.get("state") == "launched":
+            continue
+        project, request_id = str(row.get("project")), str(row.get("request_id"))
+        grant = active.get((project, request_id))
+        bead_id, proc_id = row.get("bead_id"), row.get("proc_id")
+        if (
+            grant is None
+            or not isinstance(bead_id, str)
+            or bead_id != grant.get("bead_id")
+            or not isinstance(proc_id, str)
+            or not proc_id.strip()
+        ):
+            continue
+        found = launch_refusal(project, bead_id, proc_id)
+        if found is None:
+            continue
+        refused.append(
+            _RefusedAttempt(
+                identity={
+                    "project": project,
+                    "request_id": request_id,
+                    "bead_id": bead_id,
+                    "proc_id": proc_id,
+                },
+                reason=found["reason"],
+            )
+        )
+    return refused
+
+
 def _apply_retire_decisions(
     log: Any,
     grants: list[dict[str, Any]],
     by_key: dict[tuple[str, str], dict[str, Any]],
     retired_keys: set[tuple[str, str]],
     snapshot: dict[str, Any],
+    refusals: list[_RefusedAttempt],
 ) -> int:
     """Retire grants the evaluator retired; prove proven launches."""
     retired = 0
+    refusal_reasons = {
+        (item.identity["project"], item.identity["request_id"]): item.reason
+        for item in refusals
+    }
     reservations = {
         (str(row.get("project")), str(row.get("request_id"))): row
         for row in snapshot.get("reservations", [])
@@ -433,6 +500,11 @@ def _apply_retire_decisions(
         except Exception as exc:  # noqa: BLE001 - retry next pass.
             log.warning(f"approved launch could not retire {key[1]}: {exc}")
             continue
+        if decision.get("reason_code") == "launch_refused":
+            log.info(
+                f"approved launch settled {grant.get('bead_id')}: "
+                f"no agent started, {refusal_reasons.get(key, 'launch refused')}"
+            )
         retired_keys.add(key)
         retired += 1
     return retired

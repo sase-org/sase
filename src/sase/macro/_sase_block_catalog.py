@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sase.macro.task_dispatch import TaskDispatch
@@ -12,6 +13,15 @@ if TYPE_CHECKING:
     from sase.macro.models import Macro
     from sase.macro.workflow_models import Workflow
     from sase.project_tags.catalog import ProjectTagTarget
+
+
+@dataclass
+class MacroWires:
+    """Macro metadata, and the bodies that say what a call really does."""
+
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    #: Prompt-part text by called name. An alias carries its target's body.
+    bodies: dict[str, str] = field(default_factory=dict)
 
 
 def resolve_project_target_wires(
@@ -40,20 +50,27 @@ def serialize_supplied_macros(
         Sequence[Workflow | Macro | StructuredCatalogEntry | Mapping[str, Any]]
         | Mapping[str, Workflow | Macro | StructuredCatalogEntry | Mapping[str, Any]]
     ),
-) -> list[dict[str, Any]]:
-    if isinstance(macros, Mapping):
-        return [
-            _macro_definition_to_wire(item, name_override=str(name))
-            for name, item in macros.items()
-        ]
-    return [_macro_definition_to_wire(item) for item in macros]
+) -> MacroWires:
+    named = (
+        [(str(name), item) for name, item in macros.items()]
+        if isinstance(macros, Mapping)
+        else [(None, item) for item in macros]
+    )
+    wires = MacroWires()
+    for name, item in named:
+        wire = _macro_definition_to_wire(item, name_override=name)
+        wires.entries.append(wire)
+        body = _macro_definition_body(item)
+        if body is not None:
+            wires.bodies[str(wire["name"])] = body
+    return wires
 
 
 def load_project_macro_wires(
     *,
     project: str | None,
     include_aliases: bool,
-) -> list[dict[str, Any]]:
+) -> MacroWires:
     from sase.macro.loader import get_all_prompts
     from sase.macro.local_trust import blocked_local_macro_message
     from sase.macro.project_identity import canonical_macro_project
@@ -63,6 +80,7 @@ def load_project_macro_wires(
     prompts = get_all_prompts(project=loader_project)
 
     by_name: dict[str, dict[str, Any]] = {}
+    bodies: dict[str, str] = {}
     for name, wf in prompts.items():
         if (
             blocked_local_macro_message(
@@ -74,14 +92,19 @@ def load_project_macro_wires(
         ):
             continue
         by_name[name] = _workflow_to_assist_wire(name, wf)
+        body = _workflow_body(wf)
+        if body is not None:
+            bodies[name] = body
 
     if include_aliases:
-        _append_alias_wires(by_name)
+        _append_alias_wires(by_name, bodies)
 
-    return list(by_name.values())
+    return MacroWires(entries=list(by_name.values()), bodies=bodies)
 
 
-def _append_alias_wires(by_name: dict[str, dict[str, Any]]) -> None:
+def _append_alias_wires(
+    by_name: dict[str, dict[str, Any]], bodies: dict[str, str]
+) -> None:
     try:
         from sase.config import load_merged_config
 
@@ -101,6 +124,24 @@ def _append_alias_wires(by_name: dict[str, dict[str, Any]]) -> None:
         prefix = str(target_wire.get("reference_prefix") or "#")
         target_wire["insertion"] = f"{prefix}{alias_name}"
         by_name[alias_name] = target_wire
+        if target_name in bodies:
+            bodies[alias_name] = bodies[target_name]
+
+
+def _workflow_body(wf: Workflow) -> str | None:
+    return wf.get_prompt_part_content() if wf.has_prompt_part() else None
+
+
+def _macro_definition_body(
+    item: Workflow | Macro | StructuredCatalogEntry | Mapping[str, Any],
+) -> str | None:
+    """Return a definition's body; display-only catalog rows carry none."""
+    from sase.macro.models import Macro
+    from sase.macro.workflow_models import Workflow
+
+    if isinstance(item, Macro):
+        return item.content
+    return _workflow_body(item) if isinstance(item, Workflow) else None
 
 
 def _macro_definition_to_wire(

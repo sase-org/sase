@@ -327,6 +327,7 @@ def _handle_bead_work_locked(
                         json_output=json_output,
                     )
                 from sase.bead.cli_work_from_plan_store import epic_plan_launch_lock
+                from sase.bead.launch_refusal import record_launch_refusal
                 from sase.bead.task_launch import TaskLaunchBlocked
 
                 captured = io.StringIO()
@@ -354,6 +355,11 @@ def _handle_bead_work_locked(
                             bead_context=launch_context,
                         )
                 except TaskLaunchBlocked as exc:
+                    record_launch_refusal(
+                        None if dry_run else exc.refusal,
+                        project=bead_context.project_key,
+                        bead_id=target,
+                    )
                     if json_output:
                         print(
                             json.dumps(
@@ -370,6 +376,11 @@ def _handle_bead_work_locked(
                         print(f"Error: {exc}", file=sys.stderr)
                     raise SystemExit(2) from exc
                 except cli_work_handler.TaskBeadWorkError as exc:
+                    record_launch_refusal(
+                        None if dry_run else exc.refusal,
+                        project=bead_context.project_key,
+                        bead_id=target,
+                    )
                     if json_output:
                         print(
                             json.dumps(

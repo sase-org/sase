@@ -330,6 +330,30 @@ def launch_proc_status(
     return "unavailable"
 
 
+def launch_refusal(
+    project: str,
+    bead_id: str,
+    proc_id: str,
+) -> dict[str, str] | None:
+    """Return the ``kind`` and ``reason`` of a launch that started no agent.
+
+    Only a record of the exact failed proc counts. ``None`` means "unknown":
+    missing, malformed, unreadable or contradictory evidence proves nothing.
+    ``kind`` is ``recipe``, ``environment`` or ``blocked``, and ``reason`` is
+    one line that quotes no task content, command or path.
+    """
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (project, bead_id, proc_id)
+    ):
+        return None
+
+    from sase.bead.launch_refusal import read_launch_refusal
+
+    found = read_launch_refusal(project, bead_id, proc_id)
+    return None if found is None else {"kind": found.kind, "reason": found.reason}
+
+
 def new_york_day(when_unix: int | None = None) -> str:
     """Return the ``YYYY-MM-DD`` New York day for *when_unix* (now by default)."""
     moment = datetime.fromtimestamp(
@@ -409,6 +433,7 @@ def build_evaluation_input(
     *,
     project_beads: list[dict[str, Any]],
     launch_proofs: list[dict[str, Any]] | None = None,
+    launch_refusals: list[dict[str, Any]] | None = None,
     tick_admitted: int = 0,
     snapshot: dict[str, Any] | None = None,
     journal_path: Path | str | None = None,
@@ -420,6 +445,7 @@ def build_evaluation_input(
         "grants": list(live.get("grants", [])),
         "project_beads": list(project_beads),
         "launch_proofs": list(launch_proofs or []),
+        "launch_refusals": list(launch_refusals or []),
         "source_reports": list(live.get("source_reports", [])),
         "reservations": list(live.get("reservations", [])),
         "paused": bool(live.get("paused", False)),
@@ -511,6 +537,7 @@ __all__ = [
     "grant",
     "issue_to_evaluator_dict",
     "launch_proc_status",
+    "launch_refusal",
     "new_york_day",
     "pause",
     "report_source",

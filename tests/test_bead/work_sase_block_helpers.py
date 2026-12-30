@@ -120,17 +120,20 @@ def sample_prompts() -> dict[str, Workflow]:
             inputs=[InputArg(name="model", type=InputType.LINE)],
         )
     )
-    role_model = Workflow(
-        name="pick_model",
-        description="Sets model via input role",
-        inputs=[
-            InputArg(
-                name="model",
-                type=InputType.WORD,
-                named_type="model",
-                value_role="model",
-            )
-        ],
+    role_model = macro_to_workflow(
+        Macro(
+            name="pick_model",
+            content="%m:{{ model }}",
+            description="Sets model from its input",
+            inputs=[
+                InputArg(
+                    name="model",
+                    type=InputType.WORD,
+                    named_type="model",
+                    value_role="model",
+                )
+            ],
+        )
     )
     note = macro_to_workflow(
         Macro(
