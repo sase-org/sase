@@ -506,12 +506,13 @@ _Also known as: macro project tag, project tags._
 
 A project tag is the `+<project>` word naming the [Sase Project](#sase-project) an agent
 runs in. It resolves by key, name, or alias, case-insensitively, against unique names,
-then expands to the project's VCS macro ref and shares its backend. It is the default
-spelling; `#gh:`/`#git:` remain for Patches, `owner/repo`, `@agent`, and new projects.
-Two or more project tags separated only by whitespace at the start of a prompt segment
-form a cluster and run the prompt once per project. A tag directly after an anchored tag
-is anchored too and must resolve. Project tags render in the project's accent, like the
-chip.
+then expands to the project's VCS macro ref and shares its backend. A tag may also name
+a configured project that is not registered yet; the first launch sets it up before the
+agent starts. It is the default spelling; `#gh:`/`#git:` remain for Patches,
+`owner/repo`, `@agent`, and new projects that are not configured. Two or more project
+tags separated only by whitespace at the start of a prompt segment form a cluster and
+run the prompt once per project. A tag directly after an anchored tag is anchored too
+and must resolve. Project tags render in the project's accent, like the chip.
 
 ## Prompt Composer {#prompt-composer}
 
@@ -680,17 +681,19 @@ no member needs input or has failed.
 A sase project is a named unit of work registered with SASE. Existing repositories can
 be added with `sase project add` or the New Project wizard; the wizard can also create a
 repository through the provider. `sase project create` creates a repository and
-registers the resulting project. A new VCS macro argument can also create a project:
-`#git:<name>` accepts any valid project name, while `#gh:<org>/<repo>` requires an
-existing GitHub repository. Its ProjectSpec is `~/.sase/projects/<key>/<key>.sase`,
-where the directory key `<key>` is `<name>` for `#git` projects but `gh_<org>__<repo>`
-for `#gh` projects (ex: `gh_sase-org__sase`); the user-facing name is the spec's
-`PROJECT_NAME:` (ex: `sase`) or, if unset, the key. Projects have exactly two
-user-facing states, enabled and disabled; onboarding leaves `PROJECT_STATE:` unset, so
-new projects are enabled by default, and only an explicit disable changes that. The
-system-managed `home` project remains hidden. Prompts name an existing project with a
-[Project Tag](#project-tag) (`+<project>`). Directory keys, names, and aliases are
-unique across projects and VCS types, compared case-insensitively.
+registers the resulting project. A project can also be named under `projects` in the
+user's config, and the first launch then sets it up. A new VCS macro argument can also
+create a project: `#git:<name>` accepts any valid project name, while `#gh:<org>/<repo>`
+requires an existing GitHub repository. Its ProjectSpec is
+`~/.sase/projects/<key>/<key>.sase`, where the directory key `<key>` is `<name>` for
+`#git` projects but `gh_<org>__<repo>` for `#gh` projects (ex: `gh_sase-org__sase`); the
+user-facing name is the spec's `PROJECT_NAME:` (ex: `sase`) or, if unset, the key.
+Projects have exactly two user-facing states, enabled and disabled; onboarding leaves
+`PROJECT_STATE:` unset, so new projects are enabled by default, and only an explicit
+disable changes that. The system-managed `home` project remains hidden. Prompts name a
+registered or configured project with a [Project Tag](#project-tag) (`+<project>`).
+Directory keys, names, and aliases are unique across projects and VCS types, compared
+case-insensitively.
 
 ## Sase Repo {#sase-repo}
 
