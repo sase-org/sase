@@ -17,6 +17,7 @@ from sase.axe.image_attachments import (
     MAX_COMPLETION_IMAGE_ATTACHMENTS,
     append_unique_paths,
 )
+from sase.axe.recorded_turn_model import read_recorded_turn_model
 from sase.axe.run_agent_helpers import read_commit_result_metadata
 from sase.axe.run_agent_phases import build_done_marker, record_stop_time
 from sase.axe.run_agent_repeat_stop import STOP_OUTPUT_VARIABLE
@@ -440,7 +441,12 @@ def send_completion_notification(
             )
         )
 
-    agent_label = format_provider_model_label(agent_llm_provider, agent_model)
+    turn_model = read_recorded_turn_model(
+        current_artifacts_dir,
+        fallback_model=agent_model,
+        fallback_llm_provider=agent_llm_provider,
+    )
+    agent_label = format_provider_model_label(turn_model.llm_provider, turn_model.model)
     display_agent_name = _completion_notification_agent_name(
         agent_name, current_artifacts_dir
     )
@@ -547,6 +553,7 @@ def send_completion_notification(
             "raw_suffix": artifacts_timestamp,
             **({"agent_name": display_agent_name} if display_agent_name else {}),
             **({"bead_display": bead_display} if bead_display else {}),
+            **turn_model.action_data(),
             **({"commit_message": commit_message} if commit_message else {}),
             **({"pr_url": pr_url} if pr_url else {}),
             **runtime_data,
@@ -560,8 +567,7 @@ def send_completion_notification(
             "raw_suffix": artifacts_timestamp,
             **({"agent_name": display_agent_name} if display_agent_name else {}),
             **({"bead_display": bead_display} if bead_display else {}),
-            **({"model": agent_model} if agent_model else {}),
-            **({"llm_provider": agent_llm_provider} if agent_llm_provider else {}),
+            **turn_model.action_data(),
             **_completion_prompt_action_data(current_artifacts_dir, prompt),
             **({"commit_message": commit_message} if commit_message else {}),
             **({"pr_url": pr_url} if pr_url else {}),

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.axe.recorded_turn_model import read_recorded_turn_model
 from sase.axe.run_agent_exec_names import exec_launch_member_suffix, exec_turn_name
 from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.gate_turn.store import list_gate_turns
@@ -158,12 +159,26 @@ def create_plan_gate_turn(
 
     from sase.plan_gate import build_plan_approval_gate_spec
 
+    if creator_context is not None:
+        # A later process can publish a staged plan, so name its creator.
+        turn_model = read_recorded_turn_model(
+            creator_context.get("artifacts_dir"),
+            fallback_model=creator_context.get("agent_model"),
+            fallback_llm_provider=creator_context.get("agent_llm_provider"),
+        )
+    else:
+        turn_model = read_recorded_turn_model(
+            state.current_artifacts_dir,
+            fallback_model=ctx.agent_model,
+            fallback_llm_provider=ctx.agent_llm_provider,
+        )
     spec_kwargs: dict[str, Any] = {
         "auto_enabled": auto_enabled,
         "auto_argument": auto_argument,
         "agent_name": ctx.agent_name,
-        "agent_model": ctx.agent_model,
-        "agent_llm_provider": ctx.agent_llm_provider,
+        "agent_model": turn_model.model,
+        "agent_llm_provider": turn_model.llm_provider,
+        "agent_reasoning_effort": turn_model.reasoning_effort,
         "agent_runtime": agent_runtime,
         "agent_vcs_tag": ctx.vcs_tag,
         "asker_rank": asker_rank,

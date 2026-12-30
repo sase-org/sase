@@ -23,6 +23,9 @@ def send_completion_payload(
     from sase.notifications.senders import notify_workflow_complete
 
     kwargs = payload.to_dict()
+    if payload.sender == "user-agent" and not payload.success:
+        # Rows do not store ``success``, and a deferred completion can fail late.
+        kwargs["action_data"] = {**payload.action_data, "outcome": "failed"}
     if notification_id:
         kwargs["notification_id"] = notification_id
     notify_workflow_complete(**kwargs)

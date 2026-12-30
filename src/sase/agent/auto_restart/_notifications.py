@@ -530,8 +530,12 @@ def resurface_failure(
     if reason_text:
         notes.append(reason_text)
     files: list[str] = []
+    action_data: dict[str, str] = {}
     if artifacts_dir:
+        from sase.axe.recorded_turn_model import read_recorded_turn_model
         from sase.axe.staged_handoff_notifications import saved_swap_explanation
+
+        action_data = read_recorded_turn_model(artifacts_dir).action_data()
 
         if explanation := saved_swap_explanation(artifacts_dir):
             notes.append(explanation)
@@ -553,6 +557,7 @@ def resurface_failure(
         files=files,
         tags=normalize_notification_tags(["auto-restart", "resurfaced"]),
         action="ViewErrorReport",
+        action_data=action_data,
         dedup_key=dedup_key,
     )
     return _guarded_upsert(

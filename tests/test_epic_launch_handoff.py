@@ -461,6 +461,7 @@ def test_finish_failure_claims_pending_and_drops_done_tag(tmp_path: Path) -> Non
     assert kwargs["action"] == "JumpToAgent"
     assert kwargs["tags"] is None
     assert "Epic launch failed: launch failed" in kwargs["notes"]
+    assert kwargs["action_data"]["outcome"] == "failed"
     assert any("Resume with:" in note and "--yes " in note for note in kwargs["notes"])
 
 

@@ -350,6 +350,15 @@ includes the bead ID plus the issue description or title when the bead can be re
 and falls back to the ID alone otherwise. Cross-project lookups prefer the agent's
 owning project, then the caller's current bead view, then all known SASE projects.
 
+The same `action_data` names the model the agent ran on: `model`, `llm_provider` and
+`reasoning_effort`. All three come from the turn's `agent_meta.json`, so they agree with
+each other and with the first note. When that record is missing or names no model, the
+notification carries the runner's own model and provider and leaves out
+`reasoning_effort`. The effort is also left out when the turn had none or the provider
+does not support it. Plan and epic reviews carry the same three fields for the agent
+that wrote the plan. A failed agent's notification also has `outcome: "failed"`, whether
+or not it has an error report.
+
 ### Mentors-Complete Notification
 
 A mentors-complete notification uses sender `mentors` and fires once per
