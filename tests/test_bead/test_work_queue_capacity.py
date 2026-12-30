@@ -18,6 +18,7 @@ from sase.bead.work_queue_capacity import (
     _probe_segment_queue_fields,
     _queue_probe_text,
     _segment_specs,
+    format_multiplier_capacity_line,
     format_raised_capacity_line,
     resolve_epic_queue_capacities,
 )
@@ -27,6 +28,7 @@ from sase.macro.processor import (
     LAUNCH_DEFERRED_MACRO_NAMES,
     process_macro_references,
 )
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.macro.workflow_models import Workflow
 
 _PHASE = Workflow(name="bd/work_phase_bead")
@@ -67,8 +69,17 @@ def _land_macro(content: str) -> dict[str, Macro]:
     }
 
 
+def _patch_limit(monkeypatch: pytest.MonkeyPatch, limit: int | None) -> None:
+    def read() -> int:
+        if limit is None:
+            raise RuntimeError("override state is unreadable")
+        return limit
+
+    monkeypatch.setattr("sase.bead.work_queue_capacity.get_max_running_agents", read)
+
+
 def _resolve(
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     *,
     extra_macros: dict[str, Macro] | None = None,
     large_phase: bool = False,
@@ -218,3 +229,80 @@ def test_runner_accepts_every_capacity_1_segment() -> None:
     for probe in probes:
         _extract_probe(probe)
         _probe_segment_queue_fields(probe)
+
+
+def test_a_multiplier_above_every_weight_raises_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_limit(monkeypatch, 32)
+    capacity = QueueCapacityMultiplier(0.6)
+
+    result = _resolve(capacity)
+
+    assert dict(result.segment_capacity) == {
+        "sase-zp.1": capacity,
+        "sase-zp.land": capacity,
+    }
+    assert result.raised == ()
+    assert format_multiplier_capacity_line(capacity, result.machine_limit) == (
+        "  Capacity: 0.6x of this machine's limit (32) = 19.2 units now"
+    )
+
+
+@pytest.mark.parametrize("source", ["role", "macro"])
+def test_a_multiplier_reports_a_raise_without_writing_it(
+    source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_limit(monkeypatch, 32)
+    extras = None
+    if source == "role":
+        agent = "sase-zp.1"
+        monkeypatch.setattr(
+            "sase.bead.work_queue_capacity.queue_role_weights",
+            lambda: {"epic_phase": 4.0},
+        )
+    else:
+        agent = "sase-zp.land"
+        extras = _land_macro("%q(w=4)\nLand the epic.")
+    capacity = QueueCapacityMultiplier(0.1)
+
+    result = _resolve(capacity, extra_macros=extras)
+
+    assert set(result.segment_capacity.values()) == {capacity}
+    assert [format_raised_capacity_line(entry) for entry in result.raised] == [
+        f"  Capacity: requested 0.1x · {agent} raised to 4 (queue weight 4.0)"
+    ]
+
+
+def test_an_unreadable_limit_still_resolves_a_multiplier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_limit(monkeypatch, None)
+    capacity = QueueCapacityMultiplier(0.1)
+
+    result = _resolve(capacity, extra_macros=_land_macro("%q(w=4)\nLand the epic."))
+
+    assert set(result.segment_capacity.values()) == {capacity}
+    assert result.raised == ()
+    assert format_multiplier_capacity_line(capacity, result.machine_limit) == (
+        "  Capacity: 0.1x of this machine's limit"
+    )
+
+
+@pytest.mark.parametrize(
+    ("authored", "capacity", "message"),
+    [
+        ("1.5x", 2, "authors %queue(capacity=1.5x) which conflicts with --capacity 2"),
+        (
+            "4",
+            QueueCapacityMultiplier(0.6),
+            "authors %queue(capacity=4) which conflicts with --capacity 0.6x",
+        ),
+    ],
+)
+def test_a_macro_conflict_names_both_capacity_forms(
+    authored: str, capacity: QueueCapacity, message: str
+) -> None:
+    with pytest.raises(EpicQueueCapacityConflictError) as exc:
+        _resolve(capacity, extra_macros=_land_macro(f"%q:{authored}\nLand the epic."))
+    assert message in str(exc.value)

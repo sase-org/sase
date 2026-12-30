@@ -17,13 +17,17 @@ from sase.core.agent_launch_facade import (
 from sase.core.agent_launch_wire import AgentUnitWire
 from sase.macro.directives import DirectiveError, extract_prompt_directives
 from sase.macro.queue_directive import (
+    QueueCapacityMultiplier,
     queue_admission_limit,
+    queue_capacity_json_fields,
+    queue_multiplier_units,
     raise_capacity_to_weight,
     collect_queue_fields,
     format_queue_capacity_multiplier,
     format_queue_directive,
     parse_queue_capacity_value,
     validate_queue_capacity,
+    validate_queue_capacity_or_multiplier,
 )
 
 
@@ -307,3 +311,81 @@ def test_only_an_integer_weight_is_written_into_the_budget(
     capacity: int, weight: float, expected: int
 ) -> None:
     assert raise_capacity_to_weight(capacity, weight) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "text"),
+    [
+        ("0.6x", QueueCapacityMultiplier(0.6), "0.6x"),
+        (".6x", QueueCapacityMultiplier(0.6), "0.6x"),
+        ("0.60x", QueueCapacityMultiplier(0.6), "0.6x"),
+        ("2x", QueueCapacityMultiplier(2.0), "2x"),
+        ("3", 3, "3"),
+        (3, 3, "3"),
+    ],
+)
+def test_a_capacity_is_units_or_a_multiplier(
+    raw: object, expected: object, text: str
+) -> None:
+    parsed = validate_queue_capacity_or_multiplier(raw)
+
+    assert parsed == expected
+    assert type(parsed) is type(expected)
+    assert str(parsed) == text
+    assert validate_queue_capacity_or_multiplier(parsed) is parsed
+    assert format_queue_directive(capacity=parsed, weight=2) == (
+        f"%queue(capacity={text}, weight=2)"
+    )
+
+
+@pytest.mark.parametrize(
+    "raw", ["0x", "1.125x", "1.5", "1.5X", "150%", "x", "0", "", True, 1.5, None]
+)
+def test_an_invalid_capacity_or_multiplier_is_rejected(raw: object) -> None:
+    with pytest.raises(ValueError, match="capacity"):
+        validate_queue_capacity_or_multiplier(raw)
+
+
+def test_the_integer_validator_still_rejects_a_multiplier() -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        validate_queue_capacity("1.5x")
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, 1.125, math.nan, math.inf, True])
+def test_a_multiplier_cannot_hold_an_invalid_value(value: float) -> None:
+    with pytest.raises(ValueError, match="multiplier"):
+        QueueCapacityMultiplier(value)
+
+
+def test_a_directive_takes_one_multiplier() -> None:
+    with pytest.raises(ValueError, match="once"):
+        format_queue_directive(
+            capacity=QueueCapacityMultiplier(0.6), capacity_multiplier=1.5
+        )
+
+
+def test_capacity_json_fields_keep_the_integer_key_integer_only() -> None:
+    assert queue_capacity_json_fields(None) == {}
+    assert queue_capacity_json_fields(3) == {"capacity": 3}
+    assert queue_capacity_json_fields(QueueCapacityMultiplier(0.6)) == {
+        "capacity_multiplier": 0.6
+    }
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "limit", "expected"),
+    [
+        (0.6, 32, 19.2),
+        (0.1, 32, 3.2),
+        (1.125, 32, None),
+        (0.6, None, None),
+        (0.6, 0, None),
+        (0.6, -1, None),
+        (0.6, math.inf, None),
+        (0.6, math.nan, None),
+    ],
+)
+def test_multiplier_units(
+    multiplier: float, limit: float | None, expected: float | None
+) -> None:
+    assert queue_multiplier_units(multiplier, limit) == expected

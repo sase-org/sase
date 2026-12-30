@@ -23,6 +23,7 @@ from sase.bead.cli_work_name_preflight import (
 from sase.bead.project import BeadProject
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.work import PatchLaunchContext, VCSLaunchContext
 
@@ -41,7 +42,7 @@ def publish_epic_work_graph_and_launch(
     patch_context: PatchLaunchContext | None,
     vcs_context: VCSLaunchContext | None,
     timer: LaunchTimingRecorder,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     no_push: bool,
     defer_push: bool,

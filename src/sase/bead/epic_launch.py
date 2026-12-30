@@ -23,6 +23,7 @@ from sase.plan_chain import (
 
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.procs.models import Proc
     from sase.monitor.models import MonitorRecord
     from sase.workspace_provider.lease import OperationalLease
@@ -57,7 +58,7 @@ def build_epic_launch_argv(
     plan_file: str | Path,
     *,
     artifacts_dir: str | Path | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     cl_name: str | None = None,
     yes_to_all: bool = True,
@@ -87,12 +88,14 @@ def build_epic_launch_argv(
     return argv
 
 
-def _validated_capacity_or_none(capacity: int | None) -> int | None:
+def _validated_capacity_or_none(
+    capacity: QueueCapacity | None,
+) -> QueueCapacity | None:
     if capacity is None:
         return None
-    from sase.macro.queue_directive import validate_queue_capacity
+    from sase.macro.queue_directive import validate_queue_capacity_or_multiplier
 
-    return validate_queue_capacity(capacity)
+    return validate_queue_capacity_or_multiplier(capacity)
 
 
 def _created_status_for_plan(plan_file: str | Path) -> str:
@@ -175,7 +178,7 @@ def start_epic_launch_monitor(
     project: str,
     host_action_data: dict[str, str] | None = None,
     artifacts_dir: str | Path | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     cl_name: str | None = None,
     origin: EpicLaunchOrigin = "api",
@@ -347,7 +350,7 @@ def _submit_epic_launch_task(
     *,
     lease: OperationalLease,
     artifacts_dir: str | Path | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     cl_name: str | None,
     origin: EpicLaunchOrigin,
@@ -438,7 +441,7 @@ def _epic_launch_command_pair(
     plan_file: str | Path,
     *,
     artifacts_dir: str | Path | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     cl_name: str | None,
     wait_spec: PromptWaitDirective | None = None,
@@ -521,7 +524,7 @@ def finish_epic_launch(
     error: Exception | None = None,
     canceled_reason: str | None = None,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> None:
     """Best-effort approval metadata and notification handling.

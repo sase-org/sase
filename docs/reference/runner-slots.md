@@ -46,6 +46,7 @@ that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the ro
 weight for a phase or lander. A project, user, config, or plugin override of any bundled
 macro supplies its own body and may author a different priority or weight. A
 `sase bead work --capacity N` below an agent's weight is lifted to exactly that weight.
+The option also takes `<M>x`, a multiple of the machine limit, with the same lift.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
 capacity-aware order. Its `N ahead` count is the number of earlier ladder entries.

@@ -5,12 +5,15 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import shlex
 
 import pytest
 
 from sase.bead import cli as bead_cli
+from sase.bead._cli_work_handler_shared import resume_command
 from sase.bead.model import BeadTier, IssueType, Status
 from sase.bead.project import BeadProject
+from sase.main.parser import create_parser
 
 from .cli_work_helpers import make_args, seed_patch_epic, seed_diamond, seed_task
 
@@ -92,16 +95,21 @@ def test_work_accepts_flag_bead(
     assert "only applies to epic plan" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("option", ["weight", "capacity"])
+@pytest.mark.parametrize(
+    ("option", "value"), [("weight", 1), ("capacity", 1), ("capacity", "0.6x")]
+)
 def test_work_rejects_queue_override_on_standalone_task_json(
     option: str,
+    value: int | str,
     project_dir: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     task_id = seed_task(project_dir)
 
     with pytest.raises(SystemExit) as excinfo:
-        bead_cli.handle_bead_work(make_args(task_id, json_output=True, **{option: 1}))
+        bead_cli.handle_bead_work(
+            make_args(task_id, json_output=True, **{option: value})
+        )
 
     assert excinfo.value.code == 1
     captured = capsys.readouterr()
@@ -111,7 +119,7 @@ def test_work_rejects_queue_override_on_standalone_task_json(
     assert payload["mode"] == "bead_id"
     assert payload["epic_id"] == task_id
     assert "task bead" in payload["error"]
-    assert f"--{option}" in payload["error"]
+    assert f"--{option} only applies to epic plan bead" in payload["error"]
 
 
 def test_capacity_error_after_prior_multi_target_success_keeps_json_lines(
@@ -269,3 +277,34 @@ def test_bead_id_launch_uses_epic_lock_and_reports_only_phase_children(
     payload = json.loads(capsys.readouterr().out)
     assert payload["phase_bead_ids"] == [phase.id]
     assert lock_roots == [project_dir]
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"), [("0.6x", "0.6x"), (".6x", "0.6x"), ("3", "3")]
+)
+def test_capacity_option_parses_units_and_multipliers(raw: str, text: str) -> None:
+    args = create_parser().parse_args(["bead", "work", "sase-64", "-c", raw])
+
+    assert str(args.capacity) == text
+    resumed = shlex.split(resume_command("sase-64", capacity=args.capacity))
+    assert create_parser().parse_args(resumed[1:]).capacity == args.capacity
+
+
+@pytest.mark.parametrize("raw", ["1.5", "150%", "0x"])
+def test_a_bad_capacity_exits_2_before_the_code_swap_lock(
+    raw: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as parsed:
+        create_parser().parse_args(["bead", "work", "sase-64", "-c", raw])
+    assert parsed.value.code == 2
+    assert "<M>x" in capsys.readouterr().err
+
+    def locked(**_kwargs: object) -> None:
+        raise AssertionError("the code-swap lock was taken")
+
+    monkeypatch.setattr("sase.dev_update.code_swap_lock.code_swap_reader_lock", locked)
+    with pytest.raises(SystemExit) as handled:
+        bead_cli.handle_bead_work(make_args("sase-64", capacity=raw))
+    assert handled.value.code == 2

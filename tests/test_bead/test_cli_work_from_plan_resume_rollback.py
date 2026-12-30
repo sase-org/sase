@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shlex
 import subprocess
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from sase.bead.cli_work_from_plan import PlanFileWorkError, work_from_plan_file
 from sase.bead.cli_work_handler import BeadWorkError
 from sase.bead.project import BeadProject
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
+from sase.main.parser import create_parser
 from sase.sdd.frontmatter import parse_frontmatter
 from sase.sdd.store import SddStore
 from tests.test_bead.cli_work_from_plan_helpers import EPIC_PLAN, write_plan_update
@@ -65,7 +68,9 @@ def test_plan_file_launch_failure_rolls_back_for_resume(
     assert "bead_id" not in frontmatter
 
 
+@pytest.mark.parametrize("capacity", [1, QueueCapacityMultiplier(0.6)])
 def test_plan_file_launch_failure_resume_command_preserves_capacity(
+    capacity: QueueCapacity,
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -93,12 +98,14 @@ def test_plan_file_launch_failure_resume_command_preserves_capacity(
             yes=True,
             no_push=True,
             render=False,
-            capacity=1,
+            capacity=capacity,
             weight=0.25,
         )
 
     resume = excinfo.value.resume_command or ""
-    assert "--capacity 1 --weight 0.25" in resume
+    assert f"--capacity {capacity} --weight 0.25" in resume
+    parsed = create_parser().parse_args(shlex.split(resume)[1:])
+    assert parsed.capacity == capacity
     assert "--no-push" in resume
     with BeadProject(project_dir) as project:
         assert project.list_issues() == []

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import argparse
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 __all__ = ["register_bead_onboard_parser", "register_bead_work_parser"]
 
 
-def _queue_capacity_arg(value: str) -> int:
-    from sase.macro.queue_directive import validate_queue_capacity
+def _queue_capacity_arg(value: str) -> QueueCapacity:
+    from sase.macro.queue_directive import validate_queue_capacity_or_multiplier
 
     try:
-        return validate_queue_capacity(value)
+        return validate_queue_capacity_or_multiplier(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
@@ -53,6 +57,7 @@ def register_bead_work_parser(
         epilog=(
             "Examples:\n"
             "  sase bead work sase-64\n"
+            "  sase bead work sase-64 --capacity 0.6x --yes\n"
             "  sase bead work sase-task --yes\n"
             "  sase bead work sase-64 sase-task --yes\n"
             "  sase bead work ./epic_plan.md --dry-run\n"
@@ -85,12 +90,15 @@ def register_bead_work_parser(
     parser.add_argument(
         "-c",
         "--capacity",
-        metavar="N",
+        metavar="N|Mx",
         type=_queue_capacity_arg,
         help=(
             "Epic targets only: per-launch weighted-load capacity budget. "
-            "N must be at least 1. A budget of 1 waits for zero load when "
-            "the agent weighs at least 1. Smaller agents can share the budget."
+            "N is a number of units and must be at least 1. Mx (for example "
+            "0.6x) scales this machine's max_running_agents limit and is "
+            "worked out again while an agent waits. A budget of 1 waits for "
+            "zero load when the agent weighs at least 1. Smaller agents can "
+            "share the budget."
         ),
     )
     parser.add_argument(

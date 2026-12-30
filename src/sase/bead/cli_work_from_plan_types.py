@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.sdd.plan_validate import PlanValidationResult
 
 
@@ -92,11 +93,13 @@ class PlanFileWorkResult:
     launched: bool = False
     resumed: bool = False
     waves: tuple[tuple[str, ...], ...] = ()
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
     project: str | None = None
 
     def to_json(self) -> dict[str, object]:
+        from sase.macro.queue_directive import queue_capacity_json_fields
+
         payload: dict[str, object] = {
             "ok": True,
             "mode": "plan_file",
@@ -115,8 +118,7 @@ class PlanFileWorkResult:
             "resumed": self.resumed,
             "waves": [list(wave) for wave in self.waves],
         }
-        if self.capacity is not None:
-            payload["capacity"] = self.capacity
+        payload.update(queue_capacity_json_fields(self.capacity))
         if self.weight is not None:
             payload["weight"] = self.weight
         if self.project is not None:

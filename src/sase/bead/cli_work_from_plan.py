@@ -54,6 +54,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
     from sase.macro.directive_edit import PromptWaitDirective
@@ -71,7 +72,7 @@ def work_from_plan_file(
     expect_prompt_snapshot: bool = False,
     timer: LaunchTimingRecorder | None = None,
     extra_waits: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
@@ -589,7 +590,7 @@ def _work_from_plan_file_locked(
     expect_prompt_snapshot: bool = False,
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,

@@ -8,9 +8,12 @@ import them without a ``_``-prefixed cross-module import.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.bead.cli_work_handler_errors import EpicLaunchState
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 @dataclass(frozen=True)
@@ -42,7 +45,7 @@ def epic_bead_assignees(proj: Any, plan: Any) -> dict[str, str]:
 
 
 def resume_command(
-    epic_id: str, *, capacity: int | None, weight: float | None = None
+    epic_id: str, *, capacity: QueueCapacity | None, weight: float | None = None
 ) -> str:
     """Return the retry command recorded for launch failure diagnostics."""
     command = f"sase bead work {epic_id}"

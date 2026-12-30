@@ -16,6 +16,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
     from sase.macro.directive_edit import PromptWaitDirective
@@ -38,7 +39,7 @@ def resume_linked_epic(
     waves: tuple[tuple[str, ...], ...],
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,

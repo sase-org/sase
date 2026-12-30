@@ -115,7 +115,8 @@ occupied capacity can honestly exceed the global budget until work drains.
 An authored `%queue(capacity=<M>x)` instead scales from this effective value, including
 an active override: `%q:1.5x` resolves to `7.5` when the effective limit is `5`. It is
 resolved again while the launch is queued, rather than freezing the configured value at
-launch time. Multipliers accept up to two decimal places.
+launch time. `sase bead work -c/--capacity` also takes `<M>x`. Multipliers accept up to
+two decimal places.
 
 When upgrading from an unweighted scheduler build, restart sase's TUI and the service
 host and let already running agent processes finish or relaunch them under the new

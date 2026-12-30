@@ -12,6 +12,7 @@ from sase.bead.cli_work_from_plan_helpers import error_with_resume
 from sase.sdd._repository_types import SddIntegrationStatus
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
 
 PRE_MINT_REFRESH_LOCK_TIMEOUT_SECONDS = 30.0
@@ -30,7 +31,7 @@ def refresh_store_before_epic_mint(
     beads_dir: Path,
     archived_path: Path,
     no_push: bool,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     render: bool,
     parent: str | None,

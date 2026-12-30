@@ -4,9 +4,15 @@
 every phase and land segment. Admission lifts a budget below an agent's weight
 to exactly that weight, so a uniform ``N=1`` stays satisfiable for every agent.
 
+``--capacity <M>x`` is stamped as the multiplier itself, never as the units it
+comes to now. Admission works it out against the live machine limit on every
+poll, so a number written here would go stale. The current limit is read once,
+only to report the budget and the agents that are heavier than it.
+
 This module probes only the queue-relevant macro text (never ``%id``,
 ``%clan``, ``%w``, ``%model``, or VCS prefixes) to report which agents run on
-more than ``N``. An authored integer weight is also written into the segment.
+more than the requested budget. For an integer budget, an authored integer
+weight is also written into the segment.
 A fractional weight, or one from ``queue.role_weights``, is not: rounding would
 let the agent start beside load it has to wait for, and the setting can change
 before the agent starts. An explicit weight applies uniformly. A macro that already
@@ -21,6 +27,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from sase.bead.work import EpicWorkPlan, phase_requires_plan
+from sase.config.core import get_max_running_agents
 from sase.core.runner_slots import (
     EPIC_LAND_WEIGHT_ROLE,
     EPIC_PHASE_WEIGHT_ROLE,
@@ -32,7 +39,13 @@ from sase.macro.processor import (
     LAUNCH_DEFERRED_MACRO_NAMES,
     process_macro_references,
 )
-from sase.macro.queue_directive import format_queue_directive, raise_capacity_to_weight
+from sase.macro.queue_directive import (
+    QueueCapacity,
+    QueueCapacityMultiplier,
+    format_queue_directive,
+    queue_multiplier_units,
+    raise_capacity_to_weight,
+)
 from sase.macro.workflow_models import Workflow
 
 if TYPE_CHECKING:
@@ -43,10 +56,10 @@ _DEFAULT_QUEUE_WEIGHT = 1.0
 
 
 class _RaisedQueueCapacity(NamedTuple):
-    """One agent whose effective budget is higher than the requested ``N``."""
+    """One agent whose effective budget is higher than the requested one."""
 
     agent_name: str
-    requested: int
+    requested: QueueCapacity
     effective: float
     weight: float
 
@@ -56,11 +69,13 @@ class _EpicQueueCapacityResolution:
     """Per-agent authored capacities for one epic launch.
 
     ``segment_capacity`` is empty when ``capacity`` was omitted, so default
-    launches without either override pay no expansion cost.
+    launches without either override pay no expansion cost. ``machine_limit``
+    is set only for a multiplier whose limit could be read.
     """
 
-    segment_capacity: Mapping[str, int]
+    segment_capacity: Mapping[str, QueueCapacity]
     raised: tuple[_RaisedQueueCapacity, ...]
+    machine_limit: int | None = None
 
 
 class EpicQueueCapacityConflictError(ValueError):
@@ -81,14 +96,14 @@ class EpicQueueCapacityConflictError(ValueError):
 @dataclass(frozen=True)
 class _AuthoredQueueFields:
     weight: float | None
-    capacity: int | None
+    capacity: QueueCapacity | None
 
 
 def _queue_probe_text(
     *,
     macro_name: str,
     macro_arg: str,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     include_plan: bool = False,
 ) -> str:
@@ -130,6 +145,29 @@ def _probe_segment_queue_fields(
     return directives
 
 
+def format_multiplier_capacity_line(
+    capacity: QueueCapacityMultiplier, machine_limit: int | None
+) -> str:
+    """Render the work-plan summary line for a multiplier budget."""
+    line = f"  Capacity: {capacity} of this machine's limit"
+    units = queue_multiplier_units(capacity.value, machine_limit)
+    if units is None:
+        return line
+    return f"{line} ({machine_limit}) = {units:g} units now"
+
+
+def _read_machine_limit() -> int | None:
+    """Return the live machine limit, or ``None`` when it cannot be read.
+
+    The limit is only reported here. Admission reads it again and handles an
+    unreadable one itself, so a failure must not stop the launch.
+    """
+    try:
+        return get_max_running_agents()
+    except Exception:
+        return None
+
+
 def format_raised_capacity_line(entry: _RaisedQueueCapacity) -> str:
     """Render one work-plan summary line for a raised segment budget."""
     return (
@@ -142,7 +180,7 @@ def resolve_epic_queue_capacities(
     plan: EpicWorkPlan,
     work_phase_macro: Workflow,
     land_epic_macro: Workflow,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     *,
     weight: float | None = None,
     extra_macros: Mapping[str, Macro] | None = None,
@@ -159,11 +197,19 @@ def resolve_epic_queue_capacities(
             raised=(),
         )
 
+    machine_limit: int | None = None
+    requested_units: float | None
+    if isinstance(capacity, QueueCapacityMultiplier):
+        machine_limit = _read_machine_limit()
+        requested_units = queue_multiplier_units(capacity.value, machine_limit)
+    else:
+        requested_units = capacity
+
     role_weights = queue_role_weights()
     probe_cache: dict[str, PromptDirectives] = {}
     authored_by_shape: dict[tuple[str, bool], _AuthoredQueueFields] = {}
-    composed_ok: set[tuple[str, bool, int | None]] = set()
-    mapping: dict[str, int] = {}
+    composed_ok: set[tuple[str, bool, QueueCapacity | None]] = set()
+    mapping: dict[str, QueueCapacity] = {}
     raised: list[_RaisedQueueCapacity] = []
 
     for agent_name, macro_name, refs, role in _segment_specs(
@@ -201,7 +247,7 @@ def resolve_epic_queue_capacities(
         effective_weight = weight if weight is not None else authored.weight
         if effective_weight is None:
             effective_weight = role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
-        elif capacity is not None:
+        elif isinstance(capacity, int):
             rendered = raise_capacity_to_weight(capacity, effective_weight)
         composed_key = (macro_name, include_plan, rendered)
         if composed_key not in composed_ok:
@@ -222,7 +268,11 @@ def resolve_epic_queue_capacities(
             composed_ok.add(composed_key)
         if rendered is not None:
             mapping[agent_name] = rendered
-        if capacity is not None and effective_weight > capacity:
+        if (
+            capacity is not None
+            and requested_units is not None
+            and effective_weight > requested_units
+        ):
             raised.append(
                 _RaisedQueueCapacity(
                     agent_name, capacity, effective_weight, effective_weight
@@ -232,6 +282,7 @@ def resolve_epic_queue_capacities(
     return _EpicQueueCapacityResolution(
         segment_capacity=MappingProxyType(mapping),
         raised=tuple(raised),
+        machine_limit=machine_limit,
     )
 
 
@@ -280,9 +331,12 @@ def _authored_fields(
         extra_macros=extra_macros,
         cache=cache,
     )
+    capacity: QueueCapacity | None = directives.wait_runners
+    if capacity is None and directives.queue_capacity_multiplier is not None:
+        capacity = QueueCapacityMultiplier(directives.queue_capacity_multiplier)
     return _AuthoredQueueFields(
         weight=directives.queue_weight if directives.queue_weight_explicit else None,
-        capacity=directives.wait_runners,
+        capacity=capacity,
     )
 
 

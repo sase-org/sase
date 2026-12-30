@@ -54,6 +54,7 @@ from sase.bead.cli_work_plan_snapshot import (
 from sase.bead.project import AlreadyReadyError, BeadProject, NotAPlanError
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import EpicPreclaimRollback
@@ -74,7 +75,7 @@ def launch_epic_bead_work(
     before_agent_launch: Callable[[BeadProject, str], Any] | None = None,
     timer: LaunchTimingRecorder | None = None,
     extra_waits: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
@@ -237,9 +238,11 @@ def launch_epic_bead_work(
 
     from sase.bead.work_queue_capacity import (
         EpicQueueCapacityConflictError,
+        format_multiplier_capacity_line,
         format_raised_capacity_line,
         resolve_epic_queue_capacities,
     )
+    from sase.macro.queue_directive import QueueCapacityMultiplier
 
     with timer.stage("queue_capacity_preflight"):
         try:
@@ -293,6 +296,8 @@ def launch_epic_bead_work(
     if issue.is_ready_to_work:
         print(f"Epic {epic_id} is already ready; retrying remaining non-closed phases.")
     print_work_plan_summary(epic_id, issue.title, plan)
+    if isinstance(capacity, QueueCapacityMultiplier):
+        print(format_multiplier_capacity_line(capacity, queue_capacities.machine_limit))
     for entry in queue_capacities.raised:
         print(format_raised_capacity_line(entry))
 

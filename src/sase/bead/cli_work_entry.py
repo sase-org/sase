@@ -508,6 +508,8 @@ def _handle_bead_work_locked(
                         f"{target}.land",
                     ),
                 )
+                from sase.macro.queue_directive import queue_capacity_json_fields
+
                 success_payload: dict[str, object] = {
                     "ok": True,
                     "mode": "bead_id",
@@ -520,8 +522,7 @@ def _handle_bead_work_locked(
                     "preserved_agent_names": list(launch_view.preserved_agent_names),
                     "workspace_num": launch_view.workspace_num,
                 }
-                if capacity is not None:
-                    success_payload["capacity"] = capacity
+                success_payload.update(queue_capacity_json_fields(capacity))
                 if weight is not None:
                     success_payload["weight"] = weight
                 print(json.dumps(success_payload, sort_keys=True))
@@ -584,13 +585,13 @@ def _wait_spec_from_args(args: argparse.Namespace) -> PromptWaitDirective | None
 def _validate_queue_args(args: argparse.Namespace) -> None:
     """Validate queue overrides before any store or launch side effects."""
     from sase.macro.queue_directive import (
-        validate_queue_capacity,
+        validate_queue_capacity_or_multiplier,
         validate_queue_weight,
     )
 
     try:
         if getattr(args, "capacity", None) is not None:
-            args.capacity = validate_queue_capacity(args.capacity)
+            args.capacity = validate_queue_capacity_or_multiplier(args.capacity)
         if getattr(args, "weight", None) is not None:
             args.weight = validate_queue_weight(args.weight)
     except ValueError as exc:

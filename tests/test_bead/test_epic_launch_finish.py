@@ -8,8 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from sase.bead.epic_launch import _update_epic_launch_metadata, finish_epic_launch
 from sase.macro.directive_edit import PromptWaitDirective
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 
 
 def test_update_epic_launch_metadata_backfills_all_host_fields(
@@ -91,7 +94,12 @@ def test_work_command_failure_notification_has_complete_resume_hint(
     assert "--cl-name demo" in notes[1]
 
 
+@pytest.mark.parametrize(
+    ("capacity", "text"), [(1, "1"), (QueueCapacityMultiplier(0.6), "0.6x")]
+)
 def test_work_command_failure_notification_preserves_capacity_resume_hint(
+    capacity: QueueCapacity,
+    text: str,
     tmp_path: Path,
 ) -> None:
     with patch("sase.notifications.senders.notify_workflow_complete") as notify:
@@ -100,11 +108,11 @@ def test_work_command_failure_notification_preserves_capacity_resume_hint(
             artifacts_dir=tmp_path / "artifacts",
             cl_name="demo",
             error=RuntimeError("launch failed"),
-            capacity=1,
+            capacity=capacity,
         )
 
     notes = notify.call_args.args[3]
-    assert "--capacity 1" in notes[1]
+    assert f"--capacity {text} " in notes[1]
 
 
 def test_work_command_failure_notification_keeps_the_wait_in_the_resume_hint(

@@ -44,6 +44,17 @@ summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`. 
 segment itself says `M` only for an integer weight set explicitly by a macro or the
 reviewer.
 
+`-c/--capacity <M>x` scales this machine's
+[`max_running_agents`](../config/agents-and-runners.md) limit instead. For example,
+`sase bead work sase-64 -c 0.6x` writes `%queue(capacity=0.6x)` into every segment. `M`
+must be above zero and have at most two decimal places; percent forms such as `60%` are
+rejected. The multiplier is worked out again while an agent waits, so a changed limit
+takes effect. The work-plan summary prints the current value, for example
+`Capacity: 0.6x of this machine's limit (32) = 19.2 units now`. An agent that weighs
+more than that is still lifted to its weight and reported as raised, but its segment
+keeps the multiplier. With `--json`, a multiplier is reported as
+`"capacity_multiplier": 0.6` and the integer `capacity` key is left out.
+
 `-W/--weight W` sets the load held by each phase and the lander for an epic bead or an
 epic or legend plan file. Use a finite non-negative number, including a fraction or `0`
 for no load. Omitting it preserves the macro weight or

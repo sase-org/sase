@@ -13,6 +13,8 @@ from sase.bead.epic_launch import (
     resolve_epic_launch_project,
 )
 from sase.macro.directive_edit import PromptWaitDirective
+from sase.macro.queue_directive import QueueCapacityMultiplier
+from sase.main.parser import create_parser
 
 
 def test_build_epic_launch_argv_carries_approval_linking_options() -> None:
@@ -56,6 +58,15 @@ def test_build_epic_launch_argv_preserves_explicit_run_alone_capacity() -> None:
         "demo",
         "--expect-prompt-snapshot",
     ]
+
+
+def test_build_epic_launch_argv_round_trips_a_multiplier_capacity() -> None:
+    capacity = QueueCapacityMultiplier(0.6)
+
+    argv = build_epic_launch_argv("/tmp/epic plan.md", capacity=capacity)
+
+    assert argv[argv.index("--capacity") + 1] == "0.6x"
+    assert create_parser().parse_args(argv[1:]).capacity == capacity
 
 
 def test_build_epic_launch_argv_defaults_to_expecting_prompt_snapshot() -> None:

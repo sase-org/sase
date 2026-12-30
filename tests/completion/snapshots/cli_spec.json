@@ -15572,7 +15572,7 @@
                 "dest": "capacity",
                 "hidden": false,
                 "kind": null,
-                "metavar": "N",
+                "metavar": "N|Mx",
                 "repeatable": false,
                 "required": false,
                 "strings": [
@@ -15580,7 +15580,7 @@
                   "--capacity"
                 ],
                 "takes_value": true,
-                "value_hint": "int"
+                "value_hint": "text"
               },
               {
                 "choices": null,

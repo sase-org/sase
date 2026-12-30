@@ -243,10 +243,13 @@ def test_work_launch_threads_capacity_into_rendered_multi_prompt(
         (None, 0, "%queue(weight=0)"),
         (1, 4, "%queue(capacity=4, weight=4)"),
         (1, 0.25, "%queue(capacity=1, weight=0.25)"),
+        ("0.6x", None, "%queue(capacity=0.6x)"),
+        ("0.6x", 4, "%queue(capacity=0.6x, weight=4)"),
+        ("0.6x", 0.25, "%queue(capacity=0.6x, weight=0.25)"),
     ],
 )
 def test_work_launch_stamps_every_segment(
-    capacity: int | None,
+    capacity: int | str | None,
     weight: float | None,
     expected: str,
     project_dir: Path,
@@ -274,7 +277,12 @@ def test_work_launch_stamps_every_segment(
 
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is True
-    assert payload.get("capacity") == capacity
+    if capacity == "0.6x":
+        assert payload["capacity_multiplier"] == 0.6
+        assert "capacity" not in payload
+    else:
+        assert payload.get("capacity") == capacity
+        assert "capacity_multiplier" not in payload
     assert payload.get("weight") == weight
     segments = captured["query"].split("\n---\n")
     assert len(segments) == len(phase_ids) + 1
@@ -323,6 +331,7 @@ def _patch_land_macro(monkeypatch: pytest.MonkeyPatch, content: str) -> None:
     ("authored", "override", "message"),
     [
         ("%q:4", {"capacity": 2}, "capacity=4"),
+        ("%q:1.5x", {"capacity": 2}, "capacity=1.5x"),
         ("%q(w=0)", {"weight": 0}, "weight=0"),
         ("%q(w=1)", {"weight": 0.25, "capacity": 1}, "weight=1"),
     ],

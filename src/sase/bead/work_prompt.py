@@ -26,6 +26,7 @@ from sase.llm_provider.config import select_epic_land_model_expression
 from sase.macro._directive_edit_model import format_model_directive
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.macro.directive_edit import PromptWaitDirective
     from sase.macro.workflow_models import Workflow
 
@@ -119,9 +120,9 @@ def render_multi_prompt(
     declare_clan: bool = True,
     launch_names: frozenset[str] | None = None,
     extra_waits: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
-    segment_capacity: Mapping[str, int] | None = None,
+    segment_capacity: Mapping[str, QueueCapacity] | None = None,
     legend_plan: bool = False,
 ) -> str:
     """Render *plan* as a ``---``-separated multi-prompt string.
@@ -270,9 +271,9 @@ def render_multi_prompt(
 def _capacity_for_agent(
     agent_name: str,
     *,
-    capacity: int | None,
-    segment_capacity: Mapping[str, int] | None,
-) -> int | None:
+    capacity: QueueCapacity | None,
+    segment_capacity: Mapping[str, QueueCapacity] | None,
+) -> QueueCapacity | None:
     """Return the queue budget for *agent_name*, preferring a per-agent map."""
     if segment_capacity:
         return segment_capacity.get(agent_name)
@@ -280,7 +281,7 @@ def _capacity_for_agent(
 
 
 def _queue_capacity_lines(
-    capacity: int | None, *, weight: float | None = None
+    capacity: QueueCapacity | None, *, weight: float | None = None
 ) -> list[str]:
     """Render the epic-launch capacity directive, preserving omitted defaults."""
     if capacity is None and weight is None:

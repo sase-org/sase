@@ -12,6 +12,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.plan_waves import plan_phase_waves
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.bead.work import EpicWorkPlan
     from sase.sdd.store import SddStore
 
@@ -55,7 +56,7 @@ def require_matching_plan_identity(
     source_tier: str = "epic",
     archived_path: Path,
     no_push: bool,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> None:
     """Reject a preserved archive entry belonging to a different plan."""
@@ -241,7 +242,7 @@ def error_with_resume(
     *,
     no_push: bool,
     parent_override: str | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> PlanFileWorkError:
     command = f"sase bead work {shlex.quote(str(archived_path))} --yes"

@@ -13,6 +13,7 @@ from sase.bead.cli_work_from_plan_types import PlanFileWorkError, PlanFileWorkRe
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.bead.cross_project import BeadStoreOrigin
     from sase.bead.operation_context import BeadOperationContext
 
@@ -34,7 +35,7 @@ def resolve_plan_file_project_route(
     dry_run: bool,
     no_push: bool,
     parent: str | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
 ) -> _PlanFileProjectRoute | None:
     """Read and resolve ``project`` after validation, before any mutation.
@@ -125,7 +126,7 @@ def resolve_plan_file_parent_context(
     dry_run: bool,
     no_push: bool,
     parent: str | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     cwd: Path | None = None,
     expected_context: BeadOperationContext | None = None,
@@ -311,7 +312,7 @@ def _parent_project_mismatch_error(
     frontmatter_label: str,
     no_push: bool,
     parent: str | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
 ) -> PlanFileWorkError:
     """Refuse a parent that belongs to a different project than frontmatter."""

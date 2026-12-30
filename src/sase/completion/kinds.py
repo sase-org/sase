@@ -319,6 +319,7 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
         "bug_id",
         "by",
         "candidate",
+        "capacity",
         "check",
         "checkout_target",
         "chop_name",
@@ -469,7 +470,6 @@ _VALUE_HINT_TABLE: Final[dict[str, str]] = dict.fromkeys(
 _VALUE_HINT_TABLE.update(
     dict.fromkeys(
         (
-            "capacity",
             "context",
             "depth",
             "edit",

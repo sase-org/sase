@@ -222,7 +222,17 @@ def test_plan_file_preview_matches_threshold_aware_land_model(
     assert f"Land    {expected_model}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("capacity", "fields"),
+    [
+        ([], {}),
+        (["-c", "3"], {"capacity": 3}),
+        (["-c", "0.6x"], {"capacity_multiplier": 0.6}),
+    ],
+)
 def test_plan_file_json_output_is_one_stable_object(
+    capacity: list[str],
+    fields: dict[str, object],
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -242,7 +252,7 @@ def test_plan_file_json_output_is_one_stable_object(
         lambda _project, _epic_id, **_kwargs: True,
     )
     args = create_parser().parse_args(
-        ["bead", "work", str(source), "--json", "--yes", "--weight", "0"]
+        ["bead", "work", str(source), "--json", "--yes", "--weight", "0", *capacity]
     )
 
     handle_bead_work(args)
@@ -254,6 +264,7 @@ def test_plan_file_json_output_is_one_stable_object(
     assert payload["mode"] == "plan_file"
     assert payload["epic_id"]
     assert payload["weight"] == 0
+    assert {k: v for k, v in payload.items() if k.startswith("capacity")} == fields
     assert len(payload["phase_bead_ids"]) == 3
     assert payload["launched_agent_names"][-1] == f"{payload['epic_id']}.land"
 

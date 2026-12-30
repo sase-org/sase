@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
 
 from sase.core.rust import require_rust_binding
+
+
+@dataclass(frozen=True)
+class QueueCapacityMultiplier:
+    """A capacity budget of ``value`` times the live machine limit.
+
+    ``str()`` gives the canonical ``<M>x`` spelling. Admission works the units
+    out again on every poll, so the value is never resolved to an integer here.
+    """
+
+    value: float
+
+    def __post_init__(self) -> None:
+        if format_queue_capacity_multiplier(self.value) is None:
+            raise ValueError(
+                f"Invalid %queue(capacity=...) multiplier value: {self.value!r}."
+            )
+
+    def __str__(self) -> str:
+        return str(format_queue_capacity_multiplier(self.value))
+
+
+type QueueCapacity = int | QueueCapacityMultiplier
 
 
 def collect_queue_fields(
@@ -103,12 +128,17 @@ def _normalize_queue_error(error: Any) -> Any:
 
 def format_queue_directive(
     *,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     capacity_multiplier: float | None = None,
     priority: int | None = None,
     weight: float | None = None,
 ) -> str | None:
     """Return canonical `%queue(...)`, omitting absent fields."""
+    if isinstance(capacity, QueueCapacityMultiplier):
+        if capacity_multiplier is not None:
+            raise ValueError("Give a capacity multiplier once, not twice.")
+        capacity_multiplier = capacity.value
+        capacity = None
     payload: dict[str, int | float] = {}
     if capacity is not None:
         payload["capacity"] = capacity
@@ -201,6 +231,53 @@ def validate_queue_capacity(value: object) -> int:
     if capacity is None:
         raise ValueError("%queue(capacity=...) requires a positive integer.")
     return int(capacity)
+
+
+def validate_queue_capacity_or_multiplier(value: object) -> QueueCapacity:
+    """Validate a capacity given as units (``3``) or a multiplier (``0.6x``).
+
+    An already validated multiplier comes back unchanged, because launch code
+    validates the same value more than once.
+    """
+    if isinstance(value, QueueCapacityMultiplier):
+        return value
+    if isinstance(value, str):
+        parsed = parse_queue_capacity_value(value)
+        multiplier = parsed.get("queue_capacity_multiplier")
+        if multiplier is not None:
+            return QueueCapacityMultiplier(float(multiplier))
+    return validate_queue_capacity(value)
+
+
+def queue_capacity_json_fields(
+    capacity: QueueCapacity | None,
+) -> dict[str, int | float]:
+    """Return the JSON fields that report *capacity*, or none when omitted."""
+    if capacity is None:
+        return {}
+    if isinstance(capacity, QueueCapacityMultiplier):
+        return {"capacity_multiplier": capacity.value}
+    return {"capacity": capacity}
+
+
+def queue_multiplier_units(
+    multiplier: float, effective_limit: float | None
+) -> float | None:
+    """Return the units *multiplier* comes to at *effective_limit*.
+
+    ``None`` for an invalid multiplier, or for a limit that is missing, not
+    finite or not above zero.
+    """
+    if (
+        effective_limit is None
+        or not math.isfinite(effective_limit)
+        or effective_limit <= 0
+    ):
+        return None
+    units = require_rust_binding("resolve_queue_capacity_multiplier")(
+        multiplier, float(effective_limit)
+    )
+    return float(units) if units is not None else None
 
 
 def validate_queue_weight(value: object) -> float:
