@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.text import Text
 
@@ -11,7 +11,6 @@ from sase.ace.patch.models import DeltaEntry
 from sase.ace.tui.artifact_reads import ArtifactReadDisplayEvent
 from sase.ace.tui.bead_touches import BeadTouchEntry
 from sase.ace.tui.glossary_reads import GlossaryReadDisplayEvent
-from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
 from sase.ace.tui.opened_workspaces import OpenedWorkspaceDisplayEvent
 from sase.ace.tui.skill_uses import SkillUseDisplayEvent
 
@@ -38,7 +37,10 @@ from ._agent_context_common import (
     append_context_lane_header,
 )
 from ._agent_glossary_reads import append_agent_glossary_reads_section
-from ._agent_memory_reads import append_agent_memory_reads_section
+from ._agent_memory_reads import (
+    ResponsiveMemoryReadsSection,
+    append_agent_memory_reads_section,
+)
 from ._agent_opened_workspaces import append_agent_opened_workspaces_section
 from ._agent_plan_section import ResponsivePlanSection
 from ._agent_skill_uses import append_agent_skills_section
@@ -48,6 +50,9 @@ from ._helpers import (
     append_major_section_divider,
     append_section_heading,
 )
+
+if TYPE_CHECKING:
+    from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
 
 _COLOR_HEADER = "bold #D7AF5F underline"
 # The authored plan is the agent's stated intent; keep the bead context directly
@@ -113,6 +118,7 @@ def append_agent_context_section(
     section_fold_overrides: Mapping[str, FoldLevel] | None = None,
     ready_lanes: frozenset[DetailContextLane] | None = None,
     bead_touches_section_out: list[ResponsiveBeadTouchesSection] | None = None,
+    memory_section_out: list[ResponsiveMemoryReadsSection] | None = None,
 ) -> tuple[int, int] | None:
     """Append present SASE CONTEXT lanes in the declared narrative order.
 
@@ -185,6 +191,7 @@ def append_agent_context_section(
             version_pins=memory_version_pins,
             launch_row=memory_launch_row,
             launch_pin=memory_launch_pin,
+            section_out=memory_section_out,
         ),
         "GLOSSARY": lambda lane: append_agent_glossary_reads_section(
             lane,
@@ -250,6 +257,15 @@ def append_agent_context_section(
             )
             for label, _lane in rendered_lanes
         }
+
+    def register_memory_rows() -> None:
+        if responsive_ranges is not None and memory_section_out:
+            end = len(text)
+            responsive_ranges["MEMORY"] = (
+                end - len(memory_section_out[0].logical_text),
+                end,
+            )
+
     plan_range: tuple[int, int] | None = None
     for index, (label, lane) in enumerate(rendered_lanes):
         if index:
@@ -278,6 +294,8 @@ def append_agent_context_section(
                 continue
             body_start = len(text)
             text.append_text(lane[line_end + 1 :])
+            if label == "MEMORY":
+                register_memory_rows()
             if responsive_ranges is not None:
                 _register_session_lane_responsive_range(
                     responsive_ranges,
@@ -295,6 +313,8 @@ def append_agent_context_section(
             continue
         lane_start = len(text)
         text.append_text(lane)
+        if label == "MEMORY":
+            register_memory_rows()
         if responsive_ranges is not None and label in {"BEAD", "PLAN"}:
             responsive_ranges[label] = (lane_start, len(text))
         if (

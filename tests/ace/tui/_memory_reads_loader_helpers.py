@@ -28,7 +28,7 @@ def make_agent(
     return Agent(
         agent_type=AgentType.RUNNING,
         cl_name="memory-reads-test",
-        project_file="/tmp/memory-reads-test.sase",
+        project_file="",  # Legacy agents without a recorded launch project.
         status="DONE",
         start_time=datetime(2026, 5, 24, 10, 0, 0),
         raw_suffix=raw_suffix,

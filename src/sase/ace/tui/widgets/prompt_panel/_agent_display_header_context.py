@@ -24,6 +24,8 @@ from ._agent_slow_tools_detail import ResponsiveSlowToolCallsSection
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from ._agent_memory_reads import ResponsiveMemoryReadsSection
+
 
 @dataclass(frozen=True)
 class HeaderContextSections:
@@ -33,6 +35,7 @@ class HeaderContextSections:
     plan: ResponsivePlanSection | None = None
     slow_tools: ResponsiveSlowToolCallsSection | None = None
     bead_touches: ResponsiveBeadTouchesSection | None = None
+    memory: ResponsiveMemoryReadsSection | None = None
 
 
 def append_header_context_sections(
@@ -55,6 +58,7 @@ def append_header_context_sections(
     plan_section: ResponsivePlanSection | None = None
     slow_tool_section: ResponsiveSlowToolCallsSection | None = None
     bead_touches_section: ResponsiveBeadTouchesSection | None = None
+    memory_sections: list[ResponsiveMemoryReadsSection] = []
     if summary is not None:
         # SASE CONTEXT renders whenever there is a summary at all, cheap or
         # not: `append_agent_context_section` already distinguishes ready
@@ -109,6 +113,7 @@ def append_header_context_sections(
             section_fold_overrides=lane_overrides,
             ready_lanes=summary.ready_lanes,
             bead_touches_section_out=bead_touches_captured,
+            memory_section_out=memory_sections,
         )
         bead_touches_section = (
             bead_touches_captured[0] if bead_touches_captured else None
@@ -160,4 +165,5 @@ def append_header_context_sections(
         plan=plan_section,
         slow_tools=slow_tool_section,
         bead_touches=bead_touches_section,
+        memory=memory_sections[0] if memory_sections else None,
     )

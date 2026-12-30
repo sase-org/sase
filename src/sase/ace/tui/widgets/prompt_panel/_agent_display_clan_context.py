@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from sase.ace.patch.models import DeltaEntry
 from sase.ace.tui.artifact_reads import ArtifactReadDisplayEvent
 from sase.ace.tui.bead_touches import BeadTouchEntry
-from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
 
 from ...models._agent_clan_sections import ClanContextEntry
 from ...models.agent_associated_plan import AssociatedPlanSummary, BeadSummary
@@ -84,8 +83,11 @@ def _typed_context_value_path(
             return _resolve_path(value, member_workspace)
         return None
 
-    if lane_label == "MEMORY" and isinstance(value, MemoryReadDisplayEvent):
-        return value.event.resolved_path or None
+    if lane_label == "MEMORY":
+        from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
+
+        if isinstance(value, MemoryReadDisplayEvent):
+            return value.event.resolved_path or None
     return None
 
 

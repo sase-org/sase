@@ -17,6 +17,7 @@ from ._agent_slow_tools_detail import ResponsiveSlowToolCallsSection
 from ._agent_wait_section import ResponsiveWaitSection
 
 if TYPE_CHECKING:
+    from ._agent_memory_reads import ResponsiveMemoryReadsSection
     from ._identity_header import IdentityHeader
     from ._member_roster import MemberJumpMap
     from ._output_variable_layout import VariableBlock
@@ -25,6 +26,7 @@ type ResponsiveHeaderSection = (
     ResponsiveAgentPageSection
     | ResponsiveBeadSection
     | ResponsiveBeadTouchesSection
+    | ResponsiveMemoryReadsSection
     | ResponsivePlanSection
     | ResponsiveTurnSection
     | ResponsiveSlowToolCallsSection

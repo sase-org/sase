@@ -38,6 +38,7 @@ def activity_rows(rows: tuple[Payload, ...]) -> tuple[ActivityRow, ...]:
             text(row.get("name"), "unknown"),
             integer(row.get("count")),
             integer(row.get("distinct_agents")),
+            owner=text(row.get("owner")) or None,
         )
         for row in rows
     )

@@ -13,11 +13,9 @@ from typing import cast
 from sase.ace.tui.artifact_reads import ArtifactReadDisplayEvent
 from sase.ace.tui.bead_touches import BEAD_READ_REF_PREFIX
 from sase.ace.tui.glossary_reads import GlossaryReadDisplayEvent
-from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
 from sase.ace.tui.opened_workspaces import OpenedWorkspaceDisplayEvent
 from sase.ace.tui.skill_uses import SkillUseDisplayEvent
 from sase.ace.tui.llm_calls.slow import select_slow_tool_calls
-from sase.memory.read_log import memory_read_event_targets
 
 from ...models._agent_clan_sections import (
     CLAN_CONTEXT_LANE_ORDER,
@@ -154,12 +152,11 @@ def aggregate_clan_context_lanes(
                     delta_group,
                 )
         for memory_display in summary.memory_reads:
-            memory_event = cast(MemoryReadDisplayEvent, memory_display).event
-            for target in memory_read_event_targets(memory_event):
+            for owner, target in memory_display.owned_targets:
                 _add_context(
                     accumulators,
                     "MEMORY",
-                    target,
+                    f"{owner}:{target}",
                     target,
                     member_label,
                     memory_display,

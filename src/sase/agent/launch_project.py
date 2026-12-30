@@ -14,6 +14,15 @@ def bound_launch_project_key(artifacts_root: Path | None) -> str | None:
     The owner of the run's artifacts directory wins over its project file. A
     process outside any run has neither.
     """
+    return launch_project_key_for_paths(
+        artifacts_root, os.environ.get("SASE_AGENT_PROJECT_FILE")
+    )
+
+
+def launch_project_key_for_paths(
+    artifacts_root: Path | None, project_file: str | None
+) -> str | None:
+    """Resolve a specific agent's launch binding without consulting our own run."""
     if artifacts_root is not None:
         try:
             relative = (
@@ -25,7 +34,7 @@ def bound_launch_project_key(artifacts_root: Path | None) -> str | None:
                 return relative.parts[0]
         except (OSError, RuntimeError, ValueError):
             pass
-    project_file = (os.environ.get("SASE_AGENT_PROJECT_FILE") or "").strip()
+    project_file = (project_file or "").strip()
     if project_file:
         parent = Path(project_file).expanduser().resolve().parent.name
         if is_valid_sase_project_name(parent):
@@ -60,6 +69,7 @@ def resolve_launch_project_key(cwd: Path) -> str | None:
 
 __all__ = [
     "bound_launch_project_key",
+    "launch_project_key_for_paths",
     "resolve_launch_project_key",
     "run_artifacts_root",
 ]

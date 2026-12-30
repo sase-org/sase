@@ -11,6 +11,7 @@ from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+from sase.ace.tui.memory_project_chip import memory_project_chip
 from sase.core.time import format_local, get_timezone
 from sase.project_accents import project_accent
 from sase.stats.loader import StatisticsViewData
@@ -70,7 +71,7 @@ class StatisticsViewsRenderingMixin(
         elif self._view == "providers":
             renderable = self._providers_renderable(views.providers)
         elif self._view == "activity":
-            renderable = self._activity_renderable(views.activity)
+            renderable = self._activity_renderable(views.activity, result)
         elif self._view == "macros":
             return self._macros_renderable(result)
         elif self._view == "plans_questions":
@@ -186,9 +187,11 @@ class StatisticsViewsRenderingMixin(
             )
         return Panel(table, title="Provider → model → effort", border_style=_ACCENT)
 
-    def _activity_renderable(self, activity: Any) -> Columns:
+    def _activity_renderable(
+        self, activity: Any, result: StatisticsViewData
+    ) -> Columns:
         skills = self._activity_table("Skill", activity.skills)
-        memories = self._activity_table("Memory", activity.memories)
+        memories = self._activity_table("Memory", activity.memories, result)
         workspaces = Table(box=box.SIMPLE, expand=True)
         workspaces.add_column("Workspace", style="bold")
         workspaces.add_column("Runs", justify="right", style=_CYAN)
@@ -296,13 +299,21 @@ class StatisticsViewsRenderingMixin(
         return table
 
     @staticmethod
-    def _activity_table(label: str, rows: Any) -> Table:
+    def _activity_table(
+        label: str, rows: Any, result: StatisticsViewData | None = None
+    ) -> Table:
         table = Table(box=box.SIMPLE, expand=True)
         table.add_column(label, style="bold", ratio=1)
         table.add_column("Count", justify="right", style=_CYAN)
         table.add_column("Agents", justify="right")
         for row in rows:
-            table.add_row(row.label, str(row.count), str(row.distinct_agents))
+            name = Text(row.label)
+            if result is not None and row.owner and row.owner != result.project_filter:
+                chip = memory_project_chip(
+                    row.owner, snapshot=result.project_display_snapshot
+                )
+                name = Text.assemble(chip, " ", name)
+            table.add_row(name, str(row.count), str(row.distinct_agents))
         return table
 
     @staticmethod

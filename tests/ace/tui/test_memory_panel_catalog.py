@@ -614,7 +614,10 @@ def test_snapshot_includes_audited_read_summaries(
         has_memory=True,
     )
     snapshot = panel_catalog.load_memory_scope_snapshot(ref)
+    from sase.ace.tui.modals.memory_panel_rendering_card import note_read_summary
+
     summary = snapshot.read_summaries["hub.md"]
+    assert note_read_summary(snapshot, snapshot.notes[0]) == summary
     assert (summary.read_count, summary.foreign_read_count) == (2, 1)
     assert summary.last_agent == "athena.dev"
     assert summary.last_reader_project == "gh_demo__dev"

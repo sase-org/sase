@@ -295,3 +295,101 @@ def test_context_caps_to_limit_newest_first(fake_project: Path, tmp_path: Path) 
         "file_4.md",
     ]
     assert [item.agent_label for item in result] == ["coder", "plan"]
+
+
+def test_launch_log_and_existing_legacy_log_merge_before_limit(
+    fake_project: Path,
+) -> None:
+    from dataclasses import replace
+    from sase.ace.tui.widgets.prompt_panel._agent_clan_member_content import (
+        _audit_log_paths,
+    )
+
+    launch = memory_read_log_path("home")
+    legacy = memory_read_log_path("memory-reads-test")
+    artifacts = launch.parent / "artifacts" / "ace-run" / "20260524100000"
+    artifacts.mkdir(parents=True)
+    agent = make_agent(
+        artifacts_dir=artifacts, agent_name="alpha", workspace_dir=fake_project
+    )
+    agent.project_file = "/projects/other/other.sase"
+    newer = make_event(
+        canonical_path="cli_rules.md",
+        timestamp="2026-05-24T10:04:00+00:00",
+        project="home",
+        agent_name="alpha",
+        artifacts_dir=str(artifacts),
+        read_id="new",
+    )
+    newer = replace(newer, target_project="dev", target_kind="project")
+    write_jsonl(launch, [newer])
+    assert _audit_log_paths(agent)[:-1] == (launch,)
+    assert [item.event for item in load_memory_reads_for_agent_context(agent)] == [
+        newer
+    ]
+    assert not legacy.parent.exists()
+
+    older = replace(
+        newer,
+        id="old",
+        timestamp="2026-05-24T10:00:00+00:00",
+        target_project=None,
+        target_kind=None,
+    )
+    write_jsonl(legacy, [older, replace(newer, reason="duplicate")])
+    assert _audit_log_paths(agent)[:2] == (launch, legacy)
+    result = load_memory_reads_for_agent_context(agent, limit=2)
+    assert [item.event for item in result] == [newer, older]
+    assert [item.owned_targets for item in result] == [
+        (("dev", "cli_rules.md"),),
+        (("home", "cli_rules.md"),),
+    ]
+
+
+def test_project_file_beats_workspace_and_preserves_session_roles(
+    fake_project: Path, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+
+    plan_dir, coder_dir = tmp_path / "plan", tmp_path / "coder"
+    plan_dir.mkdir()
+    coder_dir.mkdir()
+    root = make_agent(
+        artifacts_dir=plan_dir,
+        agent_name="alpha--plan",
+        role_suffix=PLAN_CHAIN_PLAN_SUFFIX,
+        workspace_dir=fake_project,
+    )
+    coder = make_agent(
+        artifacts_dir=coder_dir,
+        agent_name="alpha--code",
+        role_suffix=PLAN_CHAIN_CODER_SUFFIX,
+        workspace_dir=fake_project,
+        raw_suffix="code",
+    )
+    root.project_file = coder.project_file = "/projects/dev/dev.sase"
+    root.followup_agents = [coder]
+    plan = make_event(
+        canonical_path="local.md",
+        timestamp="2026-05-24T10:00:00+00:00",
+        agent_name="alpha--plan",
+        artifacts_dir=str(plan_dir),
+        read_id="plan",
+    )
+    code = replace(
+        plan,
+        id="code",
+        timestamp="2026-05-24T10:01:00+00:00",
+        agent_name="alpha--code",
+        artifacts_dir=str(coder_dir),
+        project="dev",
+        target_project="foreign",
+    )
+    write_jsonl(memory_read_log_path("memory-reads-test"), [plan, code])
+    write_jsonl(memory_read_log_path("dev"), [code])
+    result = load_memory_reads_for_agent_context(root)
+    assert [(item.event.id, item.agent_label) for item in result] == [
+        ("code", "coder"),
+        ("plan", "plan"),
+    ]
+    assert load_memory_reads_for_agent_context(root, limit=1) == result[:1]

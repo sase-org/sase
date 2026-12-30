@@ -275,6 +275,13 @@ from that preserved position.
   present lanes, the full order is `PLAN`, `BEAD`, `ARTIFACTS`, `MEMORY`, `GLOSSARY`,
   `SKILLS`, then `WORKSPACES`, with absent lanes omitted once they resolve and
   still-resolving lanes holding their slot with a dim `resolving…` row.
+- **SASE CONTEXT / MEMORY** shows the agent's [audited reads](../memory/memory.md#audited-reads),
+  newest first. A `+project` chip before the selector identifies whose memory the agent
+  read. Linked and external repositories without a SASE project use `▣` and `◆`
+  respectively. Local reads keep their plain selector. The header counts other projects
+  and distinct files, so `cli_rules.md` in two projects counts twice and appears on
+  separate lines in the clan view. Narrow cards shorten the selector to keep the
+  project name visible.
 - **SASE CONTEXT / GLOSSARY**: Shown directly after `MEMORY` whenever the selected agent
   or session has at least one audited event under the retired `sase glossary read`
   command. Current `sase memory read glossary:<keyword>` reads surface in the `MEMORY`

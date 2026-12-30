@@ -398,8 +398,8 @@ def populated_statistics_view(
             {"name": "sase_memory_read", "count": 8, "distinct_agents": 5},
         ],
         "memories": [
-            {"name": "tui_perf.md", "count": 7, "distinct_agents": 4},
-            {"name": "macros.md", "count": 5, "distinct_agents": 3},
+            {"name": "tui_perf.md", "count": 7, "distinct_agents": 4, "owner": "sase"},
+            {"name": "macros.md", "count": 5, "distinct_agents": 3, "owner": "bob-cli"},
         ],
         "plans": {
             "proposed": 11,

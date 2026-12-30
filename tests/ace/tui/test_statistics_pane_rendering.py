@@ -56,7 +56,12 @@ def test_renderers_use_projected_labels_and_canonical_project_colors(
     )
 
     overview = _render_plain(pane._overview_renderable(views.overview))
-    activity = _render_plain(pane._activity_renderable(views.activity))
+    pane._view = "activity"
+    activity = _render_plain(
+        pane._view_renderable(
+            _result("activity", pane._range, project_display_case=project_display_case)
+        )
+    )
     pane._projects_group_by = "project"
     by_project = _render_plain(pane._projects_renderable(projects_result))
     pane._projects_group_by = "repo"

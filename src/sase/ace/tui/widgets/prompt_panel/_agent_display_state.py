@@ -9,7 +9,6 @@ from sase.ace.patch.models import DeltaEntry
 from sase.ace.tui.artifact_reads import ArtifactReadDisplayEvent, ArtifactReadRefSpec
 from sase.ace.tui.bead_touches import BeadTouchEntry
 from sase.ace.tui.glossary_reads import GlossaryReadDisplayEvent
-from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
 from sase.ace.tui.opened_workspaces import OpenedWorkspaceDisplayEvent
 from sase.ace.tui.skill_uses import SkillUseDisplayEvent
 from sase.ace.tui.llm_calls import SlowToolSource
@@ -30,6 +29,7 @@ from ..file_panel._linked_deltas import LinkedDeltaGroup
 from ._artifact_files import ArtifactFilePath
 
 if TYPE_CHECKING:
+    from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
     from sase.question_gate_turn.projection import NumberedQuestionRound
 
 

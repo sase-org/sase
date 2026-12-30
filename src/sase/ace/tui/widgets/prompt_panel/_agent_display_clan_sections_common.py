@@ -70,7 +70,7 @@ def append_fold_heading(
 def append_triage_line(
     text: Text,
     label: str,
-    body: str,
+    body: str | Text,
     *,
     separator: str = " · ",
     kind: str | None = None,
@@ -86,6 +86,10 @@ def append_triage_line(
     if kind:
         text.append(f" · {kind}", style="italic #AF87FF")
     text.append(separator, style="dim")
+    if isinstance(body, Text):
+        text.append_text(body)
+        text.append("\n")
+        return
     visible_body = first_meaningful_line(body, max_chars=120) or "—"
     body_text = Text(visible_body, style=body_style)
     if highlight_project_tags:

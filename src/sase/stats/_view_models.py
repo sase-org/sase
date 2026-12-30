@@ -26,6 +26,7 @@ class ActivityRow:
     label: str
     count: int
     distinct_agents: int
+    owner: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,6 +20,7 @@ from sase.ace.tui.memory_panel_catalog import (
     MemoryScopeSnapshot,
     memory_note_relations,
 )
+from sase.ace.tui.memory_project_chip import memory_project_chip
 from sase.memory.inventory import MemoryStats
 from sase.memory.notes import AGENTS_PARENT, MemoryNote
 from sase.memory.read_log import MemoryReadPathSummary
@@ -189,6 +190,51 @@ def iso_from_mtime_ns(mtime_ns: int) -> str:
     return datetime.fromtimestamp(mtime_ns / 1_000_000_000, tz=UTC).isoformat()
 
 
+def note_read_summary(
+    snapshot: MemoryScopeSnapshot, note: MemoryNote
+) -> MemoryReadPathSummary | None:
+    """Flat audit paths are memory-relative, while card paths include sase/memory/."""
+    path = note.relative_path
+    return snapshot.read_summaries.get(
+        path.removeprefix("sase/memory/")
+    ) or snapshot.read_summaries.get(path)
+
+
+def append_read_rows(
+    rows: list[tuple[str, str | RenderableType]],
+    summary: MemoryReadPathSummary | None,
+    *,
+    accent: str,
+    roster: bool = False,
+) -> None:
+    """Show the read total, contributors from other projects and latest reader."""
+    if summary is None:
+        return
+    counts = Text(str(summary.read_count), style=accent)
+    if summary.foreign_read_count:
+        counts.append(f" · {summary.foreign_read_count} from other projects (")
+        counts.append_text(
+            Text(", ").join(
+                Text.assemble(
+                    memory_project_chip(reader.project), f" {reader.read_count}"
+                )
+                for reader in summary.foreign_readers
+            )
+        )
+        counts.append(")")
+    rows.append(("Reads", counts))
+
+    latest = Text(style=accent)
+    if summary.last_read_is_foreign:
+        latest.append_text(memory_project_chip(summary.last_reader_project))
+        latest.append(" ")
+    latest.append(
+        f"{summary.last_agent} · {summary.last_reason} · "
+        f"{format_relative_time(summary.last_read_at)}"
+    )
+    rows.append(("Last roster read" if roster else "Last audited read", latest))
+
+
 def _build_note_property_grid(
     note: MemoryNote,
     *,
@@ -217,14 +263,7 @@ def _build_note_property_grid(
         rows.append(
             ("Last modified", format_relative_time(iso_from_mtime_ns(digest.mtime_ns)))
         )
-    if read_summary is not None:
-        rows.append(
-            (
-                "Last audited read",
-                f"{read_summary.last_agent} · {read_summary.last_reason} · "
-                f"{format_relative_time(read_summary.last_read_at)}",
-            )
-        )
+    append_read_rows(rows, read_summary, accent=accent)
     rows.append(("Source", source_path))
 
     return build_property_grid(rows, accent=accent)
@@ -288,7 +327,7 @@ def build_note_card_meta(
             child_count=len(children),
             stats=snapshot.stats.get(note.relative_path),
             digest=snapshot.digests.get(note.relative_path),
-            read_summary=snapshot.read_summaries.get(note.relative_path),
+            read_summary=note_read_summary(snapshot, note),
             source_path=memory_note_source_path(snapshot.scope, note),
             accent=accent,
         )
@@ -298,6 +337,8 @@ def build_note_card_meta(
 
 __all__ = [
     "append_badge",
+    "append_read_rows",
+    "note_read_summary",
     "build_note_badge_row",
     "build_note_card_meta",
     "build_property_grid",

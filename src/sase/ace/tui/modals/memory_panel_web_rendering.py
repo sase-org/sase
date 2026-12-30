@@ -25,6 +25,7 @@ from .memory_panel_rendering import (
     iso_from_mtime_ns,
     memory_note_source_path,
 )
+from .memory_panel_rendering_card import append_read_rows, note_read_summary
 from .numbered_link_keys import NUMBERED_LINK_CHIP_PREFIX
 
 
@@ -132,24 +133,17 @@ def _build_web_property_grid(
         ),
         ("Links", f"{web.link_reference} · {web.link_rendering}"),
     ]
-    if web.roster_loading == "on_demand":
-        if web.roster_read_when:
-            rows.append(
-                (
-                    "Read when",
-                    Text("\n".join(f"• {trigger}" for trigger in web.roster_read_when)),
-                )
+    if web.roster_loading == "on_demand" and web.roster_read_when:
+        rows.append(
+            (
+                "Read when",
+                Text("\n".join(f"• {trigger}" for trigger in web.roster_read_when)),
             )
-        roster_read = snapshot.read_summaries.get(f"roster:{web.slug}")
-        if roster_read is not None:
-            rows.append(
-                (
-                    "Last roster read",
-                    f"{roster_read.last_agent} · {roster_read.last_reason} · "
-                    f"{format_relative_time(roster_read.last_read_at)}",
-                )
-            )
+        )
     _append_file_rows(snapshot, node.note, rows)
+    roster_read = snapshot.read_summaries.get(f"roster:{web.slug}")
+    append_read_rows(rows, roster_read, accent=accent, roster=True)
+    append_read_rows(rows, note_read_summary(snapshot, node.note), accent=accent)
     rows.append(("Source", memory_note_source_path(snapshot.scope, node.note)))
     return build_property_grid(rows, accent=accent)
 
@@ -176,6 +170,7 @@ def _build_strand_property_grid(
     if strand.metadata:
         rows.append(("Metadata", _metadata_value(strand.metadata)))
     _append_file_rows(snapshot, node.note, rows)
+    append_read_rows(rows, note_read_summary(snapshot, node.note), accent=accent)
     rows.append(("Source", memory_note_source_path(snapshot.scope, node.note)))
     return build_property_grid(rows, accent=accent)
 
@@ -187,7 +182,6 @@ def _append_file_rows(
 ) -> None:
     stats = snapshot.stats.get(note.relative_path)
     digest = snapshot.digests.get(note.relative_path)
-    read_summary = snapshot.read_summaries.get(note.relative_path)
     if stats is not None:
         line_word = "line" if stats.line_count == 1 else "lines"
         rows.append(
@@ -199,14 +193,6 @@ def _append_file_rows(
     if digest is not None:
         rows.append(
             ("Last modified", format_relative_time(iso_from_mtime_ns(digest.mtime_ns)))
-        )
-    if read_summary is not None:
-        rows.append(
-            (
-                "Last audited read",
-                f"{read_summary.last_agent} · {read_summary.last_reason} · "
-                f"{format_relative_time(read_summary.last_read_at)}",
-            )
         )
 
 

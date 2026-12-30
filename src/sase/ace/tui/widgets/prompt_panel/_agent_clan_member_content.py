@@ -8,8 +8,6 @@ from pathlib import Path
 
 from sase.agent.artifact_files_cache import get_global_cache
 from sase.ace.tui.llm_calls import SlowToolSource, build_slow_tool_sources
-from sase.main.init_memory.config import project_memory_name
-from sase.memory.read_log import memory_read_log_path
 from sase.skills.use_log import skill_use_log_path
 
 from ...models._agent_clan_sections import (
@@ -203,14 +201,14 @@ def _chat_source_paths(artifact_root: Path) -> tuple[Path, ...]:
 
 
 def _audit_log_paths(member: Agent) -> tuple[Path, ...]:
-    try:
-        context_path = (
-            Path(member.workspace_dir) if member.workspace_dir else Path.cwd()
-        )
-        project = project_memory_name(context_path)
-    except Exception:
-        return ()
-    return (memory_read_log_path(project), skill_use_log_path(project))
+    from sase.ace.tui.memory_reads import (
+        legacy_audit_project_name,
+        memory_read_log_paths_for_agent,
+    )
+
+    project = legacy_audit_project_name(member.workspace_dir)
+    paths = memory_read_log_paths_for_agent(member, project)
+    return (*paths, skill_use_log_path(project)) if project else paths
 
 
 def _path_signature(path: Path) -> tuple[str, int, int]:

@@ -25,6 +25,7 @@ from rich.text import Text
 
 from sase.ace.tui.memory_panel_catalog import MemoryRailNode
 from sase.memory.notes import AGENTS_PARENT, MemoryNote
+from sase.memory.read_log import MemoryReadPathSummary
 
 #: Stable rail identity of the INSTRUCTIONS group header row.
 INSTRUCTIONS_GROUP_IDENTITY = "INSTRUCTIONS"
@@ -311,10 +312,17 @@ def build_instruction_group_card_title(
 
 
 def build_instruction_card_meta(
-    subject: InstructionSubject, *, accent: str
+    subject: InstructionSubject,
+    *,
+    accent: str,
+    read_summary: MemoryReadPathSummary | None = None,
 ) -> RenderableType:
     """Build the instruction meta grid: source kind plus shims."""
-    from .memory_panel_rendering import append_badge, build_property_grid
+    from .memory_panel_rendering_card import (
+        append_badge,
+        append_read_rows,
+        build_property_grid,
+    )
 
     sections: list[RenderableType] = []
     badges = Text()
@@ -355,6 +363,7 @@ def build_instruction_card_meta(
             )
     except Exception:
         pass
+    append_read_rows(rows, read_summary, accent=accent)
     try:
         sections.append(build_property_grid(rows, accent=accent))
     except Exception:

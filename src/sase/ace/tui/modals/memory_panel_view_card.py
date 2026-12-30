@@ -294,7 +294,11 @@ class MemoryPanelViewCardMixin(_MixinBase):
             return
         if _instruction_kind == "row" and _instruction_subject is not None:
             meta_widget.update(
-                _build_instruction_meta(_instruction_subject, accent=self._accent)
+                _build_instruction_meta(
+                    _instruction_subject,
+                    accent=self._accent,
+                    read_summary=snapshot.read_summaries.get(_instruction_subject.path),
+                )
             )
             self._update_footer()
             return
@@ -398,7 +402,11 @@ class MemoryPanelViewCardMixin(_MixinBase):
             )
 
             meta = _build_past_instruction_meta(
-                _past_instruction_subject, accent=self._accent
+                _past_instruction_subject,
+                accent=self._accent,
+                read_summary=snapshot.read_summaries.get(
+                    _past_instruction_subject.path
+                ),
             )
         else:
             meta = build_rail_node_card_meta(

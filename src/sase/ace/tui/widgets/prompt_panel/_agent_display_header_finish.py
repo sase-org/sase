@@ -11,8 +11,7 @@ from rich.text import Text
 from ...models.agent import Agent
 from ...models.fold_scale import AGENT_SESSION_FOLD_SCALE, FoldScale
 from ...models.fold_state import FoldLevel
-from ._agent_bead_section import ResponsiveBeadSection
-from ._agent_bead_touches import BEAD_TOUCHES_SECTION_ID, ResponsiveBeadTouchesSection
+from ._agent_bead_touches import BEAD_TOUCHES_SECTION_ID
 from ._agent_display_agent_session import (
     append_agent_session_fold_heading,
     effective_agent_session_fold_level,
@@ -28,9 +27,7 @@ from ._agent_page_section import (
     AGENT_PAGE_SECTION_ID,
     ResponsiveAgentPageSection,
 )
-from ._agent_plan_section import ResponsivePlanSection
 from ._agent_turn_section import TURN_SECTION_ID, ResponsiveTurnSection
-from ._agent_slow_tools_detail import ResponsiveSlowToolCallsSection
 from ._agent_wait_section import WAIT_SECTION_ID, ResponsiveWaitSection
 from ._helpers import append_section_heading
 from ._identity_header import (
@@ -125,10 +122,7 @@ def finish_header_text(
             page_section,
             wait_section,
             turn_section,
-            None,
-            None,
-            None,
-            None,
+            HeaderContextSections(),
         )
         expanded: AgentHeader
         if identity_sections:
@@ -163,10 +157,7 @@ def finish_header_text(
             None,
             None,
             None,
-            context_sections.bead,
-            context_sections.plan,
-            context_sections.slow_tools,
-            context_sections.bead_touches,
+            context_sections,
             shift_document_ranges(variable_ranges, removed_chars),
         )
         carrier = AgentHeaderRenderable(
@@ -192,10 +183,7 @@ def finish_header_text(
         page_section,
         wait_section,
         turn_section,
-        context_sections.bead,
-        context_sections.plan,
-        context_sections.slow_tools,
-        context_sections.bead_touches,
+        context_sections,
         variable_ranges,
     )
     if responsive_sections:
@@ -208,39 +196,25 @@ def _assemble_responsive_sections(
     page_section: ResponsiveAgentPageSection | None,
     wait_section: ResponsiveWaitSection | None,
     turn_section: ResponsiveTurnSection | None,
-    bead_section: ResponsiveBeadSection | None,
-    plan_section: ResponsivePlanSection | None,
-    slow_tool_section: ResponsiveSlowToolCallsSection | None,
-    bead_touches_section: ResponsiveBeadTouchesSection | None,
+    context: HeaderContextSections,
     variable_ranges: Sequence[VariableBlockRange] = (),
 ) -> tuple[tuple[int, int, ResponsiveHeaderSection], ...]:
     """Order responsive ranges and sections into a renderable section map."""
     responsive_sections: list[tuple[int, int, ResponsiveHeaderSection]] = [
         *variable_ranges
     ]
-    if page_section is not None and AGENT_PAGE_SECTION_ID in responsive_ranges:
-        start, end = responsive_ranges[AGENT_PAGE_SECTION_ID]
-        responsive_sections.append((start, end, page_section))
-    if wait_section is not None and WAIT_SECTION_ID in responsive_ranges:
-        start, end = responsive_ranges[WAIT_SECTION_ID]
-        responsive_sections.append((start, end, wait_section))
-    if turn_section is not None and TURN_SECTION_ID in responsive_ranges:
-        start, end = responsive_ranges[TURN_SECTION_ID]
-        responsive_sections.append((start, end, turn_section))
-    if bead_section is not None and "BEAD" in responsive_ranges:
-        start, end = responsive_ranges["BEAD"]
-        responsive_sections.append((start, end, bead_section))
-    if plan_section is not None and "PLAN" in responsive_ranges:
-        start, end = responsive_ranges["PLAN"]
-        responsive_sections.append((start, end, plan_section))
-    if (
-        bead_touches_section is not None
-        and BEAD_TOUCHES_SECTION_ID in responsive_ranges
+    for key, section in (
+        (AGENT_PAGE_SECTION_ID, page_section),
+        (WAIT_SECTION_ID, wait_section),
+        (TURN_SECTION_ID, turn_section),
+        ("BEAD", context.bead),
+        ("PLAN", context.plan),
+        (BEAD_TOUCHES_SECTION_ID, context.bead_touches),
+        ("MEMORY", context.memory),
+        ("slow-tool-calls", context.slow_tools),
     ):
-        start, end = responsive_ranges[BEAD_TOUCHES_SECTION_ID]
-        responsive_sections.append((start, end, bead_touches_section))
-    if slow_tool_section is not None and "slow-tool-calls" in responsive_ranges:
-        start, end = responsive_ranges["slow-tool-calls"]
-        responsive_sections.append((start, end, slow_tool_section))
+        if section is not None and key in responsive_ranges:
+            start, end = responsive_ranges[key]
+            responsive_sections.append((start, end, section))
     responsive_sections.sort(key=lambda section: section[0])
     return tuple(responsive_sections)

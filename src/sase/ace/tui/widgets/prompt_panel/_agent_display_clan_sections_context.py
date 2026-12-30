@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from rich.text import Text
 
 from sase.ace.tui.glossary_reads import GlossaryReadDisplayEvent
-from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
+from sase.ace.tui.memory_project_chip import memory_project_chip
 
 from ...models._agent_clan_sections import (
     CLAN_CONTEXT_LANE_ORDER,
@@ -26,7 +28,29 @@ from ._agent_display_clan_sections_common import (
 )
 from ._agent_display_state import CommitViewSpec, HeaderHintState
 from ._agent_glossary_reads import register_glossary_read_report_hint
-from ._agent_memory_reads import register_memory_read_report_hint
+
+if TYPE_CHECKING:
+    from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
+
+
+def _memory_display(entry: ClanContextEntry) -> MemoryReadDisplayEvent | None:
+    from sase.ace.tui.memory_reads import MemoryReadDisplayEvent
+
+    return next(
+        (value for value in entry.values if isinstance(value, MemoryReadDisplayEvent)),
+        None,
+    )
+
+
+def _memory_label(entry: ClanContextEntry, item: MemoryReadDisplayEvent | None) -> Text:
+    label = Text()
+    if item is not None and item.event.target_project:
+        label.append_text(
+            memory_project_chip(item.event.target_project, item.event.target_kind)
+        )
+        label.append("  ")
+    label.append(entry.label, style=_CLAN_BODY_STYLE)
+    return label
 
 
 def append_context_section(
@@ -52,6 +76,17 @@ def append_context_section(
         return
     if level == FoldLevel.EXPANDED:
         for lane in lanes:
+            if lane.label == "MEMORY":
+                names = [
+                    _memory_label(entry, _memory_display(entry))
+                    for entry in lane.entries[:4]
+                ]
+                preview = Text(", ").join(names)
+                if len(lane.entries) > len(names):
+                    preview.append(f", +{len(lane.entries) - len(names)} more")
+                preview.truncate(120, overflow="ellipsis")
+                append_triage_line(text, lane.label, preview)
+                continue
             labels = [entry.label for entry in lane.entries[:4]]
             hidden = len(lane.entries) - len(labels)
             digest = ", ".join(labels)
@@ -87,18 +122,7 @@ def append_context_section(
                 if lane.label == "GLOSSARY"
                 else None
             )
-            memory_display = (
-                next(
-                    (
-                        value
-                        for value in entry.values
-                        if isinstance(value, MemoryReadDisplayEvent)
-                    ),
-                    None,
-                )
-                if lane.label == "MEMORY"
-                else None
-            )
+            memory_display = _memory_display(entry) if lane.label == "MEMORY" else None
             hint_target = (
                 clan_context_entry_hint_target(
                     lane.label,
@@ -124,6 +148,8 @@ def append_context_section(
                 if marker is not None:
                     text.append(f"{marker} ", style="bold #FFFF00")
             elif memory_display is not None and hint_state is not None:
+                from ._agent_memory_reads import register_memory_read_report_hint
+
                 marker = register_memory_read_report_hint(
                     memory_display, hint_state=hint_state
                 )
@@ -134,7 +160,10 @@ def append_context_section(
                 text.append(f"[{hint_number}] ", style="bold #FFFF00")
                 hint_state.hint_mappings[hint_number] = hint_target
                 hint_state.hint_counter += 1
-            text.append(entry.label, style=_CLAN_BODY_STYLE)
+            if memory_display is not None:
+                text.append_text(_memory_label(entry, memory_display))
+            else:
+                text.append(entry.label, style=_CLAN_BODY_STYLE)
             if entry.count > 1:
                 text.append(f" ×{entry.count}", style="dim")
             if entry.member_labels:
