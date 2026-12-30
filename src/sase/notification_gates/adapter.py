@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from sase.notification_gates.adapter_plan import (
     apply_plan_side_effects,
     legend_child_epic_expansion_hold,
-    preflight_tale_capacity,
+    preflight_plan_queue,
     prepare_plan_terminal_response,
     validate_plan_edited_resource,
 )
@@ -92,7 +92,7 @@ class GateAdapter:
         pending instead of failing it after acceptance.
         """
         del envelope
-        if self.kind != "plan":
+        if self.kind not in {"plan", "epic_plan"}:
             return
         from sase.plan_approval_actions import (
             PlanApprovalActionError,
@@ -100,7 +100,8 @@ class GateAdapter:
         )
 
         try:
-            preflight_plan_archive_credential(selected_option_ids)
+            if self.kind == "plan":
+                preflight_plan_archive_credential(selected_option_ids)
         except PlanApprovalActionError as exc:
             raise GateError(exc.code, exc.target, str(exc)) from exc
 
@@ -114,11 +115,15 @@ class GateAdapter:
                 else input_data
             )
             if isinstance(data, Mapping):
-                preflight_tale_capacity(option_id, data)
+                preflight_plan_queue(option_id, data, epic=self.kind == "epic_plan")
                 if option_id == "approve":
                     approve_input = data
 
-        if "approve" not in selected_option_ids or bundle_path is None:
+        if (
+            self.kind != "plan"
+            or "approve" not in selected_option_ids
+            or bundle_path is None
+        ):
             return
         plan_file = bundle_path / "plan.md"
         if not plan_file.is_file():

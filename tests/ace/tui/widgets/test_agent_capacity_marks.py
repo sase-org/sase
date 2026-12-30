@@ -251,3 +251,24 @@ def test_end_to_end_marks_from_authoritative_snapshot() -> None:
 
     left, _, _ = format_agent_option(holder, 0, is_selected=False)
     assert "▰1" in left.plain
+
+
+def test_only_a_matching_charge_can_replace_the_weight_badge() -> None:
+    row = _holding_row(charged=4)
+    row.queue_weight = 4
+    row.queue_weight_explicit = True
+
+    def badges() -> str:
+        return format_agent_option(row, 0, is_selected=False)[0].plain
+
+    assert "▰4" in badges() and "w4" not in badges()
+    row.capacity_charged = 2
+    assert "w4 ▰2" in badges()
+    row.capacity_charged = 4
+    row.queue_capacity = 1
+    row.queue_capacity_explicit = True
+    assert "w4 c1" in badges()
+    row.queue_capacity_explicit = False
+    row.status = "QUEUED"
+    row.capacity_state = "waiting"
+    assert "w4" in badges()

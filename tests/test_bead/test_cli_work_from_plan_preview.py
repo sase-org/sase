@@ -241,7 +241,9 @@ def test_plan_file_json_output_is_one_stable_object(
         "sase.bead.cli_work_handler.launch_epic_bead_work",
         lambda _project, _epic_id, **_kwargs: True,
     )
-    args = create_parser().parse_args(["bead", "work", str(source), "--json", "--yes"])
+    args = create_parser().parse_args(
+        ["bead", "work", str(source), "--json", "--yes", "--weight", "0"]
+    )
 
     handle_bead_work(args)
 
@@ -251,6 +253,7 @@ def test_plan_file_json_output_is_one_stable_object(
     assert payload["ok"] is True
     assert payload["mode"] == "plan_file"
     assert payload["epic_id"]
+    assert payload["weight"] == 0
     assert len(payload["phase_bead_ids"]) == 3
     assert payload["launched_agent_names"][-1] == f"{payload['epic_id']}.land"
 
@@ -324,6 +327,7 @@ def test_bead_work_help_describes_both_targets_and_options(
     assert "--artifacts-dir DIR" in help_text
     assert "-c N" in help_text
     assert "--capacity N" in help_text
+    assert "-W W" in help_text and "--weight W" in help_text
     assert "-C NAME" in help_text
     assert "--cl-name NAME" in help_text
     assert "-j, --json" in help_text

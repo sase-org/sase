@@ -39,4 +39,5 @@ class ApprovePromptContext:
     coder_model: str | None = None
     wait_spec: str | None = None
     capacity: int | None = None
+    weight: float | None = None
     choice: PlanApprovalChoice | None = None

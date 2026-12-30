@@ -13,28 +13,38 @@ if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin
 
 
-def preflight_tale_capacity(option_id: str, data: Mapping[str, Any]) -> None:
+def preflight_plan_queue(
+    option_id: str, data: Mapping[str, Any], *, epic: bool
+) -> None:
     """Reject invalid queue edits while the reviewer can still change them."""
-    if "capacity" not in data:
+    if "capacity" not in data and "weight" not in data:
         return
     from sase._plan_gate_shared import (
         plan_gate_optional_capacity,
+        plan_gate_optional_weight,
         plan_gate_optional_text,
     )
 
+    try:
+        weight = plan_gate_optional_weight(data.get("weight"))
+    except ValueError as exc:
+        raise GateError("invalid_request", "weight", str(exc)) from exc
+
+    if epic:
+        return
+
     # JSON Schema considers 1.0 an integer, but the queue parser does not.
     try:
-        capacity = plan_gate_optional_capacity(data["capacity"])
+        capacity = plan_gate_optional_capacity(data.get("capacity"))
     except ValueError as exc:
         raise GateError("invalid_request", "capacity", str(exc)) from exc
-
     prompt = plan_gate_optional_text(data.get("coder_prompt"))
-    if option_id == "approve" and capacity is not None and prompt:
+    if option_id == "approve":
         from sase.macro.directive_edit import set_prompt_queue_capacity
         from sase.macro.directives import DirectiveError
 
         try:
-            set_prompt_queue_capacity(prompt, capacity)
+            set_prompt_queue_capacity(prompt or "", capacity, weight=weight)
         except DirectiveError as exc:
             raise GateError("invalid_request", "coder_prompt", str(exc)) from exc
 
@@ -121,6 +131,7 @@ def apply_plan_side_effects(
             )
 
             try:
+                from sase._plan_gate_shared import plan_gate_optional_weight
                 from sase.wait_spec import wait_spec_from_name_lists
 
                 launch = prepare_epic_launch(
@@ -142,6 +153,7 @@ def apply_plan_side_effects(
                         result.get("wait_turn_agents"),
                     ),
                     capacity=_capacity_from_launch_result(result),
+                    weight=plan_gate_optional_weight(result.get("weight")),
                 )
             except PlanApprovalActionError as exc:
                 raise GateError(exc.code, exc.target, str(exc)) from exc

@@ -20,6 +20,7 @@ Esc-draft store from
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from rich.text import Text
@@ -100,6 +101,7 @@ class PlanApprovalModal(
         pending_approve_state: PendingApproveState | None = None,
         *,
         copy_plan_path: str | None = None,
+        planner_action_data: Mapping[str, str] | None = None,
         llm_provider: str | None = None,
         model: str | None = None,
         default_choice: PlanApprovalChoice | None = None,
@@ -137,6 +139,7 @@ class PlanApprovalModal(
         """
         super().__init__()
         self._plan_file = plan_file
+        self._planner_action_data = planner_action_data
         self._copy_plan_path = copy_plan_path or plan_file
         self._pending_approve_state = pending_approve_state
         self._llm_provider = llm_provider

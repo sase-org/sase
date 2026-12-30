@@ -38,7 +38,11 @@ from tests._plan_gate_fixtures import (
     plan_host_archive_stub,  # noqa: F401 (registers stub_host_plan_archive)
     write_plan,
 )
-from tests.plan_validation_helpers import VALID_EPIC_PLAN, VALID_TALE_PLAN
+from tests.plan_validation_helpers import (
+    VALID_EPIC_PLAN,
+    VALID_LEGEND_PLAN,
+    VALID_TALE_PLAN,
+)
 
 
 def _run_gate(*argv: str) -> int:
@@ -167,12 +171,14 @@ def test_execute_plan_gate_command_rejects_boolean_capacity(
     assert "boolean" in stderr.lower() or "non-negative" in stderr
 
 
-def test_epic_gate_selection_translates_capacity_into_runner_protocol(
+@pytest.mark.parametrize("content", [VALID_EPIC_PLAN, VALID_LEGEND_PLAN])
+def test_epic_gate_selection_translates_queue_fields_into_runner_protocol(
     gate_home: Path,
+    content: str,
 ) -> None:
     gate = create_gate(
         build_plan_approval_gate_spec(
-            write_plan(gate_home, "epic-capacity.md", VALID_EPIC_PLAN),
+            write_plan(gate_home, "epic-capacity.md", content),
             "epic-capacity",
         )
     )
@@ -184,13 +190,14 @@ def test_epic_gate_selection_translates_capacity_into_runner_protocol(
         execution = execute_gate_selection(
             gate.bundle_path,
             ["approve"],
-            {"capacity": 3, "epic_launch_mode": "launch"},
+            {"capacity": 3, "weight": 0.5, "epic_launch_mode": "launch"},
         )
     translated = translate_plan_gate_response(gate.bundle_path, execution.response)
 
     assert translated["capacity"] == 3
     primary = execution.response["option_results"][0]["result"]
     assert primary["capacity"] == 3
+    assert primary["weight"] == translated["weight"] == 0.5
 
 
 @pytest.mark.parametrize("selected", [["approve"], ["approve", "commit"], ["commit"]])
@@ -204,14 +211,18 @@ def test_tale_capacity_follows_coder_selection(
         )
     )
 
-    execution = execute_gate_selection(gate.bundle_path, selected, {"capacity": 3})
+    execution = execute_gate_selection(
+        gate.bundle_path, selected, {"capacity": 3, "weight": 0}
+    )
     response = execution.response
     translated = translate_plan_gate_response(gate.bundle_path, response)
     if "approve" in selected:
         assert translated["capacity"] == 3
+        assert translated["weight"] == 0
         assert response["option_results"][0]["result"]["capacity"] == 3
     else:
         assert "capacity" not in translated
+        assert "weight" not in translated
         assert "capacity" not in response["option_results"][0]["result"]
 
 
@@ -245,6 +256,7 @@ def test_tale_gate_answer_stamps_capacity_on_coder_prompt(
     ("shared", "per_option", "target"),
     [
         ({"capacity": 0}, None, "capacity"),
+        ({"weight": 0, "coder_prompt": "%q(p=1) %q(p=2)"}, None, "coder_prompt"),
         ({"capacity": 1.0}, None, "capacity"),
         (None, {"approve": {"capacity": 1}, "commit": {"capacity": 1.0}}, "capacity"),
         ({"capacity": 1, "coder_prompt": "%q(p=1, p=2)"}, None, "coder_prompt"),
@@ -465,8 +477,10 @@ def test_legacy_approval_emits_capacity_field(gate_home: Path) -> None:
             ),
             "epic",
             capacity=3,
+            weight=0,
         )
 
+    assert result.response_json["weight"] == 0
     assert result.response_json["capacity"] == 3
     assert result.response_json["action"] == "epic"
 
@@ -480,12 +494,16 @@ def test_plan_response_json_drops_capacity_on_commit_only() -> None:
         coder_prompt=None,
         coder_model=None,
         capacity=3,
+        weight=0.25,
     )
 
     assert "capacity" not in result
+    assert "weight" not in result
 
 
-def test_gate_answer_set_coerces_capacity_integer(
+@pytest.mark.parametrize("weight", [0, 0.25])
+def test_gate_answer_set_coerces_queue_numbers(
+    weight: float,
     gate_home: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -511,6 +529,8 @@ def test_gate_answer_set_coerces_capacity_integer(
             "-s",
             "capacity=3",
             "-s",
+            f"weight={weight}",
+            "-s",
             "epic_launch_mode=launch",
         )
 
@@ -518,13 +538,17 @@ def test_gate_answer_set_coerces_capacity_integer(
     assert code == 0
     response = json.loads(gate.response_path.read_text(encoding="utf-8"))
     assert response["option_inputs"]["approve"]["capacity"] == 3
+    assert response["option_inputs"]["approve"]["weight"] == weight
+    assert response["option_results"][0]["result"]["weight"] == weight
     assert response["option_results"][0]["result"]["capacity"] == 3
 
 
 @pytest.mark.parametrize(
     ("content", "kind"), [(VALID_EPIC_PLAN, "epic_plan"), (VALID_TALE_PLAN, "plan")]
 )
-def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
+@pytest.mark.parametrize("field", ["capacity", "weight"])
+def test_pre_upgrade_plan_gate_rejects_unknown_set_with_ordinary_error(
+    field: str,
     gate_home: Path,
     capsys: pytest.CaptureFixture[str],
     content: str,
@@ -536,7 +560,7 @@ def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
     )
     for option in spec["options"]:
         for schema in ("input_schema", "result_schema"):
-            option[schema]["properties"].pop("capacity", None)
+            option[schema]["properties"].pop(field, None)
     gate = create_gate(spec)
 
     code = _run_gate(
@@ -548,11 +572,73 @@ def test_pre_upgrade_plan_gate_rejects_capacity_set_with_ordinary_error(
         "-o",
         "approve",
         "-s",
-        "capacity=3",
+        f"{field}=3",
     )
 
     err = capsys.readouterr().err
     assert code == 1
     assert "no selected option accepts that input" in err
+    assert read_current_receipt(gate.bundle_path) is None
+    assert not gate.response_path.exists()
+
+
+@pytest.mark.parametrize("content", [VALID_EPIC_PLAN, VALID_TALE_PLAN])
+@pytest.mark.parametrize(
+    "weight", [False, True, -0.1, float("nan"), float("inf"), -float("inf")]
+)
+def test_bad_weight_is_rejected_before_gate_acceptance(
+    gate_home: Path, content: str, weight: object
+) -> None:
+    plan = write_plan(gate_home, "invalid-weight.md", content)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "invalid-weight"))
+    with pytest.raises(GateError):
+        execute_gate_selection(gate.bundle_path, ["approve"], {"weight": weight})
+    assert read_current_receipt(gate.bundle_path) is None
+    assert not gate.response_path.exists()
+
+
+@pytest.mark.parametrize("budget", ["1.5x", "3"])
+def test_tale_weight_replaces_only_the_authored_load(
+    gate_home: Path, budget: str
+) -> None:
+    plan = write_plan(gate_home, "weight.md", VALID_TALE_PLAN)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "weight"))
+    execution = execute_gate_selection(
+        gate.bundle_path,
+        ["approve"],
+        {"weight": 0, "coder_prompt": f"%q({budget}, p=8, w=4)"},
+    )
+    approval = plan_approval_result_from_gate_response(
+        gate.bundle_path, execution.response
+    )
+    assert approval is not None and approval.weight == 0
+    with patched_plan_deps():
+        _, state, _ = run_plan_approval(gate_home, approval=approval)
+    assert state.current_prompt.startswith(
+        f"%queue(capacity={budget}, priority=8, weight=0)\n"
+    )
+
+
+@pytest.mark.parametrize("raw", ["1e-500", "nan", "inf", "true"])
+def test_gate_answer_rejects_unrepresentable_weight(gate_home: Path, raw: str) -> None:
+    gate = create_gate(
+        build_plan_approval_gate_spec(
+            write_plan(gate_home, "bad-number.md", VALID_TALE_PLAN), "bad-number"
+        )
+    )
+    assert (
+        _run_gate(
+            "answer",
+            "-i",
+            "bad-number",
+            "-k",
+            "plan",
+            "-o",
+            "approve",
+            "-s",
+            f"weight={raw}",
+        )
+        != 0
+    )
     assert read_current_receipt(gate.bundle_path) is None
     assert not gate.response_path.exists()

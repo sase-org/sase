@@ -247,6 +247,7 @@ class PlanApprovalControlsMixin:
                 coder_model=state.coder_model,
                 wait_spec=state.wait_spec,
                 capacity=state.capacity,
+                weight=state.weight,
                 choice=state.choice,
             )
             return
@@ -286,6 +287,7 @@ class PlanApprovalControlsMixin:
         coder_model: str | None = None,
         wait_spec: str | None = None,
         capacity: int | None = None,
+        weight: float | None = None,
         option_inputs: Any | None = None,
     ) -> PlanApprovalResult:
         from .plan_approval_results import plan_approval_result_for_selection
@@ -299,6 +301,7 @@ class PlanApprovalControlsMixin:
             coder_model=coder_model,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
             option_inputs=option_inputs,
         )
         return self._result_with_decisions(result)

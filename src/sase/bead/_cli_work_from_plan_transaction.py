@@ -72,6 +72,7 @@ def work_from_plan_file_locked(
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> PlanFileWorkResult:
@@ -96,6 +97,7 @@ def work_from_plan_file_locked(
             source_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         ) from exc
 
     try:
@@ -115,6 +117,7 @@ def work_from_plan_file_locked(
             source_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         ) from exc
     archived_path = archive_result.path
     if not archive_result.written and not plan_helpers.same_path(
@@ -127,6 +130,7 @@ def work_from_plan_file_locked(
             archived_path=archived_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         )
     with timer.stage("archived_plan_commit", written=archive_result.written):
         from sase._plan_archive_approval import archive_commit_paths
@@ -144,6 +148,7 @@ def work_from_plan_file_locked(
             archived_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         )
     if render:
         detail = "committed" if archive_result.written else "already archived"
@@ -158,6 +163,7 @@ def work_from_plan_file_locked(
             source_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         ) from exc
 
     from sase.bead.cli_work_from_plan_premint import refresh_store_before_epic_mint
@@ -173,6 +179,7 @@ def work_from_plan_file_locked(
         archived_path=archived_path,
         no_push=no_push,
         capacity=capacity,
+        weight=weight,
         render=render,
         parent=parent,
         timer=timer,
@@ -235,6 +242,7 @@ def work_from_plan_file_locked(
                 timer=timer,
                 extra_waits=extra_waits,
                 capacity=capacity,
+                weight=weight,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             )
@@ -318,6 +326,7 @@ def work_from_plan_file_locked(
             timer=timer,
             extra_waits=extra_waits,
             capacity=capacity,
+            weight=weight,
             bead_context=bead_context,
             planner_artifacts_dir=creator_artifacts_dir,
         )
@@ -345,6 +354,7 @@ def work_from_plan_file_locked(
                 archived_path=archived_path,
                 no_push=no_push,
                 capacity=capacity,
+                weight=weight,
                 render=render,
                 parent=parent,
                 timer=timer,
@@ -488,6 +498,7 @@ def work_from_plan_file_locked(
             no_push=no_push and not retry_requires_push,
             parent_override=parent,
             capacity=capacity,
+            weight=weight,
         ) from exc
 
     assert created is not None
@@ -521,6 +532,7 @@ def work_from_plan_file_locked(
         resumed=False,
         waves=waves,
         capacity=capacity,
+        weight=weight,
     )
     if render:
         render_final(result)

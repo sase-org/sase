@@ -193,13 +193,34 @@ def validate_queue_capacity(value: object) -> int:
             "%queue(capacity=...) requires a positive integer; "
             "fractional, boolean, and nonnumeric values are rejected."
         )
-    source = f"%q:{raw}"
+    fields = _validated_queue_fields(f"%q:{raw}", {"value": raw})
+    capacity = fields.get(
+        "capacity",
+        fields.get("queue_capacity", fields.get("runners")),
+    )
+    if capacity is None:
+        raise ValueError("%queue(capacity=...) requires a positive integer.")
+    return int(capacity)
+
+
+def validate_queue_weight(value: object) -> float:
+    """Validate an explicit load, including zero, with the Rust queue parser."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("%queue(weight=...) requires a non-negative finite number.")
+    raw = str(value).strip()
+    fields = _validated_queue_fields(
+        f"%q(weight={raw})", {"name": "weight", "value": raw}
+    )
+    return float(fields["weight"])
+
+
+def _validated_queue_fields(source: str, arg: dict[str, str]) -> Mapping[str, Any]:
     payload = collect_queue_fields(
         [
             {
                 "source": source,
                 "source_span": [0, len(source)],
-                "args": [{"value": raw}],
+                "args": [arg],
                 "has_plus_suffix": False,
             }
         ]
@@ -215,13 +236,7 @@ def validate_queue_capacity(value: object) -> int:
     fields = payload.get("fields")
     if not isinstance(fields, Mapping):
         raise ValueError("Invalid %queue directive.")
-    capacity = fields.get(
-        "capacity",
-        fields.get("queue_capacity", fields.get("runners")),
-    )
-    if capacity is None:
-        raise ValueError("%queue(capacity=...) requires a positive integer.")
-    return int(capacity)
+    return fields
 
 
 def raise_capacity_to_weight(capacity: int, weight: float) -> int:

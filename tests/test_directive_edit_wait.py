@@ -333,3 +333,11 @@ def test_set_prompt_wait_and_queue_preserves_existing_zero_weight() -> None:
     assert directives.wait_priority == 20
     assert directives.queue_weight == 0.0
     assert directives.queue_weight_explicit is True
+
+
+def test_blank_approval_preserves_the_prompt_byte_for_byte() -> None:
+    prompt = "  %q(1.50x,p=2,w=0)  \nbody\n"
+    assert (
+        set_prompt_queue_capacity(prompt, None, weight=None, inherited_weight=4)
+        == prompt
+    )

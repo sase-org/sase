@@ -39,15 +39,25 @@ be at least 1. A budget below an agent's weight is lifted to exactly that weight
 means run alone for every weight of at least 1. Omission preserves default queue
 behavior. The option applies to epic bead IDs and to epic or legend plan files. An
 explicit capacity on a standalone task target is an actionable error: earlier successful
-targets stand and processing stops. When an agent weighs more than `N`, from its macro
-or from [`queue.role_weights`](../config/agents-and-runners.md#queuerole_weights), the
-work-plan summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`.
-The segment itself says `M` only for an integer weight that the macro authors. Before it
-marks the epic ready, preclaims beads, or spawns anything, SASE expands each phase and
-land macro to check the combined queue fields: a macro that sets its own
-`%queue(capacity=...)` conflicts with `--capacity`, and that target fails (under
-`--dry-run` too) without changing any bead or agent state. `-C/--cl-name NAME` retains
-the existing completion-notification behavior and plan-file restriction.
+targets stand and processing stops. When an agent weighs more than `N`, the work-plan
+summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`. The
+segment itself says `M` only for an integer weight set explicitly by a macro or the
+reviewer.
+
+`-W/--weight W` sets the load held by each phase and the lander for an epic bead or an
+epic or legend plan file. Use a finite non-negative number, including a fraction or `0`
+for no load. Omitting it preserves the macro weight or
+[`queue.role_weights`](../config/agents-and-runners.md#queuerole_weights). For example,
+`sase bead work sase-64 -c 1 -W 4` waits for zero occupied load before each agent
+starts. Standalone task targets reject both options.
+
+Before marking the epic ready, reserving beads, or launching agents, SASE checks the
+phase and land macros. A macro that sets its own capacity conflicts with `--capacity`. A
+macro that sets its own weight conflicts with `--weight`, even at zero. Both errors name
+the agent and macro. With an epic ID, `--dry-run` checks these conflicts too. With a
+plan file, `--dry-run` previews the phases and waves without expanding launch macros.
+`-C/--cl-name NAME` retains the existing completion-notification behavior and plan-file
+restriction.
 
 `-w/--wait SPEC` holds launched epic phases until every named dependency finishes.
 `SPEC` accepts comma-separated agent names, `turn=<agent>`, `bead=<id>`, and

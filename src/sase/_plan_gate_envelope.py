@@ -14,6 +14,7 @@ from ._plan_gate_shared import (
     PLAN_RESOURCE_PATH,
     authored_tier_from_payload,
     plan_gate_optional_text,
+    plan_gate_optional_weight,
 )
 
 if TYPE_CHECKING:
@@ -135,6 +136,7 @@ def translate_plan_gate_response(
             ),
             wait_spec=_wait_spec_from_approve_result(approve_result),
             capacity=_capacity_from_approve_result(approve_result),
+            weight=plan_gate_optional_weight(approve_result.get("weight")),
         )
     except PlanApprovalActionError as exc:
         raise GateError(exc.code, exc.target, str(exc)) from exc

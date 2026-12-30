@@ -72,6 +72,7 @@ def work_from_plan_file(
     timer: LaunchTimingRecorder | None = None,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> _PlanFileWorkResult:
@@ -93,6 +94,7 @@ def work_from_plan_file(
                 timer=owned_timer,
                 extra_waits=extra_waits,
                 capacity=capacity,
+                weight=weight,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             )
@@ -131,6 +133,7 @@ def work_from_plan_file(
         no_push=no_push,
         parent=parent,
         capacity=capacity,
+        weight=weight,
     )
     _stamp_bead_work_decisions(
         source_path, validation, tier=authored_tier, dry_run=dry_run
@@ -165,6 +168,7 @@ def work_from_plan_file(
             no_push=no_push,
             parent=parent,
             capacity=capacity,
+            weight=weight,
             cwd=None if routed_context is None else routed_context.primary_workspace,
             expected_context=routed_context,
             frontmatter_label=(None if project_route is None else project_route.label),
@@ -192,6 +196,7 @@ def work_from_plan_file(
                             no_push=no_push,
                             parent_override=parent,
                             capacity=capacity,
+                            weight=weight,
                         )
         try:
             with timer.stage("store_context"):
@@ -213,6 +218,7 @@ def work_from_plan_file(
                 no_push=no_push,
                 parent_override=parent,
                 capacity=capacity,
+                weight=weight,
             ) from exc
         if render:
             render_project_and_store(
@@ -245,6 +251,7 @@ def work_from_plan_file(
                     no_push=no_push,
                     parent_override=parent,
                     capacity=capacity,
+                    weight=weight,
                 ) from exc
 
         if dry_run:
@@ -258,6 +265,7 @@ def work_from_plan_file(
                     archived_path=archive_destination,
                     no_push=no_push,
                     capacity=capacity,
+                    weight=weight,
                 )
             linked_epic_id = _linked_bead_id_if_present(archive_destination)
             existing_epic_id: str | None = None
@@ -332,6 +340,7 @@ def work_from_plan_file(
                     resumed=existing_epic_id is not None,
                     waves=waves,
                     capacity=capacity,
+                    weight=weight,
                 ),
                 project_route,
             )
@@ -358,6 +367,7 @@ def work_from_plan_file(
                 timer=timer,
                 extra_waits=extra_waits,
                 capacity=capacity,
+                weight=weight,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             ),
@@ -580,6 +590,7 @@ def _work_from_plan_file_locked(
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> _PlanFileWorkResult:
@@ -605,6 +616,7 @@ def _work_from_plan_file_locked(
         timer=timer,
         extra_waits=extra_waits,
         capacity=capacity,
+        weight=weight,
         creator_artifacts_dir=creator_artifacts_dir,
         creator_via=creator_via,
     )

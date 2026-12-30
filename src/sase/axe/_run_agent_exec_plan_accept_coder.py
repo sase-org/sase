@@ -206,7 +206,8 @@ def build_coder_successor_request(
             ),
         )
     capacity = getattr(plan_result, "capacity", None)
-    if capacity is not None:
+    weight = getattr(plan_result, "weight", None)
+    if capacity is not None or weight is not None:
         from sase.core.runner_slots import (
             CODER_WEIGHT_ROLE,
             resolve_turn_queue_weight,
@@ -218,9 +219,13 @@ def build_coder_successor_request(
         coder_weight = resolve_turn_queue_weight(
             predecessor=current_turn_record(state.current_artifacts_dir, seeded_meta),
             turn_role=CODER_WEIGHT_ROLE,
+            panel_weight=weight,
         )
         successor_prompt = set_prompt_queue_capacity(
-            successor_prompt, capacity, inherited_weight=coder_weight.weight
+            successor_prompt,
+            capacity,
+            weight=weight,
+            inherited_weight=coder_weight.weight,
         )
     return SuccessorRequest(
         base_meta=followup_base_meta,

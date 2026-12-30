@@ -30,8 +30,7 @@ def handle_bead_work(
     first_target = targets[0] if targets else ""
     correlation_id = uuid4().hex
     _wait_spec_from_args(args)
-    capacity = _capacity_from_args(args)
-    args.capacity = capacity
+    _validate_queue_args(args)
     from sase.agent.launch_swap_retry import reexec_after_code_swap, sase_cli_argv
     from sase.core.code_swap_epoch import code_swap_since_boot
     from sase.dev_update.code_swap_lock import code_swap_reader_lock
@@ -89,6 +88,7 @@ def _handle_bead_work_locked(
 ) -> None:
     artifacts_dir = getattr(args, "artifacts_dir", None)
     capacity = getattr(args, "capacity", None)
+    weight = getattr(args, "weight", None)
     cl_name = getattr(args, "cl_name", None)
     dry_run = bool(getattr(args, "dry_run", False))
     yes = bool(getattr(args, "yes", False))
@@ -161,6 +161,7 @@ def _handle_bead_work_locked(
                     timer=timer,
                     extra_waits=extra_waits,
                     capacity=capacity,
+                    weight=weight,
                     creator_artifacts_dir=creator_artifacts_dir,
                     creator_via=creator_via,
                 )
@@ -172,6 +173,7 @@ def _handle_bead_work_locked(
                 canceled_reason=str(exc),
                 wait_spec=extra_waits,
                 capacity=capacity,
+                weight=weight,
             )
             if json_output:
                 print(
@@ -197,6 +199,7 @@ def _handle_bead_work_locked(
                 error=exc,
                 wait_spec=extra_waits,
                 capacity=capacity,
+                weight=weight,
             )
             if json_output:
                 payload: dict[str, object] = {
@@ -234,6 +237,7 @@ def _handle_bead_work_locked(
                 error=exc,
                 wait_spec=extra_waits,
                 capacity=capacity,
+                weight=weight,
             )
             raise
         finish_epic_launch(
@@ -243,6 +247,7 @@ def _handle_bead_work_locked(
             result=result,
             wait_spec=extra_waits,
             capacity=capacity,
+            weight=weight,
         )
         if json_output:
             print(json.dumps(result.to_json(), sort_keys=True))
@@ -313,9 +318,10 @@ def _handle_bead_work_locked(
                 )
         if issue.issue_type != IssueType.PLAN:
             if issue.issue_type is IssueType.TASK:
-                if capacity is not None:
+                if capacity is not None or weight is not None:
+                    flag = "--capacity" if capacity is not None else "--weight"
                     _exit_bead_id_error(
-                        "--capacity only applies to epic plan bead or plan-file "
+                        f"{flag} only applies to epic plan bead or plan-file "
                         f"targets (got task bead {target})",
                         target=target,
                         json_output=json_output,
@@ -454,6 +460,7 @@ def _handle_bead_work_locked(
                         timer=timer,
                         extra_waits=extra_waits,
                         capacity=capacity,
+                        weight=weight,
                         bead_context=launch_context,
                         recovery_guard=recovery_guard,
                     )
@@ -504,6 +511,8 @@ def _handle_bead_work_locked(
                 }
                 if capacity is not None:
                     success_payload["capacity"] = capacity
+                if weight is not None:
+                    success_payload["weight"] = weight
                 print(json.dumps(success_payload, sort_keys=True))
             return
 
@@ -561,15 +570,18 @@ def _wait_spec_from_args(args: argparse.Namespace) -> PromptWaitDirective | None
         raise SystemExit(2) from exc
 
 
-def _capacity_from_args(args: argparse.Namespace) -> int | None:
-    """Validate ``--capacity`` before any store or launch side effects."""
-    raw = getattr(args, "capacity", None)
-    if raw is None:
-        return None
-    from sase.macro.queue_directive import validate_queue_capacity
+def _validate_queue_args(args: argparse.Namespace) -> None:
+    """Validate queue overrides before any store or launch side effects."""
+    from sase.macro.queue_directive import (
+        validate_queue_capacity,
+        validate_queue_weight,
+    )
 
     try:
-        return validate_queue_capacity(raw)
+        if getattr(args, "capacity", None) is not None:
+            args.capacity = validate_queue_capacity(args.capacity)
+        if getattr(args, "weight", None) is not None:
+            args.weight = validate_queue_weight(args.weight)
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

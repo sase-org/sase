@@ -15529,7 +15529,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "3a6cdcd4fba1e246",
+            "description_digest": "3b78faae0a88537e",
             "hidden": false,
             "mutex_groups": [],
             "name": "work",
@@ -15707,6 +15707,22 @@
                 ],
                 "takes_value": true,
                 "value_hint": "text"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "weight",
+                "hidden": false,
+                "kind": null,
+                "metavar": "W",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-W",
+                  "--weight"
+                ],
+                "takes_value": true,
+                "value_hint": "int"
               },
               {
                 "choices": null,

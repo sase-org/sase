@@ -1,5 +1,6 @@
 """Choice and prompt-state tests for the custom approval modal."""
 
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -501,6 +502,7 @@ async def test_p_key_preserves_capacity_in_edit_prompt(
             coder_prompt="existing prompt",
             wait_spec="sase-a.1",
             capacity=1,
+            weight=0,
         )
         pilot.app.push_screen(modal, callback=on_dismiss)
         await pilot.pause()
@@ -511,4 +513,119 @@ async def test_p_key_preserves_capacity_in_edit_prompt(
         assert isinstance(result, ApproveOptionsEditPrompt)
         assert result.choice == choice
         assert result.capacity == 1
+        assert result.weight == 0
         assert result.wait_spec == "sase-a.1"
+
+
+@pytest.mark.parametrize(
+    ("roles", "coder", "epic"),
+    [
+        ({}, "same as the planner", "1"),
+        (
+            {"coder": 4, "epic_phase": 4, "epic_land": 4},
+            "4 (coder)",
+            "4 (phases and lander)",
+        ),
+        (
+            {"coder": 4, "epic_phase": 4, "epic_land": 2},
+            "4 (coder)",
+            "phases 4, lander 2",
+        ),
+    ],
+)
+async def test_blank_weight_tracks_the_selected_action(
+    roles: dict[str, float], coder: str, epic: str
+) -> None:
+    from tests._queue_role_weight_helpers import role_weights
+
+    async with ApproveOptionsApp().run_test() as pilot:
+        with role_weights(roles):
+            modal = ApproveOptionsModal()
+            await pilot.app.push_screen(modal)
+            await pilot.app.workers.wait_for_complete()
+            display = modal.query_one("#approval-weight-display", Static)
+            for key, expected in (("a", coder), ("t", coder), ("e", epic), ("l", epic)):
+                await pilot.press(key)
+                assert str(display.render()) == f"Default · {expected}"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("", "0.5 (phase)"),
+        ("%q(w=0.25)", "0.25 (Additional prompt)"),
+    ],
+)
+async def test_phase_and_edited_prompt_weight_beat_coder_setting(
+    tmp_path: Path, prompt: str, expected: str
+) -> None:
+    from tests._queue_role_weight_helpers import planner, role_weights
+
+    phase = planner(tmp_path, queue_weight=0.5, queue_weight_role="epic_phase")
+    async with ApproveOptionsApp().run_test() as pilot:
+        with role_weights({"coder": 4}):
+            modal = ApproveOptionsModal(
+                coder_prompt=prompt,
+                capacity=1,
+                planner_action_data={"artifacts_dir": str(phase)},
+            )
+            await pilot.app.push_screen(modal)
+            await pilot.app.workers.wait_for_complete()
+            assert (
+                str(modal.query_one("#approval-weight-display", Static).render())
+                == f"Default · {expected}"
+            )
+            assert "alone" not in str(
+                modal.query_one("#approval-capacity-display", Static).render()
+            )
+
+
+@pytest.mark.parametrize(("text", "label"), [("0", "0 (adds no load)"), ("2", "2")])
+async def test_weight_editor_validates_and_carries_override_across_actions(
+    text: str, label: str
+) -> None:
+    results: list[ApproveOptionsResult | ApproveOptionsEditPrompt | None] = []
+    async with ApproveOptionsApp().run_test() as pilot:
+        modal = ApproveOptionsModal(capacity=1)
+        await pilot.app.push_screen(modal, callback=results.append)
+        await pilot.press("W")
+        editor = pilot.app.screen
+        field = editor.query_one("#approve-weight-input", SingleLineVimTextArea)
+        field.text = "-1"
+        await pilot.press("enter")
+        assert "non-negative" in str(
+            editor.query_one("#approve-weight-error", Static).render()
+        )
+        field.text = text
+        await pilot.press("enter")
+        for key in ("e", "l", "a", "t"):
+            await pilot.press(key)
+            assert (
+                str(modal.query_one("#approval-weight-display", Static).render())
+                == label
+            )
+            assert (
+                "alone"
+                in str(modal.query_one("#approval-capacity-display", Static).render())
+            ) == (text == "2")
+        await pilot.press("enter")
+        [result] = results
+        assert isinstance(result, ApproveOptionsResult)
+        assert result.weight == float(text)
+
+
+async def test_blank_weight_clears_override_and_restores_literal() -> None:
+    async with ApproveOptionsApp().run_test() as pilot:
+        modal = ApproveOptionsModal(weight=2, coder_prompt="%q(w=0.25)")
+        await pilot.app.push_screen(modal)
+        await pilot.press("W", "escape", "escape")
+        assert modal._weight == 2
+        await pilot.press("W")
+        pilot.app.screen.query_one(
+            "#approve-weight-input", SingleLineVimTextArea
+        ).text = ""
+        await pilot.press("enter")
+        assert modal._weight is None
+        assert "0.25 (Additional prompt)" in str(
+            modal.query_one("#approval-weight-display", Static).render()
+        )

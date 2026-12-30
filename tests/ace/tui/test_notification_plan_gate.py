@@ -397,12 +397,13 @@ async def _custom_tale_with_capacity(notification: Notification) -> PlanApproval
         await pilot.app.push_screen(modal, callback=results.append)
         await pilot.press("c")
         await wait_for(pilot, lambda: isinstance(pilot.app.screen, ApproveOptionsModal))
-        await pilot.press("c", "1", "enter", "enter")
+        await pilot.press("c", "1", "enter", "W", "0", "enter", "enter")
         await wait_for(pilot, lambda: bool(results))
 
     [result] = results
     assert result is not None and result.choice == "tale"
     assert result.capacity == 1
+    assert result.weight == 0
     return result
 
 
@@ -432,11 +433,11 @@ async def test_custom_tale_capacity_reaches_durable_gate_answer(
     if with_decisions:
         assert request["input_data"] is None
         assert request["option_inputs"] == {
-            "approve": {"capacity": 1, "decision_extras": False},
-            "commit": {"capacity": 1, "decision_extras": False},
+            "approve": {"capacity": 1, "weight": 0, "decision_extras": False},
+            "commit": {"capacity": 1, "weight": 0, "decision_extras": False},
         }
     else:
-        assert request["input_data"] == {"capacity": 1}
+        assert request["input_data"] == {"capacity": 1, "weight": 0}
         assert request["option_inputs"] is None
     assert not gate.response_path.exists()
 
@@ -576,21 +577,23 @@ async def test_tracked_tale_capacity_reaches_saved_response_and_coder(
     assert getattr(app.completion, "success", False)
     response = json.loads(gate.response_path.read_text(encoding="utf-8"))
     assert response["input"]["capacity"] == 1
+    assert response["input"]["weight"] == 0
     assert response["option_results"][0]["result"]["capacity"] == 1
     approval = plan_approval_result_from_gate_response(gate.bundle_path, response)
     assert approval is not None and approval.run_coder
     with patched_plan_deps():
         _, state, _ = run_plan_approval(gate_home, approval=approval)
-    assert "%queue(capacity=1)" in state.current_prompt
+    assert "%queue(capacity=1, weight=0)" in state.current_prompt
 
 
 def test_legacy_plan_response_capacity_requires_a_launch() -> None:
     coder = plan_approval_result_for_choice("approve", capacity=2)
     assert build_plan_approval_response(coder)["capacity"] == 2
     commit = PlanApprovalResult(
-        action="approve", commit_plan=True, run_coder=False, capacity=2
+        action="approve", commit_plan=True, run_coder=False, capacity=2, weight=0
     )
     assert "capacity" not in build_plan_approval_response(commit)
+    assert "weight" not in build_plan_approval_response(commit)
 
 
 def test_neutral_plan_submission_forwards_modal_capacity(
@@ -607,6 +610,7 @@ def test_neutral_plan_submission_forwards_modal_capacity(
         choice="epic",
         selected_option_ids=("approve",),
         capacity=1,
+        weight=0.25,
     )
     app = _TrackedPlanApp()
 
@@ -620,6 +624,7 @@ def test_neutral_plan_submission_forwards_modal_capacity(
     assert getattr(app.completion, "success", False) is True
     assert prepare.call_count == 1
     assert prepare.call_args.kwargs["capacity"] == 1
+    assert prepare.call_args.kwargs["weight"] == 0.25
     response = json.loads(gate.response_path.read_text(encoding="utf-8"))
     assert response["option_inputs"]["approve"]["capacity"] == 1
     approve_result = next(

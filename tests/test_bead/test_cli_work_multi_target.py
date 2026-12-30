@@ -53,11 +53,15 @@ def test_bead_work_parser_assigns_capacity_and_cl_name_short_aliases() -> None:
     parser = create_parser()
 
     args = parser.parse_args(
-        ["bead", "work", "./epic_plan.md", "-c", "1", "-C", "demo"]
+        ["bead", "work", "./epic_plan.md", "-c", "1", "-C", "demo", "-W", "0.25"]
     )
 
     assert args.capacity == 1
     assert args.cl_name == "demo"
+    assert args.weight == 0.25
+    for bad in ("nan", "inf", "-1", "true", "1e-500"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["bead", "work", "sase-1", "--weight", bad])
 
     with pytest.raises(SystemExit) as exc_info:
         parser.parse_args(["bead", "work", "./epic_plan.md", "-c", "demo"])

@@ -80,6 +80,7 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
         "capacity": tale_capacity,
+        "weight": {"type": "number", "minimum": 0},
         "wait": {"type": "string"},
     }
     assert tale_approve["input_schema"] == {
@@ -105,6 +106,7 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
             "epic_launch_mode": {"enum": ["launch", "detached", "skip"]},
             "wait": {"type": "string"},
             "capacity": capacity_schema,
+            "weight": {"type": "number", "minimum": 0},
         },
         "additionalProperties": False,
     }
@@ -124,6 +126,7 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
             "wait_hoods": wait_names,
             "wait_turn_agents": wait_names,
             "capacity": capacity_schema,
+            "weight": {"type": "number", "minimum": 0},
         },
         "additionalProperties": False,
     }

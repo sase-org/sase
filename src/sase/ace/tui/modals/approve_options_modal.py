@@ -1,5 +1,7 @@
 """Custom approval modal for plan approval."""
 
+import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from textual import events
@@ -8,6 +10,7 @@ from textual.containers import Container
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from sase.macro.queue_directive import validate_queue_weight
 from sase.plan_approval_choices import (
     PLAN_APPROVAL_MODAL_CHOICES,
     custom_modal_choice_for_key,
@@ -15,6 +18,7 @@ from sase.plan_approval_choices import (
 )
 from sase.wait_spec import WaitSpecError, format_wait_spec, parse_wait_spec
 
+from .approval_weight import WeightPreview, display_weight, weight_defaults
 from .plan_approval_results import (
     PlanApprovalChoice,
     approval_protocol_for_choice,
@@ -119,11 +123,11 @@ def _canonical_capacity(capacity: int | None) -> int | None:
     return validate_queue_capacity(capacity)
 
 
-def _format_capacity_display(capacity: int | None) -> str:
+def _format_capacity_display(capacity: int | None, min_weight: float) -> str:
     """Render the compact Capacity row for the custom approval modal."""
     if capacity is None:
         return "Default"
-    if capacity == 1:
+    if capacity == 1 and min_weight >= 1:
         return "1 (run alone)"
     return str(capacity)
 
@@ -148,6 +152,7 @@ class ApproveOptionsResult:
     coder_model: str | None = None
     wait_spec: str | None = None
     capacity: int | None = None
+    weight: float | None = None
 
     @property
     def commit_plan(self) -> bool:
@@ -167,6 +172,7 @@ class ApproveOptionsEditPrompt:
     coder_model: str | None = None
     wait_spec: str | None = None
     capacity: int | None = None
+    weight: float | None = None
 
     @property
     def commit_plan(self) -> bool:
@@ -254,77 +260,94 @@ class _CapacityInputResult:
     capacity: int | None
 
 
-class _CapacityInput(SingleLineVimTextArea):
-    """Single-line vim editor for an optional capacity budget."""
+@dataclass(frozen=True)
+class _WeightInputResult:
+    weight: float | None
 
 
-class _CapacityInputModal(ModalScreen[_CapacityInputResult | None]):
-    """Modal for entering an optional capacity budget."""
+class _QueueInputModal[T](ModalScreen[T | None]):
+    """One-line editor shared by the two approval queue settings."""
 
-    BINDINGS = [
-        ("escape", "cancel", "Cancel"),
-    ]
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    field: str
+    hint: str
 
-    def __init__(self, initial: int | None = None) -> None:
+    def __init__(self, initial: float | None = None) -> None:
         super().__init__()
         self.add_class("approval-capacity-input-modal")
-        self._initial = "" if initial is None else str(initial)
+        self._initial = "" if initial is None else display_weight(initial)
 
     def compose(self) -> ComposeResult:
-        with Container(id="approve-capacity-container"):
+        prefix = f"approve-{self.field}"
+        with Container(id=f"{prefix}-container"):
             yield Static(
-                "[bold cyan]Capacity[/bold cyan]",
-                id="approve-capacity-title",
+                f"[bold cyan]{self.field.title()}[/bold cyan]", id=f"{prefix}-title"
             )
-            yield Static(
-                "Leave blank for queue defaults. "
-                "Enter 1 to run a default-weight agent alone.",
-                id="approve-capacity-hint",
+            yield Static(self.hint, id=f"{prefix}-hint")
+            yield SingleLineVimTextArea(
+                self._initial, placeholder="Default", id=f"{prefix}-input"
             )
-            yield _CapacityInput(
-                self._initial,
-                placeholder="Default",
-                id="approve-capacity-input",
-            )
-            yield Static("", id="approve-capacity-error")
+            yield Static("", id=f"{prefix}-error")
             yield Static(
                 "[green]enter[/green]=Confirm  "
                 "[dim]blank clears[/dim]  "
                 "[dim]esc esc[/dim]=Cancel",
-                id="approve-capacity-footer",
+                id=f"{prefix}-footer",
             )
 
     def on_mount(self) -> None:
-        input_widget = self.query_one("#approve-capacity-input", _CapacityInput)
+        input_widget = self.query_one(SingleLineVimTextArea)
         input_widget.focus()
         if self._initial:
             input_widget.cursor_location = input_widget.document.end
         input_widget._update_vim_mode_display()
 
+    def _parse(self, text: str) -> T:
+        raise NotImplementedError
+
     def on_single_line_vim_text_area_submitted(
         self, event: SingleLineVimTextArea.Submitted
     ) -> None:
         event.stop()
-        text = event.value.strip()
-        if not text:
-            self.dismiss(_CapacityInputResult(None))
-            return
-        from sase.macro.queue_directive import validate_queue_capacity
-
         try:
-            self.dismiss(_CapacityInputResult(validate_queue_capacity(text)))
+            self.dismiss(self._parse(event.value.strip()))
         except ValueError as exc:
-            self.query_one("#approve-capacity-error", Static).update(str(exc))
+            self.query_one(f"#approve-{self.field}-error", Static).update(str(exc))
             self.notify(str(exc), severity="error")
 
     def action_cancel(self) -> None:
         self.dismiss(None)
 
 
+class _CapacityInputModal(_QueueInputModal[_CapacityInputResult]):
+    field = "capacity"
+    hint = (
+        "Leave blank for queue defaults. A budget of 1 runs weights of 1 or more alone."
+    )
+
+    def _parse(self, text: str) -> _CapacityInputResult:
+        from sase.macro.queue_directive import validate_queue_capacity
+
+        return _CapacityInputResult(validate_queue_capacity(text) if text else None)
+
+
+class _WeightInputModal(_QueueInputModal[_WeightInputResult]):
+    field = "weight"
+    hint = (
+        "Units this launch holds while it runs. A planner weighs 1. "
+        "Blank uses the default; 0 adds no load."
+    )
+
+    def _parse(self, text: str) -> _WeightInputResult:
+        return _WeightInputResult(validate_queue_weight(text) if text else None)
+
+
 class ApproveOptionsModal(
     ModalScreen[ApproveOptionsResult | ApproveOptionsEditPrompt | None],
 ):
     """Modal for choosing a custom plan approval action."""
+
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (30, "-tall")]
 
     BINDINGS = [
         ("escape", "cancel", "Cancel"),
@@ -337,6 +360,7 @@ class ApproveOptionsModal(
         ("m", "select_model", "Model"),
         ("w", "edit_wait", "Wait"),
         ("c", "edit_capacity", "Capacity"),
+        ("W", "edit_weight", "Weight"),
         ("q", "cancel", "Quit"),
     ]
 
@@ -350,6 +374,8 @@ class ApproveOptionsModal(
         capacity: int | None = None,
         choice: PlanApprovalChoice | None = None,
         *,
+        weight: float | None = None,
+        planner_action_data: Mapping[str, str] | None = None,
         plan_file: str | None = None,
         planner_llm_provider: str | None = None,
     ) -> None:
@@ -359,6 +385,9 @@ class ApproveOptionsModal(
         self._coder_model = coder_model
         self._wait_spec = _canonical_wait_spec(wait_spec)
         self._capacity = _canonical_capacity(capacity)
+        self._weight = validate_queue_weight(weight) if weight is not None else None
+        self._planner_action_data = planner_action_data
+        self._defaults: tuple[WeightPreview, WeightPreview] | None = None
         self._plan_file = plan_file
         self._planner_llm_provider = planner_llm_provider
 
@@ -393,9 +422,13 @@ class ApproveOptionsModal(
                 classes="approve-options-capacity-label",
             )
             yield Static(
-                _format_capacity_display(self._capacity),
+                _format_capacity_display(
+                    self._capacity, self._weight_preview().minimum
+                ),
                 id="approval-capacity-display",
             )
+            yield Static("Weight:", classes="approve-options-capacity-label")
+            yield Static(self._weight_preview().label, id="approval-weight-display")
 
             yield Static("Additional prompt:", classes="approve-options-prompt-label")
             yield Static(_short_display(self._coder_prompt), id="coder-prompt-display")
@@ -404,9 +437,10 @@ class ApproveOptionsModal(
                 "[green]enter[/green]=Choose  "
                 "[green]a/t/e/l[/green]=Action  "
                 "[magenta]m[/magenta]=Model  "
-                "[magenta]p[/magenta]=Prompt  "
+                "[magenta]p[/magenta]=Prompt\n"
                 "[magenta]w[/magenta]=Wait  "
-                "[magenta]c[/magenta]=Capacity\n"
+                "[magenta]c[/magenta]=Capacity  "
+                "[magenta]W[/magenta]=Weight  "
                 "[dim]ctrl+n/p[/dim]=Next/Prev  "
                 "[dim]q/esc[/dim]=Back",
                 id="approve-options-footer",
@@ -414,6 +448,33 @@ class ApproveOptionsModal(
 
     def on_mount(self) -> None:
         self._refresh_choice_rows()
+        self.run_worker(self._load_weight_defaults())
+
+    async def _load_weight_defaults(self) -> None:
+        self._defaults = await asyncio.to_thread(
+            weight_defaults, self._planner_action_data, self._coder_prompt
+        )
+        if self.is_mounted:
+            self._update_queue_display()
+
+    def _weight_preview(self) -> WeightPreview:
+        if self._weight is not None:
+            label = (
+                "0 (adds no load)"
+                if self._weight == 0
+                else display_weight(self._weight)
+            )
+            return WeightPreview(label, self._weight)
+        if self._defaults is None:
+            return WeightPreview("Default …", 0)
+        return self._defaults[1 if self._choice in {"epic", "legend"} else 0]
+
+    def _update_queue_display(self) -> None:
+        preview = self._weight_preview()
+        self.query_one("#approval-weight-display", Static).update(preview.label)
+        self.query_one("#approval-capacity-display", Static).update(
+            _format_capacity_display(self._capacity, preview.minimum)
+        )
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:
         """Render one selectable action row."""
@@ -421,7 +482,13 @@ class ApproveOptionsModal(
         record = require_plan_approval_choice(choice)
         key = record.custom_modal_key or "?"
         label = record.display_label
-        consequence = record.consequence_text
+        # The full multi-phase description includes monitor tracking instructions.
+        # Keep the action visible on one row in this compact dialog.
+        consequence = (
+            f"Save to sdd/plans (tier: {choice}) and launch beads"
+            if choice in {"epic", "legend"}
+            else record.consequence_text
+        )
         if choice == self._choice:
             return f"[bold green]{marker} {key} {label:<7}[/] [dim]{consequence}[/]"
         return (
@@ -441,6 +508,7 @@ class ApproveOptionsModal(
         # The unset default differs by role, so the displayed default must
         # track the selected action.
         self._update_model_display()
+        self._update_queue_display()
 
     def on_key(self, event: events.Key) -> None:
         """Handle key events within the modal.
@@ -475,6 +543,10 @@ class ApproveOptionsModal(
             event.prevent_default()
             event.stop()
             self.action_edit_wait()
+        elif event.key == "W":
+            event.prevent_default()
+            event.stop()
+            self.action_edit_weight()
         elif event.key == "c":
             event.prevent_default()
             event.stop()
@@ -592,14 +664,22 @@ class ApproveOptionsModal(
             if result is None:
                 return
             self._capacity = result.capacity
-            self.query_one("#approval-capacity-display", Static).update(
-                _format_capacity_display(self._capacity)
-            )
+            self._update_queue_display()
 
         self.app.push_screen(
             _CapacityInputModal(self._capacity),
             on_capacity_dismiss,
         )
+
+    def action_edit_weight(self) -> None:
+        """Edit the load held by the coder or each epic worker."""
+
+        def on_weight_dismiss(result: _WeightInputResult | None) -> None:
+            if result is not None:
+                self._weight = result.weight
+                self._update_queue_display()
+
+        self.app.push_screen(_WeightInputModal(self._weight), on_weight_dismiss)
 
     def action_edit_prompt(self) -> None:
         """Dismiss with edit-prompt sentinel so the caller can delegate to PromptInputBar."""
@@ -610,6 +690,7 @@ class ApproveOptionsModal(
                 coder_model=self._coder_model,
                 wait_spec=self._wait_spec,
                 capacity=self._capacity,
+                weight=self._weight,
             )
         )
 
@@ -622,6 +703,7 @@ class ApproveOptionsModal(
                 coder_model=self._coder_model,
                 wait_spec=self._wait_spec,
                 capacity=self._capacity,
+                weight=self._weight,
             )
         )
 

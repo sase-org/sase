@@ -195,6 +195,7 @@ def plan_response_json(
     coder_model: str | None,
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Map a product-level plan choice to the existing runner protocol."""
     try:
@@ -222,7 +223,7 @@ def plan_response_json(
             )
         if record.allow_wait_option:
             _add_optional_wait_fields(response, wait_spec)
-        _add_optional_capacity_field(response, capacity)
+        _add_optional_queue_fields(response, capacity, weight)
         return response, record.response_message
 
     if choice == "reject":
@@ -253,6 +254,7 @@ def plan_response_json_for_selection(
     epic_launch_owner: str | None = None,
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Derive the runner protocol solely from a v2 selected option set."""
     selected = tuple(selected_option_ids)
@@ -295,7 +297,7 @@ def plan_response_json_for_selection(
         _add_optional_wait_fields(response, wait_spec)
     elif protocol.action in {"epic", "legend"}:
         _add_optional_wait_fields(response, wait_spec)
-    _add_optional_capacity_field(response, capacity)
+    _add_optional_queue_fields(response, capacity, weight)
     if protocol.action in {"epic", "legend"} and epic_launch_owner == "host":
         response["epic_launch_owner"] = "host"
     return response, message
@@ -329,16 +331,19 @@ def _add_optional_wait_fields(
         response["wait_turn_agents"] = list(wait_spec.turn_target_agents)
 
 
-def _add_optional_capacity_field(
+def _add_optional_queue_fields(
     response: dict[str, Any],
     capacity: int | None,
+    weight: float | None,
 ) -> None:
     action = response.get("action")
-    if capacity is not None and (
-        action in {"epic", "legend"}
-        or (action == "approve" and response.get("run_coder"))
+    if action in {"epic", "legend"} or (
+        action == "approve" and response.get("run_coder")
     ):
-        response["capacity"] = capacity
+        if capacity is not None:
+            response["capacity"] = capacity
+        if weight is not None:
+            response["weight"] = weight
 
 
 def persisted_plan_action(response_json: dict[str, Any]) -> str | None:

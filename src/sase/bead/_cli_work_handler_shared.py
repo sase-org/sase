@@ -41,11 +41,15 @@ def epic_bead_assignees(proj: Any, plan: Any) -> dict[str, str]:
     }
 
 
-def resume_command(epic_id: str, *, capacity: int | None) -> str:
+def resume_command(
+    epic_id: str, *, capacity: int | None, weight: float | None = None
+) -> str:
     """Return the retry command recorded for launch failure diagnostics."""
     command = f"sase bead work {epic_id}"
     if capacity is not None:
         command += f" --capacity {capacity}"
+    if weight is not None:
+        command += f" --weight {weight}"
     return command
 
 

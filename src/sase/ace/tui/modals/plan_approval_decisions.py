@@ -71,6 +71,7 @@ class PlanApprovalDecisionsMixin:
     _default_choice: PlanApprovalChoice
     _llm_provider: str | None
     _plan_file: str
+    _planner_action_data: Mapping[str, str] | None
 
     # -- branch submission -------------------------------------------------
     # The modal owns the only ``Resolved`` handler; this mixin only
@@ -85,6 +86,7 @@ class PlanApprovalDecisionsMixin:
         coder_model: str | None = None,
         wait_spec: str | None = None,
         capacity: int | None = None,
+        weight: float | None = None,
         option_inputs: Mapping[str, dict[str, Any]] | None = None,
     ) -> PlanApprovalResult:
         return plan_approval_result_for_selection(
@@ -96,6 +98,7 @@ class PlanApprovalDecisionsMixin:
             coder_model=coder_model,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
             option_inputs=option_inputs,
         )
 
@@ -187,6 +190,7 @@ class PlanApprovalDecisionsMixin:
         coder_model: str | None = None,
         wait_spec: str | None = None,
         capacity: int | None = None,
+        weight: float | None = None,
         choice: PlanApprovalChoice | None = None,
     ) -> None:
         """Push the custom approval modal with the given initial state."""
@@ -211,6 +215,7 @@ class PlanApprovalDecisionsMixin:
                         coder_model=result.coder_model,
                         wait_spec=result.wait_spec,
                         capacity=result.capacity,
+                        weight=result.weight,
                         choice=result.choice,
                         selected_option_ids=approval_selection_option_ids(
                             result.commit_plan,
@@ -232,6 +237,7 @@ class PlanApprovalDecisionsMixin:
                 coder_model=result.coder_model,
                 wait_spec=result.wait_spec,
                 capacity=result.capacity,
+                weight=result.weight,
             )
             self.dismiss(approval_result)  # type: ignore[attr-defined]
 
@@ -243,9 +249,11 @@ class PlanApprovalDecisionsMixin:
                 coder_model=coder_model,
                 wait_spec=wait_spec,
                 capacity=capacity,
+                weight=weight,
                 choice=choice,
                 plan_file=self._plan_file,
                 planner_llm_provider=self._llm_provider,
+                planner_action_data=self._planner_action_data,
             ),
             on_options_dismiss,
         )

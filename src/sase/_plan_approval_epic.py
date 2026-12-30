@@ -29,6 +29,7 @@ def prepare_epic_launch(
     origin: EpicLaunchOrigin = "api",
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
 ) -> EpicLaunchSubmission | None:
     """Start the host-owned epic launch, or intentionally skip it."""
     # Host launches now log through a monitor or proc supervisor, so no
@@ -50,6 +51,7 @@ def prepare_epic_launch(
             plan_file,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
         )
 
     plan_path = str(plan_file)
@@ -70,6 +72,7 @@ def prepare_epic_launch(
                 plan_path,
                 wait_spec=wait_spec,
                 capacity=capacity,
+                weight=weight,
             )
         )
         raise PlanApprovalActionError(
@@ -91,6 +94,7 @@ def prepare_epic_launch(
             origin=origin,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
         )
     except Exception as exc:
         resume = shlex.join(
@@ -98,6 +102,7 @@ def prepare_epic_launch(
                 plan_path,
                 wait_spec=wait_spec,
                 capacity=capacity,
+                weight=weight,
             )
         )
         raise PlanApprovalActionError(
@@ -113,6 +118,7 @@ def can_claim_epic_launch(
     mode: EpicLaunchMode,
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
 ) -> bool:
     """Require that the host can durably claim an epic launch."""
     if mode not in {"launch", "detached", "skip"}:
@@ -130,6 +136,7 @@ def can_claim_epic_launch(
             plan_file,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
         )
     return True
 
@@ -139,6 +146,7 @@ def _raise_unclaimable_epic_launch(
     *,
     wait_spec: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
 ) -> NoReturn:
     from sase.bead.epic_launch import build_epic_launch_argv
 
@@ -148,6 +156,7 @@ def _raise_unclaimable_epic_launch(
             plan_path,
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
         )
     )
     raise PlanApprovalActionError(

@@ -43,6 +43,8 @@ def build_plan_approval_response(
         _add_optional_wait_fields(response_data, wait_spec)
         if result.capacity is not None:
             response_data["capacity"] = result.capacity
+        if result.weight is not None:
+            response_data["weight"] = result.weight
     return response_data
 
 

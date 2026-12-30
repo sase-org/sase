@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from sase.axe import run_agent_wait_markers, run_agent_wait_slots
 from sase.bead.epic_launch import build_epic_launch_argv
 from sase.bead.work import (
@@ -120,9 +122,12 @@ def _gate_capacity(
         execution = execute_gate_selection(gate.bundle_path, ["approve"], payload)
     translated = translate_plan_gate_response(gate.bundle_path, execution.response)
     argv = build_epic_launch_argv(
-        str(plan), capacity=prepare.call_args.kwargs.get("capacity")
+        str(plan),
+        capacity=prepare.call_args.kwargs.get("capacity"),
+        weight=prepare.call_args.kwargs.get("weight"),
     )
     assert prepare.call_count == 1
+    assert translated.get("weight") == payload.get("weight")
     capacity = translated["capacity"] if "capacity" in translated else None
     return capacity, argv, prepare.call_args.kwargs.get("capacity")
 
@@ -328,3 +333,108 @@ def test_omitted_capacity_uses_default_weight_and_global_budget(
     )
     assert land_full_ok is None
     assert land_full_parked
+
+
+def _approved_coder_prompt(home: Path, payload: dict[str, object]) -> str:
+    gate = create_gate(
+        build_plan_approval_gate_spec(
+            write_plan(home, "weight.md", VALID_TALE_PLAN), "weight-coder"
+        )
+    )
+    execution = execute_gate_selection(gate.bundle_path, ["approve"], payload)
+    approval = plan_approval_result_from_gate_response(
+        gate.bundle_path, execution.response
+    )
+    assert approval is not None and approval.weight == payload["weight"]
+    with patched_plan_deps():
+        _, state, _ = run_plan_approval(home, approval=approval)
+    return state.current_prompt
+
+
+def test_override_survives_the_coder_and_its_next_claim(
+    gate_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests._queue_role_weight_helpers import (
+        attach_plan,
+        boot_turn,
+        machine,
+        occupied,
+        planner,
+        role_weights,
+        try_admit,
+    )
+
+    home = gate_home / ".sase"
+    monkeypatch.setenv("SASE_HOME", str(home))
+    root = planner(home)
+    with role_weights({"coder": 4}):
+        prompt = _approved_coder_prompt(
+            gate_home, {"weight": 2, "coder_prompt": "%q(w=8)"}
+        )
+        coder = boot_turn(
+            home, "20261229120100", plan=attach_plan(root, role="code"), prompt=prompt
+        )
+        with machine(3):
+            assert try_admit(coder)
+            assert occupied() == {root.name: 1.0, coder.name: 2.0}
+            later = boot_turn(
+                home, "20261229120200", plan=attach_plan(root, coder, role="1")
+            )
+            assert try_admit(later)
+            assert occupied() == {root.name: 1.0, coder.name: 2.0}
+
+
+@pytest.mark.parametrize("epic", [False, True])
+@pytest.mark.parametrize(("weight", "budget"), [(0, None), (0.25, None), (4, 1)])
+def test_weight_override_reaches_admission(
+    gate_home: Path, epic: bool, weight: float, budget: int | None
+) -> None:
+    from sase.bead.work_queue_capacity import resolve_epic_queue_capacities
+    from sase.main.parser import create_parser
+
+    payload: dict[str, object] = {"weight": weight}
+    if budget is not None:
+        payload["capacity"] = budget
+    if epic:
+        _, argv, _ = _gate_capacity(gate_home, payload, "weight-epic")
+        args = create_parser().parse_args(argv[1:])
+        plan = _epic_work_plan()
+        phase = Workflow(name="bd/work_phase_bead")
+        land = Workflow(name="bd/land_epic")
+        budgets = resolve_epic_queue_capacities(
+            plan, phase, land, args.capacity, weight=args.weight
+        )
+        segments = render_multi_prompt(
+            plan,
+            work_phase_macro=phase,
+            land_epic_macro=land,
+            segment_capacity=budgets.segment_capacity,
+            weight=args.weight,
+        ).split("\n---\n")
+        assert len(segments) == 2
+    else:
+        payload["coder_prompt"] = "%q(p=12,w=8)"
+        segments = [_approved_coder_prompt(gate_home, payload)]
+
+    for index, segment in enumerate(segments):
+        directives = _expanded_directives(segment)
+        assert directives.queue_weight_explicit and directives.queue_weight == weight
+        assert directives.wait_runners == (4 if budget else None)
+        for load in (0.0, 0.25):
+            occupied = artifact(
+                gate_home,
+                f"load-{index}-{load}",
+                100,
+                queue_weight=load,
+                queue_weight_explicit=True,
+            )
+            result = _try_admit(
+                gate_home,
+                [occupied],
+                name=f"candidate-{index}-{load}",
+                capacity=directives.wait_runners,
+                queue_weight=directives.queue_weight,
+                queue_weight_explicit=directives.queue_weight_explicit,
+                global_limit=4,
+            )
+            assert result == ((None, True) if weight + load > 4 else ("started", False))

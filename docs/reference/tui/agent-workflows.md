@@ -246,6 +246,7 @@ gate determines which actions can run.
 | `p`          | Edit additional coder prompt       |
 | `w`          | Edit wait dependencies             |
 | `c`          | Edit capacity                      |
+| `W`          | Edit weight                        |
 | `Ctrl+N`/`P` | Next / previous action             |
 | `q` / `Esc`  | Cancel                             |
 
@@ -263,10 +264,16 @@ defaults.
   Legend hold the launched bead work.
 - **Capacity** — Approve and Tale set the coder's queue budget. Epic and Legend set
   the budget for each agent they launch. Leave this field blank to keep queue
-  defaults, or enter `1` to run a default-weight agent alone. If an agent weighs
-  more than the budget, SASE raises the budget to fit its weight. For a coder,
-  this field overrides any capacity in **Additional prompt** and preserves the
-  priority and weight.
+  defaults. A budget of `1` waits for zero occupied load if the agent weighs at
+  least 1. Lighter agents can share that budget. A coder keeps the capacity or
+  multiplier from **Additional prompt** unless you replace it here.
+- **Weight** — Press `W` to set how many runner units the coder or each phase and
+  lander holds. Enter a non-negative number, including fractions or `0` for no
+  load. Clear the field to preview the default. For a coder, a weight in
+  **Additional prompt** takes precedence over role defaults and an inherited
+  phase weight. An explicit Weight overrides that prompt weight and leaves the
+  priority intact. Epic and Legend show separate defaults when phases and the
+  lander differ. See [runner slots](../runner-slots.md).
 - **Coder model** — Select an LLM model for the next follow-up agent instead of using
   the role default. For Approve and Tale that agent is the coder. Shows all registered
   models grouped by provider (Claude, Codex, Antigravity, Qwen, OpenCode, Muse Code,

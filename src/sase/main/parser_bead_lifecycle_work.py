@@ -16,6 +16,15 @@ def _queue_capacity_arg(value: str) -> int:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
+def _queue_weight_arg(value: str) -> float:
+    from sase.macro.queue_directive import validate_queue_weight
+
+    try:
+        return validate_queue_weight(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def register_bead_onboard_parser(
     subparsers: argparse._SubParsersAction,
 ) -> None:
@@ -80,9 +89,8 @@ def register_bead_work_parser(
         type=_queue_capacity_arg,
         help=(
             "Epic targets only: per-launch weighted-load capacity budget. "
-            "Omit for default queue behavior; use 1 to run alone. "
-            "A segment whose macro claims more weight gets a budget "
-            "equal to that weight. N must be at least 1."
+            "N must be at least 1. A budget of 1 waits for zero load when "
+            "the agent weighs at least 1. Smaller agents can share the budget."
         ),
     )
     parser.add_argument(
@@ -142,6 +150,17 @@ def register_bead_work_parser(
         help=(
             "Comma-separated agent names, turn=<agent>, bead=<id>, and "
             "hood=<name> entries the launched phases wait for"
+        ),
+    )
+    parser.add_argument(
+        "-W",
+        "--weight",
+        metavar="W",
+        type=_queue_weight_arg,
+        help=(
+            "Epic targets only. Set the runner units held by each phase and "
+            "the lander. W must be finite and non-negative. Use 0 for no load. "
+            "Omit to keep the macro or role weight."
         ),
     )
     parser.add_argument(

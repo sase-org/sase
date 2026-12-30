@@ -39,6 +39,7 @@ def resume_linked_epic(
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> PlanFileWorkResult:
@@ -61,6 +62,7 @@ def resume_linked_epic(
         timer=timer,
         extra_waits=extra_waits,
         capacity=capacity,
+        weight=weight,
         bead_context=bead_context,
         write_and_commit_plan_file=hooks.write_and_commit_plan_file,
         workspace_dir=workspace_dir,

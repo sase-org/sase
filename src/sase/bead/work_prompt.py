@@ -120,6 +120,7 @@ def render_multi_prompt(
     launch_names: frozenset[str] | None = None,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     segment_capacity: Mapping[str, int] | None = None,
     legend_plan: bool = False,
 ) -> str:
@@ -156,8 +157,8 @@ def render_multi_prompt(
 
     When *segment_capacity* is a non-empty mapping, each phase and land
     segment renders ``%queue(capacity=...)`` from its agent-name entry.
-    Otherwise *capacity* is used uniformly. ``None`` (the default) emits no
-    ``%queue`` line.
+    Otherwise *capacity* is used uniformly. A supplied *weight* joins the
+    same directive on every segment. Omit both to leave the prompt alone.
 
     Every phase segment carries the ``%auto`` line for the
     ``autonomy.roles.epic_phase`` profile and the land segment carries the
@@ -211,7 +212,8 @@ def render_multi_prompt(
                         assignment.agent_name,
                         capacity=capacity,
                         segment_capacity=segment_capacity,
-                    )
+                    ),
+                    weight=weight,
                 )
             )
             if assignment.waits_on:
@@ -250,7 +252,8 @@ def render_multi_prompt(
                     plan.land_agent_name,
                     capacity=capacity,
                     segment_capacity=segment_capacity,
-                )
+                ),
+                weight=weight,
             )
         )
         if plan.land_waits_on:
@@ -276,13 +279,15 @@ def _capacity_for_agent(
     return capacity
 
 
-def _queue_capacity_lines(capacity: int | None) -> list[str]:
+def _queue_capacity_lines(
+    capacity: int | None, *, weight: float | None = None
+) -> list[str]:
     """Render the epic-launch capacity directive, preserving omitted defaults."""
-    if capacity is None:
+    if capacity is None and weight is None:
         return []
     from sase.macro.queue_directive import format_queue_directive
 
-    line = format_queue_directive(capacity=capacity)
+    line = format_queue_directive(capacity=capacity, weight=weight)
     return [line] if line else []
 
 

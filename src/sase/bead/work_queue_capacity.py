@@ -9,8 +9,8 @@ This module probes only the queue-relevant macro text (never ``%id``,
 more than ``N``. An authored integer weight is also written into the segment.
 A fractional weight, or one from ``queue.role_weights``, is not: rounding would
 let the agent start beside load it has to wait for, and the setting can change
-before the agent starts. A colliding macro-authored ``capacity`` is a pre-flight
-error so the runner never sees it.
+before the agent starts. An explicit weight applies uniformly. A macro that already
+sets an overridden field fails preflight before any agent launches.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class _EpicQueueCapacityResolution:
     """Per-agent authored capacities for one epic launch.
 
     ``segment_capacity`` is empty when ``capacity`` was omitted, so default
-    launches skip rendering ``%queue`` and pay no expansion cost.
+    launches without either override pay no expansion cost.
     """
 
     segment_capacity: Mapping[str, int]
@@ -89,12 +89,13 @@ def _queue_probe_text(
     macro_name: str,
     macro_arg: str,
     capacity: int | None = None,
+    weight: float | None = None,
     include_plan: bool = False,
 ) -> str:
     """Return the queue-relevant probe for one epic segment."""
     lines: list[str] = []
-    if capacity is not None:
-        formatted = format_queue_directive(capacity=capacity)
+    if capacity is not None or weight is not None:
+        formatted = format_queue_directive(capacity=capacity, weight=weight)
         if formatted:
             lines.append(formatted)
     lines.append(f"#{macro_name}:{macro_arg}")
@@ -143,15 +144,16 @@ def resolve_epic_queue_capacities(
     land_epic_macro: Workflow,
     capacity: int | None,
     *,
+    weight: float | None = None,
     extra_macros: Mapping[str, Macro] | None = None,
 ) -> _EpicQueueCapacityResolution:
     """Probe each segment and return per-agent capacities to author.
 
-    When *capacity* is ``None`` this returns an empty mapping and does not
+    When neither override is supplied this returns an empty mapping and does not
     expand macros. Remaining queue conflicts raise
     :class:`EpicQueueCapacityConflictError` naming the agent and macro.
     """
-    if capacity is None:
+    if capacity is None and weight is None:
         return _EpicQueueCapacityResolution(
             segment_capacity=MappingProxyType({}),
             raised=(),
@@ -160,7 +162,7 @@ def resolve_epic_queue_capacities(
     role_weights = queue_role_weights()
     probe_cache: dict[str, PromptDirectives] = {}
     authored_by_shape: dict[tuple[str, bool], _AuthoredQueueFields] = {}
-    composed_ok: set[tuple[str, bool, int]] = set()
+    composed_ok: set[tuple[str, bool, int | None]] = set()
     mapping: dict[str, int] = {}
     raised: list[_RaisedQueueCapacity] = []
 
@@ -179,7 +181,15 @@ def resolve_epic_queue_capacities(
                 cache=probe_cache,
             )
             authored_by_shape[shape] = authored
-        if authored.capacity is not None:
+        if weight is not None and authored.weight is not None:
+            raise EpicQueueCapacityConflictError(
+                f"{agent_name} ({macro_name}) authors "
+                f"%queue(weight={authored.weight}) which conflicts "
+                f"with --weight {weight}",
+                agent_name=agent_name,
+                macro_name=macro_name,
+            )
+        if capacity is not None and authored.capacity is not None:
             raise EpicQueueCapacityConflictError(
                 f"{agent_name} ({macro_name}) authors "
                 f"%queue(capacity={authored.capacity}) which conflicts "
@@ -188,17 +198,18 @@ def resolve_epic_queue_capacities(
                 macro_name=macro_name,
             )
         rendered = capacity
-        weight = authored.weight
-        if weight is not None:
-            rendered = raise_capacity_to_weight(capacity, weight)
-        else:
-            weight = role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
+        effective_weight = weight if weight is not None else authored.weight
+        if effective_weight is None:
+            effective_weight = role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
+        elif capacity is not None:
+            rendered = raise_capacity_to_weight(capacity, effective_weight)
         composed_key = (macro_name, include_plan, rendered)
         if composed_key not in composed_ok:
             composed = _queue_probe_text(
                 macro_name=macro_name,
                 macro_arg=_macro_arg(refs[0]),
                 capacity=rendered,
+                weight=weight,
                 include_plan=include_plan,
             )
             _probe_named(
@@ -209,9 +220,14 @@ def resolve_epic_queue_capacities(
                 cache=probe_cache,
             )
             composed_ok.add(composed_key)
-        mapping[agent_name] = rendered
-        if weight > capacity:
-            raised.append(_RaisedQueueCapacity(agent_name, capacity, weight, weight))
+        if rendered is not None:
+            mapping[agent_name] = rendered
+        if capacity is not None and effective_weight > capacity:
+            raised.append(
+                _RaisedQueueCapacity(
+                    agent_name, capacity, effective_weight, effective_weight
+                )
+            )
 
     return _EpicQueueCapacityResolution(
         segment_capacity=MappingProxyType(mapping),

@@ -197,6 +197,7 @@ def test_start_epic_launch_monitor_forwards_capacity_and_records_resume_argv(
             host_action_data={"agent_name": "planner"},
             artifacts_dir=artifacts,
             capacity=1,
+            weight=0.25,
             cl_name="demo",
         )
 
@@ -205,12 +206,15 @@ def test_start_epic_launch_monitor_forwards_capacity_and_records_resume_argv(
         plan,
         artifacts_dir=artifacts,
         capacity=1,
+        weight=0.25,
         cl_name="demo",
     )
     assert request.command == shlex.join(logical)
     assert list(request.execution_argv) == guarded_exec_argv(logical)
     recorded = json.loads((artifacts / "epic_launch_argv.json").read_text())
     assert recorded["argv"] == logical
+    assert logical[logical.index("--weight") + 1] == "0.25"
+    assert request.queue_weight_override == 0
 
 
 def test_start_epic_launch_monitor_uses_clan_member_name_as_lane(

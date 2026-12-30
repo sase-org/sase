@@ -52,6 +52,7 @@ from ._plan_gate_shared import (
 )
 
 _LIVE_AUTO_POLICY = object()
+_WEIGHT_SCHEMA = {"type": "number", "minimum": 0}
 _TALE_CAPACITY_SCHEMA = {**PLAN_GATE_CAPACITY_SCHEMA, "minimum": 1}
 
 if TYPE_CHECKING:
@@ -437,6 +438,7 @@ def _plan_input_schema(
                 "coder_prompt": {"type": "string"},
                 "coder_model": {"type": "string"},
                 "capacity": dict(_TALE_CAPACITY_SCHEMA),
+                "weight": dict(_WEIGHT_SCHEMA),
                 "wait": {"type": "string"},
             }
         )
@@ -448,6 +450,7 @@ def _plan_input_schema(
         properties["epic_launch_mode"] = {"enum": list(get_args(EpicLaunchMode))}
         properties["wait"] = {"type": "string"}
         properties["capacity"] = dict(PLAN_GATE_CAPACITY_SCHEMA)
+        properties["weight"] = dict(_WEIGHT_SCHEMA)
     if decision_properties and _decision_options_for_input(option_id, tier=tier):
         properties.update(decision_properties)
     return {
@@ -489,6 +492,7 @@ def _plan_result_schema(
         "run_coder": {"type": "boolean"},
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
+        "weight": dict(_WEIGHT_SCHEMA),
         "capacity": dict(
             _TALE_CAPACITY_SCHEMA if tier == "tale" else PLAN_GATE_CAPACITY_SCHEMA
         ),

@@ -42,6 +42,7 @@ class PlanApprovalResult:
         compare=False,
     )
     capacity: int | None = None
+    weight: float | None = None
 
 
 def add_create_time_frontmatter(
@@ -299,6 +300,8 @@ def plan_approval_result_from_gate_response(
         wait_beads = _nonempty_string_tuple(response_data.get("wait_beads"))
         wait_hoods = _nonempty_string_tuple(response_data.get("wait_hoods"))
         wait_turn_agents = _nonempty_string_tuple(response_data.get("wait_turn_agents"))
+        from sase._plan_gate_shared import plan_gate_optional_weight
+
         raw_capacity = response_data.get("capacity")
         return PlanApprovalResult(
             action=action,
@@ -312,6 +315,7 @@ def plan_approval_result_from_gate_response(
             wait_hoods=wait_hoods,
             wait_turn_agents=wait_turn_agents,
             capacity=raw_capacity if type(raw_capacity) is int else None,
+            weight=plan_gate_optional_weight(response_data.get("weight")),
             auto_approved=auto_resolved,
             epic_launch_owner=epic_launch_owner,
             saved_plan_path=saved_plan_path,

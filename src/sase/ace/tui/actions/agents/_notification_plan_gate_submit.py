@@ -66,6 +66,7 @@ def submit_neutral_plan_response(
                 "coder_model": result.coder_model,
                 "wait": result.wait_spec,
                 "capacity": result.capacity,
+                "weight": result.weight,
                 "epic_launch_mode": "launch",
                 "epic_launch_origin": "ace",
                 "option_inputs": result.option_inputs or None,
@@ -318,6 +319,8 @@ def _plan_gate_submission_payload(
         input_data["epic_launch_mode"] = "launch"
     if "approve" in selected_option_ids and result.capacity is not None:
         input_data["capacity"] = result.capacity
+    if "approve" in selected_option_ids and result.weight is not None:
+        input_data["weight"] = result.weight
 
     per_option_inputs: dict[str, object] | None = None
     if result.option_inputs and any(result.option_inputs.values()):

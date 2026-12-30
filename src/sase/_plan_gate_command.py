@@ -21,6 +21,7 @@ from ._plan_gate_shared import (
     PlanGateTier,
     authored_tier_from_payload,
     plan_gate_optional_capacity,
+    plan_gate_optional_weight,
     plan_gate_optional_text,
 )
 
@@ -81,8 +82,10 @@ def execute_plan_gate_command(option_id: str) -> int:
         wait_spec = parse_wait_spec(wait_text) if wait_text is not None else None
         _reject_turn_waits_on_pre_upgrade_bundle(envelope, option_id, wait_spec)
         capacity = None
+        weight = None
         if option_id in {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID}:
             capacity = plan_gate_optional_capacity(raw_input.get("capacity"))
+            weight = plan_gate_optional_weight(raw_input.get("weight"))
         result, _message = plan_response_json(
             protocol_choice,
             feedback=feedback,
@@ -92,6 +95,7 @@ def execute_plan_gate_command(option_id: str) -> int:
             coder_model=plan_gate_optional_text(raw_input.get("coder_model")),
             wait_spec=wait_spec,
             capacity=capacity,
+            weight=weight,
         )
         if option_id in {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID}:
             decisions = {

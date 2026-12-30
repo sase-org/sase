@@ -236,7 +236,19 @@ def test_work_launch_threads_capacity_into_rendered_multi_prompt(
     assert all(segment.count("%queue(capacity=3)") == 1 for segment in segments)
 
 
-def test_work_launch_capacity_1_stamps_every_segment(
+@pytest.mark.parametrize(
+    ("capacity", "weight", "expected"),
+    [
+        (1, None, "%queue(capacity=1)"),
+        (None, 0, "%queue(weight=0)"),
+        (1, 4, "%queue(capacity=4, weight=4)"),
+        (1, 0.25, "%queue(capacity=1, weight=0.25)"),
+    ],
+)
+def test_work_launch_stamps_every_segment(
+    capacity: int | None,
+    weight: float | None,
+    expected: str,
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -257,17 +269,18 @@ def test_work_launch_capacity_1_stamps_every_segment(
     monkeypatch.setattr("sase.agent.launcher.launch_agent_from_cwd", fake_launch)
 
     bead_cli.handle_bead_work(
-        make_args(epic_id, yes=True, json_output=True, capacity=1)
+        make_args(epic_id, yes=True, json_output=True, capacity=capacity, weight=weight)
     )
 
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is True
-    assert payload["capacity"] == 1
+    assert payload.get("capacity") == capacity
+    assert payload.get("weight") == weight
     segments = captured["query"].split("\n---\n")
     assert len(segments) == len(phase_ids) + 1
-    *phases, land = segments
-    assert all(segment.count("%queue(capacity=1)") == 1 for segment in phases)
-    assert land.count("%queue(capacity=1)") == 1
+    for segment in segments:
+        assert segment.count("%queue(") == 1
+        assert expected in segment
 
 
 def _patch_land_macro(monkeypatch: pytest.MonkeyPatch, content: str) -> None:
@@ -306,13 +319,24 @@ def _patch_land_macro(monkeypatch: pytest.MonkeyPatch, content: str) -> None:
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("authored", "override", "message"),
+    [
+        ("%q:4", {"capacity": 2}, "capacity=4"),
+        ("%q(w=0)", {"weight": 0}, "weight=0"),
+        ("%q(w=1)", {"weight": 0.25, "capacity": 1}, "weight=1"),
+    ],
+)
 def test_preflight_conflict_raises_before_side_effects(
+    authored: str,
+    override: dict[str, Any],
+    message: str,
     project_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     dry_run: bool,
 ) -> None:
     epic_id, _phase_ids = seed_diamond(project_dir)
-    _patch_land_macro(monkeypatch, "%q:4\nLand the epic.")
+    _patch_land_macro(monkeypatch, f"{authored}\nLand the epic.")
     invoked: list[str] = []
 
     def track(name: str) -> Any:
@@ -334,15 +358,17 @@ def test_preflight_conflict_raises_before_side_effects(
     )
 
     with BeadProject(project_dir) as project:
-        with pytest.raises(BeadWorkError, match="capacity=4"):
+        with pytest.raises(BeadWorkError, match=message) as error:
             launch_epic_bead_work(
                 project,
                 epic_id,
                 dry_run=dry_run,
                 yes=True,
                 no_push=False,
-                capacity=2,
+                **override,
             )
+        assert f"{epic_id}.land" in str(error.value)
+        assert "bd/land_epic" in str(error.value)
         assert project.show(epic_id).is_ready_to_work is False
     assert invoked == []
 

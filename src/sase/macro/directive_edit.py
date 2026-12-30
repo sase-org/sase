@@ -27,6 +27,7 @@ from ._directive_edit_model import format_model_directive, set_prompt_model
 from ._directive_edit_wait import (
     AutoMode,
     PromptWaitDirective,
+    prompt_queue_weight,
     set_prompt_auto_mode,
     set_prompt_queue,
     set_prompt_queue_capacity,
@@ -46,6 +47,7 @@ __all__ = [
     "join_prompt_clan",
     "prompt_declares_clan",
     "prompt_id_arguments",
+    "prompt_queue_weight",
     "rewrite_prompt_clan_member_name",
     "rewrite_prompt_agent_session_member_name",
     "scan_tab_directive",

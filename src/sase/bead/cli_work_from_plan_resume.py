@@ -83,6 +83,7 @@ def resume_linked_epic(
     timer: LaunchTimingRecorder,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     bead_context: BeadOperationContext | None = None,
     write_and_commit_plan_file: _WriteAndCommitPlanFile | None = None,
     workspace_dir: Path | None = None,
@@ -155,6 +156,7 @@ def resume_linked_epic(
                 timer=timer,
                 extra_waits=extra_waits,
                 capacity=capacity,
+                weight=weight,
                 bead_context=bead_context,
             )
             launch_result = normalize_epic_launch_result(
@@ -191,6 +193,7 @@ def resume_linked_epic(
             archived_path,
             no_push=no_push and not exc.retry_requires_push,
             capacity=capacity,
+            weight=weight,
         ) from exc
     except Exception as exc:
         push_store_after_launch(
@@ -203,6 +206,7 @@ def resume_linked_epic(
             archived_path,
             no_push=no_push,
             capacity=capacity,
+            weight=weight,
         ) from exc
 
     if launch_result.launched:
@@ -235,6 +239,7 @@ def resume_linked_epic(
         resumed=True,
         waves=waves,
         capacity=capacity,
+        weight=weight,
     )
     if render:
         render_final(result)

@@ -75,6 +75,7 @@ def launch_epic_bead_work(
     timer: LaunchTimingRecorder | None = None,
     extra_waits: PromptWaitDirective | None = None,
     capacity: int | None = None,
+    weight: float | None = None,
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
     planner_artifacts_dir: Path | str | None = None,
@@ -118,6 +119,7 @@ def launch_epic_bead_work(
                 timer=owned_timer,
                 extra_waits=extra_waits,
                 capacity=capacity,
+                weight=weight,
                 bead_context=bead_context,
                 recovery_guard=recovery_guard,
                 planner_artifacts_dir=planner_artifacts_dir,
@@ -246,6 +248,7 @@ def launch_epic_bead_work(
                 work_phase_macro,
                 land_epic_macro,
                 capacity,
+                weight=weight,
             )
         except EpicQueueCapacityConflictError as e:
             raise BeadWorkError(str(e)) from e
@@ -277,6 +280,7 @@ def launch_epic_bead_work(
                 launch_names=launch_names,
                 extra_waits=extra_waits,
                 capacity=rendered_capacity,
+                weight=weight,
                 segment_capacity=rendered_segment_capacity,
                 legend_plan=legend_plan,
             ),
@@ -421,7 +425,7 @@ def launch_epic_bead_work(
     try:
         preflight_bead_work_launch_names(
             selection.launch_names,
-            resume_command=resume_command(epic_id, capacity=capacity),
+            resume_command=resume_command(epic_id, capacity=capacity, weight=weight),
             timer=timer,
         )
     except ForcedReuseCleanupError as e:
@@ -451,7 +455,9 @@ def launch_epic_bead_work(
                     lambda: proj.mark_ready_to_work(epic_id),
                     beads_dir=proj.beads_dir,
                     what=f"mark epic {epic_id} ready to work",
-                    resume_command=resume_command(epic_id, capacity=capacity),
+                    resume_command=resume_command(
+                        epic_id, capacity=capacity, weight=weight
+                    ),
                 )
                 marked_ready_this_run = True
         except AlreadyReadyError:
@@ -472,7 +478,9 @@ def launch_epic_bead_work(
                 ),
                 beads_dir=proj.beads_dir,
                 what=f"preclaim epic {epic_id}",
-                resume_command=resume_command(epic_id, capacity=capacity),
+                resume_command=resume_command(
+                    epic_id, capacity=capacity, weight=weight
+                ),
             )
     except (BeadStoreContentionError, KeyError, NotAPlanError, ValueError) as exc:
         rollback_work_launch(
@@ -500,6 +508,7 @@ def launch_epic_bead_work(
         vcs_context=vcs_context,
         timer=timer,
         capacity=capacity,
+        weight=weight,
         no_push=no_push,
         defer_push=defer_push,
         close_events=close_events,

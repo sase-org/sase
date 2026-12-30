@@ -213,8 +213,16 @@ def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
     if agent.is_clan_container:
         # Clan rows draw the member budget before status and occupancy after counts.
         return False
-    appended = _append_agent_queue_weight_badge(text, agent)
     badge = agent_queue_budget_badge(agent)
+    if (
+        badge is None
+        and agent.capacity_state == "holding"
+        and agent.capacity_charged is not None
+        and agent.capacity_charged == wait_display_agent(agent).queue_weight
+        and append_capacity_mark(text, agent)
+    ):
+        return True
+    appended = _append_agent_queue_weight_badge(text, agent)
     if badge is not None:
         badge.append_to(text)
         return True

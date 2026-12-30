@@ -60,3 +60,14 @@ def plan_gate_optional_capacity(value: object) -> int | None:
     from sase.macro.queue_directive import validate_queue_capacity
 
     return validate_queue_capacity(value)
+
+
+def plan_gate_optional_weight(value: object) -> float | None:
+    """Validate a JSON number with the same queue parser as the prompt."""
+    if value is None:
+        return None
+    from sase.macro.queue_directive import validate_queue_weight
+
+    if not isinstance(value, (int, float)):
+        raise ValueError("Weight must be a non-negative finite number.")
+    return validate_queue_weight(value)

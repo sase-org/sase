@@ -94,10 +94,11 @@ def test_plan_file_launch_failure_resume_command_preserves_capacity(
             no_push=True,
             render=False,
             capacity=1,
+            weight=0.25,
         )
 
     resume = excinfo.value.resume_command or ""
-    assert "--capacity 1" in resume
+    assert "--capacity 1 --weight 0.25" in resume
     assert "--no-push" in resume
     with BeadProject(project_dir) as project:
         assert project.list_issues() == []

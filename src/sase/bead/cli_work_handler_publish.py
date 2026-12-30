@@ -42,6 +42,7 @@ def publish_epic_work_graph_and_launch(
     vcs_context: VCSLaunchContext | None,
     timer: LaunchTimingRecorder,
     capacity: int | None,
+    weight: float | None,
     no_push: bool,
     defer_push: bool,
     close_events: Mapping[str, str],
@@ -193,7 +194,7 @@ def publish_epic_work_graph_and_launch(
             no_push=no_push or defer_push,
             launched_results=launched_results,
         )
-        resume = resume_command(epic_id, capacity=capacity)
+        resume = resume_command(epic_id, capacity=capacity, weight=weight)
         collision_detail = explain_bead_work_launch_name_collision(
             e,
             selection.launch_names,

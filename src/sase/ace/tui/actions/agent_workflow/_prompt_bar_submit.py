@@ -257,6 +257,7 @@ class PromptBarSubmitMixin:
                 coder_model=ctx.coder_model,
                 wait_spec=ctx.wait_spec,
                 capacity=ctx.capacity,
+                weight=ctx.weight,
                 choice=ctx.choice,
             ),
         )
@@ -287,6 +288,7 @@ class PromptBarSubmitMixin:
                 coder_model=ctx.coder_model,
                 wait_spec=ctx.wait_spec,
                 capacity=ctx.capacity,
+                weight=ctx.weight,
                 choice=ctx.choice,
             ),
         )

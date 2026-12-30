@@ -161,6 +161,39 @@ async def test_epic_plan_gate_action_png_snapshot(
     )
 
 
+@pytest.mark.parametrize(
+    ("keys", "name", "sentinel"),
+    [
+        (("c",), "weight", "phases 4, lander 2"),
+        (("c", "W"), "weight_editor", "Units this launch holds"),
+    ],
+)
+async def test_custom_approval_weight_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    keys: tuple[str, ...],
+    name: str,
+    sentinel: str,
+) -> None:
+    monkeypatch.setattr(
+        "sase.core.runner_slots._queue_weight.queue_role_weights",
+        lambda: {"epic_phase": 4.0, "epic_land": 2.0},
+    )
+    await _snapshot_plan_gate(
+        ace_png_visual,
+        monkeypatch,
+        plan=_plan_file(
+            tmp_path, "epic-plan.md", "# Epic plan\n\nCoordinate the approved tales.\n"
+        ),
+        default_choice="epic",
+        snapshot_name=f"plan_gate_custom_{name}_120x40",
+        title="ACE custom approval weight",
+        keys=keys,
+        svg_contains=sentinel,
+    )
+
+
 async def test_narrow_plan_gate_stacked_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,

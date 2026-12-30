@@ -1382,26 +1382,27 @@ Arguments:
 
 ```text
 usage: sase bead work [-h] TARGET [TARGET ...] [-a DIR] [-c N] [-C NAME] [-n]
-                      [-j] [-P] [-p ID|top-level] [-w SPEC] [-y] [-Y]
+                      [-j] [-P] [-p ID|top-level] [-w SPEC] [-W W] [-y] [-Y]
 ```
 
 Launch one or more existing epic plan or standalone task beads, Markdown epic plans, or an ordered mix of both. Each target is processed completely before the next begins, and the command stops at the first error while preserving earlier side effects. An epic launch schedules its phase and land agents. A task launch starts one deterministic worker. A Markdown epic plan can also be validated, archived into the SDD store, compiled into a bead DAG, and launched. Plan-file launches are idempotent and resume from an existing bead_id link.
 
 Options:
 
-| Option                                     | Description                                                                                                                                                                                                          | Default |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-a DIR`, `--artifacts-dir DIR`            | Planner artifacts directory to back-fill after an approved epic launch                                                                                                                                               | —       |
-| `-c N`, `--capacity N`                     | Epic targets only: per-launch weighted-load capacity budget. Omit for default queue behavior; use 1 to run alone. A segment whose macro claims more weight gets a budget equal to that weight. N must be at least 1. | —       |
-| `-C NAME`, `--cl-name NAME`                | Patch name for the approved epic completion notification                                                                                                                                                             | —       |
-| `-n`, `--dry-run`                          | Validate and preview the wave plan without changing files, beads, or agents                                                                                                                                          | `false` |
-| `-h`, `--help`                             | show this help message and exit                                                                                                                                                                                      | —       |
-| `-j`, `--json`                             | Print one machine-readable result object per processed target; multi-target output is JSON Lines; implies --yes-to-all, so no confirmation prompt is shown                                                           | `false` |
-| `-P`, `--no-push`                          | Commit plan or bead state locally but skip post-commit pushes                                                                                                                                                        | `false` |
-| `-p ID|top-level`, `--parent ID|top-level` | Override a plan file's parent_bead with a full or shorthand ID; use 'top-level' to create an unparented epic                                                                                                         | —       |
-| `-w SPEC`, `--wait SPEC`                   | Comma-separated agent names, turn=<agent>, bead=<id>, and hood=<name> entries the launched phases wait for                                                                                                           | —       |
-| `-y`, `--yes`                              | Skip only the launch confirmation prompt                                                                                                                                                                             | `false` |
-| `-Y`, `--yes-to-all`                       | Skip both destructive-cleanup and launch confirmation prompts                                                                                                                                                        | `false` |
+| Option                                     | Description                                                                                                                                                                                 | Default |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-a DIR`, `--artifacts-dir DIR`            | Planner artifacts directory to back-fill after an approved epic launch                                                                                                                      | —       |
+| `-c N`, `--capacity N`                     | Epic targets only: per-launch weighted-load capacity budget. N must be at least 1. A budget of 1 waits for zero load when the agent weighs at least 1. Smaller agents can share the budget. | —       |
+| `-C NAME`, `--cl-name NAME`                | Patch name for the approved epic completion notification                                                                                                                                    | —       |
+| `-n`, `--dry-run`                          | Validate and preview the wave plan without changing files, beads, or agents                                                                                                                 | `false` |
+| `-h`, `--help`                             | show this help message and exit                                                                                                                                                             | —       |
+| `-j`, `--json`                             | Print one machine-readable result object per processed target; multi-target output is JSON Lines; implies --yes-to-all, so no confirmation prompt is shown                                  | `false` |
+| `-P`, `--no-push`                          | Commit plan or bead state locally but skip post-commit pushes                                                                                                                               | `false` |
+| `-p ID|top-level`, `--parent ID|top-level` | Override a plan file's parent_bead with a full or shorthand ID; use 'top-level' to create an unparented epic                                                                                | —       |
+| `-w SPEC`, `--wait SPEC`                   | Comma-separated agent names, turn=<agent>, bead=<id>, and hood=<name> entries the launched phases wait for                                                                                  | —       |
+| `-W W`, `--weight W`                       | Epic targets only. Set the runner units held by each phase and the lander. W must be finite and non-negative. Use 0 for no load. Omit to keep the macro or role weight.                     | —       |
+| `-y`, `--yes`                              | Skip only the launch confirmation prompt                                                                                                                                                    | `false` |
+| `-Y`, `--yes-to-all`                       | Skip both destructive-cleanup and launch confirmation prompts                                                                                                                               | `false` |
 
 Arguments:
 

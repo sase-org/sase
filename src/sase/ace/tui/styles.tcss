@@ -2657,10 +2657,19 @@ ApproveOptionsModal {
 #approve-options-container {
     width: 70;
     height: auto;
-    max-height: 30;
+    max-height: 100%;
+    overflow-y: auto;
     border: double $primary;
     background: $surface;
     padding: 1 2;
+}
+
+ApproveOptionsModal.-short #approve-options-container {
+    padding: 0 2;
+}
+
+ApproveOptionsModal.-short #approve-options-container Static {
+    margin: 0;
 }
 
 #approve-options-title {
@@ -2672,7 +2681,6 @@ ApproveOptionsModal {
 
 .approval-choice-row {
     height: 1;
-    margin-bottom: 1;
     color: $text;
 }
 
@@ -2723,7 +2731,7 @@ ApproveOptionsModal {
     color: $text-muted;
 }
 
-#approval-capacity-display {
+#approval-capacity-display, #approval-weight-display {
     margin-bottom: 1;
     color: $text-muted;
 }
@@ -2787,7 +2795,7 @@ ApproveOptionsModal {
     align: center middle;
 }
 
-#approve-capacity-container {
+#approve-capacity-container, #approve-weight-container {
     width: 62;
     height: auto;
     border: double $primary;
@@ -2795,30 +2803,30 @@ ApproveOptionsModal {
     padding: 1 2;
 }
 
-#approve-capacity-title {
+#approve-capacity-title, #approve-weight-title {
     text-align: center;
     text-style: bold;
     height: auto;
     margin-bottom: 1;
 }
 
-#approve-capacity-hint {
+#approve-capacity-hint, #approve-weight-hint {
     color: $text-muted;
     height: auto;
     margin-bottom: 1;
 }
 
-#approve-capacity-input {
+#approve-capacity-input, #approve-weight-input {
     margin-bottom: 1;
 }
 
-#approve-capacity-error {
+#approve-capacity-error, #approve-weight-error {
     color: $error;
     height: auto;
     margin-bottom: 1;
 }
 
-#approve-capacity-footer {
+#approve-capacity-footer, #approve-weight-footer {
     text-align: center;
     color: $text-muted;
     height: auto;

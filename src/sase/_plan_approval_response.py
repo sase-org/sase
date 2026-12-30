@@ -34,6 +34,7 @@ def execute_neutral_plan_approval_response(
     wait: str | None,
     wait_spec: PromptWaitDirective | None,
     capacity: int | None,
+    weight: float | None,
     epic_launch_mode: EpicLaunchMode,
     epic_launch_origin: EpicLaunchOrigin,
     option_inputs: Mapping[str, Mapping[str, Any]] | None = None,
@@ -112,6 +113,8 @@ def execute_neutral_plan_approval_response(
         input_data["epic_launch_mode"] = epic_launch_mode
     if "approve" in selected_option_ids and capacity is not None:
         input_data["capacity"] = capacity
+    if "approve" in selected_option_ids and weight is not None:
+        input_data["weight"] = weight
 
     from sase.notification_gates.executor import execute_gate_selection
     from sase.notification_gates.paths import RESPONSE_FILENAME
@@ -252,16 +255,24 @@ def parse_plan_approval_wait(wait: str | None) -> PromptWaitDirective | None:
         raise PlanApprovalActionError("invalid_request", "wait", str(exc)) from exc
 
 
-def parse_plan_approval_capacity(capacity: int | None) -> int | None:
-    """Validate a reviewer capacity budget before any mutation."""
-    if capacity is None:
-        return None
-    from ._plan_gate_shared import plan_gate_optional_capacity
+def parse_plan_approval_queue(
+    capacity: int | None, weight: float | None
+) -> tuple[int | None, float | None]:
+    """Validate both reviewer queue overrides before any mutation."""
+    from ._plan_gate_shared import (
+        plan_gate_optional_capacity,
+        plan_gate_optional_weight,
+    )
 
     try:
-        return plan_gate_optional_capacity(capacity)
+        capacity = plan_gate_optional_capacity(capacity)
     except ValueError as exc:
         raise PlanApprovalActionError("invalid_request", "capacity", str(exc)) from exc
+    try:
+        weight = plan_gate_optional_weight(weight)
+    except ValueError as exc:
+        raise PlanApprovalActionError("invalid_request", "weight", str(exc)) from exc
+    return capacity, weight
 
 
 def epic_launch_submission_ids(

@@ -35,6 +35,7 @@ def resolve_plan_file_project_route(
     no_push: bool,
     parent: str | None,
     capacity: int | None,
+    weight: float | None,
 ) -> _PlanFileProjectRoute | None:
     """Read and resolve ``project`` after validation, before any mutation.
 
@@ -67,6 +68,7 @@ def resolve_plan_file_project_route(
             no_push=no_push,
             parent_override=parent,
             capacity=capacity,
+            weight=weight,
         ) from exc
     if origin is None:
         raise error_with_resume(
@@ -78,6 +80,7 @@ def resolve_plan_file_project_route(
             no_push=no_push,
             parent_override=parent,
             capacity=capacity,
+            weight=weight,
         )
     label = origin.project_label or origin.project_key or authored
     if _invocation_belongs_to_project(origin):
@@ -104,6 +107,7 @@ def resolve_plan_file_project_route(
             no_push=no_push,
             parent_override=parent,
             capacity=capacity,
+            weight=weight,
         ) from exc
     return _PlanFileProjectRoute(
         authored=authored,
@@ -122,6 +126,7 @@ def resolve_plan_file_parent_context(
     no_push: bool,
     parent: str | None,
     capacity: int | None,
+    weight: float | None,
     cwd: Path | None = None,
     expected_context: BeadOperationContext | None = None,
     frontmatter_label: str | None = None,
@@ -161,6 +166,7 @@ def resolve_plan_file_parent_context(
             no_push=no_push,
             parent_override=parent,
             capacity=capacity,
+            weight=weight,
         ) from exc
     if expected_context is not None and not _same_beads_dir(
         parent_context, expected_context
@@ -178,6 +184,7 @@ def resolve_plan_file_parent_context(
             no_push=no_push,
             parent=parent,
             capacity=capacity,
+            weight=weight,
         )
     return parent_context
 
@@ -305,6 +312,7 @@ def _parent_project_mismatch_error(
     no_push: bool,
     parent: str | None,
     capacity: int | None,
+    weight: float | None,
 ) -> PlanFileWorkError:
     """Refuse a parent that belongs to a different project than frontmatter."""
 
@@ -319,6 +327,7 @@ def _parent_project_mismatch_error(
         no_push=no_push,
         parent_override=parent,
         capacity=capacity,
+        weight=weight,
     )
 
 

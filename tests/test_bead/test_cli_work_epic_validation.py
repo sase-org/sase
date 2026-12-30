@@ -92,14 +92,16 @@ def test_work_accepts_flag_bead(
     assert "only applies to epic plan" not in capsys.readouterr().err
 
 
-def test_work_rejects_capacity_on_standalone_task_json(
+@pytest.mark.parametrize("option", ["weight", "capacity"])
+def test_work_rejects_queue_override_on_standalone_task_json(
+    option: str,
     project_dir: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     task_id = seed_task(project_dir)
 
     with pytest.raises(SystemExit) as excinfo:
-        bead_cli.handle_bead_work(make_args(task_id, json_output=True, capacity=1))
+        bead_cli.handle_bead_work(make_args(task_id, json_output=True, **{option: 1}))
 
     assert excinfo.value.code == 1
     captured = capsys.readouterr()
@@ -109,6 +111,7 @@ def test_work_rejects_capacity_on_standalone_task_json(
     assert payload["mode"] == "bead_id"
     assert payload["epic_id"] == task_id
     assert "task bead" in payload["error"]
+    assert f"--{option}" in payload["error"]
 
 
 def test_capacity_error_after_prior_multi_target_success_keeps_json_lines(

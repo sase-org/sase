@@ -10,6 +10,8 @@ it.
 from __future__ import annotations
 
 import argparse
+import math
+from decimal import Decimal, InvalidOperation
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -250,9 +252,20 @@ def _schema_property_type(option: GateOption, key: str) -> str | None:
 
 
 def _coerce_schema_scalar(option: GateOption, key: str, raw: str) -> Any:
-    """Coerce a raw-schema ``--set`` value so integer properties stay integers."""
+    """Coerce numeric --set values according to the raw option schema."""
     target = f"--set {key} (option {option.id})"
-    if _schema_property_type(option, key) != "integer":
+    property_type = _schema_property_type(option, key)
+    if property_type == "number":
+        try:
+            # Explicit zero can mean no load. Never round underflow into it.
+            number = Decimal(raw)
+            value = float(number)
+            if math.isfinite(value) and (value != 0 or number.is_zero()):
+                return value
+        except (InvalidOperation, ValueError):
+            pass
+        raise GateCliError(f"{target}: expected a finite number, got {raw!r}")
+    if property_type != "integer":
         return raw
     text = raw.strip()
     body = text[1:] if text.startswith(("+", "-")) else text

@@ -81,7 +81,7 @@ def set_prompt_wait_and_queue(
     weight = (
         wait_spec.weight
         if wait_spec is not None and wait_spec.weight is not None
-        else _existing_queue_weight(prompt)
+        else prompt_queue_weight(prompt)
     )
     if wait_spec is None:
         capacity: int | None = None
@@ -119,7 +119,7 @@ def set_prompt_queue(
     capacity_multiplier: float | None = None,
 ) -> str:
     """Return *prompt* with only the runner-slot queue directive rewritten."""
-    resolved_weight = weight if weight is not None else _existing_queue_weight(prompt)
+    resolved_weight = weight if weight is not None else prompt_queue_weight(prompt)
     resolved_capacity = capacity
     resolved_multiplier = capacity_multiplier
     if resolved_capacity is None and resolved_multiplier is None:
@@ -139,22 +139,32 @@ def set_prompt_queue(
 
 
 def set_prompt_queue_capacity(
-    prompt: str, capacity: int, *, inherited_weight: float | None = None
+    prompt: str,
+    capacity: int | None = None,
+    *,
+    weight: float | None = None,
+    inherited_weight: float | None = None,
 ) -> str:
-    """Replace the budget, retaining authored priority and weight.
+    """Apply only the reviewer's queue edits, preserving authored priority.
 
     Inherited weight sets a floor for admission but must remain implicit. A
     floor that is not an integer stays out of the prompt: admission lifts the
     budget to exactly that weight.
     """
-    priority, weight = _existing_queue_priority_and_weight(prompt)
+    if capacity is None and weight is None:
+        return prompt
+    priority, authored_weight = _existing_queue_priority_and_weight(prompt)
+    if weight is None:
+        weight = authored_weight
     effective_weight = weight if weight is not None else inherited_weight
     if effective_weight is None:
         effective_weight = 1.0
     try:
         return set_prompt_queue(
             prompt,
-            capacity=raise_capacity_to_weight(capacity, effective_weight),
+            capacity=raise_capacity_to_weight(capacity, effective_weight)
+            if capacity is not None
+            else None,
             priority=priority,
             weight=weight,
         )
@@ -248,7 +258,8 @@ def _existing_queue_capacity(prompt: str) -> tuple[int | None, float | None]:
     return capacity, multiplier
 
 
-def _existing_queue_weight(prompt: str) -> float | None:
+def prompt_queue_weight(prompt: str) -> float | None:
+    """Read a literal queue weight, leaving ignored regions untouched."""
     return _existing_queue_priority_and_weight(prompt)[1]
 
 
