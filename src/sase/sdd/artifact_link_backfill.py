@@ -11,7 +11,7 @@ not already swept.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import time
 from typing import Any
@@ -37,6 +37,8 @@ from sase.sdd._artifact_link_store_aggregate import (
 from sase.sdd._artifact_link_store_reconcile import (
     AGGREGATE_WRITE_DEFERRED_DIAGNOSTIC,
 )
+from sase.sdd.approved_plan_archive import ApprovedPlan, approved_plans
+from sase.sdd.approved_plan_tasks import PlanLinkPass, read_link_beads
 from sase.sdd.artifact_link_derivation import (
     ArtifactLinkDerivationInputs,
     artifact_link_derivation_inputs,
@@ -59,6 +61,7 @@ _FULL_PASS_ESTIMATE_MARGIN = 1.5
 class _ArtifactLinkBackfillReport:
     """Outcome of one bounded sweep batch."""
 
+    upgrade_complete: bool = True
     total_pending: int = 0
     scanned: int = 0
     candidates: int = 0
@@ -97,6 +100,7 @@ def sweepable_artifact_link_documents(
     return tuple(documents)
 
 
+@artifact_link_snapshot_memo()
 def run_artifact_link_backfill_batch(
     store: ArtifactLinkStore,
     *,
@@ -104,6 +108,7 @@ def run_artifact_link_backfill_batch(
     batch_size: int,
     deadline: float | None = None,
     persist_deadline: float | None = None,
+    upgrade: dict[str, tuple[str, str | None]] | None = None,
     artifacts_dir: str | Path | None = None,
 ) -> tuple[_ArtifactLinkBackfillReport, frozenset[str]]:
     """Derive and persist one bounded batch of not-yet-swept documents.
@@ -112,6 +117,70 @@ def run_artifact_link_backfill_batch(
     plus every document this call examined, whether or not it produced a
     candidate, so a repeat call over an unchanged tree is a fast no-op.
     """
+
+    evidence = PlanLinkPass(store)
+    sdd = store.sdd_store
+    check_tasks = bool(
+        sdd
+        and sdd.is_sidecar_storage
+        and (sdd.beads_remote_url or "beads" in sdd.unresolved_sidecars)
+    )
+    upgrade_complete = True
+    verified: dict[str, ApprovedPlan] = {}
+    if upgrade is not None and check_tasks:
+        # Never partially invalidate the checkpoint. Only the blob scan cursor
+        # survives a timeout, not a promise that those links reached the beads.
+        try:
+            plans = approved_plans(
+                store.sidecar_roots["plan"],
+                already_swept,
+                deadline=deadline,
+                checked=upgrade,
+            )
+            missing = evidence.missing(plans)
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError
+            already_swept = already_swept.difference(missing)
+            verified = {
+                ref: plan for ref, plan in missing.items() if plan.content is not None
+            }
+        except Exception:
+            # New, unrelated documents can still make progress while this
+            # project's old checkpoint waits for the store or its history.
+            upgrade_complete = False
+
+    if upgrade is not None and deadline is not None and time.monotonic() >= deadline:
+        return _ArtifactLinkBackfillReport(upgrade_complete=False), already_swept
+    report, updated = _run_pending_batch(
+        store,
+        already_swept=already_swept,
+        batch_size=batch_size,
+        deadline=deadline,
+        persist_deadline=persist_deadline,
+        artifacts_dir=artifacts_dir,
+        evidence=evidence if check_tasks else None,
+        verified=verified,
+    )
+    if not upgrade_complete:
+        report = replace(
+            report,
+            upgrade_complete=False,
+            errors=(*report.errors, "approved plan scan incomplete"),
+        )
+    return report, updated
+
+
+def _run_pending_batch(
+    store: ArtifactLinkStore,
+    *,
+    already_swept: frozenset[str],
+    batch_size: int,
+    deadline: float | None,
+    persist_deadline: float | None,
+    artifacts_dir: str | Path | None,
+    evidence: PlanLinkPass | None,
+    verified: Mapping[str, ApprovedPlan],
+) -> tuple[_ArtifactLinkBackfillReport, frozenset[str]]:
 
     phases: list[tuple[str, float]] = []
     documents_started = time.monotonic()
@@ -164,7 +233,38 @@ def run_artifact_link_backfill_batch(
     errors: list[str] = []
     scanned = 0
     inputs_started = time.monotonic()
-    derivation_inputs = artifact_link_derivation_inputs(store)
+    deferred_refs: set[str] = set()
+    approvals: dict[str, ApprovedPlan] = {}
+    if evidence is not None:
+        beads = evidence.beads
+        derivation_inputs = artifact_link_derivation_inputs(
+            store, known_bead_ids=beads.known if beads is not None else ()
+        )
+        refs = {doc.ref for doc in batch if doc.ref.startswith("plan:")}
+        approvals.update({ref: verified[ref] for ref in refs if ref in verified})
+        refs.difference_update(approvals)
+        try:
+            approved = approved_plans(
+                store.sidecar_roots["plan"], refs, deadline=deadline
+            )
+            refs = set(approved)
+            if approved:
+                approvals.update(evidence.missing(approved))
+        except Exception:
+            deferred_refs.update(refs)
+        if beads is None:
+            # The old bead_id rule also depends on the failed read.
+            for doc in batch:
+                if doc.ref.startswith("plan:"):
+                    try:
+                        if "bead_id:" in doc.read_text():
+                            deferred_refs.add(doc.ref)
+                    except (OSError, UnicodeError):
+                        deferred_refs.add(doc.ref)
+        if deferred_refs:
+            errors.append("approved plan checks deferred")
+    else:
+        derivation_inputs = artifact_link_derivation_inputs(store)
     phases.append(("inputs", time.monotonic() - inputs_started))
     projection_deadline = persist_deadline if persist_deadline is not None else deadline
     derive_seconds = 0.0
@@ -174,7 +274,12 @@ def run_artifact_link_backfill_batch(
     for offset in range(0, len(batch), _PERSIST_CHUNK_SIZE):
         chunk = batch[offset : offset + _PERSIST_CHUNK_SIZE]
         derive_started = time.monotonic()
-        candidates_by_ref = _derive_chunk_candidates(chunk, derivation_inputs)
+        candidates_by_ref = _derive_chunk_candidates(
+            chunk, derivation_inputs, approvals
+        )
+        expected = {
+            doc.ref: approvals[doc.ref].sponsor for doc in chunk if doc.ref in approvals
+        }
         derive_seconds += time.monotonic() - derive_started
         chunk_candidates = tuple(
             candidate
@@ -197,13 +302,25 @@ def run_artifact_link_backfill_batch(
         scanned += len(chunk)
         candidates += len(chunk_candidates)
         persisted += outcome.persisted
-        errors.extend(outcome.errors)
+        if expected and outcome.errors:
+            errors.append("approved plan publication incomplete")
+        else:
+            errors.extend(outcome.errors)
         if outcome.deferred:
             break
+        if expected:
+            projected = read_link_beads(store)
+            for ref, sponsor in expected.items():
+                if projected is None or (ref, sponsor) not in projected.approved:
+                    deferred_refs.add(ref)
         updated_swept.update(
             _swept_refs_after_chunk(
                 store,
-                candidates_by_ref=candidates_by_ref,
+                candidates_by_ref={
+                    ref: rows
+                    for ref, rows in candidates_by_ref.items()
+                    if ref not in deferred_refs
+                },
                 had_errors=bool(outcome.errors),
                 errors=errors,
             )
@@ -228,16 +345,21 @@ def run_artifact_link_backfill_batch(
 def _derive_chunk_candidates(
     documents: Sequence[DerivableDocument],
     derivation_inputs: ArtifactLinkDerivationInputs,
+    approvals: Mapping[str, ApprovedPlan],
 ) -> dict[str, tuple[DerivedLinkCandidate, ...]]:
-    return {
-        document.ref: derive_candidate_links(
+    rows = {}
+    for document in documents:
+        plan = approvals.get(document.ref)
+        if plan is not None:
+            document = replace(document, committed_content=plan.content)
+        rows[document.ref] = derive_candidate_links(
             (document,),
             known_bead_ids=derivation_inputs.known_bead_ids,
+            task_bead_ids=(plan.sponsor,) if plan else (),
             agents_sidecar_root=derivation_inputs.agents_sidecar_root,
             is_agent_published=derivation_inputs.is_agent_published,
         )
-        for document in documents
-    }
+    return rows
 
 
 def _swept_refs_after_chunk(
@@ -262,7 +384,7 @@ def _swept_refs_after_chunk(
         ]
         if missing:
             if not had_errors:
-                errors.append(f"{ref}: derived link candidates were not durable")
+                errors.append("derived link candidates were not durable")
             continue
         swept_refs.append(ref)
     return tuple(swept_refs)

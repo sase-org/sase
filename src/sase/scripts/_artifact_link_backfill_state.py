@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sase.core.project_lifecycle_wire import ProjectRecordWire
@@ -23,7 +24,17 @@ CURSOR_FILENAME = "artifact_link_backfill_cursor.json"
 _CURSOR_SCHEMA_VERSION = 1
 
 
-def read_sweep_state(path: Path) -> dict[str, list[str]]:
+SWEEP_RULE_VERSION = 1
+
+
+@dataclass
+class ProjectSweep:
+    swept: list[str] = field(default_factory=list)
+    version: int = 0
+    checked: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+
+
+def read_sweep_state(path: Path) -> dict[str, ProjectSweep]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -36,16 +47,41 @@ def read_sweep_state(path: Path) -> dict[str, list[str]]:
     swept = payload.get("swept")
     if not isinstance(swept, dict):
         return {}
-    result: dict[str, list[str]] = {}
+    result: dict[str, ProjectSweep] = {}
+    versions = payload.get("rule_versions")
+    progress = payload.get("checked")
     for project_key, refs in swept.items():
         if isinstance(project_key, str) and isinstance(refs, list):
-            result[project_key] = [ref for ref in refs if isinstance(ref, str)]
+            state = ProjectSweep([ref for ref in refs if isinstance(ref, str)])
+            if isinstance(versions, dict) and isinstance(
+                versions.get(project_key), int
+            ):
+                state.version = versions[project_key]
+            if isinstance(progress, dict) and isinstance(
+                progress.get(project_key), dict
+            ):
+                for ref, item in progress[project_key].items():
+                    if (
+                        isinstance(item, list)
+                        and len(item) == 2
+                        and isinstance(item[0], str)
+                        and (item[1] is None or isinstance(item[1], str))
+                    ):
+                        state.checked[ref] = (item[0], item[1])
+            result[project_key] = state
     return result
 
 
-def write_sweep_state(path: Path, swept: dict[str, list[str]]) -> None:
+def write_sweep_state(path: Path, swept: dict[str, ProjectSweep]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"schema_version": _STATE_SCHEMA_VERSION, "swept": swept}
+    payload = {
+        "schema_version": _STATE_SCHEMA_VERSION,
+        "swept": {key: state.swept for key, state in swept.items()},
+        "rule_versions": {key: state.version for key, state in swept.items()},
+        "checked": {
+            key: state.checked for key, state in swept.items() if state.checked
+        },
+    }
     fd, temporary_path = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )

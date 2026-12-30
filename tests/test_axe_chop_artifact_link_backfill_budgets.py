@@ -52,6 +52,7 @@ def test_later_jobs_defer_after_sweep_budget(
         batch_size: int,
         deadline: float | None = None,
         persist_deadline: float | None = None,
+        upgrade: object = None,
     ) -> tuple[_ArtifactLinkBackfillReport, frozenset[str]]:
         now[0] = 46.0  # the sweep alone consumes the whole sweep budget
         assert persist_deadline is not None

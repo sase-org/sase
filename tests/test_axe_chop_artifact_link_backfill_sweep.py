@@ -165,6 +165,7 @@ def test_checkpoint_survives_across_ticks(
         batch_size: int,
         deadline: float | None = None,
         persist_deadline: float | None = None,
+        upgrade: object = None,
     ) -> tuple[_ArtifactLinkBackfillReport, frozenset[str]]:
         assert deadline is not None
         assert persist_deadline is not None

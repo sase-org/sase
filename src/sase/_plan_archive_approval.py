@@ -255,6 +255,16 @@ def archive_approved_plan(
                 recovery_ref=recovery_ref,
                 recovery_locations=recovery_locations,
             ) from exc
+        if tier == "tale" and resolved_push_mode is not False:
+            from sase.sdd.approved_plan_links import start_approved_plan_link
+
+            start_approved_plan_link(
+                sdd_store,
+                Path(result.value),
+                project=project_name,
+                workspace=Path(workspace_dir),
+                plan_ref=result.value.plan_archive_ref,
+            )
         return result.value
 
 

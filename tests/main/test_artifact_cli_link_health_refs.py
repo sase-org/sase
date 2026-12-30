@@ -56,9 +56,9 @@ def test_dangling_refs_kinds_filter_skips_unrepairable_refs(
     store = _store(tmp_path, monkeypatch)
 
     def _fail_bead_ids(_store: object) -> set[str]:
-        raise AssertionError("known_bead_ids should not run without bead in kinds")
+        raise AssertionError("_known_bead_ids should not run without bead in kinds")
 
-    monkeypatch.setattr(refs_module, "known_bead_ids", _fail_bead_ids)
+    monkeypatch.setattr(refs_module, "_known_bead_ids", _fail_bead_ids)
     calls: list[str] = []
 
     dangling, unpublished = dangling_refs(
@@ -86,7 +86,7 @@ def test_dangling_refs_without_kinds_resolves_all_non_bead_refs(
     from sase.artifact_cli import _link_health_refs as refs_module
 
     store = _store(tmp_path, monkeypatch)
-    monkeypatch.setattr(refs_module, "known_bead_ids", lambda _store: set())
+    monkeypatch.setattr(refs_module, "_known_bead_ids", lambda _store: set())
     calls: list[str] = []
 
     dangling, unpublished = dangling_refs(

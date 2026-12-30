@@ -24,7 +24,7 @@ def dangling_refs(
     seen: set[str] = set()
     dangling: list[str] = []
     unpublished_agents: list[str] = []
-    bead_ids = known_bead_ids(store) if kinds is None or "bead" in kinds else None
+    bead_ids = _known_bead_ids(store) if kinds is None or "bead" in kinds else None
     foreign_beads = ForeignBeads(store)
     foreign_bead_ids: list[str] = []
     for row in rows:
@@ -64,7 +64,7 @@ def dangling_refs(
     return sorted(dangling), sorted(unpublished_agents)
 
 
-def known_bead_ids(store: ArtifactLinkStore) -> set[str] | None:
+def _known_bead_ids(store: ArtifactLinkStore) -> set[str] | None:
     if store.beads_dir is None:
         return None
     try:
@@ -78,5 +78,4 @@ def known_bead_ids(store: ArtifactLinkStore) -> set[str] | None:
 
 __all__ = [
     "dangling_refs",
-    "known_bead_ids",
 ]

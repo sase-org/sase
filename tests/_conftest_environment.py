@@ -299,6 +299,7 @@ def _isolate_sase_home(
         tempfile.mkdtemp(prefix="home-", dir=tmp_path_factory.getbasetemp())
     )
     redirect_sase_home(monkeypatch, fake_home / ".sase")
+    monkeypatch.setenv("SASE_DISABLE_APPROVED_PLAN_WORKER", "1")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
     monkeypatch.delenv("SNIPSTOP_CONFIG", raising=False)
     fake_config_dir = fake_home / ".config" / "sase"

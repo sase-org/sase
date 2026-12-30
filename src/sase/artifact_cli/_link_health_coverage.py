@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from sase.artifact_cli._link_health_constants import RESOLVED_STATUSES
-from sase.artifact_cli._link_health_refs import known_bead_ids
 from sase.artifact_cli.references import resolve_cli_reference
 from sase.artifact_links.derive import derive_candidate_links
 from sase.artifact_refs import ArtifactRefContext
 from sase.sdd._artifact_link_store_support import kind_of_ref
+from sase.sdd.approved_plan_archive import approved_plans
+from sase.sdd.approved_plan_tasks import read_link_beads
 from sase.sdd.artifact_link_store import ArtifactLinkStore
 
 
@@ -68,12 +69,15 @@ def coverage_report(
     relation_counts = Counter(str(row.get("relation") or "unknown") for row in all_rows)
     existing = _exact_row_keys(rows)
     populations: dict[str, set[tuple[str, str, str]]] = {}
+    beads = None
     try:
         from sase.sdd.artifact_link_backfill import sweepable_artifact_link_documents
 
+        documents = sweepable_artifact_link_documents(store)
+        beads = read_link_beads(store)
         candidates = derive_candidate_links(
-            sweepable_artifact_link_documents(store),
-            known_bead_ids=frozenset(known_bead_ids(store) or ()),
+            documents,
+            known_bead_ids=beads.known if beads else (),
             agents_sidecar_root=_agents_sidecar_root(store),
             is_agent_published=lambda name: _is_agent_published(
                 name,
@@ -96,6 +100,30 @@ def coverage_report(
             (candidate.source_ref, candidate.relation, candidate.target_ref)
         )
 
+    # Only the actual incoming approval counts. A manual or older link and
+    # an aggregate row awaiting projection all share the same endpoint key.
+    approval_coverage: tuple[_ArtifactLinkCoveragePopulation, ...] = ()
+    if beads is not None and "plan" in store.sidecar_roots:
+        try:
+            plans = approved_plans(
+                store.sidecar_roots["plan"], [doc.ref for doc in documents]
+            )
+            eligible = {
+                (ref, plan.sponsor)
+                for ref, plan in plans.items()
+                if plan.sponsor in beads.tasks
+            }
+            if eligible:
+                approval_coverage = (
+                    _ArtifactLinkCoveragePopulation(
+                        name="approved plan implements task",
+                        linked=len(eligible & beads.approved),
+                        total=len(eligible),
+                    ),
+                )
+        except Exception:
+            pass
+
     coverage = tuple(
         _ArtifactLinkCoveragePopulation(
             name=name,
@@ -105,7 +133,7 @@ def coverage_report(
         for name, keys in sorted(populations.items())
     )
     return ArtifactLinkCoverageReport(
-        populations=coverage,
+        populations=coverage + approval_coverage,
         rows_by_origin=tuple(sorted(origin_counts.items())),
         rows_by_relation=tuple(sorted(relation_counts.items())),
     )

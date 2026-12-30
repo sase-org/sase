@@ -60,16 +60,21 @@ class ArtifactLinkDerivationInputs:
     known_bead_ids: Collection[str]
     agents_sidecar_root: Path | None
     is_agent_published: Callable[[str], bool]
+    task_bead_ids: Collection[str] = ()
 
 
 def artifact_link_derivation_inputs(
     store: ArtifactLinkStore,
+    *,
+    known_bead_ids: Collection[str] | None = None,
 ) -> ArtifactLinkDerivationInputs:
     """Load reusable store-scoped derivation inputs once."""
 
     context = _artifact_ref_context_for_store(store)
     return ArtifactLinkDerivationInputs(
-        known_bead_ids=_known_bead_ids(store),
+        known_bead_ids=_known_bead_ids(store)
+        if known_bead_ids is None
+        else known_bead_ids,
         agents_sidecar_root=_agents_sidecar_root(store),
         is_agent_published=lambda name: _is_agent_published(name, context=context),
     )
@@ -99,6 +104,7 @@ def derive_and_persist_artifact_links(
     candidates = derive_candidate_links(
         documents,
         known_bead_ids=inputs.known_bead_ids,
+        task_bead_ids=inputs.task_bead_ids,
         agents_sidecar_root=inputs.agents_sidecar_root,
         is_agent_published=inputs.is_agent_published,
     )

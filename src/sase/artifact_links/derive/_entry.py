@@ -16,6 +16,7 @@ def derive_candidate_links(
     documents: Iterable[DerivableDocument],
     *,
     known_bead_ids: Collection[str],
+    task_bead_ids: Collection[str] = (),
     agents_sidecar_root: Path | None = None,
     is_agent_published: Callable[[str], bool] | None = None,
 ) -> tuple[DerivedLinkCandidate, ...]:
@@ -33,7 +34,9 @@ def derive_candidate_links(
     for document in documents:
         candidates.extend(derive_research_swarm_lineage(document))
         candidates.extend(
-            derive_plan_implements_bead(document, known_bead_ids=known_bead_ids)
+            derive_plan_implements_bead(
+                document, known_bead_ids=known_bead_ids, task_bead_ids=task_bead_ids
+            )
         )
         candidates.extend(derive_plan_research(document))
         candidates.extend(

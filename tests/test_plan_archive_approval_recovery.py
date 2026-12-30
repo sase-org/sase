@@ -159,8 +159,16 @@ def test_archive_resets_store_repo_not_workspace_on_conflict(
 
     monkeypatch.setattr("sase.sdd.plan_archive.archive_plan_file", _count_archive)
 
-    with _archive_harness(tmp_path, origin=origin, checkout=checkout, plans=plans):
+    monkeypatch.delenv("SASE_DISABLE_APPROVED_PLAN_WORKER")
+    with (
+        _archive_harness(tmp_path, origin=origin, checkout=checkout, plans=plans),
+        patch("sase.sdd.approved_plan_links._launch") as launch,
+    ):
+        (tmp_path / "approved_plan.md").write_text(
+            VALID_TALE_PLAN.replace("tier: tale", "tier: tale\nbead: demo-1")
+        )
         archived = _archive(tmp_path)
+    launch.assert_called_once_with("demo", archived.plan_archive_ref)
 
     assert Path(archived) == plans / _MONTH / "approved_plan.md"
     assert archived.plan_archive_ref == f"plan:{_MONTH}/approved_plan.md"

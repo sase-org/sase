@@ -583,7 +583,7 @@ def _work_from_plan_file_locked(
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> _PlanFileWorkResult:
-    return _work_from_plan_file_locked_impl(
+    result = _work_from_plan_file_locked_impl(
         hooks=_launch_hooks(),
         location=location,
         store=store,
@@ -608,6 +608,16 @@ def _work_from_plan_file_locked(
         creator_artifacts_dir=creator_artifacts_dir,
         creator_via=creator_via,
     )
+    if not no_push and not result.dry_run and result.parent_id:
+        from sase.sdd.approved_plan_links import start_approved_plan_link
+
+        start_approved_plan_link(
+            store,
+            result.archived_plan_path,
+            project=bead_context.project_key if bead_context else None,
+            workspace=workspace_dir,
+        )
+    return result
 
 
 def _checkpoint_and_publish_graph(

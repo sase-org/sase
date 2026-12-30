@@ -17,7 +17,11 @@ from sase.scripts._artifact_link_backfill_schedule import (
     BackfillSchedule,
     write_backfill_schedule,
 )
-from sase.scripts._artifact_link_backfill_state import write_sweep_state
+from sase.scripts._artifact_link_backfill_state import (
+    ProjectSweep,
+    SWEEP_RULE_VERSION,
+    write_sweep_state,
+)
 from sase.sdd._artifact_link_incremental import document_sweep_fingerprint
 from sase.sdd._artifact_link_outbox_drain_support import (
     AgentTerminalTimes,
@@ -408,7 +412,7 @@ def run_project(
     project_key: str,
     workspace_dir: str,
     *,
-    swept: dict[str, list[str]],
+    swept: dict[str, ProjectSweep],
     totals: BackfillTotals,
     deadline: float,
     chop_deadline: float,
@@ -466,13 +470,21 @@ def run_project(
                 totals.warnings.append(_publication_detail_line(detail))
     elapsed["publication_retry"] = time.monotonic() - publication_started
 
+    state = swept.setdefault(project_key, ProjectSweep())
+    upgrading = state.version < SWEEP_RULE_VERSION
+    if upgrading:
+        schedule.sweep_fingerprints.pop(project_key, None)
     _log_project_stage(runtime, project_key, "store_resolution")
     resolve_started = time.monotonic()
     try:
         store = resolve_machine_artifact_link_store(
-            project_key, Path(workspace_dir), deadline=chop_deadline
+            project_key,
+            Path(workspace_dir),
+            deadline=chop_deadline,
+            require_refresh=True,
         )
     except Exception as exc:  # noqa: BLE001 - one broken project cannot stall the rest.
+        schedule.sweep_fingerprints.pop(project_key, None)
         totals.failed_projects += 1
         totals.warnings.append(f"{project_key}: could not resolve link store: {exc}")
         elapsed["store_resolution"] = time.monotonic() - resolve_started
@@ -485,20 +497,23 @@ def run_project(
         _log_project_stage(
             runtime, project_key, "sweep and drain skipped (reconcile priority)"
         )
-    elif time.monotonic() < deadline and schedule.sweep_skippable(
-        project_key, sweep_fingerprint, now=time.time()
+    elif (
+        not upgrading
+        and time.monotonic() < deadline
+        and schedule.sweep_skippable(project_key, sweep_fingerprint, now=time.time())
     ):
         totals.sweep_skipped += 1
     elif time.monotonic() < deadline:
         _log_project_stage(runtime, project_key, "sweep")
         sweep_started = time.monotonic()
-        already_swept = frozenset(swept.get(project_key, ()))
+        already_swept = frozenset(state.swept)
         report, updated_swept = run_artifact_link_backfill_batch(
             store,
             already_swept=already_swept,
             batch_size=_SWEEP_BATCH_SIZE,
             deadline=deadline,
             persist_deadline=chop_deadline,
+            upgrade=state.checked if upgrading else None,
         )
         elapsed["sweep"] = time.monotonic() - sweep_started
         if report.phase_seconds:
@@ -506,10 +521,15 @@ def run_project(
         schedule.record_sweep(
             project_key,
             sweep_fingerprint,
-            complete=report.remaining == 0 and not report.errors,
+            complete=report.upgrade_complete
+            and report.remaining == 0
+            and not report.errors,
             now=time.time(),
         )
-        swept[project_key] = sorted(updated_swept)
+        state.swept = sorted(updated_swept)
+        if upgrading and report.upgrade_complete:
+            state.version = SWEEP_RULE_VERSION
+            state.checked.clear()
         totals.sweep_scanned += report.scanned
         totals.sweep_persisted += report.persisted
         totals.sweep_remaining += report.remaining

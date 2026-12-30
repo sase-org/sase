@@ -20,7 +20,7 @@ def derive_plan_research(
     if kind != "plan":
         return ()
     try:
-        content = document.path.read_text(encoding="utf-8")
+        content = document.read_text()
     except (OSError, UnicodeError):
         return ()
     frontmatter, error = parse_plan_frontmatter(content)

@@ -220,20 +220,27 @@ SASE durably derives only relationships backed by deterministic structured evide
 
 - `plan:<path> implements bead:<id>` from a plan's `bead_id:` frontmatter, when the bead
   is known to the readable store.
+- An approved tale's `bead:` or an approved epic or legend's `parent_bead:` also
+  produces `implements` for a task in the same project. A detached worker checks the
+  sponsor against the approval commit at the exact path in the shared plans archive. It
+  leaves manual links intact. A public or possibly public bead can name only a verified
+  public plan. Proposals and archive repairs alone never qualify.
 - `agent:<name> cites plan:<path>` by following a plan's canonical `PROMPT` header to
   the archived prompt's canonical `AGENTS` entries, after the agent page is published.
 - A research lead `derives-from` its on-disk `__a` and `__b` research-swarm siblings.
 
 Derivation runs on relevant plan/archive and sidecar-commit paths. The built-in hourly
 AXE `artifact_link_backfill` job covers older documents in bounded, checkpointed
-batches, drains queued read rows for agents that have since published, parks operations
-whose bead endpoints are removed, absent, or foreign so they leave the retry loop,
-recomputes projected relationships, reconciles the machine-local aggregate, and repairs
-dangling references from Git rename history. Appending an outbox event is a no-op when
-the same operation id and identical payload are already queued or parked. Parked counts
-by reason appear on `sase doctor -C project.artifact_links_aggregate`. A hard bead
-projection failure marks the job `check_error` with reason `bead_projection_failed`;
-parked operations alone are not an error. See
+batches. It retries missed approvals and checks the incoming link on the task. Link
+health counts these approvals separately from `bead_id:` links. The job also drains
+queued read rows for agents that have since published, parks operations whose bead
+endpoints are removed, absent, or foreign so they leave the retry loop, recomputes
+projected relationships, reconciles the machine-local aggregate, and repairs dangling
+references from Git rename history. Appending an outbox event is a no-op when the same
+operation id and identical payload are already queued or parked. Parked counts by reason
+appear on `sase doctor -C project.artifact_links_aggregate`. A hard bead projection
+failure marks the job `check_error` with reason `bead_projection_failed`; parked
+operations alone are not an error. See
 [Default routines](automation/scheduler-housekeeping.md#housekeeping-1-hour-interval).
 
 ## Beads

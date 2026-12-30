@@ -44,6 +44,7 @@ def resolve_machine_artifact_link_store(
     primary_checkout: str | Path,
     *,
     deadline: float | None = None,
+    require_refresh: bool = False,
 ) -> ArtifactLinkStore:
     """Resolve the machine-writable artifact-link store for *project_key*.
 
@@ -60,7 +61,9 @@ def resolve_machine_artifact_link_store(
     if not store.is_sidecar_storage:
         return ArtifactLinkStore.from_sdd_store(store, project_key)
 
-    hidden_store = _hidden_document_store(project_key, store, deadline=deadline)
+    hidden_store = _hidden_document_store(
+        project_key, store, deadline=deadline, require_refresh=require_refresh
+    )
     return ArtifactLinkStore.from_sdd_store(hidden_store, project_key)
 
 
@@ -142,7 +145,11 @@ def ensure_hidden_sidecar_clone_root(
 
 
 def _hidden_document_store(
-    project_key: str, store: SddStore, *, deadline: float | None = None
+    project_key: str,
+    store: SddStore,
+    *,
+    deadline: float | None = None,
+    require_refresh: bool = False,
 ) -> SddStore:
     document_roles = document_sidecar_roles(
         store.split_sidecar_roles(), include_plans=True
@@ -160,6 +167,7 @@ def _hidden_document_store(
             remote_url,
             fresh=True,
             deadline=deadline,
+            require_refresh=require_refresh and role == "plans",
         )
         if hidden_dir is None:
             if role == "plans":
@@ -170,6 +178,7 @@ def _hidden_document_store(
                 diagnostic or f"{role}: hidden clone is unavailable"
             )
             continue
+        unresolved_sidecars.pop(role, None)
         hidden_dirs[role] = hidden_dir
 
     hidden_beads_dir: Path | None = None
@@ -181,6 +190,7 @@ def _hidden_document_store(
             BEADS_SIDECAR_ROLE,
             beads_remote_url,
             fresh=True,
+            require_refresh=require_refresh,
             deadline=deadline,
         )
         if hidden_dir is None:
@@ -188,6 +198,7 @@ def _hidden_document_store(
                 diagnostic or "beads: hidden clone is unavailable"
             )
         else:
+            unresolved_sidecars.pop(BEADS_SIDECAR_ROLE, None)
             hidden_beads_dir = hidden_dir
 
     plans_dir = hidden_dirs.get("plans", store.sdd_dir)

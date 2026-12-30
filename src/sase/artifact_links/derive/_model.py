@@ -12,6 +12,12 @@ class DerivableDocument:
 
     ref: str
     path: Path
+    committed_content: str | None = None
+
+    def read_text(self) -> str:
+        if self.committed_content is not None:
+            return self.committed_content
+        return self.path.read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)

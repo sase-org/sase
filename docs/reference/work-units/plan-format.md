@@ -41,13 +41,16 @@ validation skips that live-catalog check. Approving or archiving an epic or lege
 tale strips the top-level land `model` so it does not become the tale coder.
 
 SASE-managed `create_time`, `status`, `bead`, `bead_id`, `proposed_by`, `proposed_with`,
-and `project` fields are accepted but never required. `proposed_by` records the
-proposer; `proposed_with` records its provider/model when known. `project` records the
-SASE project for a machine-local proposal and is stripped when the plan is archived into
-that project's plan store. A plan may also declare [review decisions](#plan-decisions);
-their answers and review stamps are written by SASE. A proposal may carry the transient
-`links:` authoring inlet: a list of typed artifact relationships that
-`sase plan propose` validates, persists, and removes before archiving; see
+and `project` fields are accepted but never required. A tale's `bead` names the bead it
+was written for. When that bead is a task, SASE
+[links the approved plan to the task](../artifact-links.md#automatic-derivation-and-repair)
+after publication. `proposed_by` records the proposer; `proposed_with` records its
+provider/model when known. `project` records the SASE project for a machine-local
+proposal and is stripped when the plan is archived into that project's plan store. A
+plan may also declare [review decisions](#plan-decisions); their answers and review
+stamps are written by SASE. A proposal may carry the transient `links:` authoring inlet:
+a list of typed artifact relationships that `sase plan propose` validates, persists, and
+removes before archiving; see
 [Authoring links in a proposed plan](../artifact-links.md#authoring-links-in-a-proposed-plan).
 Plans with a `prompt` or `parent` property remain valid, but both are intentionally
 omitted from canonical schema and authoring output because new links use the Markdown
@@ -61,14 +64,15 @@ body.
 Epics additionally require an ordered, non-empty `phases` list. Optional `patch`
 (`changespec` is also accepted) and integer `bug_id` metadata may be supplied; `bug_id`
 requires the Patch association. The multi-phase `parent_bead` associates an approved
-plan with the bead under which SASE creates its child epic. Each phase requires a unique
-slug `id`, a non-empty `title`, a `depends_on` list, and
-`size: xsmall | small | medium | large | xlarge`. Dependencies may only name earlier
-phases, cannot repeat, and cannot refer to the phase itself. An epic phase without a
-`description` passes validation with a warning. The description names the corresponding
-section in the plan body and summarizes the work. The optional `model` field is for an
-explicit model request. A phase that only exercises or observes a SASE agent feature and
-does no consequential work takes `size: xsmall`.
+plan with the bead under which SASE creates its child epic. When `parent_bead` names a
+task, the approved epic or legend links to that task independently of the child epic's
+own `bead_id`. Each phase requires a unique slug `id`, a non-empty `title`, a
+`depends_on` list, and `size: xsmall | small | medium | large | xlarge`. Dependencies
+may only name earlier phases, cannot repeat, and cannot refer to the phase itself. An
+epic phase without a `description` passes validation with a warning. The description
+names the corresponding section in the plan body and summarizes the work. The optional
+`model` field is for an explicit model request. A phase that only exercises or observes
+a SASE agent feature and does no consequential work takes `size: xsmall`.
 
 Legends (`tier: legend`) coordinate multi-epic programs backed by pre-existing research
 and execute on the same `IssueType.PLAN` + `BeadTier.EPIC` bead engine and
