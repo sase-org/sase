@@ -8,11 +8,13 @@ from pathlib import Path
 import shlex
 import sys
 
+from sase._linked_repo_markers import mark_opened_repo_memory_prompted
 from sase._observed_repo_markers import (
     ObservedOpen,
     ObservedRepoRecord,
     OpenedCheckout,
     classify_observed_open,
+    mark_observed_repo_memory_prompted,
     record_observed_repo,
 )
 from sase.external_repos import ExternalRepoRefError, parse_external_repo_ref
@@ -78,6 +80,30 @@ def record_opened_checkout(
             ctx, observed, name=name, path=path, workspace_num=workspace_num
         ),
         file=sys.stderr,
+    )
+
+
+def mark_opened_checkout_memory_prompted(
+    path: str,
+    *,
+    name: str,
+    target_project: str | None = None,
+) -> None:
+    """Record on the run's owned or observed open marker that memory was prompted."""
+    artifact_root = _run_artifact_root()
+    if artifact_root is None:
+        return
+    if mark_opened_repo_memory_prompted(
+        artifact_root,
+        name,
+        workspace_dir=path,
+        target_project=target_project,
+    ):
+        return
+    mark_observed_repo_memory_prompted(
+        artifact_root,
+        path,
+        target_project=target_project,
     )
 
 
@@ -216,6 +242,7 @@ def _project_label(project_key: str) -> str:
 
 __all__ = [
     "is_observed_checkout",
+    "mark_opened_checkout_memory_prompted",
     "open_host_project",
     "record_opened_checkout",
 ]

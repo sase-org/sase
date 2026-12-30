@@ -570,9 +570,18 @@ path; stderr explains the redirect and suggests the configured linked name for n
 time. If a previous external checkout of the same repo exists, it is left untouched and
 reported as a warning so any work already there remains visible.
 
-When the opened repo has an `AGENTS.md`, stderr names it to read first; if the repo also
-has `sase/memory/`, a second line gives the `sase memory read` command for its reference
-notes. Opening your own checkout prints no hint.
+Inside an agent run, if the opened repo has authored project memory or an `AGENTS.md`,
+stderr prints `sase memory read -p <target> AGENTS.md -r "<why>"` to run first; repos
+without either and opens of your own checkout stay silent. For non-SASE provider refs,
+stderr notes that `AGENTS.md` is reference material and does not override your
+instructions. Outside an agent run, stderr keeps naming the file directly.
+
+Owned and observed opens that print that command record the prompt in the open marker.
+The TUI `WORKSPACES` lane then shows `memory read HH:MM` if any loaded read (not only
+the five visible) matched that checkout or project, or `memory not read` otherwise —
+amber only when the run also changed that repo. Older runs, inherited opens, repos
+without memory, and saturated 50-read runs without a match stay silent. This marker is
+display-only and never blocks.
 
 <a id="opens-from-another-workspace"></a> An agent run owes commits only for checkouts
 in its own workspace. When `-w` or `-p` selects a linked, sidecar, or external clone in

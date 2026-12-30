@@ -108,7 +108,7 @@ def inherit_commit_finalizer_responsibility(
             if recovered is not None:
                 inherited_records.setdefault(recovered[0], recovered[1])
 
-    transferable: dict[str, dict[str, str]] = {}
+    transferable: dict[str, dict[str, Any]] = {}
     for name, repo_record in inherited_records.items():
         path = normalize_path(repo_record.get("workspace_dir", ""))
         if not path:

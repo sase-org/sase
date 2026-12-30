@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from rich.console import Console, Group, RenderableType
 from rich.markdown import Markdown
@@ -21,15 +21,6 @@ from rich.table import Table
 from rich.text import Text
 
 from sase.cli_show_palette import PATH_COLOR, SECTION_COLOR
-from sase.memory.agents_view import (
-    AGENTS_VIEW_CANONICAL_PATH,
-    ResolvedAgentsView,
-)
-from sase.memory.agents_view_render import (
-    agents_view_json_payload,
-    agents_view_markdown,
-    agents_view_renderable,
-)
 from sase.memory.commands import MemoryCommands
 from sase.memory.link_render import (
     linked_references_json,
@@ -54,9 +45,13 @@ from sase.memory.selector import (
     MemoryWebRosterSection,
     ResolvedMemorySelectorBatch,
 )
+from sase.memory.selector_models import AGENTS_VIEW_SELECTOR
 from sase.memory.web.lookup import ordered_web_strands
 from sase.memory.web.roster import render_strand_roster
 from sase.memory.web.supersession import StrandSupersession, parse_strand_supersession
+
+if TYPE_CHECKING:
+    from sase.memory.agents_view import ResolvedAgentsView
 
 _ACCENT = SECTION_COLOR
 
@@ -76,6 +71,8 @@ def render_memory_selector_batch(
         if batch.is_single_note:
             payload = memory_note_json_payload(batch.notes[0])
         elif batch.is_single_agents_view:
+            from sase.memory.agents_view_render import agents_view_json_payload
+
             assert batch.agents_view is not None
             payload = agents_view_json_payload(batch.agents_view)
         else:
@@ -94,16 +91,18 @@ def render_memory_selector_batch(
     if batch.target is not None:
         target.print(Text(_target_line(batch.target), style="dim"))
     for item in _render_items(batch):
-        if isinstance(item, ResolvedAgentsView):
-            target.print(
-                agents_view_renderable(item, include_checkout_line=batch.target is None)
-            )
-        elif isinstance(item, ResolvedMemoryNote):
+        if isinstance(item, ResolvedMemoryNote):
             render_memory_note(item, output_format="rich", console=target)
         elif isinstance(item, MemoryWebRosterSection):
             target.print(_roster_section_renderable(item, batch.commands))
-        else:
+        elif isinstance(item, MemoryWebReadSection):
             target.print(_web_section_renderable(item, batch.commands))
+        else:
+            from sase.memory.agents_view_render import agents_view_renderable
+
+            target.print(
+                agents_view_renderable(item, include_checkout_line=batch.target is None)
+            )
 
 
 def _target_line(target: MemoryReadTarget) -> str:
@@ -146,6 +145,8 @@ def _batch_json_payload(batch: ResolvedMemorySelectorBatch) -> dict[str, object]
         "rosters": [_roster_json(roster) for roster in batch.rosters],
     }
     if batch.agents_view is not None:
+        from sase.memory.agents_view_render import agents_view_json_payload
+
         payload["agents_view"] = agents_view_json_payload(batch.agents_view)
     return payload
 
@@ -247,6 +248,8 @@ def memory_selector_batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
     if batch.is_single_note:
         markdown = memory_note_markdown(batch.notes[0])
     elif batch.is_single_agents_view:
+        from sase.memory.agents_view_render import agents_view_markdown
+
         assert batch.agents_view is not None
         markdown = agents_view_markdown(
             batch.agents_view, include_checkout_line=batch.target is None
@@ -264,18 +267,18 @@ _MARKDOWN_SECTION_RULE = "-" * 10
 def _batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
     pieces: list[str] = []
     for item in _render_items(batch):
-        if isinstance(item, ResolvedAgentsView):
+        if isinstance(item, ResolvedMemoryNote):
+            pieces.append(_note_section_markdown(item))
+        elif isinstance(item, MemoryWebRosterSection):
+            pieces.append(_roster_section_markdown(item, batch.commands))
+        elif isinstance(item, MemoryWebReadSection):
+            pieces.append(_web_section_markdown(item, batch.commands))
+        else:
             pieces.append(
                 _agents_section_markdown(
                     item, include_checkout_line=batch.target is None
                 )
             )
-        elif isinstance(item, ResolvedMemoryNote):
-            pieces.append(_note_section_markdown(item))
-        elif isinstance(item, MemoryWebRosterSection):
-            pieces.append(_roster_section_markdown(item, batch.commands))
-        else:
-            pieces.append(_web_section_markdown(item, batch.commands))
     return "\n".join(piece.rstrip("\n") for piece in pieces) + "\n"
 
 
@@ -323,7 +326,7 @@ def _legacy_render_units(
     batch: ResolvedMemorySelectorBatch,
 ) -> tuple[MemorySelectorBatchUnit, ...]:
     agents = (
-        (MemorySelectorBatchUnit("agents", AGENTS_VIEW_CANONICAL_PATH),)
+        (MemorySelectorBatchUnit("agents", AGENTS_VIEW_SELECTOR),)
         if batch.agents_view is not None
         else ()
     )
@@ -347,7 +350,9 @@ def _legacy_render_units(
 def _agents_section_markdown(
     view: ResolvedAgentsView, *, include_checkout_line: bool
 ) -> str:
-    header = _markdown_section_header("FILE", AGENTS_VIEW_CANONICAL_PATH)
+    from sase.memory.agents_view_render import agents_view_markdown
+
+    header = _markdown_section_header("FILE", AGENTS_VIEW_SELECTOR)
     return "\n".join(
         [
             header,
@@ -614,18 +619,17 @@ def memory_selector_batch_file_paths(
     """Return the requested note, strand, and roster files of *batch* in order."""
     paths: list[Path] = []
     for item in _render_items(batch):
-        if isinstance(item, ResolvedAgentsView):
-            if item.resolved_path is not None:
-                paths.append(item.resolved_path)
-        elif isinstance(item, ResolvedMemoryNote):
+        if isinstance(item, ResolvedMemoryNote):
             if item.render_origin == "requested":
                 paths.append(item.content.path.resolved_path)
         elif isinstance(item, MemoryWebRosterSection):
             paths.append(item.web.path)
-        else:
+        elif isinstance(item, MemoryWebReadSection):
             for node in item.nodes:
                 if node.origin == "requested":
                     paths.append(node.strand.path)
+        elif item.resolved_path is not None:
+            paths.append(item.resolved_path)
     return tuple(dict.fromkeys(paths))
 
 

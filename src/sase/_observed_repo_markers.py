@@ -90,6 +90,8 @@ class ObservedRepoRecord:
     reason: str = ""
     opened_at: str = ""
     ref: str | None = None
+    memory_prompted: bool = False
+    memory_target_project: str | None = None
 
 
 def classify_observed_open(
@@ -140,6 +142,7 @@ def record_observed_repo(artifact_root: Path, record: ObservedRepoRecord) -> Non
                 field: value
                 for field, value in asdict(records[key]).items()
                 if value is not None
+                and not (field == "memory_prompted" and value is False)
             }
             for key in sorted(records)
         },
@@ -173,6 +176,38 @@ def observed_repo_records(
     return records
 
 
+def mark_observed_repo_memory_prompted(
+    artifact_root: Path | None,
+    workspace_dir: str,
+    *,
+    target_project: str | None = None,
+) -> bool:
+    """Record that an observed open printed a ``sase memory read`` prompt."""
+    if artifact_root is None:
+        return False
+    normalized_dir = normalize_path(workspace_dir)
+    if not normalized_dir:
+        return False
+    records = observed_repo_records(artifact_root)
+    existing = records.get(normalized_dir)
+    if existing is None:
+        return False
+    cleaned_target = (
+        target_project.strip()
+        if isinstance(target_project, str) and target_project.strip()
+        else None
+    )
+    record_observed_repo(
+        artifact_root,
+        replace(
+            existing,
+            memory_prompted=True,
+            memory_target_project=cleaned_target,
+        ),
+    )
+    return True
+
+
 def _parse_observed_record(path: object, item: object) -> ObservedRepoRecord | None:
     if not isinstance(path, str) or not path or not isinstance(item, Mapping):
         return None
@@ -182,6 +217,10 @@ def _parse_observed_record(path: object, item: object) -> ObservedRepoRecord | N
     run_workspace_num = _workspace_num(item.get("run_workspace_num"))
     if not name or kind is None or workspace_num is None or run_workspace_num is None:
         return None
+    memory_prompted = item.get("memory_prompted") is True
+    memory_target_project = (
+        _text(item.get("memory_target_project")) or None if memory_prompted else None
+    )
     return ObservedRepoRecord(
         name=name,
         kind=kind,
@@ -191,6 +230,8 @@ def _parse_observed_record(path: object, item: object) -> ObservedRepoRecord | N
         reason=_text(item.get("reason")),
         opened_at=_text(item.get("opened_at")),
         ref=_text(item.get("ref")) or None,
+        memory_prompted=memory_prompted,
+        memory_target_project=memory_target_project,
     )
 
 
@@ -340,6 +381,7 @@ __all__ = [
     "OpenedCheckout",
     "classify_observed_open",
     "is_inside_checkout",
+    "mark_observed_repo_memory_prompted",
     "observed_repo_records",
     "record_observed_repo",
     "run_checkout_dir",

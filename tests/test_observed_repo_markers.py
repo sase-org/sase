@@ -279,6 +279,24 @@ def test_external_record_round_trips_its_ref(tmp_path: Path) -> None:
     assert observed_repo_records(tmp_path) == {str(tmp_path / "click"): record}
 
 
+def test_observed_memory_prompted_round_trips_and_omits_false(tmp_path: Path) -> None:
+    from sase._observed_repo_markers import mark_observed_repo_memory_prompted
+
+    checkout = tmp_path / "demo_19" / "core"
+    record_observed_repo(tmp_path, _record(checkout, 19))
+    raw_before = json.loads(
+        (tmp_path / OBSERVED_REPOS_FILENAME).read_text(encoding="utf-8")
+    )
+    assert "memory_prompted" not in raw_before["observed_repos"][str(checkout)]
+
+    assert mark_observed_repo_memory_prompted(
+        tmp_path, str(checkout), target_project="gh_me__core"
+    )
+    loaded = observed_repo_records(tmp_path)[str(checkout)]
+    assert loaded.memory_prompted is True
+    assert loaded.memory_target_project == "gh_me__core"
+
+
 @pytest.mark.parametrize(
     "content",
     [

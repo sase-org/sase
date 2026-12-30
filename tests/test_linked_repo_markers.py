@@ -219,3 +219,41 @@ def test_opened_names_handles_missing_and_malformed(tmp_path: Path) -> None:
 
     (tmp_path / OPENED_LINKED_FILENAME).write_text("{", encoding="utf-8")
     assert opened_linked_repo_names(tmp_path) == set()
+
+
+def test_memory_prompted_marker_persists_and_is_dropped_on_inheritance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sase._linked_repo_markers import (
+        mark_opened_repo_memory_prompted,
+        merge_opened_repo_records,
+    )
+
+    parent = tmp_path / "parent"
+    child = tmp_path / "child"
+    clone = tmp_path / "sase-core_10"
+    monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(parent))
+
+    record_opened_linked_repo(
+        "sase-core",
+        str(clone),
+        reason="inspect core",
+        opened_at="2026-12-29T12:40:58+00:00",
+    )
+    assert mark_opened_repo_memory_prompted(
+        parent,
+        "sase-core",
+        workspace_dir=str(clone),
+        target_project="sase-core",
+    )
+
+    parent_record = opened_linked_repo_records(parent)["sase-core"]
+    assert parent_record["memory_prompted"] is True
+    assert parent_record["memory_target_project"] == "sase-core"
+    assert parent_record["reason"] == "inspect core"
+
+    merge_opened_repo_records(child, opened_repo_records(parent))
+    child_record = opened_linked_repo_records(child)["sase-core"]
+    assert "memory_prompted" not in child_record
+    assert "memory_target_project" not in child_record

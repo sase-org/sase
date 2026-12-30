@@ -141,6 +141,7 @@ written and no agent identity is required.
 another project owns:
 
 ```bash
+sase memory read -p bob-cli AGENTS.md -r "Change the capture queue"
 sase memory read -p bob-cli docs.md -r "The change edits its docs"
 sase memory show -p +bob-cli roster:decisions
 ```
@@ -158,6 +159,14 @@ sase memory show -p +bob-cli roster:decisions
 A linked repo that the run has not opened fails with the `sase repo open` command to run
 first.
 
+Pass `AGENTS.md` with `-p` to read an audited, trimmed view of another project's rules:
+its linked repos, authored core notes in full, reference-note index, memory webs as its
+own agents receive them, and custom task types, omitting generated SASE notes and
+standard task types by origin. Repos without `sase/memory/` (such as `sase-core`) print
+their `AGENTS.md` unchanged. `AGENTS.md` batches with any other selector, records
+`kind: "note"` and `canonical_path: "AGENTS.md"` with blob OIDs for the file and every
+printed note, and is refused by `read` for your own project (`show` still prints it).
+
 The first output line names the project and says which checkout was used; `json` output
 carries the same facts under `target`. Another project's `type: core` notes can be read
 by name, because the reader does not have them in context. Its suggested commands, such
@@ -173,6 +182,11 @@ external repositories that are not registered SASE projects. An audited read of 
 project's memory is filed once in the reading agent's launch-project log and records
 `target_project`, `target_kind`, and `target_root` so the owner's Memory panel and
 `sase memory log` still count it without creating a log folder for an unregistered repo.
+When an agent opens a repo that has authored memory or an `AGENTS.md`, `sase repo open`
+prints the single `sase memory read -p <target> AGENTS.md -r "<why>"` command on stderr
+and records the prompt in the open marker so the TUI `WORKSPACES` lane can show
+`memory read HH:MM` or `memory not read` (amber only when the run also changed that
+repo).
 
 ## Memory History
 

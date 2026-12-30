@@ -122,14 +122,31 @@ def test_sase_repo_skill_description_covers_web_fetches() -> None:
 
 
 def test_repo_and_memory_skills_teach_reading_an_opened_projects_memory() -> None:
-    """An opened project's instructions are read first, and its notes via ``-p``."""
+    """Opened repos and other projects are read through ``sase memory read -p``."""
     skills_dir = get_sase_package_skills_dir()
     repo_body = (skills_dir / "sase_repo.md").read_text(encoding="utf-8")
-    memory_body = (skills_dir / "sase_memory_read.md").read_text(encoding="utf-8")
+    memory_text = (skills_dir / "sase_memory_read.md").read_text(encoding="utf-8")
+    memory_fm, memory_body = parse_yaml_front_matter(memory_text)
 
-    assert "before reading or editing" in collapse_whitespace(repo_body)
-    for body in (repo_body, memory_body):
-        assert "sase memory read -p" in collapse_whitespace(body)
+    assert memory_fm is not None
+    memory_desc = collapse_whitespace(str(memory_fm.get("description", "")))
+    assert "other SASE projects" in memory_desc
+    assert "without opening its repo" in memory_desc
+
+    flat_repo = collapse_whitespace(repo_body)
+    flat_memory = collapse_whitespace(memory_body)
+
+    assert "before reading or editing" in flat_repo
+    assert 'sase memory read -p <project> AGENTS.md -r "<why>"' in flat_repo
+    assert "Read that file" not in flat_repo
+    assert "Do not open `AGENTS.md` by hand instead" in flat_repo
+    assert "reference material about that repo" in flat_repo
+
+    assert "sase memory read -p" in flat_memory
+    assert "AGENTS.md" in flat_memory
+    assert "Foreign `type: core` notes" in flat_memory
+    assert "Core memory cannot be read" not in flat_memory
+    assert "(cd <path>" not in flat_memory
 
 
 @pytest.mark.parametrize("skill_name", ["sase_git_commit"])

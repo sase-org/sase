@@ -205,6 +205,10 @@ def append_agent_context_section(
         "WORKSPACES": lambda lane: append_agent_opened_workspaces_section(
             lane,
             events=opened_workspaces,
+            memory_reads=memory_reads,
+            memory_reads_ready=ready_lanes is None or "memory" in ready_lanes,
+            agent=agent,
+            linked_delta_groups=linked_delta_groups,
         ),
         "ARTIFACTS": append_artifacts_lane,
     }

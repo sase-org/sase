@@ -109,6 +109,17 @@ class ResolvedAgentsView:
     frontmatter_stripped: bool = False
 
     @property
+    def has_authored_content(self) -> bool:
+        """Whether a trimmed view carries any project-specific rules or notes."""
+        return bool(
+            self.core_notes
+            or self.reference_notes
+            or self.webs
+            or self.linked_repos
+            or self.custom_task_types
+        )
+
+    @property
     def printed_targets(self) -> tuple[str, ...]:
         """Return canonical paths of every note and web descriptor printed."""
         targets: list[str] = []

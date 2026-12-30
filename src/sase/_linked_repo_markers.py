@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import json
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from sase._linked_repo_config import normalize_path
 
@@ -135,7 +135,9 @@ def opened_linked_repo_workspace_dirs(artifact_root: Path | None) -> dict[str, s
     }
 
 
-def opened_linked_repo_records(artifact_root: Path | None) -> dict[str, dict[str, str]]:
+def opened_linked_repo_records(
+    artifact_root: Path | None,
+) -> dict[str, dict[str, Any]]:
     """Return full opened linked-repo records keyed by linked repo name."""
 
     return {
@@ -147,7 +149,7 @@ def opened_linked_repo_records(artifact_root: Path | None) -> dict[str, dict[str
 
 def opened_external_repo_records(
     artifact_root: Path | None,
-) -> dict[str, dict[str, str]]:
+) -> dict[str, dict[str, Any]]:
     """Return full opened external-repo records keyed by canonical name."""
 
     return {
@@ -157,27 +159,71 @@ def opened_external_repo_records(
     }
 
 
-def opened_repo_records(artifact_root: Path | None) -> dict[str, dict[str, str]]:
+def opened_repo_records(artifact_root: Path | None) -> dict[str, dict[str, Any]]:
     """Return all opened repo records, with legacy entries typed as linked."""
 
     if artifact_root is None:
         return {}
-    records: dict[str, dict[str, str]] = {}
+    records: dict[str, dict[str, Any]] = {}
     for filename in (OPENED_LINKED_FILENAME, OPENED_SIBLINGS_FILENAME):
         for name, record in _opened_records(artifact_root / filename).items():
             records.setdefault(name, record)
     return records
 
 
+def mark_opened_repo_memory_prompted(
+    artifact_root: Path | None,
+    name: str,
+    *,
+    workspace_dir: str,
+    target_project: str | None = None,
+) -> bool:
+    """Record that an owned open printed a ``sase memory read`` prompt.
+
+    Updates the existing marker entry in place without re-capturing its dirty
+    baseline. Returns whether a matching owned record was found and updated.
+    """
+    if artifact_root is None:
+        return False
+    normalized_name = name.strip()
+    normalized_dir = normalize_path(workspace_dir)
+    if not normalized_name or not normalized_dir:
+        return False
+
+    root = artifact_root.expanduser().resolve(strict=False)
+    updated = False
+    for filename, records_key in (
+        (OPENED_LINKED_FILENAME, "linked_repos"),
+        (OPENED_SIBLINGS_FILENAME, "siblings"),
+    ):
+        marker = root / filename
+        records = _opened_records(marker)
+        record = records.get(normalized_name)
+        if record is None:
+            continue
+        if normalize_path(str(record.get("workspace_dir", ""))) != normalized_dir:
+            continue
+        record["memory_prompted"] = True
+        if target_project and target_project.strip():
+            record["memory_target_project"] = target_project.strip()
+        else:
+            record.pop("memory_target_project", None)
+        _write_opened_marker(marker, records, records_key)
+        updated = True
+    return updated
+
+
 def merge_opened_repo_records(
     artifact_root: Path,
-    inherited_records: Mapping[str, Mapping[str, str]],
-) -> dict[str, dict[str, str]]:
+    inherited_records: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
     """Merge inherited records into an artifact root without rebasing baselines.
 
     Records already present in the destination win. This preserves repository
     opens performed by the successor while making predecessor responsibility
-    visible to the existing discovery readers.
+    visible to the existing discovery readers. ``memory_prompted`` is
+    deliberately omitted on inherited records because the continuation did not
+    receive a direct ``sase repo open`` prompt for them.
     """
     root = artifact_root.expanduser().resolve(strict=False)
     merged = opened_repo_records(root)
@@ -185,21 +231,21 @@ def merge_opened_repo_records(
         name = raw_name.strip()
         if not name or name in merged:
             continue
-        workspace_dir = raw_record.get("workspace_dir", "")
+        workspace_dir = str(raw_record.get("workspace_dir", ""))
         kind = raw_record.get("kind", "")
         if kind not in {"linked", "external"}:
             continue
-        record = {
+        record: dict[str, Any] = {
             "name": name,
             "workspace_dir": normalize_path(workspace_dir) if workspace_dir else "",
-            "reason": raw_record.get("reason", "").strip(),
-            "opened_at": raw_record.get("opened_at", "").strip(),
+            "reason": str(raw_record.get("reason", "")).strip(),
+            "opened_at": str(raw_record.get("opened_at", "")).strip(),
             "kind": kind,
         }
         if kind == "external":
-            ref = raw_record.get("ref", name).strip()
+            ref = str(raw_record.get("ref", name)).strip()
             record["ref"] = ref or name
-        baseline_error = raw_record.get("baseline_error", "").strip()
+        baseline_error = str(raw_record.get("baseline_error", "")).strip()
         if baseline_error:
             record["baseline_error"] = baseline_error
         merged[name] = record
@@ -217,7 +263,7 @@ def merge_opened_repo_records(
 
 
 def _write_opened_marker(
-    marker: Path, records: dict[str, dict[str, str]], records_key: str
+    marker: Path, records: dict[str, dict[str, Any]], records_key: str
 ) -> None:
     payload = {
         "schema_version": _OPENED_SCHEMA_VERSION,
@@ -234,7 +280,7 @@ def _write_opened_marker(
         pass
 
 
-def _opened_records(marker: Path) -> dict[str, dict[str, str]]:
+def _opened_records(marker: Path) -> dict[str, dict[str, Any]]:
     try:
         loaded = json.loads(marker.read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, json.JSONDecodeError):
@@ -247,7 +293,7 @@ def _opened_records(marker: Path) -> dict[str, dict[str, str]]:
     if not isinstance(entries, list):
         return {}
 
-    records: dict[str, dict[str, str]] = {}
+    records: dict[str, dict[str, Any]] = {}
     for item in entries:
         if not isinstance(item, Mapping):
             continue
@@ -267,7 +313,7 @@ def _opened_records(marker: Path) -> dict[str, dict[str, str]]:
         if kind not in {"linked", "external"}:
             continue
         normalized_name = name.strip()
-        record = {
+        record: dict[str, Any] = {
             "name": normalized_name,
             "workspace_dir": workspace_dir,
             "reason": reason.strip(),
@@ -280,6 +326,11 @@ def _opened_records(marker: Path) -> dict[str, dict[str, str]]:
         baseline_error = item.get("baseline_error")
         if isinstance(baseline_error, str) and baseline_error.strip():
             record["baseline_error"] = baseline_error.strip()
+        if item.get("memory_prompted") is True:
+            record["memory_prompted"] = True
+            target_project = item.get("memory_target_project")
+            if isinstance(target_project, str) and target_project.strip():
+                record["memory_target_project"] = target_project.strip()
         records[normalized_name] = record
     return records
 

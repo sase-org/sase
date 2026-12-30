@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sase.ace.tui.models.agent import Agent
 from sase.linked_repos import (
@@ -38,6 +39,8 @@ class OpenedWorkspaceDisplayEvent:
     kind: OpenedRepoKind = "linked"
     observed: bool = False
     workspace_num: int | None = None
+    memory_prompted: bool = False
+    memory_target_project: str | None = None
 
     @property
     def observed_badge(self) -> str:
@@ -96,20 +99,29 @@ def _marker_mtimes(artifact_root: Path | None) -> tuple[int, int, int]:
 
 
 def _event_from_record(
-    record: dict[str, str],
+    record: Mapping[str, Any],
     *,
     agent_label: str | None,
 ) -> OpenedWorkspaceDisplayEvent | None:
-    name = record.get("name", "").strip()
+    name = str(record.get("name", "")).strip()
     if not name:
         return None
+    memory_prompted = record.get("memory_prompted") is True
+    raw_target = record.get("memory_target_project")
+    memory_target_project = (
+        raw_target.strip()
+        if memory_prompted and isinstance(raw_target, str) and raw_target.strip()
+        else None
+    )
     return OpenedWorkspaceDisplayEvent(
         name=name,
-        workspace_dir=record.get("workspace_dir", ""),
-        reason=record.get("reason", ""),
-        opened_at=record.get("opened_at", ""),
+        workspace_dir=str(record.get("workspace_dir", "")),
+        reason=str(record.get("reason", "")),
+        opened_at=str(record.get("opened_at", "")),
         agent_label=agent_label,
         kind=record.get("kind", "linked"),  # type: ignore[arg-type]
+        memory_prompted=memory_prompted,
+        memory_target_project=memory_target_project,
     )
 
 
@@ -127,6 +139,8 @@ def _event_from_observed_record(
         kind=record.kind,
         observed=True,
         workspace_num=record.workspace_num,
+        memory_prompted=record.memory_prompted,
+        memory_target_project=record.memory_target_project,
     )
 
 

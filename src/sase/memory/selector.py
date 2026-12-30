@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Literal
 
 from sase.main.init_memory.config import project_memory_name
-from sase.memory.agents_view import resolve_agents_view
 from sase.memory.cli_common import MemoryCliProjectError, resolve_memory_cli_project
 from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 from sase.memory.notes import MemoryNote, discover_memory_notes
@@ -167,15 +166,16 @@ def resolve_memory_selector_batch(
             classified, scoped_webs, command=command, commands=commands
         )
 
-    agents_view = (
-        resolve_agents_view(
+    if has_agents_view:
+        from sase.memory.agents_view import resolve_agents_view
+
+        agents_view = resolve_agents_view(
             resolved_project_root,
             project_name=project_name,
             commands=commands,
         )
-        if has_agents_view
-        else None
-    )
+    else:
+        agents_view = None
 
     note_items = [item for item in classified if isinstance(item, NoteSelector)]
     inline_context = NoteInlineContext(

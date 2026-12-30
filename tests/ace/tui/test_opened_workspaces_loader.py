@@ -403,3 +403,57 @@ def test_observed_opens_never_displace_an_owned_open_at_the_limit(
     assert all(event.observed for event in _load_opened_workspaces_for_agent(agent))
     [owned] = _load_opened_workspaces_for_agent(agent, limit=1, include_observed=False)
     assert owned.workspace_dir == str(tmp_path / "own")
+
+
+def test_loader_preserves_memory_prompted_for_owned_and_observed_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase._linked_repo_markers import mark_opened_repo_memory_prompted
+    from sase._observed_repo_markers import mark_observed_repo_memory_prompted
+
+    artifacts_dir = tmp_path / "artifacts"
+    own_dir = tmp_path / "demo_11" / "bob-cli"
+    obs_dir = tmp_path / "demo_19" / "sase-core"
+    plain_dir = tmp_path / "demo_11" / "sase-plans"
+
+    _record(
+        monkeypatch,
+        artifacts_dir,
+        name="bob-cli",
+        workspace_dir=own_dir,
+        reason="edit queue",
+        opened_at="2026-06-20T14:00:00+00:00",
+    )
+    mark_opened_repo_memory_prompted(
+        artifacts_dir,
+        "bob-cli",
+        workspace_dir=str(own_dir),
+        target_project="gh_me__bob-cli",
+    )
+    _record(
+        monkeypatch,
+        artifacts_dir,
+        name="sase-plans",
+        workspace_dir=plain_dir,
+        reason="read plan",
+        opened_at="2026-06-20T13:59:00+00:00",
+    )
+    _observe(artifacts_dir, obs_dir, 19, minute=5)
+    mark_observed_repo_memory_prompted(
+        artifacts_dir,
+        str(obs_dir),
+        target_project="sase-core",
+    )
+
+    events = {
+        event.name: event
+        for event in _load_opened_workspaces_for_agent(
+            _make_agent(artifacts_dir=artifacts_dir, workspace_dir=tmp_path)
+        )
+    }
+    assert events["bob-cli"].memory_prompted is True
+    assert events["bob-cli"].memory_target_project == "gh_me__bob-cli"
+    assert events["sase-core"].memory_prompted is True
+    assert events["sase-core"].memory_target_project == "sase-core"
+    assert events["sase-plans"].memory_prompted is False
+    assert events["sase-plans"].memory_target_project is None
