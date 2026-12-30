@@ -561,7 +561,7 @@ def test_queue_lanes_match_across_estimate_report_and_view() -> None:
         [], raw_snapshot=report.raw_snapshot, report=report
     )
     expected = (
-        CapacityQueueLane(None, 1),
+        CapacityQueueLane(None, 1, limit=8.0),
         CapacityQueueLane("9", 1, True),
         CapacityQueueLane("6", 2),
     )

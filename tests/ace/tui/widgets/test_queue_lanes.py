@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from unittest.mock import patch
 
 import pytest
@@ -26,9 +27,11 @@ from tests.ace.tui.widgets._agent_info_panel_helpers import (
 )
 from tests.test_machine_capacity_report import _report_from_records
 
-_DEFAULT = CapacityQueueLane(None, 1)
+_DEFAULT = CapacityQueueLane(None, 1, limit=8.0)
 _MULTIPLIER = CapacityQueueLane("1.5x", 1, True)
 _NINE = CapacityQueueLane("9", 4, True)
+_EIGHT = CapacityQueueLane("8", 1)
+_SEVEN = CapacityQueueLane("7", 1)
 _SIX = CapacityQueueLane("6", 3)
 _FIVE = CapacityQueueLane("5", 2)
 _FOUR = CapacityQueueLane("4", 1)
@@ -44,10 +47,16 @@ def _panel(count: int, *lanes: CapacityQueueLane) -> AgentInfoPanel:
     return panel
 
 
-def _plain(lanes: tuple[CapacityQueueLane, ...], **kwargs: bool) -> str:
+def _plain(lanes: tuple[CapacityQueueLane, ...]) -> str:
     text = Text()
-    append_queue_lanes(text, lanes, **kwargs)
+    append_queue_lanes(text, lanes)
     return text.plain
+
+
+def _pair_sum(rendered: str) -> int:
+    start = rendered.index("(")
+    end = rendered.index(")", start)
+    return sum(int(match) for match in re.findall(r"(\d+) c", rendered[start:end]))
 
 
 @pytest.mark.parametrize(
@@ -77,33 +86,77 @@ def test_a_pool_is_gold_when_any_pooled_budget_is() -> None:
 
 
 @pytest.mark.parametrize(
-    ("count", "lanes", "segment"),
+    ("count", "lanes", "full", "folded"),
     [
-        (6, (CapacityQueueLane(None, 6),), "6 queued"),
-        (6, (_DEFAULT, _SIX, _FIVE), "6 queued (3 c6, 2 c5)"),
-        (3, (_MULTIPLIER, CapacityQueueLane("6", 2)), "3 queued (1 c1.5x, 2 c6)"),
+        (6, (CapacityQueueLane(None, 6, limit=8.0),), "6 queued", None),
+        (5, (_SIX, _FIVE), "5 queued (3 c6, 2 c5)", "5 queued (5 c*)"),
+        (
+            8,
+            (CapacityQueueLane(None, 2, limit=8.0), _SEVEN, _SIX, _FIVE),
+            "8 queued (2 c8, 1 c7, 3 c6, 2 c5)",
+            "8 queued (2 c8, 6 c*)",
+        ),
+        (
+            3,
+            (CapacityQueueLane(None, 2, limit=8.0), _EIGHT),
+            "3 queued (3 c8)",
+            "3 queued (3 c8)",
+        ),
         (
             9,
             (_DEFAULT, _MULTIPLIER, _SIX, _FIVE, _FOUR, CapacityQueueLane("0", 1)),
-            "9 queued (1 c1.5x, 3 c6, 2 c5, 2 c*)",
+            "9 queued (1 c8, 1 c1.5x, 3 c6, 2 c5, 2 c*)",
+            "9 queued (1 c8, 8 c*)",
+        ),
+        (
+            9,
+            (CapacityQueueLane(None, 2, limit=8.0), _NINE, _SIX),
+            "9 queued (2 c8, 4 c9, 3 c6)",
+            "9 queued (2 c8, 7 c*)",
+        ),
+        (
+            3,
+            (CapacityQueueLane(None, 2, limit=8.0), CapacityQueueLane("1x", 1)),
+            "3 queued (2 c8, 1 c1x)",
+            "3 queued (2 c8, 1 c1x)",
         ),
     ],
 )
 def test_header_text(
-    count: int, lanes: tuple[CapacityQueueLane, ...], segment: str
+    count: int,
+    lanes: tuple[CapacityQueueLane, ...],
+    full: str,
+    folded: str | None,
 ) -> None:
     panel = _panel(count, *lanes)
     text = collect_rich_text(panel)
-    assert text.plain.startswith(f"5 [2 running · {segment}]")
-    start = text.plain.index(segment)
-    assert panel._queued_click_span == (start, start + len(segment))
+    assert text.plain.startswith(f"5 [2 running · {full}]")
+    start = text.plain.index(full)
+    assert panel._queued_click_span == (start, start + len(full))
+    if folded is not None:
+        assert _pair_sum(full) == count
+        with patch.object(panel, "update"):
+            panel.set_queue_breakdown_mode("folded")
+        folded_text = collect_rich_text(panel).plain
+        assert folded_text.startswith(f"5 [2 running · {folded}]")
+        assert _pair_sum(folded) == count
+
+
+def test_header_omits_default_pair_when_limit_is_unknown() -> None:
+    panel = _panel(8, CapacityQueueLane(None, 2, limit=None), _SEVEN, _SIX, _FIVE)
+    assert collect_rich_text(panel).plain.startswith(
+        "5 [2 running · 8 queued (1 c7, 3 c6, 2 c5)]"
+    )
+    with patch.object(panel, "update"):
+        panel.set_queue_breakdown_mode("folded")
+    assert collect_rich_text(panel).plain.startswith("5 [2 running · 8 queued (6 c*)]")
 
 
 def test_header_folds_and_hides_without_losing_the_total() -> None:
     panel = _panel(6, _DEFAULT, _SIX, _FIVE)
     with patch.object(panel, "update") as update:
         assert panel.set_queue_breakdown_mode("folded")
-        assert "6 queued (5 c*)]" in update.call_args.args[0].plain
+        assert "6 queued (1 c8, 5 c*)]" in update.call_args.args[0].plain
         assert panel.set_queue_breakdown_mode("hidden")
         assert "6 queued]" in update.call_args.args[0].plain
         assert not panel.set_queue_breakdown_mode("hidden")
@@ -111,15 +164,22 @@ def test_header_folds_and_hides_without_losing_the_total() -> None:
 
 
 def test_header_styles_match_the_total_and_row_badges() -> None:
-    text = collect_rich_text(_panel(4, _MULTIPLIER, _SIX))
+    text = collect_rich_text(_panel(5, _DEFAULT, _MULTIPLIER, _SIX))
     start = text.plain.index("(")
 
     def style(segment: str, offset: int = 0) -> str:
         return style_at_plain_index(text, text.plain.index(segment, start) + offset)
 
-    assert style("(") == style(", ") == style(")") == style("c6") == "dim"
-    assert style("3 c6") == style("1 c1.5x") == AGENT_COUNT_CHIP_QUEUED_STYLE
-    assert style("c6", 1) == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    assert (
+        style("(") == style(", ") == style(")") == style("c8") == style("c6") == "dim"
+    )
+    assert (
+        style("1 c8")
+        == style("3 c6")
+        == style("1 c1.5x")
+        == AGENT_COUNT_CHIP_QUEUED_STYLE
+    )
+    assert style("c8", 1) == style("c6", 1) == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
     assert style("c1.5x", 1) == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
     # At most one span per cell: an enclosing dim span would wash the colors out.
     for index in range(start, text.plain.index(")") + 1):
@@ -172,6 +232,20 @@ def test_budget_or_color_change_redraws_with_the_same_total(
     assert f"c{changed.label}" in update.call_args.args[0].plain
 
 
+def test_machine_limit_change_redraws_the_default_pair() -> None:
+    panel = _panel(4, CapacityQueueLane(None, 1, limit=8.0), _SIX)
+    assert "4 queued (1 c8, 3 c6)" in collect_rich_text(panel).plain
+    kwargs = stable_state_kwargs(
+        runner_queue_count=4,
+        queue_lanes=(CapacityQueueLane(None, 1, limit=10.0), _SIX),
+    )
+    with patch.object(panel, "update") as update:
+        panel.update_state(**kwargs)  # type: ignore[arg-type]
+        panel.update_state(**kwargs)  # type: ignore[arg-type]
+    update.assert_called_once()
+    assert "4 queued (1 c10, 3 c6)" in update.call_args.args[0].plain
+
+
 def test_countdown_tick_keeps_the_breakdown_without_regrouping() -> None:
     panel = _panel(6, _DEFAULT, _SIX, _FIVE)
     collect_rich_text(panel)
@@ -183,7 +257,7 @@ def test_countdown_tick_keeps_the_breakdown_without_regrouping() -> None:
         panel.update_countdown_only(4, 5)
     rebuild.assert_not_called()
     fold.assert_not_called()
-    assert "6 queued (3 c6, 2 c5)" in update.call_args.args[0].plain
+    assert "6 queued (1 c8, 3 c6, 2 c5)" in update.call_args.args[0].plain
     assert "refresh: 4s" in update.call_args.args[0].plain
 
 
@@ -229,3 +303,4 @@ def test_tooltip_names_every_budget_only_when_one_is_authored() -> None:
     assert "7 queued: 1 default, 1 c9, 2 c6, 1 c5, 1 c4, 1 c3" in _tooltip(
         6, None, 5, 6, 4, 9, 3
     ).split("\n")
+    assert "3 queued: 2 default, 1 c8" in _tooltip(None, 8, None).split("\n")

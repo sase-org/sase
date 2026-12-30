@@ -83,7 +83,7 @@ async def test_queued_clan_counts_png_snapshot(
         assert identity.kind_label == "CLAN"
         info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
         assert info._build_display_text().plain.startswith(
-            "2 [0 running · 2 queued (1 c0)]"
+            "2 [0 running · 2 queued (1 c10, 1 c0)]"
         )
         status_group_keys = [
             entry.group.group_key

@@ -101,7 +101,7 @@ def test_report_json_and_view_carry_the_authored_flag() -> None:
     }
     assert flags == {"/six": True, "/default": False}
     assert capacity_view(report).queue_lanes == (
-        CapacityQueueLane(None, 1),
+        CapacityQueueLane(None, 1, limit=8.0),
         CapacityQueueLane("6", 1),
     )
 
@@ -130,7 +130,7 @@ def test_lanes_order_by_resolved_budget_with_default_first_and_zero_last() -> No
     # ``c1x`` and ``c6`` resolve to the same six units but keep separate labels.
     # The weight-9 ``c0`` waiter exceeds the machine limit and still stays blue.
     assert lanes == (
-        CapacityQueueLane(None, 1),
+        CapacityQueueLane(None, 1, limit=6.0),
         CapacityQueueLane("10", 1, True),
         CapacityQueueLane("1.5x", 1, True),
         CapacityQueueLane("1x", 1),
@@ -138,6 +138,8 @@ def test_lanes_order_by_resolved_budget_with_default_first_and_zero_last() -> No
         CapacityQueueLane("5", 2),
         CapacityQueueLane("0", 2),
     )
+    assert lanes[0].limit == 6.0
+    assert all(lane.limit is None for lane in lanes[1:])
     assert sum(lane.count for lane in lanes) == len(waiters)
 
 
@@ -152,5 +154,8 @@ def test_gold_follows_the_effective_limit() -> None:
 def test_empty_queue_and_unflagged_waiters() -> None:
     assert capacity_queue_lanes([], effective_limit=8) == ()
     assert capacity_queue_lanes([{"queue_capacity": 6}], effective_limit=8) == (
-        CapacityQueueLane(None, 1),
+        CapacityQueueLane(None, 1, limit=8.0),
+    )
+    assert capacity_queue_lanes([{"queue_capacity": 6}], effective_limit=0) == (
+        CapacityQueueLane(None, 1, limit=None),
     )

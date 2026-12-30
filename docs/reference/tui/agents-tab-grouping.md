@@ -304,12 +304,15 @@ The running count keeps its stable green count style. A nonzero monitoring count
 amber of the `⚙` gear, and a nonzero queue count is cornflower blue.
 
 When a queued agent has its own `%queue(capacity=...)` budget, the queued count splits by
-budget: `6 queued (3 c6, 2 c5)` means three agents wait on a budget of 6, two on a budget
-of 5, and one on the default. Labels and colors match the row badges. The highest budget
-comes first, which is not the order agents start in, and a legacy `c0` comes last. With
-five or more budgets the first three are named and the rest pool as `N c*`. A narrow row
-pools them all (`6 queued (5 c*)`), then drops the breakdown. It covers this machine's
-whole queue, whatever the list is showing.
+budget: `8 queued (2 c8, 1 c7, 3 c6, 2 c5)` means two agents wait on the machine limit of
+8, one on a budget of 7, three on 6, and two on 5. When any queued agent has no budget of
+its own, the first pair counts those agents under the limit shown on the cap chip, and
+includes agents that set that same number. Labels and colors match the row badges.
+Explicit budgets follow highest first, which is not the order agents start in, and a
+legacy `c0` comes last. With five or more explicit budgets the first three are named and
+the rest pool as `N c*`. A narrow row pools every explicit budget
+(`8 queued (2 c8, 6 c*)`), then drops the breakdown. It covers this machine's whole queue,
+whatever the list is showing.
 
 ### Capacity inspector
 

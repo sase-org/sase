@@ -15,12 +15,14 @@ class CapacityQueueLane:
     """Waiters sharing one budget label, or ``None`` for the machine default.
 
     ``label`` matches the agent-row badge without its ``c`` prefix. ``over_limit``
-    marks a budget the row badge draws in gold.
+    marks a budget the row badge draws in gold. ``limit`` carries the positive
+    effective machine limit on the default lane and is ``None`` on explicit lanes.
     """
 
     label: str | None
     count: int
     over_limit: bool = False
+    limit: float | None = None
 
 
 def capacity_queue_lanes(
@@ -54,8 +56,16 @@ def capacity_queue_lanes(
             label or "",
         ),
     )
+    resolved_limit = _finite(effective_limit)
+    default_limit = resolved_limit if resolved_limit > 0.0 else None
     return tuple(
-        CapacityQueueLane(label, counts[label], over_limits[label]) for label in labels
+        CapacityQueueLane(
+            label,
+            counts[label],
+            over_limits[label],
+            default_limit if label is None else None,
+        )
+        for label in labels
     )
 
 

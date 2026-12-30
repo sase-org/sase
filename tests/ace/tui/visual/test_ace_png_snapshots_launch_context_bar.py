@@ -410,8 +410,12 @@ async def test_launch_context_bar_agents_full_png_snapshot(
 @pytest.mark.parametrize(
     ("width", "breakdown", "name"),
     [
-        (180, "(1 c1.5x, 3 c6, 2 c5, 2 c*)", "launch_context_bar_queue_lanes_180x40"),
-        (120, "(8 c*)", "launch_context_bar_queue_lanes_folded_120x40"),
+        (
+            180,
+            "(1 c8, 1 c1.5x, 3 c6, 2 c5, 2 c*)",
+            "launch_context_bar_queue_lanes_180x40",
+        ),
+        (120, "(1 c8, 8 c*)", "launch_context_bar_queue_lanes_folded_120x40"),
     ],
 )
 async def test_launch_context_bar_queue_lanes_png_snapshot(
@@ -439,7 +443,7 @@ async def test_launch_context_bar_queue_lanes_png_snapshot(
             queued_count=9,
             source="authoritative",
             queue_lanes=(
-                CapacityQueueLane(None, 1),
+                CapacityQueueLane(None, 1, limit=8.0),
                 CapacityQueueLane("1.5x", 1, True),
                 CapacityQueueLane("6", 3),
                 CapacityQueueLane("5", 2),

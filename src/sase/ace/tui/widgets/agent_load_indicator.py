@@ -324,7 +324,7 @@ def _view_queue_line(view: Any) -> str | None:
     from ._queue_lanes import append_queue_lanes
 
     text = Text(f"{sum(lane.count for lane in lanes)} queued: ")
-    append_queue_lanes(text, lanes, include_default=True)
+    append_queue_lanes(text, lanes)
     return text.plain
 
 

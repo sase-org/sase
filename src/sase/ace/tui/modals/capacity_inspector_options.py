@@ -267,7 +267,7 @@ def _queued_summary(view: Any, width: int) -> Text:
     ):
         summary = waiting.copy()
         summary.append(" · ", style="dim")
-        append_queue_lanes(summary, shown, include_default=True)
+        append_queue_lanes(summary, shown)
         if summary.cell_len <= available:
             return summary
     return waiting

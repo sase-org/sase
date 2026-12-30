@@ -1,10 +1,11 @@
-"""Draw the queued-agent count split by queue budget (``3 c6, 2 c5``).
+"""Draw the queued-agent count split by queue budget (``2 c8, 1 c7, 3 c6, 2 c5``).
 
 Import this at the point of use: nothing here is needed for the TUI's first paint.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 
 from rich.text import Text
@@ -12,6 +13,7 @@ from rich.text import Text
 from sase.core.runner_slots import CapacityQueueLane
 
 from ..agent_count_chip import AGENT_COUNT_CHIP_QUEUED_STYLE
+from ..models.agent_runner_slots import format_capacity_value
 from ._queue_weight_badge import QueueBudgetBadge
 
 # Budgets named before the rest pool into ``N c*``: with room, and without.
@@ -42,12 +44,47 @@ def fold_queue_lanes(
     )
 
 
+def _header_queue_lanes(
+    lanes: Iterable[CapacityQueueLane], *, named: int
+) -> tuple[CapacityQueueLane, ...]:
+    """Return header lanes, leading with the machine limit when known."""
+    default_count = 0
+    default_limit: float | None = None
+    explicit: list[CapacityQueueLane] = []
+    for lane in lanes:
+        if lane.label is None:
+            default_count += lane.count
+            if lane.limit is not None and default_limit is None:
+                default_limit = lane.limit
+        else:
+            explicit.append(lane)
+    if (
+        default_count == 0
+        or default_limit is None
+        or not math.isfinite(default_limit)
+        or default_limit <= 0.0
+    ):
+        return fold_queue_lanes(explicit, named=named)
+    machine_label = format_capacity_value(default_limit, minimum_decimal=False)
+    machine_count = default_count
+    remaining: list[CapacityQueueLane] = []
+    for lane in explicit:
+        if lane.label == machine_label:
+            machine_count += lane.count
+        else:
+            remaining.append(lane)
+    return (
+        CapacityQueueLane(machine_label, machine_count),
+        *fold_queue_lanes(remaining, named=named),
+    )
+
+
 def queue_breakdown_text(lanes: Iterable[CapacityQueueLane], *, named: int) -> Text:
-    """Return the header's `` (3 c6, 2 c5)`` for *lanes*."""
+    """Return the header's `` (2 c8, 1 c7, 3 c6, 2 c5)`` for *lanes*."""
     # A style on ``Text`` itself would dim the counts and budgets as well.
     text = Text()
     text.append(" (", style="dim")
-    append_queue_lanes(text, fold_queue_lanes(lanes, named=named))
+    append_queue_lanes(text, _header_queue_lanes(lanes, named=named))
     text.append(")", style="dim")
     return text
 
@@ -55,12 +92,9 @@ def queue_breakdown_text(lanes: Iterable[CapacityQueueLane], *, named: int) -> T
 def append_queue_lanes(
     text: Text,
     lanes: Iterable[CapacityQueueLane],
-    *,
-    include_default: bool = False,
 ) -> None:
-    """Append ``3 c6, 2 c5``, plus ``N default`` when *include_default* is set."""
-    shown = [lane for lane in lanes if include_default or lane.label is not None]
-    for index, lane in enumerate(shown):
+    """Append ``3 c6, 2 c5``, drawing any unlabelled lane as ``N default``."""
+    for index, lane in enumerate(lanes):
         if index:
             text.append(", ", style="dim")
         text.append(str(lane.count), style=AGENT_COUNT_CHIP_QUEUED_STYLE)

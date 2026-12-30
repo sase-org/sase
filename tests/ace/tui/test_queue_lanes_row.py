@@ -30,12 +30,12 @@ from tests.ace.tui.widgets._agent_info_panel_helpers import stable_state_kwargs
 
 _ROOT = Path(__file__).resolve().parents[3]
 _LANES = (
-    CapacityQueueLane(None, 1),
+    CapacityQueueLane(None, 1, limit=8.0),
     CapacityQueueLane("6", 3),
     CapacityQueueLane("5", 2),
 )
-_FULL = "6 queued (3 c6, 2 c5)"
-_FOLDED = "6 queued (5 c*)"
+_FULL = "6 queued (1 c8, 3 c6, 2 c5)"
+_FOLDED = "6 queued (1 c8, 5 c*)"
 _WIDE = 200
 
 
@@ -163,7 +163,7 @@ async def test_queue_change_and_tick_keep_the_fold_on_screen() -> None:
         assert f"{_FOLDED} · " in app.drawn
         app.show(countdown=9, queue_lanes=_LANES[:2], runner_queue_count=4)
         await pilot.pause()
-        assert "4 queued (3 c6) · " in app.drawn
+        assert "4 queued (1 c8, 3 c6) · " in app.drawn
 
 
 async def test_boundary_tick_does_not_flip_the_fit(

@@ -379,7 +379,7 @@ async def test_runner_slot_wait_rows_and_queue_detail_png_snapshot(
         assert "QUEUE · 2 waiting · 0.0/10.0 capacity" in prompt_text
         info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
         assert info._build_display_text().plain.startswith(
-            "3 [0 running · 2 queued (1 c0) · 1 waiting]"
+            "3 [0 running · 2 queued (1 c10, 1 c0) · 1 waiting]"
         )
         load = page.app.query_one("#agent-load-indicator", AgentLoadIndicator)
         assert "0/10" in load.render().plain
