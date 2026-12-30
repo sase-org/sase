@@ -14,7 +14,7 @@ from sase.memory.render import ResolvedMemoryNote
 class MemorySelectorBatchUnit:
     """One top-level unit in the order a selector batch should print."""
 
-    kind: Literal["note", "web", "roster"]
+    kind: Literal["note", "web", "roster", "agents"]
     key: str
 
 
@@ -121,6 +121,8 @@ def select_memory_selector_render_units(
     notes: tuple[ResolvedMemoryNote, ...],
     sections: tuple[_SectionLike, ...],
     rosters: tuple[_RosterLike, ...] = (),
+    *,
+    has_agents_view: bool = False,
 ) -> tuple[MemorySelectorBatchUnit, ...]:
     """Return top-level render units in first requested selector order."""
     note_keys = {note.content.path.canonical_path for note in notes}
@@ -137,13 +139,17 @@ def select_memory_selector_render_units(
         units.append(unit)
 
     for unit in candidates:
-        if unit.kind == "note" and unit.key in note_keys:
+        if unit.kind == "agents" and has_agents_view:
+            add(unit)
+        elif unit.kind == "note" and unit.key in note_keys:
             add(unit)
         elif unit.kind == "web" and unit.key in web_keys:
             add(unit)
         elif unit.kind == "roster" and unit.key in roster_keys:
             add(unit)
 
+    if has_agents_view:
+        add(MemorySelectorBatchUnit("agents", "AGENTS.md"))
     for note in notes:
         add(MemorySelectorBatchUnit("note", note.content.path.canonical_path))
     for section in sections:

@@ -112,6 +112,8 @@ def build_memory_read_batch_event(
     cwd: Path | None = None,
     now: datetime | None = None,
     read_id: str | None = None,
+    resolved_path: str = "",
+    blob_oid: str | None = None,
     included_blob_oids: Mapping[str, str] | Sequence[tuple[str, str]] = (),
     target_project: str | None = None,
     target_kind: str | None = None,
@@ -120,10 +122,9 @@ def build_memory_read_batch_event(
     """Build a structured log event for a resolved selector batch.
 
     Used for any read that is not a single note: a bare web, a strand
-    selector, or a batch mixing more than one selector. ``canonical_path``
-    falls back to the first resolved target for pre-web consumers;
-    ``resolved_path`` has no single meaningful filesystem path for a batch,
-    so it is left empty.
+    selector, an ``AGENTS.md`` view, or a batch mixing more than one selector.
+    ``canonical_path`` falls back to the first resolved target for pre-web
+    consumers; ``resolved_path`` defaults to empty for multi-file batches.
     """
     cwd_path = (cwd or Path.cwd()).resolve(strict=False)
     project_name = project or project_memory_name(cwd_path)
@@ -137,7 +138,7 @@ def build_memory_read_batch_event(
         project=project_name,
         cwd=str(cwd_path),
         canonical_path=primary,
-        resolved_path="",
+        resolved_path=resolved_path,
         agent_name=agent.name,
         agent_source=agent.source,
         artifacts_dir=agent.artifacts_dir,
@@ -150,6 +151,7 @@ def build_memory_read_batch_event(
         included_targets=tuple(included_targets),
         depth=depth,
         scope_origin=_pair_sequence(scope_origin),
+        blob_oid=blob_oid,
         included_blob_oids=_pair_sequence(included_blob_oids),
         target_project=_optional_target_value(target_project),
         target_kind=_optional_target_value(target_kind),

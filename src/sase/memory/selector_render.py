@@ -21,6 +21,15 @@ from rich.table import Table
 from rich.text import Text
 
 from sase.cli_show_palette import PATH_COLOR, SECTION_COLOR
+from sase.memory.agents_view import (
+    AGENTS_VIEW_CANONICAL_PATH,
+    ResolvedAgentsView,
+)
+from sase.memory.agents_view_render import (
+    agents_view_json_payload,
+    agents_view_markdown,
+    agents_view_renderable,
+)
 from sase.memory.commands import MemoryCommands
 from sase.memory.link_render import (
     linked_references_json,
@@ -64,11 +73,13 @@ def render_memory_selector_batch(
         return
 
     if output_format == "json":
-        payload = (
-            memory_note_json_payload(batch.notes[0])
-            if batch.is_single_note
-            else _batch_json_payload(batch)
-        )
+        if batch.is_single_note:
+            payload = memory_note_json_payload(batch.notes[0])
+        elif batch.is_single_agents_view:
+            assert batch.agents_view is not None
+            payload = agents_view_json_payload(batch.agents_view)
+        else:
+            payload = _batch_json_payload(batch)
         if batch.target is not None:
             payload["target"] = _target_json(batch.target)
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
@@ -83,7 +94,11 @@ def render_memory_selector_batch(
     if batch.target is not None:
         target.print(Text(_target_line(batch.target), style="dim"))
     for item in _render_items(batch):
-        if isinstance(item, ResolvedMemoryNote):
+        if isinstance(item, ResolvedAgentsView):
+            target.print(
+                agents_view_renderable(item, include_checkout_line=batch.target is None)
+            )
+        elif isinstance(item, ResolvedMemoryNote):
             render_memory_note(item, output_format="rich", console=target)
         elif isinstance(item, MemoryWebRosterSection):
             target.print(_roster_section_renderable(item, batch.commands))
@@ -120,7 +135,7 @@ def _target_json(target: MemoryReadTarget) -> dict[str, object]:
 
 
 def _batch_json_payload(batch: ResolvedMemorySelectorBatch) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "project": batch.project_name,
         "selectors": list(batch.selectors),
         "depth": batch.depth,
@@ -130,6 +145,9 @@ def _batch_json_payload(batch: ResolvedMemorySelectorBatch) -> dict[str, object]
         ],
         "rosters": [_roster_json(roster) for roster in batch.rosters],
     }
+    if batch.agents_view is not None:
+        payload["agents_view"] = agents_view_json_payload(batch.agents_view)
+    return payload
 
 
 def _note_json(note: ResolvedMemoryNote) -> dict[str, object]:
@@ -226,11 +244,15 @@ def _supersession_json(
 
 def memory_selector_batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
     """Return the Markdown ``sase memory show`` prints for a selector batch."""
-    markdown = (
-        memory_note_markdown(batch.notes[0])
-        if batch.is_single_note
-        else _batch_markdown(batch)
-    )
+    if batch.is_single_note:
+        markdown = memory_note_markdown(batch.notes[0])
+    elif batch.is_single_agents_view:
+        assert batch.agents_view is not None
+        markdown = agents_view_markdown(
+            batch.agents_view, include_checkout_line=batch.target is None
+        )
+    else:
+        markdown = _batch_markdown(batch)
     if batch.target is None:
         return markdown
     return f"{_target_line(batch.target)}\n\n{markdown}"
@@ -242,7 +264,13 @@ _MARKDOWN_SECTION_RULE = "-" * 10
 def _batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
     pieces: list[str] = []
     for item in _render_items(batch):
-        if isinstance(item, ResolvedMemoryNote):
+        if isinstance(item, ResolvedAgentsView):
+            pieces.append(
+                _agents_section_markdown(
+                    item, include_checkout_line=batch.target is None
+                )
+            )
+        elif isinstance(item, ResolvedMemoryNote):
             pieces.append(_note_section_markdown(item))
         elif isinstance(item, MemoryWebRosterSection):
             pieces.append(_roster_section_markdown(item, batch.commands))
@@ -253,13 +281,28 @@ def _batch_markdown(batch: ResolvedMemorySelectorBatch) -> str:
 
 def _render_items(
     batch: ResolvedMemorySelectorBatch,
-) -> tuple[ResolvedMemoryNote | MemoryWebReadSection | MemoryWebRosterSection, ...]:
+) -> tuple[
+    ResolvedAgentsView
+    | ResolvedMemoryNote
+    | MemoryWebReadSection
+    | MemoryWebRosterSection,
+    ...,
+]:
     notes = {note.content.path.canonical_path: note for note in batch.notes}
     sections = {section.web.slug: section for section in batch.web_sections}
     rosters = {roster.web.slug: roster for roster in batch.rosters}
     units = batch.render_units or _legacy_render_units(batch)
-    items: list[ResolvedMemoryNote | MemoryWebReadSection | MemoryWebRosterSection] = []
+    items: list[
+        ResolvedAgentsView
+        | ResolvedMemoryNote
+        | MemoryWebReadSection
+        | MemoryWebRosterSection
+    ] = []
     for unit in units:
+        if unit.kind == "agents":
+            if batch.agents_view is not None:
+                items.append(batch.agents_view)
+            continue
         if unit.kind == "note":
             note = notes.get(unit.key)
             if note is not None:
@@ -279,7 +322,13 @@ def _render_items(
 def _legacy_render_units(
     batch: ResolvedMemorySelectorBatch,
 ) -> tuple[MemorySelectorBatchUnit, ...]:
+    agents = (
+        (MemorySelectorBatchUnit("agents", AGENTS_VIEW_CANONICAL_PATH),)
+        if batch.agents_view is not None
+        else ()
+    )
     return (
+        *agents,
         *(
             MemorySelectorBatchUnit("note", note.content.path.canonical_path)
             for note in batch.notes
@@ -292,6 +341,18 @@ def _legacy_render_units(
             MemorySelectorBatchUnit("roster", roster.web.slug)
             for roster in batch.rosters
         ),
+    )
+
+
+def _agents_section_markdown(
+    view: ResolvedAgentsView, *, include_checkout_line: bool
+) -> str:
+    header = _markdown_section_header("FILE", AGENTS_VIEW_CANONICAL_PATH)
+    return "\n".join(
+        [
+            header,
+            agents_view_markdown(view, include_checkout_line=include_checkout_line),
+        ]
     )
 
 
@@ -553,7 +614,10 @@ def memory_selector_batch_file_paths(
     """Return the requested note, strand, and roster files of *batch* in order."""
     paths: list[Path] = []
     for item in _render_items(batch):
-        if isinstance(item, ResolvedMemoryNote):
+        if isinstance(item, ResolvedAgentsView):
+            if item.resolved_path is not None:
+                paths.append(item.resolved_path)
+        elif isinstance(item, ResolvedMemoryNote):
             if item.render_origin == "requested":
                 paths.append(item.content.path.resolved_path)
         elif isinstance(item, MemoryWebRosterSection):

@@ -129,7 +129,7 @@ usage: sase memory read [-h] selector [selector ...] [-a] [-d N]
                         [-f {json,markdown,rich}] [-p REF] -r REASON
 ```
 
-Resolve one or more memory selectors from project sase/memory/, falling back to ~/sase/memory/ when the project file is absent. A selector is a flat note name (generated_skills.md), a bare memory-web name (glossary, every strand), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary, titles and summaries, no bodies). The whole batch is resolved before anything is printed or logged, so one unknown selector fails the entire request. Leading YAML frontmatter is stripped from notes, child notes are listed when present, and each read appends one attributable audit log row. Identical to `sase memory show` except that it requires a reason and records an audited read before printing. A bare web selector for a web whose roster loads on demand is refused unless -a/--all-strands is passed.
+Resolve one or more memory selectors from project sase/memory/, falling back to ~/sase/memory/ when the project file is absent. A selector is a flat note name (generated_skills.md), AGENTS.md (another project's trimmed rules view, or raw AGENTS.md when a repo has no sase/memory/), a bare memory-web name (glossary, every strand), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary, titles and summaries, no bodies). The whole batch is resolved before anything is printed or logged, so one unknown selector fails the entire request. Leading YAML frontmatter is stripped from notes, child notes are listed when present, and each read appends one attributable audit log row. Identical to `sase memory show` except that it requires a reason, refuses your own project's AGENTS.md, and records an audited read before printing. A bare web selector for a web whose roster loads on demand is refused unless -a/--all-strands is passed.
 
 Options:
 
@@ -144,9 +144,9 @@ Options:
 
 Arguments:
 
-| Argument    | Description                                                                                                                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `selectors` | One or more selectors: a flat note name (generated_skills.md), a bare memory-web name (glossary), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary) |
+| Argument    | Description                                                                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `selectors` | One or more selectors: a flat note name (generated_skills.md), AGENTS.md (a project's trimmed rules view, or raw AGENTS.md without sase/memory/), a bare memory-web name (glossary), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary) |
 
 ## `sase memory show`
 
@@ -169,9 +169,9 @@ Options:
 
 Arguments:
 
-| Argument    | Description                                                                                                                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `selectors` | One or more selectors: a flat note name (generated_skills.md), a bare memory-web name (glossary), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary) |
+| Argument    | Description                                                                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `selectors` | One or more selectors: a flat note name (generated_skills.md), AGENTS.md (a project's trimmed rules view, or raw AGENTS.md without sase/memory/), a bare memory-web name (glossary), a web:keyword strand reference (glossary:stitch), or a roster:<web> catalog read (roster:glossary) |
 
 ## `sase memory web`
 

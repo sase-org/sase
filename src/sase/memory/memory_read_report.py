@@ -189,14 +189,33 @@ def _resolve_foreign_view(
     registered checkout stands in. The reader's directory never does, because
     it can hold a note of the same name.
     """
+    from sase.memory.read_target import MemoryReadTarget, MemoryTargetKind
+
+    target_key = event.target_project or ""
+    display_name = project_display_name_for(target_key) if target_key else ""
+    raw_kind = event.target_kind
+    kind: MemoryTargetKind = (
+        "linked"
+        if raw_kind == "linked"
+        else "external"
+        if raw_kind == "external"
+        else "project"
+    )
     root = Path(event.target_root).expanduser() if event.target_root else None
     if root is not None and root.is_dir():
+        target = MemoryReadTarget(
+            key=target_key,
+            display_name=display_name or root.name,
+            kind=kind,
+            checkout=root,
+            command_ref=display_name or target_key or None,
+        )
         try:
             return resolve_memory_selector_batch(
                 list(selectors),
                 depth=event.depth,
-                project_root=root,
                 home_root=home_root,
+                target=target,
             )
         except MemoryReadError:
             pass
@@ -205,6 +224,7 @@ def _resolve_foreign_view(
         depth=event.depth,
         project_ref=event.target_project,
         home_root=home_root,
+        allow_core=True,
     )
 
 

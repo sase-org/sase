@@ -21,6 +21,7 @@ from sase.memory.selector_postprocess import MemorySelectorBatchUnit
 from sase.memory.web import MemoryStrand, MemoryWeb, WebScope
 
 if TYPE_CHECKING:
+    from sase.memory.agents_view import ResolvedAgentsView
     from sase.memory.read_target import MemoryReadTarget
 
 MemorySelectorKind = Literal["note", "web", "strand"]
@@ -32,6 +33,16 @@ class MemorySelectorError(MemoryReadError):
 
 #: The reserved ``roster:`` selector prefix for audited on-demand roster reads.
 ROSTER_SELECTOR_PREFIX = "roster"
+
+#: The ``AGENTS.md`` selector for a project's trimmed (or raw) rules view.
+AGENTS_VIEW_SELECTOR = "AGENTS.md"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentsViewSelector:
+    """The ``AGENTS.md`` project-rules view selector."""
+
+    raw: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +157,7 @@ class ResolvedMemorySelectorBatch:
     has_strand_selector: bool
     render_units: tuple[MemorySelectorBatchUnit, ...] = ()
     rosters: tuple[MemoryWebRosterSection, ...] = ()
+    agents_view: ResolvedAgentsView | None = None
     target: MemoryReadTarget | None = None
     commands: MemoryCommands = OWN_MEMORY_COMMANDS
 
@@ -163,7 +175,21 @@ class ResolvedMemorySelectorBatch:
 
     @property
     def is_single_note(self) -> bool:
-        return len(self.notes) == 1 and not self.web_sections and not self.rosters
+        return (
+            len(self.notes) == 1
+            and not self.web_sections
+            and not self.rosters
+            and self.agents_view is None
+        )
+
+    @property
+    def is_single_agents_view(self) -> bool:
+        return (
+            self.agents_view is not None
+            and not self.notes
+            and not self.web_sections
+            and not self.rosters
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,15 +212,20 @@ def memory_selector_error(message: str, reason: str) -> MemorySelectorError:
     return exc
 
 
-def classify_selector(
-    raw: str,
-) -> NoteSelector | WebSelector | StrandSelector | RosterSelector:
-    """Classify one user-supplied flat-note, web, strand, or roster selector."""
+MemorySelector = (
+    AgentsViewSelector | NoteSelector | WebSelector | StrandSelector | RosterSelector
+)
+
+
+def classify_selector(raw: str) -> MemorySelector:
+    """Classify one user-supplied view, flat-note, web, strand, or roster selector."""
     stripped = raw.strip()
     if not stripped:
         raise memory_selector_error(
             "memory selector must not be empty", "invalid_syntax"
         )
+    if stripped == AGENTS_VIEW_SELECTOR:
+        return AgentsViewSelector(raw=raw)
     if ":" in stripped:
         web_part, _, keyword_part = stripped.partition(":")
         web_part = web_part.strip()

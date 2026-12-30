@@ -35,6 +35,20 @@ def apply_project_task_type_config(
 ) -> tuple[TaskTypeRecord, ...]:
     """Apply ``bead.task_types`` overrides and additions to *records*."""
 
+    return apply_project_task_type_items(
+        records,
+        _effective_raw_task_type_entries(),
+        diagnostics,
+    )
+
+
+def apply_project_task_type_items(
+    records: tuple[TaskTypeRecord, ...],
+    items: list[tuple[object, str]],
+    diagnostics: list[TaskTypeDiagnostic],
+) -> tuple[TaskTypeRecord, ...]:
+    """Apply explicit ``(raw_item, source_layer)`` task-type entries to *records*."""
+
     by_slug: dict[str, TaskTypeRecord] = {
         record.task_type: record for record in records
     }
@@ -43,7 +57,7 @@ def apply_project_task_type_config(
         record.task_type: record.provenance for record in records
     }
 
-    for item, source_layer in _effective_raw_task_type_entries():
+    for item, source_layer in items:
         if not isinstance(item, Mapping):
             diagnostics.append(
                 TaskTypeDiagnostic(
@@ -300,4 +314,5 @@ def _plain_value(value: Any) -> Any:
 
 __all__ = [
     "apply_project_task_type_config",
+    "apply_project_task_type_items",
 ]

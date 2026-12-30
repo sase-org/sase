@@ -7,6 +7,7 @@ from typing import Literal
 from sase.agents_sync.rendering_markdown import md_escape
 from sase.markdown_width import markdown_print_width
 from sase.markdown_wrap import wrap_markdown
+from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 
 from .frontmatter import replace_web_body_with_canonical_frontmatter
 from .lookup import ordered_web_strands, strand_glossary_catalog
@@ -252,7 +253,11 @@ def _counted_strand_noun(noun: str, count: int) -> str:
     return f"{noun}s"
 
 
-def render_on_demand_roster_pointer(web: MemoryWeb) -> str:
+def render_on_demand_roster_pointer(
+    web: MemoryWeb,
+    *,
+    commands: MemoryCommands = OWN_MEMORY_COMMANDS,
+) -> str:
     """Return the generated on-demand roster pointer for *web*.
 
     The pointer never names a specific web slug in code; it uses *web*'s
@@ -262,8 +267,8 @@ def render_on_demand_roster_pointer(web: MemoryWeb) -> str:
     count = len(ordered_web_strands(web))
     noun = _counted_strand_noun(web.strand_noun, count)
     verb = "is" if count == 1 else "are"
-    command = f'`sase memory read roster:{web.slug} -r "<why>"`'
-    strand_command = f'`sase memory read {web.slug}:<keyword> -r "<why>"`'
+    command = f"`{commands.command(f'roster:{web.slug}')}`"
+    strand_command = f"`{commands.command(f'{web.slug}:<keyword>')}`"
     lead = f"**Roster on demand.** This web's {count} {noun} {verb} not listed here."
     if web.roster_read_when:
         instruction = f"You MUST read the {web.roster_label} roster with {command}:"
@@ -279,7 +284,10 @@ def render_on_demand_roster_pointer(web: MemoryWeb) -> str:
 
 
 def render_web_projection_body(
-    web: MemoryWeb, *, compaction: RosterCompaction | None = None
+    web: MemoryWeb,
+    *,
+    compaction: RosterCompaction | None = None,
+    commands: MemoryCommands = OWN_MEMORY_COMMANDS,
 ) -> tuple[str | None, str | None]:
     """Return the instruction-projection body for *web*.
 
@@ -302,7 +310,7 @@ def render_web_projection_body(
     if marker_error is not None:
         return None, marker_error
 
-    pointer = render_on_demand_roster_pointer(web)
+    pointer = render_on_demand_roster_pointer(web, commands=commands)
     start = web.body.find(START_MARKER)
     if start < 0:
         base = web.body.rstrip()

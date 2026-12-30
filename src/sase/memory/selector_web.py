@@ -18,11 +18,11 @@ from sase.memory.links import MemoryLink, scan_memory_links
 from sase.memory.notes import MemoryNote
 from sase.memory.render import ResolvedMemoryNote
 from sase.memory.selector_models import (
+    MemorySelector,
     MemorySelectorError,
     MemoryWebReadLink,
     MemoryWebRosterSection,
     NoteInlineContext,
-    NoteSelector,
     PendingNoteStrandRoot,
     ResolvedStrandLink,
     RosterSelector,
@@ -53,7 +53,7 @@ _EXTRA_ROOT_DEPTH = 0
 
 
 def resolve_roster_sections(
-    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    classified: list[MemorySelector],
     *,
     scoped_webs: tuple[ScopedMemoryWeb, ...],
     project_web_slugs: frozenset[str] | None = None,
@@ -100,7 +100,7 @@ def resolve_roster_sections(
 
 
 def resolve_web_sections(
-    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    classified: list[MemorySelector],
     *,
     project_root: Path,
     home_root: Path | None,

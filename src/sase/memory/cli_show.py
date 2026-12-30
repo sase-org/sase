@@ -36,6 +36,7 @@ def resolve_memory_view(args: argparse.Namespace) -> ResolvedMemorySelectorBatch
         home_root=Path.home(),
         refuse_on_demand_bare_webs=False if all_strands else command,
         target=target,
+        refuse_own_agents_view=command == "read",
     )
 
 

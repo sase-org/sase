@@ -11,6 +11,8 @@ from rich.console import Console
 from sase.agent.identity import AgentIdentity
 from sase.main.init_memory.config import project_memory_name
 from sase.memory._read_log_events import resolve_memory_reader
+from sase.memory.agents_view import AGENTS_VIEW_CANONICAL_PATH
+from sase.memory.agents_view_render import agents_view_markdown
 from sase.memory.cli_show import emit_memory_view, resolve_memory_view
 from sase.memory.read_log import (
     HOME_MEMORY_OWNER,
@@ -84,6 +86,51 @@ def build_memory_read_event_for_view(
             target_root=target_root,
         )
 
+    if view.is_single_agents_view:
+        agents_view = view.agents_view
+        assert agents_view is not None
+        printed_targets = agents_view.printed_targets
+        scope_origin = (
+            (AGENTS_VIEW_CANONICAL_PATH, "project"),
+            *((target_path, "project") for target_path in printed_targets),
+        )
+        byte_count = (
+            len((agents_view.raw_text or "").encode("utf-8"))
+            if agents_view.mode == "raw"
+            else len(
+                agents_view_markdown(agents_view, include_checkout_line=False).encode(
+                    "utf-8"
+                )
+            )
+        )
+        included_blob_oids = (
+            agents_view.all_blob_oids if agents_view.printed_blob_oids else ()
+        )
+        return build_memory_read_batch_event(
+            kind="note",
+            selectors=view.selectors,
+            resolved_targets=(AGENTS_VIEW_CANONICAL_PATH,),
+            included_targets=printed_targets,
+            depth=view.depth,
+            scope_origin=scope_origin,
+            byte_count=byte_count,
+            frontmatter_stripped=agents_view.frontmatter_stripped,
+            reason=reason,
+            agent=agent,
+            project=project_name,
+            cwd=cwd_path,
+            resolved_path=(
+                ""
+                if agents_view.resolved_path is None
+                else str(agents_view.resolved_path)
+            ),
+            blob_oid=agents_view.file_blob_oid,
+            included_blob_oids=included_blob_oids,
+            target_project=target_project,
+            target_kind=target_kind,
+            target_root=target_root,
+        )
+
     resolved_targets, included_targets, scope_origin = _batch_targets(view)
     notes_with_inline = _notes_with_inline(view)
     byte_count = sum(note.content.byte_count for note in notes_with_inline) + sum(
@@ -94,9 +141,19 @@ def build_memory_read_event_for_view(
     byte_count += sum(
         len(render_strand_roster(roster.web).encode("utf-8")) for roster in view.rosters
     )
+    if view.agents_view is not None:
+        byte_count += (
+            len((view.agents_view.raw_text or "").encode("utf-8"))
+            if view.agents_view.mode == "raw"
+            else len(
+                agents_view_markdown(
+                    view.agents_view, include_checkout_line=False
+                ).encode("utf-8")
+            )
+        )
     frontmatter_stripped = any(
         note.content.frontmatter_stripped for note in notes_with_inline
-    )
+    ) or (view.agents_view is not None and view.agents_view.frontmatter_stripped)
     included_blob_oids = _batch_blob_oids(view, notes_with_inline)
     return build_memory_read_batch_event(
         kind=view.kind,
@@ -134,6 +191,8 @@ def _event_target(
 
 def _all_requested_targets_are_home(view: ResolvedMemorySelectorBatch) -> bool:
     """Return whether every requested target in *view* came from home memory."""
+    if view.agents_view is not None:
+        return False
     scopes: list[str] = [
         note.origin for note in view.notes if note.render_origin == "requested"
     ]
@@ -164,6 +223,12 @@ def _batch_targets(
             seen_scopes.add(target)
             scope_origin.append((target, scope))
 
+    if view.agents_view is not None:
+        append_unique(resolved, AGENTS_VIEW_CANONICAL_PATH)
+        append_scope(AGENTS_VIEW_CANONICAL_PATH, "project")
+        for printed_target in view.agents_view.printed_targets:
+            append_unique(included, printed_target)
+            append_scope(printed_target, "project")
     for note in view.notes:
         target = note.content.path.canonical_path
         if note.render_origin == "requested":
@@ -187,6 +252,8 @@ def _batch_targets(
         target = f"roster:{roster.web.slug}"
         append_unique(resolved, target)
         append_scope(target, roster.scope)
+    resolved_set = set(resolved)
+    included = [item for item in included if item not in resolved_set]
     return tuple(resolved), tuple(included), tuple(scope_origin)
 
 
@@ -211,6 +278,12 @@ def _batch_blob_oids(
         except Exception:  # noqa: BLE001 - OID capture never blocks a read.
             pass
 
+    if view.agents_view is not None:
+        for target, oid in view.agents_view.all_blob_oids:
+            if target in seen:
+                continue
+            seen.add(target)
+            pairs.append((target, oid))
     for note in notes_with_inline:
         try:
             append_pair(

@@ -11,6 +11,8 @@ from pathlib import Path
 from sase.memory.history.scopes import HistoryScopeError
 from sase.memory.history.service import HistoryNotFoundError
 from sase.memory.selector_models import (
+    AGENTS_VIEW_SELECTOR,
+    AgentsViewSelector,
     NoteSelector,
     StrandSelector,
     WebSelector,
@@ -59,6 +61,8 @@ def _translate_selector(raw: str, repo_root: Path) -> str:
     basenames.
     """
     classified = classify_selector(raw)
+    if isinstance(classified, AgentsViewSelector):
+        return AGENTS_VIEW_SELECTOR
     if isinstance(classified, StrandSelector):
         return _translate_strand_selector(classified, repo_root)
     if isinstance(classified, WebSelector):

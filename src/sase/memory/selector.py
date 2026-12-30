@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from sase.main.init_memory.config import project_memory_name
+from sase.memory.agents_view import resolve_agents_view
 from sase.memory.cli_common import MemoryCliProjectError, resolve_memory_cli_project
 from sase.memory.commands import OWN_MEMORY_COMMANDS, MemoryCommands
 from sase.memory.notes import MemoryNote, discover_memory_notes
@@ -20,6 +21,9 @@ from sase.memory.paths import (
 )
 from sase.memory.read_target import MemoryReadTarget, memory_reader_roots
 from sase.memory.selector_models import (
+    AGENTS_VIEW_SELECTOR,
+    AgentsViewSelector,
+    MemorySelector,
     MemorySelectorKind,
     MemoryWebReadNode,
     MemoryWebReadSection,
@@ -73,6 +77,7 @@ def resolve_memory_selector_batch(
     refuse_on_demand_bare_webs: bool | Literal["read", "show"] = False,
     target: MemoryReadTarget | None = None,
     allow_core: bool = False,
+    refuse_own_agents_view: bool = False,
 ) -> ResolvedMemorySelectorBatch:
     """Resolve every selector before emitting output or writing an audit event.
 
@@ -125,10 +130,17 @@ def resolve_memory_selector_batch(
         resolved_project_root = project_root if project_root is not None else Path.cwd()
         project_name = project_memory_name(resolved_project_root)
     classified = [classify_selector(raw) for raw in selectors]
+    has_agents_view = any(isinstance(item, AgentsViewSelector) for item in classified)
     has_note = any(isinstance(item, NoteSelector) for item in classified)
     has_web = any(isinstance(item, WebSelector) for item in classified)
     has_strand = any(isinstance(item, StrandSelector) for item in classified)
     foreign = target is not None and not target.own
+    if has_agents_view and refuse_own_agents_view and not foreign:
+        raise memory_selector_error(
+            f"{AGENTS_VIEW_SELECTOR} is already in your instructions and cannot be "
+            "read with this command",
+            "note_kind",
+        )
     # `-p` never falls back to home memory. Links may still lead there.
     named = target is not None and foreign and target.named
     note_home_root = None if named else resolved_home_root
@@ -154,6 +166,16 @@ def resolve_memory_selector_batch(
         _refuse_on_demand_bare_web(
             classified, scoped_webs, command=command, commands=commands
         )
+
+    agents_view = (
+        resolve_agents_view(
+            resolved_project_root,
+            project_name=project_name,
+            commands=commands,
+        )
+        if has_agents_view
+        else None
+    )
 
     note_items = [item for item in classified if isinstance(item, NoteSelector)]
     inline_context = NoteInlineContext(
@@ -254,8 +276,10 @@ def resolve_memory_selector_batch(
             notes,
             web_sections,
             roster_sections,
+            has_agents_view=agents_view is not None,
         ),
         rosters=roster_sections,
+        agents_view=agents_view,
         target=target if foreign else None,
         commands=commands,
     )
@@ -329,7 +353,7 @@ def _target_commands(
 
 
 def _refuse_home_selectors(
-    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    classified: list[MemorySelector],
     universe: _LinkUniverse,
     target: MemoryReadTarget,
     commands: MemoryCommands,
@@ -345,11 +369,13 @@ def _refuse_home_selectors(
 
 
 def _home_selector_message(
-    item: NoteSelector | WebSelector | StrandSelector | RosterSelector,
+    item: MemorySelector,
     universe: _LinkUniverse,
     commands: MemoryCommands,
 ) -> str | None:
     """Describe the home memory *item* names, or ``None`` when it names none."""
+    if isinstance(item, AgentsViewSelector):
+        return None
     if isinstance(item, NoteSelector):
         wanted = canonical_memory_reference(
             CANONICAL_MEMORY_RELATIVE_ROOT / item.path
@@ -407,7 +433,7 @@ def _strand_slug(scoped: ScopedMemoryWeb, keyword: str) -> str | None:
 
 
 def _refuse_on_demand_bare_web(
-    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    classified: list[MemorySelector],
     scoped_webs: tuple[ScopedMemoryWeb, ...],
     *,
     command: Literal["read", "show"],
@@ -457,7 +483,7 @@ def _on_demand_bare_web_error(
 
 
 def _render_unit_candidates(
-    classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
+    classified: list[MemorySelector],
     *,
     project_root: Path,
     home_root: Path | None,
@@ -465,7 +491,9 @@ def _render_unit_candidates(
 ) -> tuple[MemorySelectorBatchUnit, ...]:
     units: list[MemorySelectorBatchUnit] = []
     for item in classified:
-        if isinstance(item, NoteSelector):
+        if isinstance(item, AgentsViewSelector):
+            units.append(MemorySelectorBatchUnit("agents", AGENTS_VIEW_SELECTOR))
+        elif isinstance(item, NoteSelector):
             units.append(
                 MemorySelectorBatchUnit(
                     "note",
