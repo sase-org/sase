@@ -13,6 +13,7 @@ from sase.artifact_cli.path import handle_path
 from sase.artifact_cli.read import handle_read
 from sase.artifact_cli.show import handle_show
 from sase.artifact_read_log import read_artifact_read_events
+from sase.config import core as config_core
 from sase.core.paths import sase_projects_dir
 from sase.linked_repos import hidden_sidecar_clone_dir, sidecar_repo_clone_dir
 from sase.main.parser import create_parser
@@ -272,6 +273,19 @@ def test_project_help_and_unknown_project(
     }
     assert handlers[command](args) == 1
     assert "unknown-atlas" in capsys.readouterr().err
+
+
+def test_project_not_set_up_here_names_its_setup_command(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = Path(config_core.CONFIG_DIR) / "sase.yml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        "projects: {fleet: {repo: git:tools, aliases: [net]}}\n", encoding="utf-8"
+    )
+    config_core.clear_config_cache()
+    assert handle_read(_args("net")) == 1
+    assert "`sase project add fleet`" in capsys.readouterr().err
 
 
 def test_wrong_hidden_remote_never_supplies_a_report(

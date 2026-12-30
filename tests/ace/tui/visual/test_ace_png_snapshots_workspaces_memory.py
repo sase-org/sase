@@ -46,7 +46,7 @@ def _pin_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: catalog
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: catalog
     )
     monkeypatch.setattr(
         "sase.ace.tui.widgets.prompt_panel._agent_opened_workspaces.peek_project_tag_catalog",

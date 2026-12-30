@@ -240,6 +240,6 @@ def test_project_sase_yml_required_covers_its_use_prefixes() -> None:
     assert prefixes <= required
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     assert raw["plugins"]["required"] == [
-        "sase-github>=0.2.5",
+        "sase-github>=0.2.24",
         "sase-research-artifacts>=0.2.0",
     ]

@@ -143,7 +143,7 @@ def test_cross_project_read_files_once_under_reader_and_surfaces_in_lane_and_car
         )
     )
     monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: catalog
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: catalog
     )
 
     code, out, err = _run_read(

@@ -55,7 +55,7 @@ def _catalog(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: catalog
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: catalog
     )
 
 
@@ -79,7 +79,7 @@ def test_chip_uses_catalog_and_retains_repo_marks(
     assert memory_project_chip("backend", "linked").plain == "▣ backend"
     assert memory_project_chip("org/backend", "external").plain == "◆ org/backend"
     monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: None
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: None
     )
     assert _OWNER not in memory_project_chip(_OWNER).plain
 

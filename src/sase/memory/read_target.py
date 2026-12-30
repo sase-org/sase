@@ -214,7 +214,12 @@ def _foreign_target(ref: str, context: _ReadContext) -> MemoryReadTarget:
         )
     if ref.casefold() == "home":
         raise _target_error("home memory belongs to no project; read it without -p")
-    raise _target_error(f"project ref {ref!r} did not resolve to an enabled workspace")
+    from sase.project_tags.catalog import project_not_set_up_message
+
+    raise _target_error(
+        project_not_set_up_message(ref)
+        or f"project ref {ref!r} did not resolve to an enabled workspace"
+    )
 
 
 def _opened_target(

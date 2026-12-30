@@ -338,6 +338,21 @@ def load_project_tag_catalog(
     return catalog
 
 
+def project_not_set_up_message(ref: str) -> str | None:
+    """Say how to set *ref* up if it names a configured project missing here."""
+
+    wanted = ref.removeprefix("+").casefold()
+    for target in load_project_tag_catalog().targets:
+        if target.state == PROJECT_NOT_SET_UP and wanted in {
+            name.casefold() for name in (target.key, target.name, *target.aliases)
+        }:
+            return (
+                f"+{target.name} is configured but not set up on this machine; "
+                f"set it up with `sase project add {target.name}`"
+            )
+    return None
+
+
 def ensure_project_tag_catalog() -> ProjectTagCatalog | None:
     """Warm the tag catalog snapshot, degrading silently on failure.
 
@@ -396,5 +411,6 @@ __all__ = [
     "load_project_tag_catalog",
     "peek_project_tag_catalog",
     "peek_project_tag_catalog_signature",
+    "project_not_set_up_message",
     "project_tag_catalog_signature",
 ]

@@ -760,7 +760,7 @@ def test_audit_row_blob_oids_lane_target_query_and_report_replay(env: _Fixture) 
         )
     )
     env.monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: catalog
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: catalog
     )
 
     code, _out, err = env.run(

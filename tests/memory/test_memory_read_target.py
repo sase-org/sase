@@ -13,6 +13,7 @@ import pytest
 
 from sase._observed_repo_markers import ObservedRepoRecord, record_observed_repo
 from sase.agent.launch_project import resolve_launch_project_key
+from sase.config import core as config_core
 from sase.linked_repos import record_opened_external_repo, record_opened_linked_repo
 from sase.main.parser import create_parser
 from sase.memory.cli_read import handle_memory_read_command
@@ -306,6 +307,19 @@ def test_linked_repo_is_a_project_by_checkout_not_by_name(layout: _Layout) -> No
 @pytest.mark.parametrize("ref", ["nope", "+", "home"])
 def test_unknown_project_is_refused(layout: _Layout, ref: str) -> None:
     with pytest.raises(MemorySelectorError):
+        resolve_memory_read_target(ref)
+
+
+@pytest.mark.parametrize("ref", ["fleet", "+NET"])
+def test_project_not_set_up_here_names_its_setup_command(
+    layout: _Layout, ref: str
+) -> None:
+    _write(
+        Path(config_core.CONFIG_DIR) / "sase.yml",
+        "projects: {fleet: {repo: git:tools, aliases: [net]}}\n",
+    )
+    config_core.clear_config_cache()
+    with pytest.raises(MemorySelectorError, match="`sase project add fleet`"):
         resolve_memory_read_target(ref)
 
 

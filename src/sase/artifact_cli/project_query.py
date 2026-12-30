@@ -36,7 +36,12 @@ def query_project(project: str) -> tuple[str, SddStore, ArtifactRefContext] | No
     """Keep the launch context intact when the selector names this checkout."""
     key = load_project_ref_display_snapshot().project_key_for_ref(project)
     if key is None:
-        raise LookupError(f"unknown project reference: {project}")
+        from sase.project_tags.catalog import project_not_set_up_message
+
+        raise LookupError(
+            project_not_set_up_message(project)
+            or f"unknown project reference: {project}"
+        )
     if key == resolve_artifact_link_project_key():
         return None
     primary = resolve_primary_workspace_for_project(key)

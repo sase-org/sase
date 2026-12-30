@@ -72,7 +72,8 @@ repos:
 
 plugins:
   required:
-    - sase-github>=0.2.5
+    # `projects:` needs the repo ref parser (0.2.23), with host-qualified refs (0.2.24).
+    - sase-github>=0.2.24
     - sase-research-artifacts>=0.2.0
 
 bead:

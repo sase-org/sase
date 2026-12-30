@@ -9,7 +9,6 @@ from sase.project_display_names import (
     cached_project_display_snapshot,
     project_display_snapshot_is_warm,
 )
-from sase.project_tags.catalog import peek_project_tag_catalog
 
 
 def memory_project_chip(
@@ -25,6 +24,9 @@ def memory_project_chip(
             f"{mark} {key}",
             style="bold #FFAFD7" if kind == "linked" else "bold #FFD787",
         )
+
+    # Startup loads this module, but only a chip needs the tag package.
+    from sase.project_tags.catalog import peek_project_tag_catalog
 
     catalog = peek_project_tag_catalog()
     if snapshot is None and project_display_snapshot_is_warm():

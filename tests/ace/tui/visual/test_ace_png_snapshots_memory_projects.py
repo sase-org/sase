@@ -57,7 +57,7 @@ def _pin_projects(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     monkeypatch.setattr(
-        "sase.ace.tui.memory_project_chip.peek_project_tag_catalog", lambda: catalog
+        "sase.project_tags.catalog.peek_project_tag_catalog", lambda: catalog
     )
     pin_agents_visual_now(monkeypatch, datetime(2026, 7, 17, 12, 15, 0))
     pin_memory_reads_timezone(monkeypatch)
