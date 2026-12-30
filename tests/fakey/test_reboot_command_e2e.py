@@ -1,7 +1,7 @@
 """``sase reboot`` with every process real: the order, and every way out of it.
 
 See :mod:`tests.fakey._reboot_command_harness` for what stands in for the reboot.
-``tests/test_reboot_operation.py`` and ``tests/test_reboot_rollback.py`` cover each
+``tests/test_reboot_operation*.py`` and ``tests/test_reboot_rollback.py`` cover each
 step alone, with every case.
 """
 
