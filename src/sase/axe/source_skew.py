@@ -30,6 +30,7 @@ import pkgutil
 import time
 from pathlib import Path
 
+from sase.axe.runner_failure_facts import is_argument_error
 from sase.plugins.entry_point_snapshot import record_entry_point_snapshot
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ _HOST_COMPLETION_PACKAGES = ("sase.finalizers",)
 # the finalizers settle, which is hours after boot, so everything that starts a
 # monitor, gate, plan, question, or successor must already be loaded then.
 _HANDOFF_PACKAGES = (
+    "sase.memory",
     "sase.procs",
     "sase.monitor",
     "sase.turns",
@@ -84,6 +86,9 @@ _NEVER_PRELOAD_MODULES = frozenset(
 _NATIVE_BINDING_MODULES = ("sase_core_rs",)
 _PRELOAD_MODULES = (
     *_NATIVE_BINDING_MODULES,
+    "sase._plan_gate_command",
+    "sase._plan_gate_envelope",
+    "sase._plan_gate_metadata",
     "sase.agent._agent_session_promotion",
     "sase.agent._staged_handoff_approval",
     "sase.agent._staged_handoff_inactive",
@@ -92,11 +97,15 @@ _PRELOAD_MODULES = (
     "sase.agent.hijack.spawn_guard",
     "sase.agents_sync.prompt_archive",
     "sase.history.chat_links",
+    "sase.llm_provider._plan_utils",
     "sase.main.plan_approve_handler",
     "sase.notifications.senders",
+    "sase.plan_gate",
     "sase.plan_gate_decisions",
+    "sase.plan_gate_stamp",
     "sase.tool.join_worker",
     "sase.vcs_provider.plugins._git_commit_dispatch",
+    "sase.wait_spec",
 )
 
 # Plugin entry-point groups whose distributions are loaded lazily on first use.
@@ -190,17 +199,22 @@ def _has_import_error_cause(exc: BaseException) -> bool:
 def code_swap_explanation(exc: BaseException) -> str | None:
     """Describe *exc* as a mid-run code swap, or ``None`` when it is not one.
 
-    Both signals must hold: the failure chain bottoms out in an
-    ``ImportError``/``AttributeError``, and the editable source revision moved
+    The failure must indicate an import or call mismatch and the source must have moved
     since this process started. Either one alone is ordinary breakage.
     """
-    if not _has_import_error_cause(exc):
+    arguments_changed = is_argument_error(exc)
+    if not arguments_changed and not _has_import_error_cause(exc):
         return None
     revisions = _source_revision_changed()
     if revisions is None:
         return None
     startup, current = revisions
-    return _describe_source_swap(_source_checkout(), startup, current)
+    explanation = _describe_source_swap(_source_checkout(), startup, current)
+    if arguments_changed:
+        return (
+            f"{explanation}. The update likely changed the arguments a function accepts"
+        )
+    return explanation
 
 
 def _import_best_effort(module_name: str) -> bool:

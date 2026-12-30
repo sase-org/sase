@@ -12,7 +12,6 @@ from sase.axe.runner_auto_restart_doorbell import (
 )
 from sase.axe.runner_failure_facts import (
     capture_failure_facts,
-    facts_look_like_update_skew,
 )
 from sase.axe.runner_lifecycle_phase import current_lifecycle_phase
 from sase.axe.source_skew import code_swap_explanation
@@ -106,13 +105,13 @@ def record_runner_error(
             f"Likely cause: {swap_explanation}.",
             file=sys.stderr,
         )
-    failure_facts = capture_failure_facts(exc, phase=current_lifecycle_phase())
+    failure_facts = capture_failure_facts(
+        exc, phase=current_lifecycle_phase(), code_moved=swap_explanation is not None
+    )
+    if swap_explanation:
+        failure_facts["code_swap_explanation"] = swap_explanation
     recovery: dict[str, Any] | None = None
-    if (
-        auto_restart_enabled
-        and not killed
-        and facts_look_like_update_skew(failure_facts)
-    ):
+    if auto_restart_enabled and not killed and failure_facts.get("skew_suspect"):
         recovery = pending_recovery_payload()
     agent_kills.labels(reason="error").inc()
     write_error_done_marker(

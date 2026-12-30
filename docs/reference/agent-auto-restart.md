@@ -30,12 +30,13 @@ means an update journal entry falls between boot and failure; W3 is file-level e
 of a changed symbol or culprit commit; W4 is a successful fresh-interpreter import
 probe.
 
-| Failure family                                                | Core classifier requirement for a relaunch verdict                                |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Torn Python imports or module attributes in SASE-managed code | Matching signature, W1 or W2, and W4                                              |
-| Stale `sase_core_rs` binding or wire schema                   | Matching signature and W4; without a probe, W1 or W2 permits deferral for probing |
-| Data-format skew, such as "written by a newer sase version"   | Matching signature and W1 or W2                                                   |
-| Managed-code `TypeError` signature mismatch or `NameError`    | Annotate only; never automatically relaunch                                       |
+| Failure family                                                           | Evidence and permitted recovery                                                   |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Torn Python imports or module attributes in SASE-managed code            | Matching signature, W1 or W2, and W4                                              |
+| Stale `sase_core_rs` binding or wire schema                              | Matching signature and W4; without a probe, W1 or W2 permits deferral for probing |
+| Data-format skew, such as "written by a newer sase version"              | Matching signature and W1 or W2                                                   |
+| Unexpected keyword, missing required argument, or wrong positional count | Only a held handoff can retry, with W1 or W2 and W4                               |
+| Other signature mismatches and managed-code `NameError`                  | Annotate only                                                                     |
 
 W3 helps explain and group the incident; it does not independently authorize a relaunch.
 The healer also runs an import probe before executing a relaunch, including for a
@@ -107,16 +108,24 @@ handed to carries on.
 This needs more proof than a relaunch, for every failure family in the table above:
 
 - The current stage is held, and the hold records this very failure.
-- Its saved files are complete. A plan, pipe, or question has already recorded its
-  successor turn.
+- Its saved files are complete. A pipe needs a recorded successor. A plan or question
+  without one needs its frozen approval context, the model's response, and proof that
+  the original workspace is still safe to use.
 - W1 or W2, and W4. The probe also imports the code that adopts a handoff.
 - No question is pending, the finalizers have settled, and the starter's process is
   proven dead. A process that is still running defers the attempt.
 
 A canceled bead still starts nothing, and an adoption that you made first is reused
-without an announcement. If the one attempt fails, the handoff stays held and the notice
-names `sase agent readopt NAME`. Use the name of the turn that handed off. Submitting
-the original prompt after `,x` would repeat the finished work.
+without an announcement. A recovered plan or question always waits for your answer, even
+if automatic answers were enabled. SASE reuses an existing pending gate and leaves a
+recorded decision alone.
+
+A changed function call qualifies only when the runner saw the checkout move during its
+run and the innermost exception is a matching `TypeError` in SASE-managed code. This
+error can never relaunch the prompt. The probe checks imports only. If recovery
+declines, times out, or fails again, the failure notice tells you how to inspect the
+gate or recover the saved work. Submitting the original prompt after `,x` would repeat
+the finished work.
 
 ### Rows without a name
 

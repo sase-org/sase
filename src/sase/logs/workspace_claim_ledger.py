@@ -189,10 +189,12 @@ def read_ledger_records(
     project_file: str | None = None,
     workspace_num: int | None = None,
     ledger_file: str | None = None,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """Read ledger records in file order, optionally filtered.
 
-    Malformed lines are skipped. Intended for the ``detect`` phase's
+    Strict reads for reclaim refuse malformed or unreadable history.
+    Default reads skip malformed lines. Intended for the ``detect`` phase's
     ``sase doctor`` check and for ad-hoc diagnosis of a reported occupancy
     conflict; not performance-tuned for huge ledgers.
     """
@@ -206,6 +208,8 @@ def read_ledger_records(
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
     except OSError:
+        if strict:
+            raise
         return []
     for raw in lines:
         raw = raw.strip()
@@ -214,8 +218,12 @@ def read_ledger_records(
         try:
             record = json.loads(raw)
         except json.JSONDecodeError:
+            if strict:
+                raise
             continue
         if not isinstance(record, dict):
+            if strict:
+                raise ValueError("invalid claim history")
             continue
         if project_file is not None and record.get("project_file") != project_file:
             continue

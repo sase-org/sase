@@ -370,3 +370,46 @@ def test_accepted_plan_store_detail_names_a_swap_only_when_one_happened(
     assert "store is unusable" in detail
     # A non-import failure after the same swap is still reported verbatim.
     assert _store_failure_detail(plain) == "plans store is mid-rebase"
+
+
+@pytest.mark.parametrize("kind", ["plan", "questions"])
+def test_real_gate_build_imports_nothing_after_preload(kind: str) -> None:
+    assert _probe_handoff_imports("--build", kind)["unloaded"] == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "validate_memory_read_path() got an unexpected keyword argument 'allow_core'",
+        "f() missing 1 required positional argument: 'x'",
+        "f() missing 2 required keyword-only arguments: 'x' and 'y'",
+        "f() takes 1 positional argument but 3 were given",
+        "f() takes from 2 to 3 positional arguments but 1 was given",
+    ],
+)
+def test_argument_changes_need_a_moved_checkout(
+    message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sase.axe.runner_failure_facts import capture_failure_facts
+    from sase.axe.source_skew import code_swap_explanation
+
+    wrapper = RuntimeError(f"plan decisions failed to resolve: {message}")
+    wrapper.__cause__ = TypeError(message)
+    for moved in (True, False):
+        monkeypatch.setattr(
+            "sase.axe.source_skew._source_revision_changed",
+            lambda moved=moved: ("abc", "def") if moved else None,
+        )
+        assert ("arguments" in (code_swap_explanation(wrapper) or "")) is moved
+        assert (
+            capture_failure_facts(wrapper, phase="handoff", code_moved=moved)[
+                "skew_suspect"
+            ]
+            is moved
+        )
+        assert not capture_failure_facts(wrapper, phase="preparing", code_moved=moved)[
+            "skew_suspect"
+        ]
+        assert not capture_failure_facts(
+            RuntimeError(message), phase="handoff", code_moved=moved
+        )["skew_suspect"]

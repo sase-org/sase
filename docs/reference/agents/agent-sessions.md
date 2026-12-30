@@ -267,6 +267,18 @@ is on `PATH`. A non-interactive SSH command may not have it. The scratch directo
 turn with a held monitor is kept for a prompt retry, because the monitored command may
 live there. The dead-launch cleanup can still remove it a few hours later.
 
+For a held plan or question without a recorded successor, `readopt` can open the saved
+request once the original runner has exited. It checks the frozen conversation, the
+workspace claim and any existing decision in the original project. It reuses a matching
+pending gate. The gate always asks you, even if the original turn allowed automatic
+answers. The starter stays failed and the follow-up inherits the conversation. A
+canceled bead, an uncertain workspace owner or an existing approval prevents a new gate.
+
+If the gate cannot be recovered, follow the notice. For a settled, undecided archive it
+may offer `sase plan approve <archive>` for a tale or `sase bead work <archive>` for an
+epic or legend. The latter uses the plan defaults. A pipe with no saved successor
+requires manual salvage.
+
 The result reports the destination and any refusal reason or repair action. Add `--json`
 for explicit `adopted` and `already_adopted` fields. Exit `0` means adoption succeeded
 or was already complete; exit `1` means held, refused, or an unresolved selector. A

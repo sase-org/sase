@@ -178,6 +178,21 @@ def work_from_plan_file(
                         plan_file=source_path,
                     )
                 )
+                # Gate-driven launches already have an answer. A manual launch
+                # must recheck after waiting for concurrent held-plan recovery.
+                if not expect_prompt_snapshot:
+                    from sase.agent.held_plan import approval_lock, open_plan_gate
+
+                    stack.enter_context(approval_lock(source_path))
+                    pending = open_plan_gate(source_path)
+                    if pending:
+                        raise _error_with_resume(
+                            f"Answer the open plan gate {pending} before launching.",
+                            source_path,
+                            no_push=no_push,
+                            parent_override=parent,
+                            capacity=capacity,
+                        )
         try:
             with timer.stage("store_context"):
                 location, store, workspace_dir = _resolve_plan_file_context(

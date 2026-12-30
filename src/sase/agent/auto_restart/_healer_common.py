@@ -423,6 +423,8 @@ def escalate_healer(
     """Escalate one declined restart with the per-situation loud copy."""
     from sase.agent.auto_restart.notify import publish_escalation
 
+    if kind != "storm" and canceled_start(target.artifacts_dir) is not None:
+        return
     handoff_remedy = held_remedy(target)
     by_hand = handoff_remedy or f"Press ,x on {target.agent_name} to retry by hand."
     if kind == "storm":
@@ -460,6 +462,11 @@ def escalate_healer(
             f"{target.agent_name} broke during a sase update but was left alone: "
             f"{reason_text} Press ,x on it to retry by hand."
         )
+    from sase.axe.staged_handoff_notifications import saved_swap_explanation
+
+    explanation = saved_swap_explanation(str(target.artifacts_dir))
+    if explanation:
+        detail = f"{detail} {explanation}"
     with contextlib.suppress(Exception):
         publish_escalation(
             agent_name=target.agent_name,
@@ -488,6 +495,8 @@ def held_remedy(target: HealerTarget) -> str | None:
 def resurface_healer(target: HealerTarget, reason_text: str) -> None:
     from sase.agent.auto_restart.notify import resurface_failure
 
+    if canceled_start(target.artifacts_dir) is not None:
+        return
     remedy = held_remedy(target)
     if remedy is not None:
         reason_text = f"{reason_text} {remedy}"

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from sase.axe.run_agent_exec_names import exec_launch_member_suffix, exec_turn_name
 from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.gate_turn.store import list_gate_turns
-from sase.gate_turn.transaction import GateTurnCreation, create_gate_turn
+from sase.gate_turn.transaction import GatePublisher, GateTurnCreation, create_gate_turn
 from sase.plan_chain import (
     PLAN_CHAIN_CODER_SUFFIX,
     PLAN_CHAIN_PLAN_SUFFIX,
@@ -108,6 +108,7 @@ def create_plan_gate_turn(
     escalation_unavailable: str | None = None,
     forward_category: str | None = None,
     allow_auto: bool = True,
+    publisher: GatePublisher | None = None,
 ) -> GateTurnCreation:
     """Create a shell-backed plan gate and persist settlement context.
 
@@ -149,6 +150,8 @@ def create_plan_gate_turn(
         auto_policy_snapshot = None
         request_timestamp = None
         creator_context = None
+    if not allow_auto:
+        auto_action = auto_argument = auto_policy_snapshot = None
     auto_enabled = auto_action is not None
     if auto_argument is None and auto_action in {"tale", "epic"}:
         auto_argument = auto_action
@@ -167,6 +170,8 @@ def create_plan_gate_turn(
         "escalation_unavailable": escalation_unavailable,
         "forward_category": forward_category,
     }
+    if publisher is not None and creator_context is not None:
+        spec_kwargs["agent_name"] = creator_context["agent_name"]
     if approval_context is not None:
         spec_kwargs.update(
             auto_policy_snapshot=auto_policy_snapshot,
@@ -207,8 +212,13 @@ def create_plan_gate_turn(
     context = _shell_context_inputs(
         plan_file, tier=tier, session_id=session_id, ctx=ctx, state=state
     )
-    creation = create_gate_turn(spec, before_auto_settle=_record_context)
-    _write_shell_context(creation.record.artifacts_dir, **context)
+    if publisher is not None:
+        creation = publisher(
+            spec, lambda member: _write_shell_context(member, **context)
+        )
+    else:
+        creation = create_gate_turn(spec, before_auto_settle=_record_context)
+        _write_shell_context(creation.record.artifacts_dir, **context)
 
     # The creation's effective auto state decides both: a cross-tier
     # argument parks as manual in the gate service (core ``evaluate()``

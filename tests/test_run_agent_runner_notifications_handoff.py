@@ -35,6 +35,14 @@ def test_held_staged_handoff_note_names_exact_readopt_command(tmp_path, monkeypa
         lambda _staged_id, **_kwargs: "persisted response",
     )
 
+    # A response alone cannot deliver a pipe to a missing successor.
+    missing = _held_staged_handoff_note(str(tmp_path))
+    assert missing and "Salvage" in missing and "sase agent readopt" not in missing
+
+    monkeypatch.setattr(
+        "sase.agent.staged_handoff.read_staged_successor",
+        lambda _path, **_kwargs: {"staged_id": "stage-1", "kind": "pipe"},
+    )
     note = _held_staged_handoff_note(str(tmp_path))
 
     assert note is not None

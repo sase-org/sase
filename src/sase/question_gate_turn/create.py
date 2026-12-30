@@ -11,6 +11,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from sase.gate_turn.transaction import GatePublisher
 
 from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.gate_turn import GateTurnCreation, create_gate_turn, list_gate_turns
@@ -99,6 +100,7 @@ def create_question_gate_turn(
     prior_rounds: list[QARound],
     parent_artifacts_dir: str | None,
     sdd_spec_path: str | None,
+    publisher: GatePublisher | None = None,
 ) -> GateTurnCreation:
     """Create this round's question gate turn and record its chain metadata.
 
@@ -117,8 +119,34 @@ def create_question_gate_turn(
         base_prompt=base_prompt,
         prior_rounds=prior_rounds,
     )
+
+    def record_context(artifacts_dir: str) -> None:
+        _write_question_context(
+            artifacts_dir,
+            session_id,
+            base_prompt,
+            authored_base_request,
+            prior_rounds,
+            parent_artifacts_dir,
+            sdd_spec_path,
+        )
+
+    if publisher is not None:
+        return publisher(spec, record_context)
     creation = create_gate_turn(spec)
-    artifacts_dir = creation.record.artifacts_dir
+    record_context(creation.record.artifacts_dir)
+    return creation
+
+
+def _write_question_context(
+    artifacts_dir: str,
+    session_id: str,
+    base_prompt: str,
+    authored_base_request: str | None,
+    prior_rounds: list[QARound],
+    parent_artifacts_dir: str | None,
+    sdd_spec_path: str | None,
+) -> None:
 
     fields: dict[str, Any] = {
         "question_round_index": len(prior_rounds) + 1,
@@ -151,7 +179,6 @@ def create_question_gate_turn(
             fields["question_base_authored_request_path"] = parent_authored_path
 
     update_meta_fields(artifacts_dir, fields)
-    return creation
 
 
 def resolve_question_chain_parent(

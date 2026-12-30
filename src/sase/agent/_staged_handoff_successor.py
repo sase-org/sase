@@ -180,8 +180,12 @@ def read_staged_successor(
     """Read a validated successor manifest; malformed state is a refusal."""
     root = artifacts_root(artifacts_dir)
     path = root / STAGED_SUCCESSOR_FILENAME
-    if not path_exists(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise StagedHandoffError(f"cannot inspect staged successor: {exc}") from exc
     record = _validate_successor_record(
         read_json_object(path, label="staged successor manifest")
     )

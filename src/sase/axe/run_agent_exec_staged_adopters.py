@@ -106,7 +106,7 @@ def _runner_ctx_from_metadata(
     return _runner_ctx_with_metadata(continuation, run_metadata, persisted_name)
 
 
-def _runner_ctx_from_approval_context(
+def runner_ctx_from_approval_context(
     continuation: StagedInlineContinuation,
     run_metadata: Mapping[str, Any],
     approval_context: Mapping[str, Any],
@@ -236,7 +236,7 @@ def _adopt_plan(
         raise StagedHandoffError("staged plan approval context is missing")
     outcome = handle_staged_plan_marker(
         {**dict(payload), "plan_file": plan_file},
-        _runner_ctx_from_approval_context(continuation, run_metadata, approval_context),
+        runner_ctx_from_approval_context(continuation, run_metadata, approval_context),
         continuation.state,
         planner_response=response,
         staged_id=staged_id,
@@ -281,7 +281,7 @@ def _adopt_questions(
 
     outcome = handle_staged_questions_marker(
         dict(payload),
-        _runner_ctx_from_approval_context(continuation, run_metadata, approval_context),
+        runner_ctx_from_approval_context(continuation, run_metadata, approval_context),
         continuation.state,
         provider_response=response,
         staged_id=staged_id,

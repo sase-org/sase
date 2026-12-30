@@ -36,6 +36,7 @@ from sase.plan_chain import (
 )
 
 if TYPE_CHECKING:
+    from sase.gate_turn.transaction import GatePublisher
     from sase.axe.run_agent_exec import AgentExecContext, LoopState
 
 _store_followup_prompt_artifact = store_followup_prompt_artifact
@@ -136,6 +137,7 @@ def handle_staged_questions_marker(
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
     republish: bool = False,
+    publisher: GatePublisher | None = None,
 ) -> str | None:
     """Adopt a settled staged questions handoff.
 
@@ -151,6 +153,7 @@ def handle_staged_questions_marker(
         approval_context=approval_context,
         session_id=session_id,
         republish=republish,
+        publisher=publisher,
     )
 
 
@@ -164,6 +167,7 @@ def _handle_questions_handoff(
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
     republish: bool = False,
+    publisher: GatePublisher | None = None,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -316,11 +320,12 @@ def _handle_questions_handoff(
                 else None
             ),
         }
-    elif republish:
-        # An auto answer needs a live runner to continue; ask the human.
-        question_options = {"auto": False, "auto_policy_snapshot": None}
-    else:
+    elif not republish:
         question_options["auto"] = is_auto_approve_active()
+    if republish:
+        question_options.update(auto=False, auto_policy_snapshot=None)
+    if publisher is not None:
+        question_options["publisher"] = publisher
 
     creation = create_question_gate_turn(
         q_data.get("questions", []),
@@ -354,6 +359,8 @@ def _handle_questions_handoff(
     state.question_gate_artifacts_dir = creation.record.artifacts_dir
 
     if not creation.should_handoff:
+        if republish:
+            raise ValueError("the republished gate is no longer pending")
         return _continue_after_auto_answered_question(
             ctx,
             state,
@@ -379,7 +386,7 @@ def _handle_questions_handoff(
             gate_data, origin_artifacts_dir=state.current_artifacts_dir
         )
 
-    _save_questions_chat(
+    save_questions_chat(
         ctx,
         state,
         base_meta=base_meta,
@@ -417,7 +424,7 @@ def _question_rounds_from_snapshot(value: Any) -> list[Any]:
     return rounds
 
 
-def _save_questions_chat(
+def save_questions_chat(
     ctx: AgentExecContext,
     state: LoopState,
     *,

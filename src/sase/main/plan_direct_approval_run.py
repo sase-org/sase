@@ -61,6 +61,21 @@ def execute_direct_approval(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
         )
     # 2. Adopt scratch plans into ~/.sase/plans, then re-check the receipt.
     local_plan = _adopt_plan(plan)
+    from sase.agent.held_plan import approval_lock, open_plan_gate
+
+    with approval_lock(local_plan):
+        if plan.gate is None and open_plan_gate(local_plan):
+            raise PlanApprovalActionError(
+                "conflict_already_handled",
+                plan.name,
+                "An approval gate opened. Answer that gate instead.",
+            )
+        return _approve_locked(plan, local_plan)
+
+
+def _approve_locked(
+    plan: DirectApprovalPlan, local_plan: Path
+) -> DirectApprovalOutcome:
     _refuse_if_receipt(local_plan, plan)
     _stamp_direct_decisions(
         local_plan,

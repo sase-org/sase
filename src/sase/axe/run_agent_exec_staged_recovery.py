@@ -49,6 +49,7 @@ from sase.axe._run_agent_exec_staged_shared import (
     read_json_object,
 )
 from sase.axe.run_agent_exec_staged_recovery_adopt import (
+    adopt_approval_detached_locked,
     adopt_gate_detached_locked,
     adopt_monitor_detached_locked,
     adopt_with_live_continuation_locked,
@@ -112,6 +113,56 @@ def _still_repairable(origin: str, staged_id: str) -> bool:
         return False
     held = repairable_handoff(origin, failure)
     return held is not None and held.staged_id == staged_id
+
+
+def _recover_approval_locked(
+    origin: str,
+    stage: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    *,
+    mode: str,
+    receipt_state: str,
+    origin_agent: str | None,
+) -> StagedRecoveryResult:
+    from sase.agent.staged_handoff import decide_recovery
+
+    def refuse(reason: str) -> StagedRecoveryResult:
+        return StagedRecoveryResult(
+            adopted=False,
+            already_adopted=False,
+            action="hold",
+            reason=reason,
+            kind=stage["kind"],
+            origin_agent=origin_agent,
+        )
+
+    canceled = canceled_start(origin)
+    if canceled is not None:
+        return refuse(canceled.reason)
+    if observe_runner(meta) != "dead":
+        return refuse("the original runner must be proven dead")
+    settlement, reason = observe_settlement(
+        stage, artifacts_dir=origin, run_metadata=meta
+    )
+    decision = decide_recovery(
+        {
+            "schema_version": 1,
+            "staged_id": stage["staged_id"],
+            "receipt": receipt_state,
+            "runner": "dead",
+            "killed_or_discarded": was_killed_or_discarded(origin, meta),
+            "mode": mode,
+            "settlement": settlement,
+            "destination": "absent",
+        }
+    )
+    if decision["action"] != "adopt" or settlement != "settled":
+        return refuse(reason or str(decision["reason"]))
+    if mode == "repaired" and not _still_repairable(origin, stage["staged_id"]):
+        return refuse("the hold no longer matches the failed adoption")
+    return adopt_approval_detached_locked(
+        stage, meta, artifacts_dir=origin, origin_agent=origin_agent
+    )
 
 
 def recover_staged_handoff(
@@ -211,6 +262,41 @@ def recover_staged_handoff(
             )
         raw_name = run_metadata.get("name") or run_metadata.get("agent_name")
         origin_agent = str(raw_name) if isinstance(raw_name, str) else None
+        if (
+            kind in {"plan", "questions"}
+            and mode in {"explicit", "repaired"}
+            and continuation is None
+        ):
+            if receipt_state == "adopted" and not _already_needs_delivery(
+                receipt, kind
+            ):
+                return StagedRecoveryResult(
+                    adopted=True,
+                    already_adopted=True,
+                    action="adopt",
+                    kind=kind,
+                    origin_agent=origin_agent,
+                    destination=adopted_destination_refs(receipt),
+                )
+            try:
+                successor = read_staged_successor(origin, staged_id=staged_id)
+            except Exception as exc:
+                return StagedRecoveryResult(
+                    adopted=False,
+                    already_adopted=False,
+                    action="refuse",
+                    reason=f"unreadable successor manifest: {exc}",
+                    kind=kind,
+                )
+            if successor is None and receipt_state == "held":
+                return _recover_approval_locked(
+                    origin,
+                    staged_record,
+                    run_metadata,
+                    mode=mode,
+                    receipt_state=receipt_state,
+                    origin_agent=origin_agent,
+                )
         if mode in UNATTENDED_RECOVERY_MODES:
             # Re-observe under the adoption lock. Ineligible unattended probes
             # must not write a held receipt: a live runner or an unfinished

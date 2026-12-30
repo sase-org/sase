@@ -8,7 +8,7 @@ from sase.agent.staged_handoff import StagedHandoffError
 from sase.axe._run_agent_exec_staged_shared import StagedInlineContinuation
 from sase.axe.run_agent_exec_staged_adopters import (
     _is_current_in_process_member,
-    _runner_ctx_from_approval_context,
+    runner_ctx_from_approval_context,
     _runner_ctx_from_metadata,
     _runner_ctx_from_monitor_metadata,
 )
@@ -72,7 +72,7 @@ def test_in_process_member_accepted_for_plan_via_approval_context(tmp_path) -> N
             "cl_name": "test",
         }
     }
-    ctx = _runner_ctx_from_approval_context(cont, meta, approval)
+    ctx = runner_ctx_from_approval_context(cont, meta, approval)
     assert ctx.agent_name == "test_agent"
     assert ctx.agent_meta == meta
 
@@ -86,7 +86,7 @@ def test_approval_context_naming_member_is_normalized_to_base(tmp_path) -> None:
             "project_name": "test_proj",
         }
     }
-    ctx = _runner_ctx_from_approval_context(cont, meta, approval)
+    ctx = runner_ctx_from_approval_context(cont, meta, approval)
     assert ctx.agent_name == "test_agent"
 
 

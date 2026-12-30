@@ -35,7 +35,24 @@ def handle_agent_readopt(args: argparse.Namespace) -> int:
         return 1
 
     assert artifacts_dir is not None
-    accept_canceled_bead(artifacts_dir)
+    from sase.agent.staged_handoff import (
+        read_staged_handoff,
+        read_staged_successor,
+        StagedHandoffError,
+    )
+
+    # Reopening an unanswered boundary must never acknowledge a stop order.
+    try:
+        stage = read_staged_handoff(artifacts_dir)
+        if (
+            not stage
+            or stage.get("kind") not in ("plan", "questions")
+            or read_staged_successor(artifacts_dir, staged_id=stage["staged_id"])
+            is not None
+        ):
+            accept_canceled_bead(artifacts_dir)
+    except StagedHandoffError:
+        pass  # Host recovery renders the evidence error.
     result = recover_staged_handoff(artifacts_dir, mode="explicit")
     _render(args, selector, result, artifacts_dir=artifacts_dir)
     return 0 if result.adopted else 1

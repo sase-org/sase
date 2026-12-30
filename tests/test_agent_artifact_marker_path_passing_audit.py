@@ -39,6 +39,12 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "refreshes the Tier 1 artifact index for the same artifacts directory."
         ),
     ),
+    "src/sase/agent/held_approval.py:verify_gate": PathPassingReview(
+        exemption=(
+            "Recovery checks for the presence of done.json to reject a finished "
+            "gate. It leaves the marker untouched."
+        ),
+    ),
     "src/sase/agent/identity.py:require_agent_identity": PathPassingReview(
         exemption=(
             "Read-only audit attribution fallback: artifacts_dir is used only "

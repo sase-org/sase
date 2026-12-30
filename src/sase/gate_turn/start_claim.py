@@ -116,6 +116,7 @@ def move_gate_turn_claim(
         new_workflow=GATE_WORKSPACE_CLAIM_WORKFLOW,
         new_artifacts_timestamp=artifacts_timestamp,
         cl_name=cl_name,
+        expected_from=creator_claim,
         caller_tag="gate-turn-create",
     )
     return GateClaimMove(

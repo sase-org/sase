@@ -287,7 +287,7 @@ def _validate_approval_context(
     return dict(value)
 
 
-def _read_staged_approval_context(
+def read_staged_approval_context(
     artifacts_dir: str | None = None,
     *,
     staged_id: str,
@@ -315,7 +315,7 @@ def ensure_staged_approval_context_locked(
     """
     staged_id = str(staged_record.get("staged_id") or "")
     kind = str(staged_record.get("kind") or "")
-    existing = _read_staged_approval_context(
+    existing = read_staged_approval_context(
         artifacts_dir, staged_id=staged_id, kind=kind
     )
     if existing is not None:
@@ -394,4 +394,5 @@ __all__ = [
     "STAGED_APPROVAL_CONTEXT_FILENAME",
     "ensure_staged_approval_context_locked",
     "restore_staged_approval_loop_state",
+    "read_staged_approval_context",
 ]

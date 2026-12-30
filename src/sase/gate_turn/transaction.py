@@ -95,6 +95,10 @@ class GateTurnCreation:
         return payload
 
 
+# A detached publisher binds settlement context before making a gate visible.
+GatePublisher = Callable[[dict[str, Any], Callable[[str], None]], GateTurnCreation]
+
+
 def create_gate_turn(
     request: Mapping[str, Any] | GateSpec,
     *,
@@ -129,6 +133,7 @@ def publish_gate_turn(
     *,
     creator: CreatorContext,
     creator_live: bool = False,
+    before_publish: Callable[[str], None] | None = None,
     before_auto_settle: Callable[[GateTurnRecord, GateCreationResult], None]
     | None = None,
     frozen_auto: Mapping[str, Any] | None = None,
@@ -152,6 +157,10 @@ def publish_gate_turn(
     with gate_lane_lock(project_name, creator.durable_lane):
         replay = find_gate_turn_by_gate_id(project_name, spec.request_id)
         if replay is not None:
+            if before_publish is not None:
+                raise GateTurnError(
+                    "a gate appeared while preparing detached publication"
+                )
             return _finish_existing_gate_turn(
                 spec,
                 creator=creator,
@@ -211,6 +220,8 @@ def publish_gate_turn(
             )
 
         try:
+            if before_publish is not None:
+                before_publish(artifacts_dir)
             stamp_pending_shell_on_spec(
                 spec,
                 member_artifacts_dir=artifacts_dir,

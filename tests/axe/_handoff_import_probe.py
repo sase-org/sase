@@ -11,12 +11,22 @@ import ast
 import importlib.util
 import json
 import signal
+import tempfile
+import os
+from contextlib import chdir
 import sys
 from pathlib import Path
 
 #: What each kind runs first, the adopters, the failure cleanup, and what is
 #: behind ``start_stage``.
 HANDOFF_SOURCES = (
+    "sase.plan_gate",
+    "sase.plan_gate_stamp",
+    "sase._plan_gate_command",
+    "sase._plan_gate_envelope",
+    "sase._plan_gate_metadata",
+    "sase.plan_gate_turn.create",
+    "sase.question_gate_turn.create",
     "sase.axe.run_agent_exec_monitor",
     "sase.axe.run_agent_exec_pipe",
     "sase.axe.run_agent_exec_plan",
@@ -67,6 +77,42 @@ def _lazy_imports(module_name: str) -> set[str]:
     return {name for name in found if name.split(".")[0] == "sase"}
 
 
+def _build_gate(kind: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        os.environ["HOME"] = tmp
+        os.environ.pop("SASE_ARTIFACTS_DIR", None)
+        if kind == "plan":
+            from sase.plan_gate import build_plan_approval_gate_spec
+
+            path = Path(tmp) / "proposal.md"
+            path.write_text("""---
+tier: tale
+title: Gate test
+goal: Test memory selection
+size: small
+decisions:
+  note:
+    ask: Save this convention?
+    memory: [example.md]
+    default: false
+---
+# Test
+""")
+            spec = build_plan_approval_gate_spec(
+                str(path), "test-session", auto_policy_snapshot=None
+            )
+            assert spec["payload"]["decisions"][0]["memory"]
+        else:
+            from sase.user_question_actions import user_question_gate_spec
+
+            spec = user_question_gate_spec(
+                [{"question": "Which color?"}],
+                session_id="test-session",
+                auto_policy_snapshot=None,
+            )
+            assert spec["payload"]["questions"]
+
+
 def main() -> None:
     from sase.axe import source_skew
 
@@ -84,6 +130,18 @@ def main() -> None:
     before = {name: signal.getsignal(getattr(signal, name)) for name in SIGNALS}
     source_skew.preload_post_gate_modules()
     loaded = set(sys.modules)
+    if "--build" in sys.argv:
+        _build_gate(sys.argv[-1])
+        print(
+            json.dumps(
+                {
+                    "unloaded": sorted(
+                        n for n in set(sys.modules) - loaded if n.startswith("sase.")
+                    )
+                }
+            )
+        )
+        return
     lazy = {name for source in HANDOFF_SOURCES for name in _lazy_imports(source)} | set(
         HANDOFF_SOURCES
     )

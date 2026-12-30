@@ -195,6 +195,7 @@ def launch_gate_followup_agent(
         return launch_turn_followup(
             project_name=project_name,
             meta_workspace_num=meta.get("workspace_num"),
+            strict_workspace=meta.get("gate_strict_workspace") is True,
             meta_workspace_dir=str(meta.get("workspace_dir") or ""),
             transfer_from_pid=transfer_from_pid,
             compose_prompt=_compose,

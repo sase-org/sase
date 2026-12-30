@@ -86,6 +86,36 @@ def link_republished_gate(
     return "gated"
 
 
+def capture_recovered_gate(
+    gate_data: dict[str, Any], ctx: AgentExecContext, state: LoopState, response: str
+) -> None:
+    """Finish any missing conversation capture without completing the failed starter."""
+    origin = state.current_artifacts_dir
+    meta = _read_json_object(Path(origin) / "agent_meta.json")
+    member = gate_data["member_artifacts_dir"]
+    if not _text(meta.get("continuation_node_id")):
+        _publish_gate_handoff_continuation(
+            gate_data,
+            gate_id=gate_data["gate_id"],
+            member_artifacts_dir=member,
+            member_agent_name=gate_data["member_agent_name"],
+            starter_agent=_text(meta.get("name")),
+            starter_meta=meta,
+            ctx=ctx,
+            state=state,
+            response=response,
+        )
+    link_republished_gate(gate_data, origin_artifacts_dir=origin)
+    node = _read_json_object(Path(origin) / "agent_meta.json").get(
+        "continuation_node_id"
+    )
+    parent = _read_json_object(Path(member) / "agent_meta.json").get(
+        "continuation_parent_node_id"
+    )
+    if not node or parent != node:
+        raise ValueError("could not link the gate to the saved conversation")
+
+
 def _record_gate_relationships(
     origin_artifacts_dir: str,
     gate_data: dict[str, Any],

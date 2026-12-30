@@ -77,21 +77,27 @@ def miss_error_code(miss: PendingPlanMiss) -> str:
     return "not_found"
 
 
-def classify_plan_gate_history(located: Path) -> PlanGateHistory:
+def classify_plan_gate_history(
+    located: Path, *, strict: bool = False
+) -> PlanGateHistory:
     """Classify the gate history for a located plan file.
 
     Consults the direct-approval receipt first (``direct``), then the
     pending-action store history. Never raises: unreadable stores classify
-    as ``none``.
+    as ``none`` unless recovery requests strict reads.
     """
     try:
         from sase.plan_approval_receipts import read_direct_approval_receipt
     except Exception:
+        if strict:
+            raise
         read_direct_approval_receipt = None  # type: ignore[assignment]
     if read_direct_approval_receipt is not None:
         try:
             receipt = read_direct_approval_receipt(located)
         except Exception:
+            if strict:
+                raise
             receipt = None
         if receipt is not None:
             return PlanGateHistory(
@@ -100,7 +106,11 @@ def classify_plan_gate_history(located: Path) -> PlanGateHistory:
                 age=_relative_age(_parse_approved_at(receipt.approved_at)),
                 notification_id=receipt.retired_gate_id,
             )
-    entries = gate_history_for_plan(located)
+    entries = (
+        gate_history_for_plan(located, strict=True)
+        if strict
+        else gate_history_for_plan(located)
+    )
     if not entries:
         return PlanGateHistory(kind="none")
     newest = entries[0]
@@ -504,23 +514,33 @@ def _resolve_plan_ref(normalized: str) -> Path | None:
     return None
 
 
-def gate_history_for_plan(plan_path: Path) -> list[dict[str, object]]:
+def gate_history_for_plan(
+    plan_path: Path, *, strict: bool = False
+) -> list[dict[str, object]]:
     """Return pending-action entries for *plan_path*, newest first."""
     try:
         from sase.notifications.pending_actions import read_pending_action_store
     except Exception:
+        if strict:
+            raise
         return []
     try:
         store = read_pending_action_store(include_legacy=True)
     except Exception:
+        if strict:
+            raise
         return []
     try:
         resolved = plan_path.expanduser().resolve(strict=False)
     except Exception:
+        if strict:
+            raise
         return []
     entries = []
     actions = store.get("actions", {})
     if not isinstance(actions, dict):
+        if strict:
+            raise ValueError("invalid pending action store")
         return []
     for entry in actions.values():
         if not isinstance(entry, dict):
@@ -534,6 +554,8 @@ def gate_history_for_plan(plan_path: Path) -> list[dict[str, object]]:
         try:
             entry_path = Path(raw).expanduser().resolve(strict=False)
         except Exception:
+            if strict:
+                raise
             continue
         if entry_path == resolved:
             entries.append(entry)

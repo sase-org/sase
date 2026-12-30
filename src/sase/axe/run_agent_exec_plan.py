@@ -30,6 +30,7 @@ from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 from sase.plan_chain import PLAN_CHAIN_PLAN_SUFFIX
 
 if TYPE_CHECKING:
+    from sase.gate_turn.transaction import GatePublisher
     from sase.axe.run_agent_exec import AgentExecContext, LoopState
 
 _store_followup_prompt_artifact = store_followup_prompt_artifact
@@ -81,6 +82,7 @@ def handle_staged_plan_marker(
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
     republish: bool = False,
+    publisher: GatePublisher | None = None,
 ) -> str | None:
     """Adopt a settled staged plan.
 
@@ -96,6 +98,7 @@ def handle_staged_plan_marker(
         approval_context=approval_context,
         session_id=session_id,
         republish=republish,
+        publisher=publisher,
     )
 
 
@@ -109,6 +112,7 @@ def _handle_plan_handoff(
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
     republish: bool = False,
+    publisher: GatePublisher | None = None,
 ) -> str | None:
     if approval_context is not None:
         from sase.agent._staged_handoff_approval import (
@@ -163,6 +167,7 @@ def _handle_plan_handoff(
         approval_context=approval_context,
         session_id=session_id,
         republish=republish,
+        publisher=publisher,
     )
 
 
@@ -177,6 +182,7 @@ def _handle_plan_via_gate_turn(
     approval_context: Mapping[str, Any] | None = None,
     session_id: str | None = None,
     republish: bool = False,
+    publisher: GatePublisher | None = None,
 ) -> str | None:
     plan_file = plan_data.get("plan_file")
     if not isinstance(plan_file, str) or not plan_file:
@@ -200,6 +206,9 @@ def _handle_plan_via_gate_turn(
     asker_rank = plan_data.get("asker_rank")
     escalation_unavailable = plan_data.get("escalation_unavailable")
     forward_category = plan_data.get("forward_category")
+    publish_options: dict[str, Any] = {}
+    if publisher is not None:
+        publish_options["publisher"] = publisher
     creation = create_plan_gate_turn(
         plan_file,
         session_id=session_id,
@@ -216,9 +225,12 @@ def _handle_plan_via_gate_turn(
         else None,
         # An auto approval needs a live runner to continue; ask the human.
         allow_auto=not republish,
+        **publish_options,
     )
     state.plan_gate_artifacts_dir = creation.record.artifacts_dir
     if not creation.should_handoff:
+        if republish:
+            raise ValueError("the republished gate is no longer pending")
         plan_result = plan_result_from_gate_creation(creation)
         if plan_result is None:
             return "plan_rejected"
@@ -252,7 +264,7 @@ def _handle_plan_via_gate_turn(
             "changespec_name": ctx.cl_name,
         },
     )
-    _save_planner_chat(plan_file, ctx, state, planner_response=planner_response)
+    save_planner_chat(plan_file, ctx, state, planner_response=planner_response)
     return handle_gate_marker(
         gate_data,
         ctx,
@@ -261,7 +273,7 @@ def _handle_plan_via_gate_turn(
     )
 
 
-def _save_planner_chat(
+def save_planner_chat(
     plan_file: str,
     ctx: AgentExecContext,
     state: LoopState,
@@ -325,7 +337,7 @@ def _continue_after_plan_result(
             "changespec_name": ctx.cl_name,
         },
     )
-    _save_planner_chat(
+    save_planner_chat(
         plan_result.plan_file,
         ctx,
         state,

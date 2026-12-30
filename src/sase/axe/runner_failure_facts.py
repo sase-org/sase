@@ -59,6 +59,28 @@ _SKEW_MESSAGE_PATTERNS = (
 _MISSING_SYMBOL_PATTERN = re.compile(r"cannot import name ['\"]([^'\"]+)['\"]")
 
 
+# Mirror the CPython messages in the core catalog. The dying runner can
+# only nominate a failure. The healer checks origin, witnesses and custody.
+_ARGUMENT_ERROR = re.compile(
+    r"[\w.<>]+\(\) (?:"
+    r"got an unexpected keyword argument '\w+'"
+    r"|missing [0-9]+ required (?:positional|keyword-only) arguments?: "
+    r"'\w+'(?:(?:, |,? and )'\w+')*"
+    r"|takes (?:from [0-9]+ to )?[0-9]+ positional arguments? but [0-9]+ (?:was|were) given)"
+)
+
+
+def is_argument_error(exc: BaseException) -> bool:
+    """Only the actual root exception counts, never a wrapper quoting one."""
+    root = _walk_chain(exc)[-1]
+    return (
+        type(root) is TypeError
+        and root.__cause__ is None
+        and root.__context__ is None
+        and _ARGUMENT_ERROR.fullmatch(_truncate_message(root)) is not None
+    )
+
+
 def _utc_now_iso() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
 
@@ -219,6 +241,7 @@ def capture_failure_facts(
     phase: str | None,
     error_text: str | None = None,
     traceback_text: str | None = None,
+    code_moved: bool = False,
 ) -> dict[str, Any]:
     """Capture bounded, structured failure facts. Never raises.
 
@@ -234,6 +257,7 @@ def capture_failure_facts(
             phase=phase,
             error_text=error_text,
             traceback_text=traceback_text,
+            code_moved=code_moved,
         )
     except Exception:
         try:
@@ -259,6 +283,7 @@ def _capture_failure_facts(
     phase: str | None,
     error_text: str | None,
     traceback_text: str | None,
+    code_moved: bool,
 ) -> dict[str, Any]:
     chain = _walk_chain(exc) if exc is not None else []
     links = [_chain_link(link) for link in chain]
@@ -286,7 +311,9 @@ def _capture_failure_facts(
         "skew_suspect": False,
         "error_text": error_text,
     }
-    if facts_look_like_update_skew(facts) or _text_looks_like_skew(
+    if exc is not None and is_argument_error(exc):
+        facts["skew_suspect"] = code_moved and phase == "handoff"
+    elif facts_look_like_update_skew(facts) or _text_looks_like_skew(
         error_text, traceback_text
     ):
         facts["skew_suspect"] = True

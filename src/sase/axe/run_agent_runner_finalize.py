@@ -471,6 +471,15 @@ def send_completion_notification(
             )
         )
     if not success:
+        from sase.axe.staged_handoff_notifications import saved_swap_explanation
+
+        explanation = (
+            saved_swap_explanation(current_artifacts_dir)
+            if current_artifacts_dir
+            else None
+        )
+        if explanation:
+            notes.append(explanation)
         held_staged_note = _held_staged_handoff_note(current_artifacts_dir)
         if held_staged_note:
             notes.append(held_staged_note)

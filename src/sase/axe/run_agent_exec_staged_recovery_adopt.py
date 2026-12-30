@@ -391,7 +391,69 @@ def adopt_monitor_detached_locked(
     )
 
 
+def adopt_approval_detached_locked(
+    staged_record: Mapping[str, Any],
+    run_metadata: Mapping[str, Any],
+    *,
+    artifacts_dir: str,
+    origin_agent: str | None,
+) -> StagedRecoveryResult:
+    """Adopt the human boundary only, preserving the failed origin and its hold on errors."""
+    from contextlib import ExitStack
+    from sase.agent.held_approval import inspect_approval
+    from sase.agent.held_plan import approval_lock
+    from sase.axe.run_agent_exec_reopen_gate import reopen_gate
+    from sase.bead.cli_work_from_plan_store import (
+        epic_launch_lock_anchor,
+        epic_plan_launch_lock,
+    )
+
+    staged_id = staged_record["staged_id"]
+    kind = staged_record["kind"]
+    try:
+        with ExitStack() as locks:
+            if kind == "plan":
+                plan = Path(staged_record["payload"]["plan_file"])
+                anchor = epic_launch_lock_anchor(run_metadata["workspace_dir"])
+                locks.enter_context(
+                    epic_plan_launch_lock(anchor, plan_file=plan, timeout=30)
+                )
+                locks.enter_context(approval_lock(plan))
+            saved = inspect_approval(artifacts_dir, staged_record)
+            persist_origin_custody(
+                staged_record, artifacts_dir=artifacts_dir, run_metadata=run_metadata
+            )
+            gate = reopen_gate(artifacts_dir, staged_record, saved)
+            refs = {"gate_id": gate.gate_id, "member_artifacts_dir": gate.artifacts_dir}
+            mark_custody_transferred(
+                staged_record,
+                artifacts_dir=artifacts_dir,
+                carried_to=gate.artifacts_dir,
+            )
+            write_adopted_locked(
+                staged_id=staged_id, refs=refs, artifacts_dir=artifacts_dir
+            )
+    except Exception as exc:
+        return StagedRecoveryResult(
+            adopted=False,
+            already_adopted=False,
+            action="hold",
+            kind=kind,
+            origin_agent=origin_agent,
+            reason=f"cannot reopen the saved approval: {exc}",
+        )
+    return StagedRecoveryResult(
+        adopted=True,
+        already_adopted=False,
+        action="adopt",
+        kind=kind,
+        origin_agent=origin_agent,
+        destination=refs,
+    )
+
+
 __all__ = [
+    "adopt_approval_detached_locked",
     "adopt_gate_detached_locked",
     "adopt_monitor_detached_locked",
     "adopt_with_live_continuation_locked",

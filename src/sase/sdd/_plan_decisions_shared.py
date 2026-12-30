@@ -11,8 +11,14 @@ being imported ``_``-prefixed across modules. Everything else stays
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+
+# A detached gate runs in the healer's process, often in a different project.
+decision_project_root: ContextVar[Path | None] = ContextVar(
+    "decision_project_root", default=None
+)
 
 OVERLAP_CODE = "decision-memory-overlap"
 UNVERIFIED_CODE = "decision-requested-unverified"
@@ -104,7 +110,7 @@ def _grant_strand_record(
     if "/" in web_slug or "\\" in web_slug or ":" in web_slug:
         return None
     try:
-        project_root = Path.cwd()
+        project_root = decision_project_root.get() or Path.cwd()
         home_root = Path.home()
         scoped = discover_scoped_memory_webs(project_root, home_root)
     except Exception:
@@ -164,7 +170,12 @@ def resolve_memory_records(
     note_keys: set[str] = set()
     for selector in selectors:
         try:
-            batch = resolve_memory_selector_batch([selector])
+            root = decision_project_root.get()
+            batch = (
+                resolve_memory_selector_batch([selector])
+                if root is None
+                else resolve_memory_selector_batch([selector], project_root=root)
+            )
         except MemorySelectorError as exc:
             grant = _grant_record_for_missing_selector(selector, exc)
             if grant is None:
@@ -254,7 +265,12 @@ def memory_quote_texts(selectors: list[str]) -> list[dict[str, str]]:
 
     for selector in selectors:
         try:
-            batch = resolve_memory_selector_batch([selector])
+            root = decision_project_root.get()
+            batch = (
+                resolve_memory_selector_batch([selector])
+                if root is None
+                else resolve_memory_selector_batch([selector], project_root=root)
+            )
         except Exception:
             continue
         for note in batch.notes:
@@ -301,7 +317,9 @@ def _strand_selector_is_prefix_ambiguous(selector: str) -> bool:
         classified = classify_selector(selector)
         if not isinstance(classified, StrandSelector):
             return False
-        scoped = discover_scoped_memory_webs(_AmbPath.cwd(), _AmbPath.home())
+        scoped = discover_scoped_memory_webs(
+            decision_project_root.get() or _AmbPath.cwd(), _AmbPath.home()
+        )
         match = next(
             (item for item in scoped if item.slug == classified.web_slug), None
         )
@@ -378,7 +396,7 @@ def _grant_record_for_missing_selector(
 
             from sase.memory.paths import memory_write_root
 
-            write_root = memory_write_root(Path.cwd())
+            write_root = memory_write_root(decision_project_root.get() or Path.cwd())
             candidate = write_root / Path(future).name
             if candidate.is_symlink():
                 return None
@@ -404,7 +422,7 @@ def _grant_record_for_missing_selector(
 
         from sase.memory.paths import memory_write_root as _strand_root
 
-        _write_root = _strand_root(_StrandPath.cwd())
+        _write_root = _strand_root(decision_project_root.get() or _StrandPath.cwd())
         _candidate = _write_root / _StrandPath(str(record.get("path") or "")).name
         # Strand grants are for missing strands only; an existing file or
         # symlink at the future strand path is not a clean missing target.

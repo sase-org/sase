@@ -44,10 +44,37 @@ def saved_state_supports_readopt(
     try:
         from sase.agent.staged_handoff import (
             read_provider_failure_record,
+            read_staged_successor,
             read_staged_handoff_response,
         )
 
         root = str(artifacts_dir)
+        if (
+            kind in _SUCCESSOR_KINDS
+            and read_staged_successor(root, staged_id=staged_id) is None
+        ):
+            if kind == "pipe":
+                return False
+            from sase.agent.held_approval import inspect_approval
+            from sase.axe._run_agent_exec_staged_recovery_shared import (
+                read_run_metadata,
+            )
+            from sase.axe.run_agent_exec_staged_recovery_facts import (
+                observe_settlement,
+                was_killed_or_discarded,
+            )
+            from sase.agent.bead_cancel import canceled_start
+
+            meta = read_run_metadata(root)
+            if (
+                was_killed_or_discarded(root, meta)
+                or canceled_start(root) is not None
+                or observe_settlement(record, artifacts_dir=root, run_metadata=meta)[0]
+                != "settled"
+            ):
+                return False
+            inspect_approval(root, record)
+            return True
         response = read_staged_handoff_response(staged_id, artifacts_dir=root)
         if response is None and read_provider_failure_record(root) is None:
             return False
@@ -85,13 +112,12 @@ def repairable_handoff(
 
     - the current stage has a matching not-adopted receipt;
     - that receipt records this very failure, so nothing has retried it since;
-    - the saved files are complete, and a kind that delivers a successor turn
-      has already recorded which one.
+    - the saved files prove either a deliverable successor, a recoverable
+      manual approval boundary, or a complete monitor or gate.
     """
     from sase.agent.staged_handoff import (
         read_adoption_receipt,
         read_staged_handoff,
-        read_staged_successor,
     )
 
     root = str(artifacts_dir)
@@ -109,11 +135,6 @@ def repairable_handoff(
             or receipt.get("staged_id") != staged_id
             or not _records_failure(reason, failure)
             or not saved_state_supports_readopt(root, record)
-        ):
-            return None
-        if (
-            kind in _SUCCESSOR_KINDS
-            and read_staged_successor(root, staged_id=staged_id) is None
         ):
             return None
     except Exception:  # noqa: BLE001 - unreadable evidence proves nothing.
@@ -186,9 +207,8 @@ def _adopted_receipt(artifacts_dir: str | Path) -> dict[str, Any] | None:
 def handoff_effect_started(artifacts_dir: str | Path, staged_id: str) -> bool:
     """Return whether the stage's own work provably began, receipt or not.
 
-    True only for a monitor whose proc was submitted or a successor whose
-    launch was recorded. Host recovery reuses such an effect and never starts
-    it twice, so finishing its bookkeeping is safe.
+    A submitted monitor, a recorded launch, or a verified pending approval
+    can be reused without repeating the effect.
     """
     from sase.agent.staged_handoff import read_staged_handoff, read_staged_successor
 
@@ -206,6 +226,10 @@ def handoff_effect_started(artifacts_dir: str | Path, staged_id: str) -> bool:
             return False
         successor = read_staged_successor(root, staged_id=staged_id)
         if successor is None:
+            if record["kind"] in {"plan", "questions"}:
+                from sase.agent.held_approval import inspect_approval
+
+                return inspect_approval(root, record).member is not None
             return False
         state = successor["delivery_state"]
         launched = type(successor["successor"].get("launch_pid")) is int

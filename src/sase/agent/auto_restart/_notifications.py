@@ -531,6 +531,10 @@ def resurface_failure(
         notes.append(reason_text)
     files: list[str] = []
     if artifacts_dir:
+        from sase.axe.staged_handoff_notifications import saved_swap_explanation
+
+        if explanation := saved_swap_explanation(artifacts_dir):
+            notes.append(explanation)
         report = Path(artifacts_dir) / "error_report.md"
         try:
             if report.is_file():
