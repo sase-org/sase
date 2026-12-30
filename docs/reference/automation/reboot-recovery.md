@@ -306,6 +306,8 @@ Without `-n` the command runs one recovery pass. SASE stores the restart record 
 
 ## Related
 
+- [Rebooting a machine](../../guides/rebooting-a-machine.md) — step-by-step guide for
+  planned restarts, paused agents, and fallback when SASE is broken.
 - [Default scheduler routines](scheduler-default-routines.md) — recovery and cleanup
   jobs.
 - [Notification types](notification-types.md) — senders and actions.

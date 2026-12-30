@@ -25,6 +25,7 @@
 - [Hand a result to another agent](https://sase.sh/guides/hand-a-result-to-another-agent/) — Give a follow-up agent a transcript or specific artifact as task context.
 - [Guides](https://sase.sh/guides/) — Goal-titled how-to guides for setup, planning, daily work, and fixing problems.
 - [Plan a multi-agent change](https://sase.sh/guides/plan-multi-agent-change/) — Turn a large change into a reviewed plan whose phases agents work through.
+- [Rebooting a machine](https://sase.sh/guides/rebooting-a-machine/) — Restart a Linux machine without losing agent work, continue paused runs, and bypass SASE if it is broken.
 - [Recover an interrupted agent](https://sase.sh/guides/recover-interrupted-agent/) — Check whether an interrupted agent restarts itself, retry it, or revive it.
 - [Reuse a prompt with macros](https://sase.sh/guides/reuse-prompt-with-macros/) — Save a useful prompt as a named macro and use it in later agent runs.
 - [Review and land a change](https://sase.sh/guides/review-and-land-change/) — Inspect an agent's result and choose whether to commit, propose, or open a pull request.

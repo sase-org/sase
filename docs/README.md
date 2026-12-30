@@ -23,6 +23,7 @@
 - [Hand a result to another agent](guides/hand-a-result-to-another-agent.md) — Give a follow-up agent a transcript or specific artifact as task context.
 - [Guides](guides/index.md) — Goal-titled how-to guides for setup, planning, daily work, and fixing problems.
 - [Plan a multi-agent change](guides/plan-multi-agent-change.md) — Turn a large change into a reviewed plan whose phases agents work through.
+- [Rebooting a machine](guides/rebooting-a-machine.md) — Restart a Linux machine without losing agent work, continue paused runs, and bypass SASE if it is broken.
 - [Recover an interrupted agent](guides/recover-interrupted-agent.md) — Check whether an interrupted agent restarts itself, retry it, or revive it.
 - [Reuse a prompt with macros](guides/reuse-prompt-with-macros.md) — Save a useful prompt as a named macro and use it in later agent runs.
 - [Review and land a change](guides/review-and-land-change.md) — Inspect an agent's result and choose whether to commit, propose, or open a pull request.

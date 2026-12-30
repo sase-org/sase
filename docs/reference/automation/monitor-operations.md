@@ -466,6 +466,7 @@ for the retired `sleep 1` pattern.
 ## Related
 
 - [Monitors](monitors.md)
+- [Rebooting a machine](../../guides/rebooting-a-machine.md)
 - [Hijack recovery](../agents/agent-sessions.md#hijack-recovery)
 - [Named tools and ToolRuns](tools.md)
 - [`sase monitor`](../cli/monitor.md)

@@ -720,6 +720,7 @@ for the whole wait; see [Admission](tools.md#admission).
 ## Related
 
 - [Monitor operations](monitor-operations.md)
+- [Rebooting a machine](../../guides/rebooting-a-machine.md)
 - [Named tools and ToolRuns](tools.md)
 - [`sase monitor`](../cli/monitor.md)
 - [Automation migration notes](../upgrading/automation.md)

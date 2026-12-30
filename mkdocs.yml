@@ -74,6 +74,7 @@ nav:
           - Hand a result to another agent: guides/hand-a-result-to-another-agent.md
           - Reuse a prompt with macros: guides/reuse-prompt-with-macros.md
           - Find and replay an old prompt: guides/find-and-replay-prompt.md
+          - Rebooting a machine: guides/rebooting-a-machine.md
       - Fix problems:
           - Diagnose problems with sase doctor: guides/diagnose-with-doctor.md
           - Unstick a queued agent: guides/unstick-queued-agent.md

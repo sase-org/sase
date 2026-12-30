@@ -39,6 +39,8 @@ Each guide solves one goal. Pick the goal that matches what you want to do.
   later runs.
 - [Find and replay an old prompt](find-and-replay-prompt.md) — search, inspect, and
   rerun prompt history.
+- [Rebooting a machine](rebooting-a-machine.md) — restart safely without losing agent
+  work and continue paused runs.
 
 ## Fix problems
 

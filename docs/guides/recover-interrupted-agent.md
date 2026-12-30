@@ -9,9 +9,9 @@ Choose the section that matches how your agent stopped or disappeared.
 
 ## Before you start
 
-After a machine restart, see
-[Reboot recovery](../reference/automation/reboot-recovery.md). For a run still in the
-queue, see [Unstick a queued agent](unstick-queued-agent.md).
+After a machine restart, see [Rebooting a machine](rebooting-a-machine.md) (or the
+[Reboot recovery](../reference/automation/reboot-recovery.md) reference). For a run
+still in the queue, see [Unstick a queued agent](unstick-queued-agent.md).
 
 ## Check recovery after a live update {#1-check-whether-it-restarts-itself}
 

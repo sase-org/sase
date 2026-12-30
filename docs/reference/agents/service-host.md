@@ -215,6 +215,8 @@ installed `sase` version once per process.
 ## Related
 
 - [Agents and workspaces](index.md) — the section hub.
+- [Rebooting a machine](../../guides/rebooting-a-machine.md) — planned restarts, paused
+  agents, and reboot recovery settings.
 
 ## `sase service`
 
