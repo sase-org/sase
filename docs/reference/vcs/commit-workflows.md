@@ -110,7 +110,8 @@ parking work-in-progress changes that aren't ready to land.
 
 **Git operations:**
 
-1. Save diff to `~/.sase/diffs/<cl_name>-<timestamp>.diff`
+1. Save diff exclusively to `~/.sase/diffs/YYYYMM/<cl_name>-<timestamp>.diff` (adding a
+   short suffix if that name is already taken)
 2. Clean workspace (`git reset --hard HEAD` + `git clean -fd`)
 
 **Returns:** `(True, diff_path)`

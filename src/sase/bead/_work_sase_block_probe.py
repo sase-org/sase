@@ -6,8 +6,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sase.bead._work_sase_block_errors import (
+    FAN_OUT,
     SaseBlockCompileError,
     SaseBlockRecipeError,
+    UNDECLARED_SWARM,
+    UNSUPPORTED_IF,
+    UNSUPPORTED_PROC,
 )
 from sase.macro._exceptions import DirectiveError, MacroError
 from sase.macro.cmdsub_source import generated_provenance
@@ -66,9 +70,16 @@ def validate_and_probe_directives(
     project: str | None,
     launch_authorship: str,
 ) -> DirectiveProbe:
-    from sase.macro import process_macro_references
-    from sase.macro.directives import extract_prompt_directives
-    from sase.macro.processor import LAUNCH_DEFERRED_MACRO_NAMES
+    from sase.agent.multi_prompt import split_segments_protecting_fences
+    from sase.bead._work_sase_block_authored import find_unsupported_typed_directive
+    from sase.macro.directives import (
+        extract_prompt_directives,
+        plan_prompt_fanout_variants,
+    )
+    from sase.macro.processor import (
+        LAUNCH_DEFERRED_MACRO_NAMES,
+        process_macro_references_with_catalog,
+    )
 
     try:
         _, direct_directives = extract_prompt_directives(
@@ -86,19 +97,69 @@ def validate_and_probe_directives(
             defer_names.add(macro.name)
 
     try:
-        probe_expanded = process_macro_references(
+        probe_expanded = process_macro_references_with_catalog(
             rendered_block,
-            macro_catalog=macro_catalog,
+            macro_catalog,
+            preserve_segment_separators=True,
             defer_macro_names=defer_names,
             raise_on_error=True,
             cmdsub_provenance=generated_provenance(launch_authorship),
         )
+    except (DirectiveError, MacroError) as exc:
+        raise SaseBlockCompileError(str(exc)) from exc
+
+    expanded_segments = [
+        segment
+        for segment in split_segments_protecting_fences(probe_expanded)
+        if segment.strip()
+    ]
+    if len(expanded_segments) > 1:
+        raise SaseBlockRecipeError(
+            "Single-worker SASE block expands to more than one agent without a "
+            "declared swarm",
+            safe_reason=UNDECLARED_SWARM,
+        )
+
+    try:
+        expanded_fanout = plan_prompt_fanout_variants(probe_expanded)
         _, probe_directives = extract_prompt_directives(
             probe_expanded,
             strip_disabled_markers=False,
         )
     except (DirectiveError, MacroError) as exc:
         raise SaseBlockCompileError(str(exc)) from exc
+
+    if expanded_fanout is not None:
+        raise SaseBlockRecipeError(
+            "Single-worker SASE block expands to fan-out syntax without a "
+            "declared swarm",
+            safe_reason=FAN_OUT,
+        )
+    if (
+        direct_directives.proc_code is not None
+        or probe_directives.proc_code is not None
+    ):
+        raise SaseBlockRecipeError(
+            "Single-worker SASE block cannot use %proc",
+            safe_reason=UNSUPPORTED_PROC,
+        )
+    if direct_directives.if_code is not None or probe_directives.if_code is not None:
+        raise SaseBlockRecipeError(
+            "Single-worker SASE block cannot use script guard %if::",
+            safe_reason=UNSUPPORTED_IF,
+        )
+    for text in (rendered_block, probe_expanded):
+        violation = find_unsupported_typed_directive(text)
+        if violation == "proc":
+            raise SaseBlockRecipeError(
+                "Single-worker SASE block cannot use %proc",
+                safe_reason=UNSUPPORTED_PROC,
+            )
+        if violation == "script_if":
+            raise SaseBlockRecipeError(
+                "Single-worker SASE block cannot use script guard %if::",
+                safe_reason=UNSUPPORTED_IF,
+            )
 
     if (
         direct_directives.repeat_count is not None

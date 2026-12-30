@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 MODEL_SET_TWICE = "the block sets the model twice"
+FAN_OUT = "the block fans out without a declared swarm"
+UNDECLARED_SWARM = "the block calls a swarm macro without task_dispatch"
+UNSUPPORTED_IF = "the block uses a script guard (%if::)"
+UNSUPPORTED_PROC = "the block uses %proc"
 
 _INVALID_ARGUMENTS = "the block calls a macro with invalid arguments"
 _NOT_CLOSED = "the block has a call or directive that is not closed"
 _COMPETING_WORKERS = "the block names more than one worker"
-_FAN_OUT = "the block fans out without a declared swarm"
 
 #: Analyzer errors that only an edit of the block can fix. Any other code can
 #: also come from the machine's projects or plugins.
@@ -19,8 +22,11 @@ _RECIPE_REASONS: dict[str, str] = {
     "unclosed_macro_call": _NOT_CLOSED,
     "unclosed_directive": _NOT_CLOSED,
     "unclosed_alternation": _NOT_CLOSED,
-    "raw_segment_separator": _FAN_OUT,
-    "raw_fan_out": _FAN_OUT,
+    "raw_segment_separator": FAN_OUT,
+    "raw_fan_out": FAN_OUT,
+    "missing_task_dispatch": UNDECLARED_SWARM,
+    "unsupported_if_directive": UNSUPPORTED_IF,
+    "unsupported_proc_directive": UNSUPPORTED_PROC,
     "user_identity_directive": "the block names its own agent",
     "competing_workers": _COMPETING_WORKERS,
     "planner_with_dispatch_macro": "the block adds a planner to a swarm",
@@ -69,8 +75,12 @@ def diagnostic_compile_error(
 
 
 __all__ = [
+    "FAN_OUT",
     "MODEL_SET_TWICE",
     "SaseBlockCompileError",
     "SaseBlockRecipeError",
+    "UNDECLARED_SWARM",
+    "UNSUPPORTED_IF",
+    "UNSUPPORTED_PROC",
     "diagnostic_compile_error",
 ]

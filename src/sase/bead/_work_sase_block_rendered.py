@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from sase.bead._work_sase_block_authored import reject_unsupported_typed_directives
 from sase.bead._work_sase_block_errors import (
     SaseBlockCompileError,
     SaseBlockRecipeError,
@@ -34,6 +35,11 @@ def verify_rendered_block(
         rendered,
         authored_block=authored_block,
         rendered_block=rendered_block,
+        task_id=task_id,
+    )
+    reject_unsupported_typed_directives(
+        rendered_block,
+        rendered,
         task_id=task_id,
     )
     _verify_call_extents(rendered_block, rendered, task_id=task_id)

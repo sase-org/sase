@@ -31,6 +31,11 @@ def _pinned_compiler_catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
         ("Work\n{{ '%wait:other' }}", "added or removed"),
         ("$(printf '%%dispatch:mac\\n')\nWork", "added or removed"),
         ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
+        ("#three_phase(login)", "task_dispatch"),
+        ("#fork_macro", "task_dispatch"),
+        ("%if::\n```bash\nexit 1\n```\nFix it.", "%if::"),
+        ('%proc(bash="echo hi")', "%proc"),
+        ("%proc::\n```bash\necho hi\n```", "%proc"),
     ],
 )
 def test_cli_refuses_rejected_blocks_before_any_mutation(
@@ -77,6 +82,46 @@ def test_cli_refuses_rejected_blocks_before_any_mutation(
         assert proj.show(task_id).status is Status.READY
         assert proj.show(task_id).assignee == ""
     assert called == []
+
+
+def test_cli_allows_static_if_should_run_in_sase_block(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: _vcs("sase"),
+    )
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        lambda *_a, **_k: None,
+    )
+    captured: list[str] = []
+
+    def _record_launch(query: str, **_kwargs: object) -> list[FakeLaunchResult]:
+        captured.append(query)
+        return [FakeLaunchResult()]
+
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.launch_bead_work_agents",
+        _record_launch,
+    )
+
+    with BeadProject(project_dir) as proj:
+        created = proj.create(
+            "Bob task",
+            IssueType.TASK,
+            task_type="bob",
+            size=PhaseSize.SMALL,
+            task_type_fields={"sase_block": "%if(should_run=true)\nFix it."},
+        )
+        proj.update(created.id, status=Status.READY.value)
+        task_id = created.id
+
+    with BeadProject(project_dir) as proj:
+        launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
+    assert len(captured) == 1
+    assert "%if(should_run=true)\nFix it." in captured[0]
 
 
 def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(

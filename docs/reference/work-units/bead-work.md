@@ -122,7 +122,9 @@ The first matching rule determines the prompt.
 **Block validation.** SASE checks the block against the project's macros, substitutes
 the task ID for `{{ bead_id }}`, then checks the rendered block again. Rendering cannot
 add or remove directives or change a directive that contained no Jinja. A literal `---`
-inside a code fence stays text. Top-level separators and `%repeat` are invalid.
+inside a code fence stays text. Top-level separators, `%repeat`, macros whose body
+expands to more than one agent without `task_dispatch`, script guards (`%if::`), and
+`%proc` are refused; static `%if(should_run=...)` stays legal.
 
 **Swarm from a block.** A single complete top-level call to a macro declaring
 [`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.

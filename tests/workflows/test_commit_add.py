@@ -182,6 +182,63 @@ def test_save_diff_no_changes(mock_get_provider: MagicMock, tmp_path: Path) -> N
     assert result is None
 
 
+@patch("sase.workflows.commit_utils.workspace.get_vcs_provider")
+def test_save_diff_same_second_gives_each_save_its_own_file(
+    mock_get_provider: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """First save keeps the base name; same-second saves get unique suffixes."""
+    sase_home = tmp_path / ".sase"
+    monkeypatch.setenv("SASE_HOME", str(sase_home))
+
+    mock_provider = MagicMock()
+    mock_provider.add_remove.return_value = (True, None)
+    mock_provider.diff.side_effect = [
+        (True, "diff --git a/a.py b/a.py\n+first"),
+        (True, "diff --git a/b.py b/b.py\n+second"),
+        (True, "diff --git a/c.py b/c.py\n+third\n"),
+    ]
+    mock_get_provider.return_value = mock_provider
+
+    ts = "261230_162425"
+    first = save_diff("test_cl", str(tmp_path), timestamp=ts)
+    second = save_diff("test_cl", str(tmp_path), timestamp=ts)
+
+    assert first is not None
+    assert second is not None
+    first_path = Path(first).expanduser()
+    second_path = Path(second).expanduser()
+    assert first_path.name == f"test_cl-{ts}.diff"
+    assert second_path.parent == first_path.parent
+    assert second_path.parent.name == "202612"
+    assert second_path != first_path
+    assert second_path.name.startswith(f"test_cl-{ts}-")
+    assert second_path.name.endswith(".diff")
+
+    # Even if a random suffix collides with the existing suffixed file, retry wins.
+    taken_token = second_path.stem.removeprefix(f"test_cl-{ts}-")
+    tokens = iter([taken_token, "beef01"])
+    monkeypatch.setattr(
+        "sase.workflows.commit_utils.workspace.secrets.token_hex",
+        lambda _n: next(tokens),
+    )
+    third = save_diff("test_cl", str(tmp_path), timestamp=ts)
+    assert third is not None
+    third_path = Path(third).expanduser()
+    assert third_path.name == f"test_cl-{ts}-beef01.diff"
+
+    assert (
+        first_path.read_text(encoding="utf-8") == "diff --git a/a.py b/a.py\n+first\n"
+    )
+    assert (
+        second_path.read_text(encoding="utf-8") == "diff --git a/b.py b/b.py\n+second\n"
+    )
+    assert (
+        third_path.read_text(encoding="utf-8") == "diff --git a/c.py b/c.py\n+third\n"
+    )
+
+
 # Tests for _get_last_regular_commit_number
 # Tests for _get_next_proposal_letter
 def test_get_next_proposal_letter_fills_gap() -> None:

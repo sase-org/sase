@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from sase.bead._work_sase_block_errors import (
+    SaseBlockRecipeError,
+    UNDECLARED_SWARM,
+    UNSUPPORTED_IF,
+    UNSUPPORTED_PROC,
+)
 from sase.bead.model import PhaseSize
 from sase.bead.work_sase_block import (
     SaseBlockCompileError,
@@ -571,3 +578,164 @@ def test_dry_run_never_executes_substitutions_that_would_inject_controls(
     )
     assert not marker.exists()
     assert f"$(touch {marker}; printf '%%dispatch:mac\\n')" in compiled.query
+
+
+@pytest.mark.parametrize(
+    ("block", "expected_reason"),
+    [
+        ("#three_phase(login)", UNDECLARED_SWARM),
+        ("#three_phase_wrapper", UNDECLARED_SWARM),
+        ("#fork_macro", UNDECLARED_SWARM),
+        ("%if::\n```bash\nexit 1\n```\nFix it.", UNSUPPORTED_IF),
+        ("%if::\n\n```python\nraise SystemExit(1)\n```\nFix it.", UNSUPPORTED_IF),
+        ("%if(should_run=true)::\n```bash\nexit 1\n```\nFix it.", UNSUPPORTED_IF),
+        ('%proc(bash="echo hi")', UNSUPPORTED_PROC),
+        ("%proc::\n```bash\necho hi\n```", UNSUPPORTED_PROC),
+        ("#guarded_macro", UNSUPPORTED_IF),
+        ("#proc_macro", UNSUPPORTED_PROC),
+    ],
+)
+def test_undeclared_swarm_script_if_and_proc_are_refused(
+    block: str,
+    expected_reason: str,
+) -> None:
+    issue = _bob_task(issue_id="sase-60", sase_block=block)
+    with pytest.raises(SaseBlockRecipeError) as excinfo:
+        compile_sase_block_task_prompt(issue, vcs_context=_vcs("sase"), dry_run=True)
+    assert excinfo.value.safe_reason == expected_reason
+
+
+@pytest.mark.parametrize(
+    ("block", "expected_reason"),
+    [
+        ("#three_phase(login)", UNDECLARED_SWARM),
+        ("#three_phase_wrapper", UNDECLARED_SWARM),
+        ("#fork_macro", UNDECLARED_SWARM),
+        ("%if::\n```bash\nexit 1\n```\nFix it.", UNSUPPORTED_IF),
+        ('%proc(bash="echo hi")', UNSUPPORTED_PROC),
+        ("#guarded_macro", UNSUPPORTED_IF),
+        ("#proc_macro", UNSUPPORTED_PROC),
+    ],
+)
+def test_compiler_refuses_guard_shapes_even_if_editor_diagnostics_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    block: str,
+    expected_reason: str,
+) -> None:
+    from sase.macro.sase_block import analyze_sase_block as real_analyze
+
+    stripped_codes = frozenset(
+        {
+            "missing_task_dispatch",
+            "unsupported_if_directive",
+            "unsupported_proc_directive",
+        }
+    )
+
+    def _analyze_without_guard_codes(*args: object, **kwargs: object) -> object:
+        result = real_analyze(*args, **kwargs)  # type: ignore[arg-type]
+        return replace(
+            result,
+            diagnostics=tuple(
+                d for d in result.diagnostics if d.code not in stripped_codes
+            ),
+        )
+
+    monkeypatch.setattr(
+        "sase.bead.work_sase_block.analyze_sase_block",
+        _analyze_without_guard_codes,
+    )
+    issue = _bob_task(issue_id="sase-61", sase_block=block)
+    with pytest.raises(SaseBlockRecipeError) as excinfo:
+        compile_sase_block_task_prompt(issue, vcs_context=_vcs("sase"), dry_run=True)
+    assert excinfo.value.safe_reason == expected_reason
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "%if(should_run=true)\nFix it.",
+        "%if(should_run=false)\nFix it.",
+        "{%if bead_id%}Fix it.{%endif%}",
+        "%if is plain text",
+        "stop un-admitted %if/%proc units",
+        "Fix %proc timeout handling",
+        "Regarding %proc: check logs",
+        "#static_if_macro",
+        "#fenced_dash",
+        '```\n%if::\n%proc(bash="echo hi")\n```\nFix it.',
+    ],
+)
+def test_static_if_and_fenced_decoys_remain_legal(block: str) -> None:
+    issue = _bob_task(issue_id="sase-62", sase_block=block)
+    compiled = compile_sase_block_task_prompt(
+        issue, vcs_context=_vcs("sase"), dry_run=True
+    )
+    assert compiled.swarm_plan is None
+    assert "%id(!sase-62, bead=sase-62)" in compiled.query
+
+
+@pytest.mark.parametrize(
+    ("code", "message", "expected_reason"),
+    [
+        (
+            "missing_task_dispatch",
+            "Macro `three_phase` expands to more than one agent but has no `task_dispatch` declaration.",
+            UNDECLARED_SWARM,
+        ),
+        (
+            "unsupported_if_directive",
+            "Script guard `%if::` is not supported in a SASE block.",
+            UNSUPPORTED_IF,
+        ),
+        (
+            "unsupported_proc_directive",
+            "The `%proc` directive is not supported in a SASE block.",
+            UNSUPPORTED_PROC,
+        ),
+    ],
+)
+def test_new_core_guard_diagnostics_map_to_recipe_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+    message: str,
+    expected_reason: str,
+) -> None:
+    from sase.macro._sase_block_models import (
+        SaseBlockPosition,
+        SaseBlockRange,
+    )
+    from sase.macro.sase_block import (
+        SaseBlockDiagnostic,
+        analyze_sase_block as real_analyze,
+    )
+
+    def _analyze_with_core_diag(text: str, **kwargs: object) -> object:
+        result = real_analyze(text, **kwargs)  # type: ignore[arg-type]
+        if kwargs.get("include_macros", True):
+            return replace(
+                result,
+                diagnostics=(
+                    *result.diagnostics,
+                    SaseBlockDiagnostic(
+                        range=SaseBlockRange(
+                            start=SaseBlockPosition(0, 0),
+                            end=SaseBlockPosition(0, len(text)),
+                        ),
+                        severity="error",
+                        code=code,
+                        message=message,
+                    ),
+                ),
+            )
+        return result
+
+    monkeypatch.setattr(
+        "sase.bead.work_sase_block.analyze_sase_block",
+        _analyze_with_core_diag,
+    )
+    issue = _bob_task(issue_id="sase-63", sase_block="Fix it.")
+    with pytest.raises(SaseBlockRecipeError) as excinfo:
+        compile_sase_block_task_prompt(issue, vcs_context=_vcs("sase"), dry_run=True)
+    assert excinfo.value.safe_reason == expected_reason
+    assert message in str(excinfo.value)

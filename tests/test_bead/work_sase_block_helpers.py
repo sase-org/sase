@@ -147,6 +147,57 @@ def sample_prompts() -> dict[str, Workflow]:
         description="Rollover step",
         tags=frozenset({MacroTag.rollover}),
     )
+    three_phase = macro_to_workflow(
+        Macro(
+            name="three_phase",
+            content=(
+                "Draft a plan for {{ target }}.\n"
+                "---\n"
+                "%wait\n"
+                "Implement {{ target }}.\n"
+                "---\n"
+                "%wait\n"
+                "Review {{ target }}."
+            ),
+            inputs=[InputArg(name="target", type=InputType.WORD)],
+        )
+    )
+    three_phase_wrapper = macro_to_workflow(
+        Macro(
+            name="three_phase_wrapper",
+            content="Intro.\n#three_phase(login)",
+        )
+    )
+    fork_macro = macro_to_workflow(
+        Macro(
+            name="fork_macro",
+            content="%{%m:opus | %m:sonnet} Fix it.",
+        )
+    )
+    fenced_dash = macro_to_workflow(
+        Macro(
+            name="fenced_dash",
+            content="Example:\n```markdown\nA\n---\nB\n```\nDone.",
+        )
+    )
+    guarded_macro = macro_to_workflow(
+        Macro(
+            name="guarded_macro",
+            content="%if::\n```bash\nexit 1\n```\nFix it.",
+        )
+    )
+    proc_macro = macro_to_workflow(
+        Macro(
+            name="proc_macro",
+            content='%proc(bash="echo hi")',
+        )
+    )
+    static_if_macro = macro_to_workflow(
+        Macro(
+            name="static_if_macro",
+            content="%if(should_run=true)\nFix it.",
+        )
+    )
     research_swarm = Workflow(
         name="research_swarm",
         description="Research dispatch",
@@ -181,6 +232,13 @@ def sample_prompts() -> dict[str, Workflow]:
             role_model,
             note,
             rollover_step,
+            three_phase,
+            three_phase_wrapper,
+            fork_macro,
+            fenced_dash,
+            guarded_macro,
+            proc_macro,
+            static_if_macro,
             research_swarm,
         )
     }

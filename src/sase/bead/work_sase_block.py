@@ -12,6 +12,8 @@ from jinja2 import TemplateError
 from sase.bead._work_sase_block_authored import (
     check_local_macro_trust,
     reject_multi_worker_or_unresolved,
+    reject_undeclared_macro_swarms,
+    reject_unsupported_typed_directives,
     verify_project_override_agreement,
 )
 from sase.bead._work_sase_block_errors import (
@@ -125,6 +127,16 @@ def compile_sase_block_task_prompt(
     )
     _raise_on_error_diagnostics(authored_analysis, task_id=issue.id)
     check_local_macro_trust(authored_analysis, project=effective_macro_project)
+    reject_unsupported_typed_directives(
+        raw_block,
+        authored_analysis,
+        task_id=issue.id,
+    )
+    reject_undeclared_macro_swarms(
+        authored_analysis,
+        project=effective_macro_project,
+        task_id=issue.id,
+    )
     swarm_mode = bool(authored_analysis.dispatch_macros)
     if swarm_mode:
         from sase.bead.work_sase_swarm import check_swarm_composition

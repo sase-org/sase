@@ -610,11 +610,11 @@ Sase maintains diff files in `~/.sase/` for tracking changes across operations.
 
 ### Diff Storage Locations
 
-| Directory                                         | Purpose                         | When Used                             |
-| ------------------------------------------------- | ------------------------------- | ------------------------------------- |
-| `~/.sase/diffs/YYYYMM/<cl_name>-<timestamp>.diff` | Pre-commit/amend diff snapshots | Every commit and amend                |
-| `~/.sase/reverted/<name>.diff`                    | Stashed diff for reverted PRs   | `sase revert` / TUI status → Reverted |
-| `~/.sase/archived/<name>.diff`                    | Stashed diff for archived PRs   | TUI status → Archived                 |
+| Directory                                                    | Purpose                                                                      | When Used                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------- |
+| `~/.sase/diffs/YYYYMM/<cl_name>-<timestamp>[-<suffix>].diff` | Pre-commit/amend/proposal diff snapshots (suffixed on same-second collision) | Every commit, amend, and proposal     |
+| `~/.sase/reverted/<name>.diff`                               | Stashed diff for reverted PRs                                                | `sase revert` / TUI status → Reverted |
+| `~/.sase/archived/<name>.diff`                               | Stashed diff for archived PRs                                                | TUI status → Archived                 |
 
 ### Patch Application
 

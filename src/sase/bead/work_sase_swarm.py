@@ -43,6 +43,7 @@ from sase.macro.directive_edit import (
     prompt_declares_clan,
     set_prompt_clan_summary_script,
 )
+from sase.bead._work_sase_block_authored import find_unsupported_typed_directive
 from sase.macro.directives import (
     extract_prompt_directives,
     plan_prompt_fanout_variants,
@@ -446,6 +447,15 @@ def _validated_plan(
             raise SaseBlockCompileError(
                 f"Declared swarm segment {name!r} for task {task_id} uses raw "
                 "fan-out; the swarm contract owns expansion"
+            )
+        if (
+            directives.if_code is not None
+            or directives.proc_code is not None
+            or find_unsupported_typed_directive(segment) is not None
+        ):
+            raise SaseBlockCompileError(
+                f"Declared swarm segment {name!r} for task {task_id} uses "
+                "%if:: or %proc, which are not supported in a SASE block"
             )
         names.append(name)
         clans.append(directives.clan)
