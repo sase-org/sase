@@ -321,22 +321,20 @@ only while the fleet is exactly full or over-committed. Omitted weight defaults 
 `1.0`, but an explicitly authored `1.0` is preserved when prompts are reconstructed. `w`
 and `weight` are one field, so using both is a duplicate even when the values match.
 
-Admission requires occupied weighted load plus the requested weight to fit within this
-launch's admission limit. Without an authored capacity, the limit is the current global
-`max_running_agents` budget. `%queue:N`, `%q:N`, `%queue(N)`, and `%queue(capacity=N)`
-replace that limit for this launch only: the agent starts when occupied weighted load
-plus its own weight fits within the authored positive-integer budget. `%q:1.5x`,
-`%q(1.5x, w=0.25)`, and `%q(capacity=.5x)` instead author a multiplier of the effective
-`max_running_agents` budget. Multipliers have at most two decimal places (`2x`, `1.5x`,
-and `1.25x` are all valid) and are re-resolved on every queued admission poll, so a
-`1.5x` multiplier with effective budget `5` has an admission limit of `7.5`, then
-becomes `15` if the effective budget rises to `10`. A weight above the resolved budget
-stays `QUEUED` until the budget changes. This means `%q:100` can intentionally admit
-work above a global budget of `1`, while `%q:1` is the run-alone barrier for a
-default-weight launch. Four independent claims of weight `0.25` fit in capacity `1`; one
-claim of weight `2` does not, so authoring weight greater than an integer capacity is
-rejected. `capacity=0` is rejected at authoring time with a migration message
-recommending `%q:1` for run-alone behavior. Authored `runners=` on `%queue` is rejected
+Admission requires occupied weighted load plus the requested weight to fit within the
+launch's admission limit. Without an authored capacity, that limit is the global
+`max_running_agents` budget, so weights above it stay `QUEUED`. `%queue:N`, `%q:N`,
+`%queue(N)`, and `%queue(capacity=N)` replace that limit for this launch only; `%q:1.5x`,
+`%q(1.5x, w=0.25)`, and `%q(capacity=.5x)` instead scale the effective
+`max_running_agents` budget. Multipliers allow up to two decimal places (`2x`, `1.5x`,
+`1.25x`) and re-resolve on every queue poll (`1.5x` of `5` is `7.5`, then `15` if the
+limit rises to `10`). Any authored integer or `<M>x` budget below the launch's weight
+lifts its admission limit to `max(budget, weight)` while keeping the authored spelling.
+Thus `%q:100` admits above a global limit of `1`, and `%q:1` waits for zero occupied
+load for weights of at least `1` while smaller weights (such as four `0.25` claims)
+share budget `1`; authoring a weight above an integer capacity (e.g. `%q(1, w=4)`) is
+valid. `capacity=0` is rejected with a migration message recommending `%q:1`. Authored
+`runners=` on `%queue` is rejected
 with a migration message naming `capacity=`. `%wait(runners=...)` also recommends
 `%queue(capacity=...)`. Stored `wait_runners` integer values load as `queue_capacity`.
 

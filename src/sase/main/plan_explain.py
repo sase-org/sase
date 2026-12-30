@@ -15,7 +15,7 @@ consequence. Ids start with a lowercase letter, use only lowercase letters, digi
 32 chars (choice keys at most 24); the YAML 1.1 words (`yes`, `no`, `on`, `off`,
 `true`, `false`, `null`, and friends) and the reserved names (`approve`, `commit`,
 `reject`, `feedback`, `coder_prompt`, `coder_model`, `wait`, `epic_launch_mode`,
-`capacity`) are rejected. An optional one-line `why` (at most 100 chars) explains an
+`capacity`, `weight`) are rejected. An optional one-line `why` (at most 100 chars) explains an
 ordinary decision's default. A toggle with `memory:` is a memory decision: a non-empty
 list of memory selectors (`note.md`, `web`, or `web:keyword`) covering every memory
 note the plan changes. A memory decision defaults to `true` only with one quote that

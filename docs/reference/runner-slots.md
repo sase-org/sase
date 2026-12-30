@@ -12,9 +12,12 @@ global `max_running_agents` value is an integer capacity budget (configured defa
 10). A normal launch claims `1.0` unit, while `%queue(weight=...)` / `%q(w=...)` can
 request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
 turn, waiting only while the fleet is exactly full or over-committed). An authored
-`%queue(capacity=N)` replaces the global budget for that launch's own admission
-decision: occupied weighted load plus the candidate's own weight must fit within the
-authored positive-integer budget.
+`%queue(capacity=N)` or `<M>x` multiplier replaces the global budget for that launch's
+own admission decision: if the authored budget is below the launch's own weight, its
+effective admission limit is lifted to that weight (`max(budget, weight)`), and occupied
+weighted load plus the candidate's own weight must fit within that limit. Without an
+authored budget, the machine's `max_running_agents` limit is left alone, so a launch
+heavier than `max_running_agents` stays blocked (`weight-exceeds-limit`).
 
 sase's TUI Agents header splits two different counts. On the left,
 `6 running · 3 monitoring` counts visible agents: those doing work now, then those only
@@ -97,7 +100,8 @@ budget, and `queue_capacity_explicit` says whether it was authored;
 `queue_capacity_multiplier` instead records an authored `<M>x` multiplier of the
 effective `max_running_agents` value. Older `wait_runners` records still read as the
 legacy spelling. A `1.5x` multiplier resolves to `7.5` against an effective limit of `5`
-and is recalculated on each queue poll. A waiter without an authored budget records
+(lifted to the launch's own weight when the resolved budget is smaller) and is
+recalculated on each queue poll. A waiter without an authored budget records
 `queue_capacity: 0` with `queue_capacity_explicit: false`, and `runner_admission_limit`
 in `sase agent list -j` shows the admission limit that applies to that waiter.
 `slot_requested_at` is the FIFO request time, and `runner_slot_queue_position` in
@@ -159,14 +163,16 @@ bounded temporary-state lock or file read is briefly unavailable, a launch fails
 for that poll, remains parked, releases the slot lock, and retries instead of crashing
 or silently admitting against configuration alone.
 
-A `%queue(capacity=1)` launch is the run-alone barrier for a default-weight launch: it
-starts only when occupied weighted load plus its own `1.0` claim fits within budget `1`.
-Newer immediate launches may start while the barrier is parked when their own conditions
-permit it, keeping the barrier waiting until they also finish. The barrier is a launch
-budget, not an exclusive fence: after it is admitted, later work can still start
-whenever its own admission budgets permit. Authored `capacity=0` is rejected with a
-migration message, and persisted legacy zero-capacity records translate to the launch's
-own weight so already-parked upgrades keep the same run-alone behavior.
+A `%queue(capacity=1)` launch is the run-alone barrier for any launch weighing at least
+`1`: because an authored budget below the launch's own weight is lifted to that weight,
+it starts only when occupied weighted load has drained to zero. Smaller weights (such as
+`0.25`) can still share budget `1`. Newer immediate launches may start while the barrier
+is parked when their own conditions permit it, keeping the barrier waiting until they
+also finish. The barrier is a launch budget, not an exclusive fence: after it is
+admitted, later work can still start whenever its own admission budgets permit. Authored
+`capacity=0` is rejected with a migration message, and persisted legacy zero-capacity
+records translate to the launch's own weight so already-parked upgrades keep the same
+run-alone behavior.
 
 ## What holds capacity
 

@@ -298,6 +298,7 @@ def test_explain_guidance_names_corrects() -> None:
     from sase.main.plan_explain import PLAN_DECISIONS_GUIDANCE
 
     assert "`corrects:`" in PLAN_DECISIONS_GUIDANCE
+    assert "`capacity`, `weight`" in PLAN_DECISIONS_GUIDANCE
     assert "never carry both" in PLAN_DECISIONS_GUIDANCE
     assert "Do not restate the choice key" in " ".join(PLAN_DECISIONS_GUIDANCE.split())
 

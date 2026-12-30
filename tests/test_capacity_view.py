@@ -55,7 +55,7 @@ def _waiter(
     path: str,
     *,
     weight: float = 1.0,
-    budget: int = 8,
+    budget: int | None = 8,
     priority: int = 10,
 ) -> Any:
     return _record(
@@ -218,7 +218,7 @@ def test_verdict_ok_plural_and_singular() -> None:
 
 def test_verdict_ok_with_queue_despite_free_room() -> None:
     view = _view(
-        [_waiter("/heavy", weight=20.0, budget=8)],
+        [_waiter("/heavy", weight=20.0, budget=None)],
         configured=8,
         override=None,
     )
@@ -361,7 +361,7 @@ def test_queue_tones_blockers_and_waiting_seconds() -> None:
     assert row.project_key == "proj"
 
     never = _view(
-        [_waiter("/heavy", weight=20.0, budget=8)], configured=8, override=None
+        [_waiter("/heavy", weight=20.0, budget=None)], configured=8, override=None
     )
     assert never.queued[0].tone == "never_fits"
     assert "never fits" in never.queued[0].blockers[0]

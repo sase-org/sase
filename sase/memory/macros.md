@@ -70,12 +70,13 @@ most two decimal places, formatting canonically with trailing zeros trimmed (`1.
 reads as `1.5x`). The multiplier resolves at admission time against the current
 effective limit, rounded to two decimals, so `%q(1.5x, w=0.25)` with an effective limit
 of 5 admits against a 7.5 budget. A fixed `N` replaces the global limit for that launch
-only; a multiplier scales with it instead: occupied load plus the candidate's weight
-must fit within the resolved budget. `%q:1` is the run-alone barrier for a
-default-weight launch; authored `capacity=0` is rejected. Each canonical field may occur
-once per launch unit across occurrences/aliases; disjoint fields compose, e.g.
-`%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires `%wait`'s
-previous-agent meaning.
+only; a multiplier scales with it instead, and an authored budget below the launch's own
+weight is lifted to that weight: occupied load plus the candidate's weight must fit
+within that effective limit. `%q:1` waits for zero occupied load for weights of at least
+1 (smaller weights can share it); authored `capacity=0` is rejected. Each canonical
+field may occur once per launch unit across occurrences/aliases; disjoint fields
+compose, e.g. `%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires
+`%wait`'s previous-agent meaning.
 
 `%hold` is the reverse of `%wait`: instead of making a new launch wait for other work,
 it makes matching _other_ work wait. While a hold is active, every agent it matches
