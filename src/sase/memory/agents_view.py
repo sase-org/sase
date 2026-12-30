@@ -7,15 +7,21 @@ the target checkout. Generated SASE notes listed by
 and standard builtin task types are omitted by origin so the output is the same
 for every reader. Repositories without ``sase/memory/`` print their
 ``AGENTS.md`` unchanged.
+
+Authored text names memory commands as its own project's agents run them. In
+another project's view those commands get the qualifier the generated ones
+have, so that pasting any command reaches the memory the view describes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import importlib.metadata
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
+import shlex
 from typing import Any, Literal
 
 from sase.content_layout import LayoutCollisionError
@@ -26,10 +32,55 @@ from sase.memory.notes import (
     collapse_description,
     discover_memory_notes,
 )
-from sase.memory.paths import memory_read_root
+from sase.memory.paths import CANONICAL_MEMORY_RELATIVE_ROOT, memory_read_root
 from sase.memory.selector_models import memory_selector_error
 
 AGENTS_VIEW_CANONICAL_PATH = "AGENTS.md"
+
+# Fenced blocks and inline code spans. Everything between them is prose.
+_MARKDOWN_CODE = re.compile(
+    r"^[ \t>]*(?P<fence>`{3,}|~{3,})[^\n`]*\n.*?(?:^[ \t>]*(?P=fence)|\Z)"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t>]*\n).)+?(?<!`)(?P=ticks)(?!`)",
+    re.DOTALL | re.MULTILINE,
+)
+# A line break inside a wrapped command, with any quote markers that follow it.
+_WRAP = r"[ \t]*\n[ \t>]*"
+_CONTINUATION = r"[ \t]*\\\n[ \t]*"
+_QUOTED = r"\"[^\"]*\"|'[^']*'"
+_VALUE_FLAGS = ("-d", "--depth", "-f", "--format", "-r", "--reason")
+_PROJECT_FLAGS = ("-p", "--project")
+_AFTER_CD = re.compile(r"(?:^|[\s(;&])cd\s[^\n)]*&&\s*\Z")
+
+
+def _command_pattern(gap: str, tail: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?<![\w./~-])(?P<head>(?:[\w.~/-]*/)?sase(?:{gap})memory(?:{gap})"
+        rf"(?:read|show))(?P<tail>{tail})",
+        re.DOTALL,
+    )
+
+
+def _code_tail(stop: str) -> str:
+    """Match arguments up to the end of the command or of the code around it."""
+    argument = rf"{_QUOTED}|<[^<>]*>|\\.|(?<=\S)#|[^;|&)#`\"'{stop}]"
+    return rf"(?=[\s;|&)`]|\Z)(?:{argument})*"
+
+
+_SPAN_COMMAND = _command_pattern(rf"[ \t]+|{_WRAP}", _code_tail(""))
+_FENCE_COMMAND = _command_pattern(rf"[ \t]+|{_CONTINUATION}", _code_tail(r"\n"))
+# Prose has no end marker, so only arguments that cannot be words count.
+_PROSE_GAP = rf"[ \t]+|{_WRAP}|{_CONTINUATION}"
+_PROSE_COMMAND = _command_pattern(
+    _PROSE_GAP,
+    rf"(?:(?:{_PROSE_GAP})(?:"
+    rf"(?:{'|'.join((*_VALUE_FLAGS, *_PROJECT_FLAGS))})(?:{_PROSE_GAP})"
+    rf"(?:{_QUOTED}|[^\s`]*\w)"
+    r"|--?[a-z][\w-]*(?:=\S*\w)?"
+    r"|\[<[^\]\n]*\]"
+    r"|[\w./<>-]+\.md\b"
+    r"|[\w-]+:(?:<[^<>\n]*>|[\w./-]*\w)"
+    r"))+",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,7 +392,7 @@ def resolve_agents_view(
     webs = _build_view_webs(units.webs, project_webs=project_webs, commands=commands)
     printed_blob_oids = _collect_printed_blob_oids(core_notes, webs)
 
-    return ResolvedAgentsView(
+    view = ResolvedAgentsView(
         project_name=project_name,
         checkout=resolved_checkout,
         mode="trimmed",
@@ -358,6 +409,7 @@ def resolve_agents_view(
         printed_blob_oids=printed_blob_oids,
         frontmatter_stripped=bool(core_notes or webs),
     )
+    return _qualify_authored_commands(view) if commands.foreign else view
 
 
 def _resolve_raw_agents_view(
@@ -390,6 +442,107 @@ def _resolve_raw_agents_view(
         printed_blob_oids=(),
         frontmatter_stripped=False,
     )
+
+
+def _qualify_authored_commands(view: ResolvedAgentsView) -> ResolvedAgentsView:
+    """Return *view* with every authored memory command naming its project."""
+
+    def qualify(text: str) -> str:
+        return _qualify_text(text, view.commands)
+
+    return replace(
+        view,
+        linked_repos=tuple(
+            replace(repo, description=qualify(repo.description))
+            for repo in view.linked_repos
+        ),
+        core_notes=tuple(
+            replace(note, section_markdown=qualify(note.section_markdown))
+            for note in view.core_notes
+        ),
+        reference_notes=tuple(
+            replace(note, description=qualify(note.description))
+            for note in view.reference_notes
+        ),
+        webs=tuple(
+            replace(web, section_markdown=qualify(web.section_markdown))
+            for web in view.webs
+        ),
+        custom_task_types=tuple(
+            replace(
+                item,
+                summary=qualify(item.summary),
+                when_to_use=qualify(item.when_to_use),
+            )
+            for item in view.custom_task_types
+        ),
+    )
+
+
+def _qualify_text(text: str, commands: MemoryCommands) -> str:
+    """Qualify the memory commands in Markdown *text*, in code or in prose."""
+    pieces: list[str] = []
+    end = 0
+    for code in _MARKDOWN_CODE.finditer(text):
+        pieces.append(
+            _qualify_segment(text[end : code.start()], _PROSE_COMMAND, commands)
+        )
+        pattern = _SPAN_COMMAND if code["fence"] is None else _FENCE_COMMAND
+        pieces.append(_qualify_segment(code[0], pattern, commands))
+        end = code.end()
+    pieces.append(_qualify_segment(text[end:], _PROSE_COMMAND, commands))
+    return "".join(pieces)
+
+
+def _qualify_segment(
+    segment: str, pattern: re.Pattern[str], commands: MemoryCommands
+) -> str:
+    def qualify(match: re.Match[str]) -> str:
+        head, tail = match["head"], match["tail"]
+        selectors = _command_selectors(tail)
+        if (
+            selectors is None
+            or (not selectors and pattern is _PROSE_COMMAND)
+            or (selectors and all(_names_home(item, commands) for item in selectors))
+            or _AFTER_CD.search(segment, 0, match.start())
+        ):
+            return match[0]
+        if commands.project_ref is not None:
+            return f"{head} -p {shlex.quote(commands.project_ref)}{tail}"
+        if commands.checkout is None:
+            return match[0]
+        command = match[0].rstrip()
+        trailing = match[0][len(command) :]
+        return f"(cd {shlex.quote(str(commands.checkout))} && {command}){trailing}"
+
+    return pattern.sub(qualify, segment)
+
+
+def _command_selectors(arguments: str) -> tuple[str, ...] | None:
+    """Return the selectors in *arguments*, or ``None`` when they name a project."""
+    selectors: list[str] = []
+    # A bracketed group such as ``[<term> ...]`` only says "and more like it".
+    named = re.sub(r"\[<[^\]\n]*\]", "", arguments)
+    words = iter(re.findall(rf"(?:{_QUOTED}|[^\s\"'\\])+", named))
+    for word in words:
+        if word.startswith(("-p", "--project")):
+            return None
+        if word in _VALUE_FLAGS:
+            next(words, None)
+        elif not word.startswith("-"):
+            selectors.append(word.strip("\"'"))
+    return tuple(selectors)
+
+
+def _names_home(selector: str, commands: MemoryCommands) -> bool:
+    """Return whether only home memory answers *selector*."""
+    prefix, separator, name = selector.partition(":")
+    if separator:
+        return (name if prefix == "roster" else prefix) in commands.home_webs
+    if not selector.endswith(".md"):
+        return selector in commands.home_webs
+    relative_path = CANONICAL_MEMORY_RELATIVE_ROOT / PurePosixPath(selector).name
+    return relative_path.as_posix() in commands.home_notes
 
 
 def _build_view_webs(

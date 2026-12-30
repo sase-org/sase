@@ -22,9 +22,11 @@ from sase.ace.tui.widgets.prompt_panel._agent_context import (
 )
 from sase.linked_repos import record_opened_external_repo, record_opened_linked_repo
 from sase.main.parser import create_parser
+from sase.memory.agents_view import _qualify_text
 from sase.memory.blob_oid import git_blob_oid
 from sase.memory.cli_read import handle_memory_read_command
 from sase.memory.cli_show import handle_memory_show_command
+from sase.memory.commands import MemoryCommands
 from sase.memory.history.cli_history_selectors import translate_history_selector
 from sase.memory.memory_read_report import (
     MemoryReadReportSpec,
@@ -41,7 +43,8 @@ from sase.memory.target_reads import (
 )
 from sase.project_tags.catalog import ProjectTagCatalog, ProjectTagTarget
 
-_COMMAND = re.compile(r"\(cd [^)]*\)|sase memory (?:read|show) [^`)\n]*")
+# Authored commands may wrap onto the next line inside their backticks.
+_COMMAND = re.compile(r"\(cd [^)]*\)|sase\s+memory\s+(?:read|show)\s[^`)]*")
 
 
 def _write(path: Path, content: str) -> None:
@@ -84,6 +87,7 @@ def _web(
     title: str | None = None,
     read_when: tuple[str, ...] = (),
     on_disk_roster: str = "",
+    preamble: str = "",
 ) -> Path:
     header_lines = [
         "---",
@@ -101,6 +105,8 @@ def _web(
     header_lines.append("---")
     heading = f"# {title or slug.capitalize()}"
     body = f"{heading}\n\nPreamble for {slug}.\n"
+    if preamble:
+        body += f"\n{preamble}\n"
     if on_disk_roster:
         body += (
             f"\n<!-- sase:strands -->\n\n{on_disk_roster}\n\n<!-- /sase:strands -->\n"
@@ -182,7 +188,8 @@ def _seed_full_project(root: Path, *, marker: str = "registered") -> dict[str, P
         "      auto_clone: true\n"
         "    - name: bob-plugins\n"
         "      path: ../bob-plugins\n"
-        f"      description: Obsidian plugins for bob ({marker}).\n"
+        f"      description: Obsidian plugins for bob ({marker}). "
+        "Run `sase memory show docs.md`.\n"
         "  sidecar:\n"
         "    custom:\n"
         "      research:\n"
@@ -224,7 +231,10 @@ def _seed_full_project(root: Path, *, marker: str = "registered") -> dict[str, P
                         "task_type": "vault_sync",
                         "label": "Vault sync",
                         "summary": "Sync the Obsidian vault safely.",
-                        "when_to_use": "Use for vault sync failures.",
+                        "when_to_use": (
+                            "Use for vault sync failures. "
+                            "See `sase memory show decisions:beta`."
+                        ),
                         "agent_creatable": True,
                         "source": "plugin",
                     },
@@ -264,14 +274,17 @@ def _seed_full_project(root: Path, *, marker: str = "registered") -> dict[str, P
     paths["arch"] = _note(
         root,
         "architecture.md",
-        f"# Architecture\n\nBob architecture ({marker}).",
+        f"# Architecture\n\nBob architecture ({marker}).\n\n"
+        'Read `sase memory read docs.md -r "<why>"` before changing it.',
         kind="core",
         priority=15,
     )
     paths["gotchas"] = _note(
         root,
         "gotchas.md",
-        f"# Gotchas\n\nNever edit Cargo.toml versions ({marker}).",
+        f"# Gotchas\n\nNever edit Cargo.toml versions ({marker}).\n\n"
+        'Read `sase memory read -p bob-cli cli_rules.md -r "<why>"` for flags\n'
+        'and `sase memory read vault.md -r "<why>"` for the vault.',
         kind="core",
         priority=20,
     )
@@ -287,7 +300,10 @@ def _seed_full_project(root: Path, *, marker: str = "registered") -> dict[str, P
         root,
         "docs.md",
         f"# Docs\n\nBob docs rules ({marker}).",
-        description="Read before changing bob docs.",
+        description=(
+            "Read before changing bob docs. Terms are in "
+            "`sase memory show glossary:capture`."
+        ),
     )
     _note(
         root,
@@ -309,6 +325,10 @@ def _seed_full_project(root: Path, *, marker: str = "registered") -> dict[str, P
         title="Decisions",
         read_when=("before writing a plan",),
         on_disk_roster="1. **Alpha** (`alpha`) - ON_DISK_ROSTER_SHOULD_NOT_PRINT",
+        preamble=(
+            "Before planning, run `sase memory read\n"
+            'roster:decisions -r "<why>"` and cite what governs.'
+        ),
     )
     paths["glossary"] = _web(
         root,
@@ -380,7 +400,13 @@ def env(
     _note(
         dev_run, "sase.md", "# SASE\n\nDev generated rules.", kind="core", priority=10
     )
-    _note(dev_run, "dev_core.md", "# Dev Core\n\nRunning dev core.", kind="core")
+    _note(
+        dev_run,
+        "dev_core.md",
+        "# Dev Core\n\nRunning dev core.\n\n"
+        'Read `sase memory read rules.md -r "<why>"` first.',
+        kind="core",
+    )
     _note(dev_run, "rules.md", "# Dev Rules\n\nRunning dev rules.")
     _note(home, "home_core.md", "# Home Core\n\nAlways in home.", kind="core")
     _note(home, "vault.md", "# Home Vault\n\nHome reference note.")
@@ -456,25 +482,31 @@ def test_fixture_project_view_order_contents_and_commands(env: _Fixture) -> None
     ):
         assert forbidden not in out
 
-    # Every command printed in the view carries -p bob-cli and works when pasted unchanged.
+    # Every command printed in the view, authored or generated, reaches bob-cli's
+    # memory when pasted unchanged. Only the home note's command has no `-p`.
     commands = _COMMAND.findall(out)
-    assert len(commands) == 6, commands
+    assert len(commands) == 13, commands
     expected_snippets = {
         "cli_rules.md": "Bob CLI rules (registered).",
         "docs.md": "Bob docs rules (registered).",
         "roster:decisions": "Alpha decision summary.",
         "decisions:alpha": "Alpha body (registered).",
+        "decisions:beta": "Beta body (registered).",
         "glossary:capture": "Capture body (registered).",
         "task_types:release": "Release strand body (registered).",
+        "vault.md": "Home reference note.",
     }
+    unqualified = [command for command in commands if " -p bob-cli" not in command]
+    assert unqualified == ['sase memory read vault.md -r "<why>"']
+    assert all(command.count(" -p ") <= 1 for command in commands)
+    assert 'sase memory read -p bob-cli\nroster:decisions -r "<why>"' in commands
     for raw_command in commands:
-        assert " -p bob-cli " in raw_command
         pasted = raw_command.replace("decisions:<keyword>", "decisions:alpha").replace(
             "glossary:<keyword>", "glossary:capture"
         )
         paste_code, paste_out, paste_err = env.paste(pasted)
         assert (paste_code, paste_err) == (0, ""), (pasted, paste_out, paste_err)
-        matched = next(key for key in expected_snippets if f" {key}" in pasted)
+        matched = next(key for key in expected_snippets if key in pasted.split())
         assert expected_snippets[matched] in paste_out
 
     # Opening a checkout with different text wins over the registered one.
@@ -488,6 +520,77 @@ def test_fixture_project_view_order_contents_and_commands(env: _Fixture) -> None
     )
     assert "Bob architecture (opened)." in opened_out
     assert "Bob architecture (registered)." not in opened_out
+
+
+@pytest.mark.parametrize(
+    ("authored", "qualified"),
+    [
+        # Inline code, whole or wrapped, with every kind of selector.
+        ("`sase memory read docs.md`", "`sase memory read -p bob docs.md`"),
+        ("`sase memory show decisions`", "`sase memory show -p bob decisions`"),
+        ("`sase memory read`", "`sase memory read -p bob`"),
+        (
+            'Run ``sase memory read glossary:<term> [<term> ...] -r "<why>"`` now.',
+            "Run ``sase memory read -p bob glossary:<term> [<term> ...] "
+            '-r "<why>"`` now.',
+        ),
+        (
+            "> `sase memory\n> read docs.md`",
+            "> `sase memory\n> read -p bob docs.md`",
+        ),
+        (
+            "`sase memory read a.md && sase memory read b.md`",
+            "`sase memory read -p bob a.md && sase memory read -p bob b.md`",
+        ),
+        ("`sase memory read tips:tip a.md`", "`sase memory read -p bob tips:tip a.md`"),
+        # Fenced blocks and prose.
+        (
+            "```bash\nsase memory read a.md  # rules\nsase memory log\n"
+            "sase memory show \\\n  b.md\n```\n",
+            "```bash\nsase memory read -p bob a.md  # rules\nsase memory log\n"
+            "sase memory show -p bob \\\n  b.md\n```\n",
+        ),
+        (
+            "Run sase memory read docs.md before editing.",
+            "Run sase memory read -p bob docs.md before editing.",
+        ),
+        # Already addressed, home only, or not a command at all.
+        ("`sase memory read -p dev docs.md`", None),
+        ("`sase memory show docs.md --project=dev`", None),
+        ("`(cd /x && sase memory read docs.md)`", None),
+        ('`sase memory read vault.md roster:tips -r "see docs.md"`', None),
+        ("`sase memory read tips:<tip> [<tip> ...]`", None),
+        ("`sase memory log --path docs.md`", None),
+        ("`sase memory read/show`", None),
+        ("Every sase memory read is audited.", None),
+        ("A sase memory note in docs.md is stale.", None),
+    ],
+)
+def test_authored_commands_are_qualified(authored: str, qualified: str | None) -> None:
+    commands = MemoryCommands(
+        foreign=True,
+        project_ref="bob",
+        home_notes=frozenset({"sase/memory/vault.md"}),
+        home_webs=frozenset({"tips"}),
+    )
+    expected = authored if qualified is None else qualified
+    assert _qualify_text(authored, commands) == expected
+    assert _qualify_text(expected, commands) == expected
+
+
+def test_authored_commands_run_from_the_checkout_without_a_working_ref() -> None:
+    commands = MemoryCommands(foreign=True, checkout=Path("/work/bob cli"))
+    authored = (
+        "Run `sase memory read\ndocs.md` or sase memory show a.md, then:\n\n"
+        "```\nsase memory read b.md  # why\n```\n"
+    )
+    expected = (
+        "Run `(cd '/work/bob cli' && sase memory read\ndocs.md)` or "
+        "(cd '/work/bob cli' && sase memory show a.md), then:\n\n"
+        "```\n(cd '/work/bob cli' && sase memory read b.md)  # why\n```\n"
+    )
+    assert _qualify_text(authored, commands) == expected
+    assert _qualify_text(expected, commands) == expected
 
 
 def test_sase_template_override_counts_sase_md_as_authored(env: _Fixture) -> None:
@@ -606,6 +709,7 @@ def test_own_project_read_refuses_and_show_works(env: _Fixture) -> None:
         assert out.startswith(f"Memory of dev, read from {env.dev_run}\n")
         assert "Left out (already in your SASE instructions): sase.md." in out
         assert "Running dev core." in out
+        assert 'Read `sase memory read rules.md -r "<why>"` first.' in out
         assert "1. **`rules.md`**" in out
         assert "Dev Only" in out
         assert " -p " not in out
@@ -761,6 +865,8 @@ def test_json_and_rich_formats_for_trimmed_raw_and_batch(env: _Fixture) -> None:
     ]
     assert all(" -p bob-cli " in ref["command"] for ref in payload["reference_notes"])
     assert [web["slug"] for web in payload["webs"]] == ["decisions", "glossary"]
+    assert "sase memory read -p bob-cli\nroster:decisions" in payload["webs"][0]["body"]
+    assert "sase memory read -p bob-cli docs.md" in payload["core_notes"][0]["body"]
     assert payload["webs"][0]["roster_loading"] == "on_demand"
     assert "roster:decisions" in payload["webs"][0]["roster_command"]
     assert [tt["slug"] for tt in payload["custom_task_types"]] == [
@@ -789,6 +895,8 @@ def test_json_and_rich_formats_for_trimmed_raw_and_batch(env: _Fixture) -> None:
     assert "AGENTS.md" in rich_text
     assert "trimmed view" in rich_text
     assert "Never edit Cargo.toml versions" in rich_text
+    assert "sase memory read -p bob-cli roster:decisions" in rich_text
+    assert "sase memory read roster:decisions" not in rich_text
 
     # Raw repo JSON and Rich formats.
     raw_repo = env.dev_run / "sase" / "repos" / "external" / "plain"

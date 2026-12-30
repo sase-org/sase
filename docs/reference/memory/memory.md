@@ -163,9 +163,12 @@ Pass `AGENTS.md` with `-p` to read an audited, trimmed view of another project's
 its linked repos, authored core notes in full, reference-note index, memory webs as its
 own agents receive them, and custom task types, omitting generated SASE notes and
 standard task types by origin. Repos without `sase/memory/` (such as `sase-core`) print
-their `AGENTS.md` unchanged. `AGENTS.md` batches with any other selector, records
-`kind: "note"` and `canonical_path: "AGENTS.md"` with blob OIDs for the file and every
-printed note, and is refused by `read` for your own project (`show` still prints it).
+their `AGENTS.md` unchanged. In the trimmed view of another project, the
+`sase memory read` and `sase memory show` commands its authors wrote gain the same `-p`
+as the suggested ones, unless they already name a project or read home memory.
+`AGENTS.md` batches with any other selector, records `kind: "note"` and
+`canonical_path: "AGENTS.md"` with blob OIDs for the file and every printed note, and is
+refused by `read` for your own project (`show` still prints it).
 
 The first output line names the project and says which checkout was used; `json` output
 carries the same facts under `target`. Another project's `type: core` notes can be read
