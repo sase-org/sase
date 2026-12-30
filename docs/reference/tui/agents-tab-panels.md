@@ -140,7 +140,9 @@ For planner/author and lander rows, the lane body contains the complete normaliz
 chip plus a `(default)` marker when the tale's `size` was missing or an over-sized
 legacy `large`/`xlarge` normalized at launch (see
 [Plan Frontmatter Schema and Validation](../work-units/plan-format.md#plan-frontmatter-schema-and-validation));
-epics and legends omit the `Size` row.
+epics and legends omit the `Size` row. A plan that names
+[research](../work-units/plan-format.md#plan-research) also gets a `Research` row after
+`Goal`, with each report followed by what the plan takes from it.
 
 <a id="plan-tier-labels"></a>
 

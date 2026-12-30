@@ -384,7 +384,8 @@ A multiplier adds the units it comes to: `c0.6x=12` at a machine limit of 20. Th
 follow the limit in effect now, including a temporary override. They are the plain
 product, so the detail pane says `raised to N` when the agent's weight needs more. Rows
 from other machines show `c0.6x` alone, because those machines do not report their limit.
-It turns gold when the budget exceeds the known effective limit or the multiplier
+
+The badge turns gold when the budget exceeds the known effective limit or the multiplier
 exceeds `1x`. A clan shows the budget its unfinished members share, including members
 paused for input. Once all members are **Done** or **Failed**, it counts them all.
 Different budgets or a mix of set and unset budgets yield `c*`. If no counted member

@@ -157,7 +157,8 @@ sase memory show -p +bob-cli roster:decisions
 3. Any other enabled project, from its registered checkout.
 
 A linked repo that the run has not opened fails with the `sase repo open` command to run
-first.
+first. A [configured project](../config/repositories.md#projects) that is not set up on
+this machine fails with the `sase project add` command that sets it up.
 
 Pass `AGENTS.md` with `-p` to read an audited, trimmed view of another project's rules:
 its linked repos, authored core notes in full, reference-note index, memory webs as its

@@ -215,10 +215,11 @@ gate, or a restart that brings it back. It waits two seconds, tries once more, a
 - **A task, a plan file, and a scheduler recovery** start nothing.
 
 When agents are left out, the command lists each one with its reason and exits 1, also
-if the others started. Fix the reason and run it again: running agents are kept. With
-`--json` the object then has `ok: false`, an `error`, and `not_started`, a list of
-`agent_name`, `bead_id` and `reason`. `launched` and the lists of names still say what
-runs. `launch_state` is `blocked` if nothing was left to start.
+if the others started. Later targets of the same command are then not launched. Fix the
+reason and run it again: running agents are kept. With `--json` the object then has
+`ok: false`, an `error`, and `not_started`, a list of `agent_name`, `bead_id` and
+`reason`. `launched` and the lists of names still say what runs. `launch_state` is
+`blocked` if nothing was left to start.
 
 If the agents change between the preview and the cleanup, SASE looks again, at most
 twice. It asks again before it removes anything that you did not confirm, unless
