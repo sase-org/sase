@@ -27,6 +27,7 @@ from _release_cut_git import (
     LOCK_FILE,
     MANIFEST_FILE,
     PYPROJECT_FILE,
+    VERSION_FILES,
     CutError,
     CutRefused,
     Repo,
@@ -176,6 +177,7 @@ def build_candidate(
     unreleased, start_problem = _unreleased(repo, base, previous)
     if start_problem:
         problems.append(start_problem)
+    problems += _unlanded_problems(repo, sha, master)
     if unreleased is not None and unreleased > MAX_UNRELEASED:
         problems.append(
             f"{unreleased} commits are unreleased. release-please reads only "
@@ -237,6 +239,36 @@ def _version_problems(
         problems.append(
             f"{LOCK_FILE} has sase-core-rs {lock.get('sase-core-rs')}, but "
             f"{PYPROJECT_FILE} pins {core_version}"
+        )
+    return problems
+
+
+def _unlanded_problems(repo: Repo, sha: str, master: str) -> list[str]:
+    """Commits in *sha* absent from *master* that change non-version files."""
+    allowed = frozenset(VERSION_FILES)
+    problems: list[str] = []
+    for line in repo.lines("rev-list", "--reverse", "--parents", f"{master}..{sha}"):
+        commit, *parents = line.split()
+        if len(parents) >= 3:
+            label = repo.subjects([commit])[0]
+            problems.append(
+                f"{label} is a merge with {len(parents)} parents, which Git cannot "
+                "verify with --remerge-diff; rebuild the candidate from the release "
+                "PR head with --pick"
+            )
+            continue
+        extra = [path for path in repo.own_files(commit) if path not in allowed]
+        if not extra:
+            continue
+        if len(parents) == 1 and repo.is_clean_pick(
+            commit, parents[0], master, extra[0]
+        ):
+            continue
+        label = repo.subjects([commit])[0]
+        paths = ", ".join(extra)
+        problems.append(
+            f"{label} is not on master and changes {paths}, which copy-back would "
+            "omit; land the repair on master first, then add it with --pick"
         )
     return problems
 

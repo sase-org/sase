@@ -52,6 +52,10 @@ _GIT_LOCATION_VARS = (
 )
 _LAST_SHA_RE = re.compile(r'("last-release-sha"\s*:\s*")[^"]*(")')
 _BOOTSTRAP_RE = re.compile(r'^(\s*)"bootstrap-sha"\s*:\s*"[^"]*",\n', re.MULTILINE)
+_CHERRY_PICKED_RE = re.compile(
+    r"^\(cherry picked from commit ([0-9a-fA-F]{40,64})\)[ \t\r]*$",
+    re.MULTILINE,
+)
 
 RunTool = Callable[[Sequence[str], Path, Mapping[str, str]], str]
 
@@ -174,6 +178,19 @@ class Repo:
     def differs(self, left: str, right: str, paths: Sequence[str]) -> list[str]:
         return self.lines("diff", "--name-only", left, right, "--", *paths)
 
+    def own_files(self, commit: str) -> list[str]:
+        """Paths changed by *commit* itself, keeping both sides of a rename."""
+        raw = self.run(
+            "show",
+            "--format=",
+            "--name-only",
+            "--no-renames",
+            "--remerge-diff",
+            "-z",
+            commit,
+        ).stdout
+        return [os.fsdecode(part) for part in raw.split(b"\0") if part]
+
     def push_new_ref(self, sha: str, ref: str) -> None:
         """Create *ref* at *sha*, and fail if it already exists."""
         self.run(
@@ -188,8 +205,8 @@ class Repo:
         if actual != sha:
             raise CutError(f"{ref} is at {actual} after the push, expected {sha}")
 
-    def pick(self, onto: str, commit: str) -> str:
-        """Cherry-pick *commit* onto *onto* and return the new commit."""
+    def _pick_tree(self, onto: str, commit: str) -> str:
+        """Replay one-parent *commit* onto *onto* and return the resulting tree ID."""
         parents = self.text("show", "-s", "--format=%P", commit).split()
         if len(parents) != 1:
             raise CutRefused(f"cannot pick {commit}: it is not a one-parent commit")
@@ -209,6 +226,42 @@ class Repo:
                 f"{commit[:10]} does not apply to {onto[:10]}: conflicts in "
                 f"{', '.join(names)}"
             )
+        return output[0]
+
+    def is_clean_pick(self, commit: str, parent: str, master: str, path: str) -> bool:
+        """True when *commit* matches a clean replay of a commit on *master*."""
+        target = self.text("rev-parse", f"{commit}^{{tree}}")
+        tried: set[str] = set()
+
+        def matches(original: str) -> bool:
+            if original in tried:
+                return False
+            tried.add(original)
+            try:
+                return self._pick_tree(parent, original) == target
+            except CutRefused:
+                return False
+
+        message = self.text("show", "-s", "--format=%B", commit)
+        for hint in _CHERRY_PICKED_RE.findall(message):
+            original = self.resolve(hint)
+            if original is not None and self.is_ancestor(original, master):
+                if matches(original):
+                    return True
+
+        candidates = self.lines(
+            "rev-list",
+            "--full-history",
+            "--no-merges",
+            f"{parent}..{master}",
+            "--",
+            f":(literal){path}",
+        )
+        return any(matches(original) for original in candidates)
+
+    def pick(self, onto: str, commit: str) -> str:
+        """Cherry-pick *commit* onto *onto* and return the new commit."""
+        tree = self._pick_tree(onto, commit)
         fields = self.text(
             "show",
             "-s",
@@ -225,7 +278,7 @@ class Repo:
         # Reusing the original dates keeps the new commit ID reproducible.
         return self.text(
             "commit-tree",
-            output[0],
+            tree,
             "-p",
             onto,
             "-m",

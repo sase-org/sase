@@ -80,6 +80,12 @@ frozen commit is newer than the base, so it also appears in the next notes.
 - the core pin is not in a published core. Wait for a core release, or start from an
   older release commit with `--commit`;
 - the version files disagree, or `last-release-sha` did not move with the last release;
+- the candidate holds a change that is not on `master`, outside the six version files
+  that `copy-back` returns. Land it on `master` first, then add it with `--pick`. A
+  repair rewritten by hand must still match a clean pick. If `--pick` reports conflicts,
+  also pick what the repair builds on, or start from a newer release PR head. For a
+  merge with three or more parents, Git skips the comparison. Rebuild the candidate from
+  the PR head with `--pick`.
 - the tag, the GitHub release or the PyPI version already exists.
 
 `tag` also refuses when no green rehearsal exists for that exact commit, or when the
