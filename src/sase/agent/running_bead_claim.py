@@ -9,6 +9,7 @@ from sase.agent.bead_takeover import BeadTakeoverPermission
 from sase.bead.model import Issue
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 @dataclass(frozen=True, slots=True)
 class RunningBeadClaim:
     """A claimed bead, and what its new agent should know about the earlier one."""
@@ -18,6 +19,7 @@ class RunningBeadClaim:
     notice: str | None = None
 
 
+# symvision: https://github.com/bobs-org/sase-bob.git
 def claim_bead_for_running_agent(
     project: str,
     bead_id: str,

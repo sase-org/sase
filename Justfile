@@ -624,8 +624,8 @@ _lint-patch-stitch-terminology: _setup
 # Symvision otherwise looks for siblings and misses nested linked checkouts.
 # sase-21s.5 (research sidecar) consumes the gh: mirror serve and gate API, and
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
-# dev-3m.1.5 exports the claim for a running agent, which sase-bob calls once
-# dev-3m.1.7 lands; that phase swaps the dev-3m.1.7 rows for sase-bob pragmas.
+# dev-3m.1.7 wired RunningBeadClaim and claim_bead_for_running_agent into
+# sase-bob, so both now carry sase-bob URI pragmas and no dev-3m.1.7 rows remain.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -635,8 +635,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol 'dev-3m.1.7(RunningBeadClaim)' \
-        --epic-symbol 'dev-3m.1.7(claim_bead_for_running_agent)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
