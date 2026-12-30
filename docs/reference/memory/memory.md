@@ -168,9 +168,11 @@ pasted unchanged.
 with the command that reads it, and a link to home memory is listed with that command
 instead of being expanded.
 
-`read` accepts only registered projects for now, because each read is filed in the log
-of the project that owns the memory. `show` also accepts an opened repo that is not a
-registered project.
+Both `read` and `show` accept any target `-p` resolves, including opened linked or
+external repositories that are not registered SASE projects. An audited read of another
+project's memory is filed once in the reading agent's launch-project log and records
+`target_project`, `target_kind`, and `target_root` so the owner's Memory panel and
+`sase memory log` still count it without creating a log folder for an unregistered repo.
 
 ## Memory History
 
@@ -239,10 +241,14 @@ Snapshot writes are best effort.
 Every read requires a non-empty reason via `-r` or `--reason` and agent attribution from
 `SASE_AGENT_NAME`, `SASE_AGENT`, or `SASE_ARTIFACTS_DIR/agent_meta.json` (`name`,
 `workflow_name`, or `agent_name`). Unattributed reads fail instead of writing the log.
-Agents should always use `read`, not `show`, when consulting memory to accomplish a
-task; nothing is printed unless the read was recorded.
-[`sase memory show`](#show-a-note) is the supported way for a human shell to view a
-note.
+Each read is filed once under the project the reading agent was launched for — never
+under the current directory or the target project — before anything is printed; if the
+row cannot be written, nothing is printed. Flat notes and strands both record
+`scope_origin` so reads of home memory are credited to `home`, while reads of another
+project's memory carry `target_project`, `target_kind`, and `target_root` (omitted when
+unset). Agents should always use `read`, not `show`, when consulting memory to
+accomplish a task. [`sase memory show`](#show-a-note) is the supported way for a human
+shell to view a note.
 
 `sase memory log` summarizes the project's read log by memory file and by agent;
 `--path`, `--agent`, and `--id` narrow it to matching read events, and `--json` emits a

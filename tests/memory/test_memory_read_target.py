@@ -264,19 +264,27 @@ def test_unopened_linked_repo_names_the_open_command(layout: _Layout) -> None:
     assert f'`(cd {layout.dev_run} && sase repo open core -r "<why>")`' in err
 
 
-def test_unregistered_repo_can_be_shown_but_not_yet_recorded(layout: _Layout) -> None:
+def test_unregistered_repo_can_be_read_and_records_under_reader(
+    layout: _Layout,
+) -> None:
     clone = layout.dev_run / "sase/repos/linked/core"
     _note(clone, "docs.md", "core docs")
     _configure_linked(layout, "core", layout.root / "primary/core")
     record_opened_linked_repo("core", str(clone), reason="work")
 
-    out, _ = layout.run("show", "-p", "core", "docs.md")
-    assert out.startswith("Memory of core (linked repo), read from the checkout you")
+    show_out, _ = layout.run("show", "-p", "core", "docs.md")
+    assert show_out.startswith("Memory of core (linked repo), read from the checkout")
 
-    out, err = layout.run("read", "-p", "core", "docs.md", "-r", "why")
-    assert out == ""
-    (command,) = _COMMAND.findall(err)
-    assert "core docs" in layout.paste(command)[0]
+    read_out, err = layout.run("read", "-p", "core", "docs.md", "-r", "why")
+    assert err == ""
+    assert read_out == show_out
+    (event,) = read_memory_read_events(project="gh_me__dev")
+    assert event.project == "dev"
+    assert event.canonical_path == "docs.md"
+    assert event.target_project == "core"
+    assert event.target_kind == "linked"
+    assert event.target_root == str(clone.resolve())
+    assert event.scope_origin == (("docs.md", "project"),)
     assert not (layout.root / "sase-home/projects/core").exists()
 
 
@@ -310,8 +318,14 @@ def test_foreign_core_note_can_be_read_and_is_audited(layout: _Layout) -> None:
     out, _ = layout.run("read", "-p", "bob-cli", "gotchas.md", "-r", "why")
 
     assert out.endswith("\nbob gotchas\n")
-    (event,) = read_memory_read_events(project="bob-cli")
+    assert read_memory_read_events(project="bob-cli") == ()
+    (event,) = read_memory_read_events(project="gh_me__dev")
+    assert event.project == "dev"
     assert event.canonical_path == "gotchas.md"
+    assert event.target_project == "gh_me__bob-cli"
+    assert event.target_kind == "project"
+    assert event.target_root == str(layout.bob.resolve())
+    assert event.scope_origin == (("gotchas.md", "project"),)
 
 
 def _assert_commands_work(layout: _Layout, text: str, expected: dict[str, str]) -> None:

@@ -54,6 +54,10 @@ def build_memory_read_event(
     now: datetime | None = None,
     read_id: str | None = None,
     blob_oid: str | None = None,
+    scope_origin: Mapping[str, str] | Sequence[tuple[str, str]] = (),
+    target_project: str | None = None,
+    target_kind: str | None = None,
+    target_root: str | None = None,
 ) -> MemoryReadEvent:
     """Build a structured log event for a validated memory read."""
     cwd_path = (cwd or Path.cwd()).resolve(strict=False)
@@ -84,7 +88,11 @@ def build_memory_read_event(
         kind="note",
         selectors=(content.path.canonical_path,),
         resolved_targets=(content.path.canonical_path,),
+        scope_origin=_pair_sequence(scope_origin),
         blob_oid=resolved_oid,
+        target_project=_optional_target_value(target_project),
+        target_kind=_optional_target_value(target_kind),
+        target_root=_optional_target_value(target_root),
     )
 
 
@@ -105,6 +113,9 @@ def build_memory_read_batch_event(
     now: datetime | None = None,
     read_id: str | None = None,
     included_blob_oids: Mapping[str, str] | Sequence[tuple[str, str]] = (),
+    target_project: str | None = None,
+    target_kind: str | None = None,
+    target_root: str | None = None,
 ) -> MemoryReadEvent:
     """Build a structured log event for a resolved selector batch.
 
@@ -119,16 +130,6 @@ def build_memory_read_batch_event(
     timestamp = _event_timestamp(now or datetime.now(tz=UTC))
     resolved_list = tuple(resolved_targets)
     primary = resolved_list[0] if resolved_list else ""
-    scope_pairs = (
-        tuple(scope_origin.items())
-        if isinstance(scope_origin, Mapping)
-        else tuple(scope_origin)
-    )
-    oid_pairs = (
-        tuple(included_blob_oids.items())
-        if isinstance(included_blob_oids, Mapping)
-        else tuple(included_blob_oids)
-    )
     return MemoryReadEvent(
         schema_version=READ_LOG_SCHEMA_VERSION,
         id=read_id or uuid4().hex[:12],
@@ -148,9 +149,112 @@ def build_memory_read_batch_event(
         resolved_targets=resolved_list,
         included_targets=tuple(included_targets),
         depth=depth,
-        scope_origin=scope_pairs,
-        included_blob_oids=oid_pairs,
+        scope_origin=_pair_sequence(scope_origin),
+        included_blob_oids=_pair_sequence(included_blob_oids),
+        target_project=_optional_target_value(target_project),
+        target_kind=_optional_target_value(target_kind),
+        target_root=_optional_target_value(target_root),
     )
+
+
+def resolve_memory_reader(
+    cwd: Path, *, artifacts_dir: str | None = None
+) -> tuple[str | None, str | None]:
+    """Return ``(reader_key, project_name)`` for the reading process.
+
+    An agent run keeps its launch project key wherever it changes directory
+    to. Outside an agent run, a registered project checkout or the home
+    directory selects its own key; any other directory returns ``(None, None)``
+    so callers fall back to the directory's memory name.
+    """
+    from sase.agent.launch_project import (
+        bound_launch_project_key,
+        resolve_launch_project_key,
+        run_artifacts_root,
+    )
+
+    artifacts_root = Path(artifacts_dir) if artifacts_dir else run_artifacts_root()
+    key = bound_launch_project_key(artifacts_root)
+    if key is None:
+        key = resolve_launch_project_key(cwd)
+    if key is None and _is_home_content_root(cwd):
+        key = HOME_MEMORY_OWNER
+    if key is None:
+        return None, None
+    if key == HOME_MEMORY_OWNER:
+        return HOME_MEMORY_OWNER, HOME_MEMORY_OWNER
+    return key, _registered_display_name(key)
+
+
+def _pair_sequence(
+    pairs: Mapping[str, str] | Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    if isinstance(pairs, Mapping):
+        return tuple(pairs.items())
+    return tuple(pairs)
+
+
+def _optional_target_value(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _is_home_content_root(path: Path) -> bool:
+    """Return whether *path* is the user's home or chezmoi home root."""
+    from sase.config import CHEZMOI_HOME, get_use_chezmoi
+
+    resolved = path.expanduser().resolve(strict=False)
+    if resolved == Path.home().expanduser().resolve(strict=False):
+        return True
+    return bool(
+        get_use_chezmoi()
+        and resolved == Path(CHEZMOI_HOME).expanduser().resolve(strict=False)
+    )
+
+
+def _registered_display_name(project_key: str) -> str:
+    """Return *project_key*'s display name, falling back to *project_key*."""
+    from sase.core.project_lifecycle_wire import effective_project_name
+    from sase.project_aliases import registered_project_records
+
+    for record in registered_project_records():
+        if record.project_name == project_key:
+            return effective_project_name(record)
+    return project_key
+
+
+def _event_project_matches_key(project: str, key: str) -> bool:
+    if not project or project == key:
+        return True
+    return project == _registered_display_name(key)
+
+
+def _event_log_path(event: MemoryReadEvent) -> Path:
+    """Choose the log file for *event* from the reader's launch project key."""
+    from sase.agent.launch_project import (
+        bound_launch_project_key,
+        resolve_launch_project_key,
+        run_artifacts_root,
+    )
+
+    artifacts_root = (
+        Path(event.artifacts_dir) if event.artifacts_dir else run_artifacts_root()
+    )
+    bound_key = bound_launch_project_key(artifacts_root)
+    if bound_key is not None:
+        return sase_project_dir(bound_key, "memory_reads.jsonl")
+    if event.cwd:
+        cwd = Path(event.cwd).expanduser().resolve(strict=False)
+        cwd_key = resolve_launch_project_key(cwd)
+        if cwd_key is not None and _event_project_matches_key(event.project, cwd_key):
+            return sase_project_dir(cwd_key, "memory_reads.jsonl")
+        if _is_home_content_root(cwd) and (
+            not event.project or event.project == HOME_MEMORY_OWNER
+        ):
+            return sase_project_dir(HOME_MEMORY_OWNER, "memory_reads.jsonl")
+    return memory_read_log_path(event.project)
 
 
 def memory_read_log_path(
@@ -178,7 +282,7 @@ def append_memory_read_event(
     log_path: Path | None = None,
 ) -> None:
     """Append one memory-read event under an exclusive file lock."""
-    path = log_path or memory_read_log_path(event.project)
+    path = log_path or _event_log_path(event)
     path.parent.mkdir(parents=True, exist_ok=True)
     with locked_file(path.with_suffix(".lock"), fcntl.LOCK_EX):
         with path.open("a", encoding="utf-8") as output_file:
@@ -425,5 +529,6 @@ __all__ = [
     "normalize_read_reason",
     "read_memory_read_events",
     "require_agent_identity",
+    "resolve_memory_reader",
     "summarize_memory_reads_by_agent",
 ]

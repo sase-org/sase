@@ -9,9 +9,11 @@ import sys
 from rich.console import Console
 
 from sase.agent.identity import AgentIdentity
+from sase.main.init_memory.config import project_memory_name
+from sase.memory._read_log_events import resolve_memory_reader
 from sase.memory.cli_show import emit_memory_view, resolve_memory_view
-from sase.memory.render import ResolvedMemoryNote
 from sase.memory.read_log import (
+    HOME_MEMORY_OWNER,
     AgentIdentityError,
     MemoryReadError,
     MemoryReadEvent,
@@ -21,6 +23,8 @@ from sase.memory.read_log import (
     normalize_read_reason,
     require_agent_identity,
 )
+from sase.memory.read_target import MemoryReadTarget
+from sase.memory.render import ResolvedMemoryNote
 from sase.memory.selector import ResolvedMemorySelectorBatch
 from sase.memory.web.roster import render_strand_roster
 
@@ -50,14 +54,34 @@ def build_memory_read_event_for_view(
     cwd: Path | None = None,
 ) -> MemoryReadEvent:
     """Build the audited read event for a resolved memory selector view."""
-    cwd_path = cwd or Path.cwd()
+    cwd_path = (cwd or Path.cwd()).resolve(strict=False)
+    reader_key, reader_name = resolve_memory_reader(
+        cwd_path, artifacts_dir=agent.artifacts_dir
+    )
+    project_name = (
+        reader_name
+        if reader_name is not None
+        else (
+            view.project_name if view.target is None else project_memory_name(cwd_path)
+        )
+    )
+    target = _event_target(view, reader_key=reader_key)
+    target_project = None if target is None else target.key
+    target_kind = None if target is None else target.kind
+    target_root = None if target is None else str(target.checkout.resolve(strict=False))
+
     if view.is_single_note and not view.notes[0].inline_notes:
+        note = view.notes[0]
         return build_memory_read_event(
-            view.notes[0].content,
+            note.content,
             reason=reason,
             agent=agent,
-            project=view.project_name,
+            project=project_name,
             cwd=cwd_path,
+            scope_origin=((note.content.path.canonical_path, note.origin),),
+            target_project=target_project,
+            target_kind=target_kind,
+            target_root=target_root,
         )
 
     resolved_targets, included_targets, scope_origin = _batch_targets(view)
@@ -85,10 +109,42 @@ def build_memory_read_event_for_view(
         frontmatter_stripped=frontmatter_stripped,
         reason=reason,
         agent=agent,
-        project=view.project_name,
+        project=project_name,
         cwd=cwd_path,
         included_blob_oids=included_blob_oids,
+        target_project=target_project,
+        target_kind=target_kind,
+        target_root=target_root,
     )
+
+
+def _event_target(
+    view: ResolvedMemorySelectorBatch, *, reader_key: str | None
+) -> MemoryReadTarget | None:
+    """Return the foreign target for *view*, or ``None`` for own or home reads."""
+    target = view.target
+    if target is None or target.own:
+        return None
+    if reader_key is not None and target.key == reader_key:
+        return None
+    if _all_requested_targets_are_home(view):
+        return None
+    return target
+
+
+def _all_requested_targets_are_home(view: ResolvedMemorySelectorBatch) -> bool:
+    """Return whether every requested target in *view* came from home memory."""
+    scopes: list[str] = [
+        note.origin for note in view.notes if note.render_origin == "requested"
+    ]
+    scopes.extend(
+        node.scope
+        for section in view.web_sections
+        for node in section.nodes
+        if node.origin == "requested"
+    )
+    scopes.extend(roster.scope for roster in view.rosters)
+    return bool(scopes) and all(scope == HOME_MEMORY_OWNER for scope in scopes)
 
 
 def _batch_targets(
@@ -97,10 +153,16 @@ def _batch_targets(
     resolved: list[str] = []
     included: list[str] = []
     scope_origin: list[tuple[str, str]] = []
+    seen_scopes: set[str] = set()
 
     def append_unique(values: list[str], value: str) -> None:
         if value not in values:
             values.append(value)
+
+    def append_scope(target: str, scope: str) -> None:
+        if target not in seen_scopes:
+            seen_scopes.add(target)
+            scope_origin.append((target, scope))
 
     for note in view.notes:
         target = note.content.path.canonical_path
@@ -108,8 +170,11 @@ def _batch_targets(
             append_unique(resolved, target)
         else:
             append_unique(included, target)
+        append_scope(target, note.origin)
         for inline_note in _inline_notes(note):
-            append_unique(included, inline_note.content.path.canonical_path)
+            inline_target = inline_note.content.path.canonical_path
+            append_unique(included, inline_target)
+            append_scope(inline_target, inline_note.origin)
     for section in view.web_sections:
         for node in section.nodes:
             target = f"{section.web.slug}:{node.strand.slug}"
@@ -117,9 +182,11 @@ def _batch_targets(
                 append_unique(resolved, target)
             else:
                 append_unique(included, target)
-            scope_origin.append((target, node.scope))
+            append_scope(target, node.scope)
     for roster in view.rosters:
-        append_unique(resolved, f"roster:{roster.web.slug}")
+        target = f"roster:{roster.web.slug}"
+        append_unique(resolved, target)
+        append_scope(target, roster.scope)
     return tuple(resolved), tuple(included), tuple(scope_origin)
 
 

@@ -195,7 +195,11 @@ def resolve_memory_selector_batch(
         rendered_keys.update(note_tree_keys(note))
     notes = tuple(resolved_notes)
 
-    roster_sections = resolve_roster_sections(classified, scoped_webs=scoped_webs)
+    roster_sections = resolve_roster_sections(
+        classified,
+        scoped_webs=scoped_webs,
+        project_web_slugs=frozenset(scoped.slug for scoped in universe.project_webs),
+    )
     web_sections, extra_notes = resolve_web_sections(
         classified,
         project_root=resolved_project_root,
@@ -273,11 +277,22 @@ def _discover_link_universe(
     home_root: Path,
 ) -> _LinkUniverse:
     """Return project-over-home notes and webs used to resolve authored links."""
-    project_notes = discover_memory_notes(project_root)
-    same_root = home_root.resolve(strict=False) == project_root.resolve(strict=False)
-    home_notes = () if same_root else discover_memory_notes(home_root)
-    project_webs = discover_memory_webs(project_root).webs
-    home_webs = () if same_root else discover_memory_webs(home_root).webs
+    resolved_project = project_root.resolve(strict=False)
+    resolved_home = home_root.resolve(strict=False)
+    same_root = resolved_home == resolved_project
+    actual_home = same_root and resolved_home == Path.home().expanduser().resolve(
+        strict=False
+    )
+    if actual_home:
+        project_notes: tuple[MemoryNote, ...] = ()
+        home_notes = discover_memory_notes(home_root)
+        project_webs: tuple[MemoryWeb, ...] = ()
+        home_webs = discover_memory_webs(home_root).webs
+    else:
+        project_notes = discover_memory_notes(project_root)
+        home_notes = () if same_root else discover_memory_notes(home_root)
+        project_webs = discover_memory_webs(project_root).webs
+        home_webs = () if same_root else discover_memory_webs(home_root).webs
     by_path: dict[str, MemoryNote] = {}
     for note in (*project_notes, *home_notes):
         by_path.setdefault(note.relative_path, note)
@@ -302,8 +317,6 @@ def _target_commands(
         foreign=True,
         project_ref=target.command_ref,
         checkout=None if target.command_ref is not None else target.checkout,
-        # `read` cannot record a named repo that is not a registered project.
-        verb="show" if target.named and target.kind != "project" else "read",
         home_notes=frozenset(note.relative_path for note in universe.home_notes),
         home_webs=frozenset(
             scoped.slug

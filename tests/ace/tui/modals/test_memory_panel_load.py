@@ -275,3 +275,93 @@ def test_record_strand_read_falls_back_to_interactive_identity(
     assert events[0].resolved_targets == ("decisions:alpha",)
     assert events[0].included_targets == ()
     assert events[0].agent_source == "interactive"
+
+
+def _seed_decisions_strand(root: Path) -> Path:
+    memory_root = root / "sase" / "memory"
+    memory_root.mkdir(parents=True, exist_ok=True)
+    (memory_root / "decisions.md").write_text(
+        "---\nweb: true\n---\nDescriptor.\n",
+        encoding="utf-8",
+    )
+    strand_dir = memory_root / "decisions"
+    strand_dir.mkdir(exist_ok=True)
+    (strand_dir / "alpha.md").write_text(
+        "---\nkeyword: Alpha\nsummary: Alpha summary.\n---\nAlpha body.\n",
+        encoding="utf-8",
+    )
+    return memory_root
+
+
+def test_record_strand_read_files_under_panel_project_when_cwd_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sase_home = tmp_path / "sase-home"
+    sase_dir = tmp_path / "primary" / "sase"
+    bob_dir = tmp_path / "primary" / "bob"
+    sase_dir.mkdir(parents=True)
+    bob_memory = _seed_decisions_strand(bob_dir)
+    for key, name, checkout in (
+        ("gh_demo__sase", "sase", sase_dir),
+        ("gh_demo__bob", "bob", bob_dir),
+    ):
+        spec = sase_home / "projects" / key / f"{key}.sase"
+        spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.write_text(
+            f"WORKSPACE_DIR: {checkout}\nPROJECT_NAME: {name}\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setenv("SASE_HOME", str(sase_home))
+    monkeypatch.delenv("SASE_AGENT_NAME", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
+    monkeypatch.delenv("SASE_AGENT_PROJECT_FILE", raising=False)
+    monkeypatch.chdir(sase_dir)
+
+    scope = MemoryScopeRef(
+        kind="project",
+        key="gh_demo__bob",
+        display_name="bob",
+        content_root=str(bob_dir),
+        memory_read_root=str(bob_memory),
+        has_memory=True,
+    )
+    result = mpl.record_memory_panel_strand_read(
+        scope, web_slug="decisions", strand_slug="alpha"
+    )
+
+    assert result.event.project == "bob"
+    assert result.event.target_project is None
+    assert not memory_read_log_path("gh_demo__sase").exists()
+    (event,) = read_memory_read_events(log_path=memory_read_log_path("gh_demo__bob"))
+    assert event == result.event
+
+
+def test_record_strand_read_for_home_scope_files_under_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sase_home = tmp_path / "sase-home"
+    home_root = tmp_path / "user-home"
+    home_memory = _seed_decisions_strand(home_root)
+    monkeypatch.setenv("SASE_HOME", str(sase_home))
+    monkeypatch.setattr(Path, "home", lambda: home_root)
+    monkeypatch.delenv("SASE_AGENT_NAME", raising=False)
+    monkeypatch.delenv("SASE_ARTIFACTS_DIR", raising=False)
+    monkeypatch.delenv("SASE_AGENT_PROJECT_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    scope = MemoryScopeRef(
+        kind="home",
+        key="home",
+        display_name="Home",
+        content_root=str(home_root),
+        memory_read_root=str(home_memory),
+        has_memory=True,
+    )
+    result = mpl.record_memory_panel_strand_read(
+        scope, web_slug="decisions", strand_slug="alpha"
+    )
+
+    assert result.event.project == "home"
+    (event,) = read_memory_read_events(log_path=memory_read_log_path("home"))
+    assert event == result.event
+    assert not (sase_home / "projects" / "user-home").exists()

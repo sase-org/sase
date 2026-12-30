@@ -7,7 +7,7 @@ the event loop -- see the TUI performance rules in ``sase/memory/tui_perf.md``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sase.ace.tui.memory_panel_catalog import (
@@ -22,8 +22,10 @@ from sase.memory.cli_read import build_memory_read_event_for_view
 from sase.memory.mutation import memory_note_digest
 from sase.memory.notes import MemoryNote
 from sase.memory.read_log import (
+    HOME_MEMORY_OWNER,
     MemoryReadEvent,
     append_memory_read_event,
+    memory_read_log_path,
     normalize_read_reason,
     resolve_audit_identity,
 )
@@ -182,7 +184,13 @@ def record_memory_panel_strand_read(
         agent=agent,
         cwd=root,
     )
-    append_memory_read_event(event)
+    if scope.kind == "home":
+        event = replace(event, project=HOME_MEMORY_OWNER)
+        append_memory_read_event(
+            event, log_path=memory_read_log_path(HOME_MEMORY_OWNER)
+        )
+    else:
+        append_memory_read_event(event)
     return MemoryPanelStrandRead(identity=identity, event=event)
 
 

@@ -38,7 +38,6 @@ class MemoryCommands:
     foreign: bool = False
     project_ref: str | None = None
     checkout: Path | None = None
-    verb: MemoryCommandVerb = "read"
     home_notes: frozenset[str] = frozenset()
     home_webs: frozenset[str] = frozenset()
     home_root: Path | None = None
@@ -57,8 +56,7 @@ class MemoryCommands:
         if home:
             directory = self._home_directory(selectors)
             project_ref = None
-        # A home read is always recordable, whatever the batch itself needs.
-        resolved_verb = verb or ("read" if home else self.verb)
+        resolved_verb = verb or "read"
         parts = ["sase", "memory", resolved_verb]
         if project_ref is not None:
             parts.extend(["-p", shlex.quote(project_ref)])

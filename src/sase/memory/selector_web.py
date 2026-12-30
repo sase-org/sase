@@ -56,6 +56,7 @@ def resolve_roster_sections(
     classified: list[NoteSelector | WebSelector | StrandSelector | RosterSelector],
     *,
     scoped_webs: tuple[ScopedMemoryWeb, ...],
+    project_web_slugs: frozenset[str] | None = None,
 ) -> tuple[MemoryWebRosterSection, ...]:
     """Resolve ``roster:<web>`` selectors against the merged web scope.
 
@@ -84,8 +85,16 @@ def resolve_roster_sections(
         if item.web_slug in seen:
             continue
         seen.add(item.web_slug)
+        scope: Literal["home", "project"] = (
+            "home"
+            if project_web_slugs is not None and scoped.slug not in project_web_slugs
+            else "project"
+        )
         sections.append(
-            MemoryWebRosterSection(web=replace(scoped.web, strands=scoped.strands))
+            MemoryWebRosterSection(
+                web=replace(scoped.web, strands=scoped.strands),
+                scope=scope,
+            )
         )
     return tuple(sections)
 

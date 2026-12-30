@@ -129,6 +129,7 @@ class MemoryWebRosterSection:
     """
 
     web: MemoryWeb
+    scope: WebScope = "project"
 
 
 @dataclass(frozen=True, slots=True)

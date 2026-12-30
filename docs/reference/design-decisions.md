@@ -108,6 +108,23 @@ that reports what is still left.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/agents-sync-publish-only.md)
 
+## Audit Rows Belong To The Reader {#audit-rows-belong-to-the-reader}
+
+_Also known as: audit-rows-belong-to-the-reader, reader-owned audit rows, reader log._
+
+Every memory read is filed once in the reading agent's launch-project log and names any
+foreign target inline.
+
+**Claim.** Every audited `sase memory read` is written once, into the log of the project
+the reading agent was launched for — never under the current directory and never under
+the target project. Reads of another project's memory record `target_project`,
+`target_kind`, and `target_root` on that row (left out of the JSON when unset), and flat
+notes and strands both record `scope_origin` so reads of home memory are credited to
+`home`. Opened linked and external repositories that are not registered SASE projects
+need no log directory of their own.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/audit-rows-belong-to-the-reader.md)
+
 ## Below-Floor Human Boundaries Escalate Before a Human {#escalation-floors}
 
 _Status: superseded-in-part · Superseded by:
