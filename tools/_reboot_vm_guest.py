@@ -62,6 +62,10 @@ done = subprocess.run([{str(_BIN / "fakey")!r}, *sys.argv[1:]], input="", text=T
 sys.exit(done.returncode)
 """
 
+_UNSAVED = (
+    "echo index > work; git add work; echo unstaged > work; echo untracked > notes"
+)
+
 #: Declares a commit of all that changed: now, or once ``just check`` has passed.
 _DECLARE = """\
 import json, subprocess, sys
@@ -359,10 +363,7 @@ def stage() -> dict[str, Any]:
     stay = [phases[0], f"{phases[0]}--1", "writer", "writer--1", "homey", "finisher--1"]
     for name in stay:
         (_ROOT / f"{name}.hold").touch()
-    _script(
-        "writer",
-        "echo index > work; git add work; echo unstaged > work; echo untracked > notes",
-    )
+    _script("writer", _UNSAVED)
     _script(
         "finisher",
         "echo draft > draft.txt",
@@ -439,6 +440,19 @@ def stage() -> dict[str, Any]:
     return {**facts(), "epic": epic}
 
 
+def stage_workers() -> dict[str, Any]:
+    """Start two agents that work, one of them with unsaved work."""
+    for name in ("writer", "reader"):
+        for turn in (name, f"{name}--1"):
+            (_ROOT / f"{turn}.hold").touch()
+    _script("writer", _UNSAVED)
+    _launch("%id:writer\nWrite it.", "%id:reader\nRead it.")
+    _wait("the working agents", lambda: all(map(_is_working, ("writer", "reader"))))
+    workspace = Path(_agents()["writer"]["workspace_dir"])
+    _wait("the unsaved work", (workspace / "notes").exists)
+    return facts()
+
+
 def let_everybody_start() -> None:
     """Give every agent that comes back a place."""
     _configure(20)
@@ -502,6 +516,7 @@ def main() -> int:
         "prepare-machine": prepare_machine,
         "prepare-sase": prepare_sase,
         "stage": stage,
+        "stage-workers": stage_workers,
         "let-everybody-start": let_everybody_start,
         "facts": facts,
     }

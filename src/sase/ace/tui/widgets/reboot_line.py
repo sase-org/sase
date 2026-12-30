@@ -64,7 +64,8 @@ def _restart_line(summary: RestartSummary, key: str, width: int) -> Text:
     if summary.kind == "called_off" and cell_len(headline) > available:
         headline = f"{summary.host} · called off"
     title = Text(headline, style="bold")
-    title.truncate(max(0, available), overflow="ellipsis")
+    # Rich needs a cell for the ellipsis. The width is 0 before the first layout.
+    title.truncate(max(1, available), overflow="ellipsis")
     result = Text("⏻ ", no_wrap=True)
     result.append(title)
     remaining = available - title.cell_len

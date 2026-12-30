@@ -21,12 +21,14 @@ Run it by hand after a change to recovery, the service host, or `sase reboot`:
 | `plain`     | `reboot`, then `sase reboot resume --all`, then another `reboot` within ten minutes  |
 | `power-cut` | QEMU is killed, then `sase reboot resume --all`                                      |
 | `password`  | It stays up: someone cancels, ignores, or fails the password prompt of `sase reboot` |
+| `tui`       | It stays up: someone reboots from the TUI and calls it off after the password        |
 
-Before a restart, there is an agent in every state that recovery tells apart, and an
-epic with one working phase. A bead is canceled and three hours pass while the machine
-is off. The tool compares workspaces, processes, commits, and the turns that the model
-was asked for with what SASE promises. It prints one row for each promise and exits with
-`1` if any was broken. `results.json` in the printed directory has the details.
+Before the first three, there is an agent in every state that recovery tells apart, and
+an epic with one working phase. A bead is canceled and three hours pass while the
+machine is off. The tool compares workspaces, processes, commits, and the turns that the
+model was asked for with what SASE promises. It prints one row for each promise and
+exits with `1` if any was broken. `results.json` in the printed directory has the
+details.
 
 It needs `qemu-system-x86_64`, `genisoimage`, and about 6 GB of memory for each run.
 Without access to `/dev/kvm` the processor is emulated, which is about ten times slower,

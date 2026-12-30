@@ -75,6 +75,8 @@ def test_line_visibility_and_progress(monkeypatch: pytest.MonkeyPatch) -> None:
         assert short.cell_len == width
         assert "athena" in short.plain and "1 needs you" in short.plain
         assert short.plain.endswith(",b Details")
+    for width in (0, 5):
+        assert _restart_line(progress, ",b", width).plain == "⏻ … · 1 needs you  ,b"
 
 
 def test_restart_scan_to_settlement(monkeypatch: pytest.MonkeyPatch) -> None:

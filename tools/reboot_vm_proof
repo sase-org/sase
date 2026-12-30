@@ -4,7 +4,7 @@
 This boots disposable QEMU machines with systemd and this checkout of SASE. Each one
 goes down in its own way with an agent in every state: ``sase reboot``, a plain
 reboot (and another right after it), and a power cut. A fourth one gives up at the
-password prompt of ``sase reboot``. The table at the end says what SASE kept of its
+password prompt of ``sase reboot``, and a fifth one calls it off in the TUI. The table at the end says what SASE kept of its
 promise, row by row.
 
 It is opt-in and no part of any check: the machines take many minutes, most of all

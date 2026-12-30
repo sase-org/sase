@@ -380,7 +380,9 @@ async def test_a_crash_is_undone_with_one_key(
         monkeypatch.setattr(app, "notify", notify)
         await _agents_tab(page, lambda: continuable_pauses(app) == 2)
         line = app.query_one(RebootLine)
-        assert line.display and "0 of 2 back · 2 paused" in line.render().plain
+        assert line.display
+        # A line that was hidden until now has no width before the next layout.
+        await _until(page, lambda: "0 of 2 back · 2 paused" in line.render().plain)
         await page.press("b")
         await _until(page, lambda: bool(procs.requests))
         payload = dict(procs.requests[0]["request"].payload)

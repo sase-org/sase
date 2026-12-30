@@ -457,9 +457,122 @@ def _answer_wrongly(terminal: Terminal) -> None:
         time.sleep(5)
 
 
+def _tui(machine: Machine, report: Report) -> None:
+    """Call it off in the TUI while the real sudo waits for the order.
+
+    Sudo still has the terminal open then. Each key is typed once, so one that sudo
+    takes from the TUI is missed here.
+    """
+    # Otherwise sudo remembers the password that this terminal gave the last time.
+    always_ask = "echo Defaults timestamp_timeout=0 > /etc/sudoers.d/always-ask"
+    machine.run(always_ask, user="root")
+    before = machine.guest("stage-workers")
+    names = ("writer", "reader")
+    terminal = machine.terminal(
+        "cd demo; stty rows 40 cols 120; TERM=xterm-256color sase tui"
+    )
+    try:
+        terminal.expect("reader", seconds=600)
+        for key, typed in (("Esc", "\x1b"), ("Ctrl-C", "\x03"), ("q", "q")):
+            stage = f"TUI: {key} while agents finish"
+            _preview_in_tui(terminal)
+            terminal.type("w")
+            terminal.expect("10 minutes")
+            terminal.type("1")
+            _authenticate_in_tui(terminal)
+            terminal.expect("Waiting for agents")
+            # Let sudo settle, so that it would have the chance to take the key.
+            time.sleep(5)
+            sudo = machine.run("pgrep -x sudo || true").split()
+            report.check(stage, "sudo waits for the order", sudo)
+            _cancel_in_tui(terminal, typed, report, stage)
+            _check_called_off(machine, report, stage, before)
+            now = _After(report, stage, before, machine.guest("facts"))
+            now.check(
+                "nobody was paused",
+                all(now.turn(name)["alive"] for name in names),
+                now.after["agents"],
+            )
+
+        stage = "TUI: Esc while agents are paused"
+        _preview_in_tui(terminal)
+        terminal.type("y")
+        _authenticate_in_tui(terminal)
+        terminal.expect("of 2 saved")
+        _cancel_in_tui(terminal, "\x1b", report, stage)
+        _check_called_off(machine, report, stage, before)
+
+        facts: _Facts = {}
+
+        def is_through() -> bool:
+            facts.clear()
+            facts.update(machine.guest("facts"))
+            return all(
+                _turn_of(facts, name)["alive"]
+                or any(turn[1] == f"{name}--1" for turn in facts["turns"])
+                for name in names
+            )
+
+        machine.wait_until(is_through, "everybody to go on", seconds=400)
+        now = _After(report, stage, before, facts)
+        paused = [name for name in names if not now.turn(name)["alive"]]
+        now.check("somebody was paused", paused, facts["agents"])
+        now.continues("each paused agent", *paused)
+        now.keeps_work()
+        now.nobody_twice()
+    finally:
+        report.seen["terminal"] = terminal.shown()
+        terminal.close()
+
+
+def _preview_in_tui(terminal: Terminal) -> None:
+    terminal.type("Q")
+    terminal.expect("Reboot proof")
+    terminal.type("4")
+    terminal.expect("2 working")
+
+
+def _authenticate_in_tui(terminal: Terminal) -> None:
+    terminal.expect("password for tester")
+    terminal.type(f"{PASSWORD}\n")
+
+
+def _cancel_in_tui(terminal: Terminal, key: str, report: Report, stage: str) -> None:
+    terminal.type(key)
+    # The answer is immediate. Pauses under way are finished and undone after it,
+    # which takes minutes where the processor is emulated.
+    for what, text, seconds in (
+        ("one key calls it off", "Calling off the restart", 30),
+        ("the TUI says that it is over", "Reboot canceled", 600),
+    ):
+        try:
+            terminal.expect(text, seconds=seconds)
+        except ProofError:
+            report.check(stage, what, False, terminal.shown()[-4000:])
+            raise ProofError(f"the TUI never said {text!r}") from None
+        report.check(stage, what, True)
+    terminal.type("\x1b")
+    # Two of these at once would be read as another key.
+    time.sleep(2)
+
+
+def _check_called_off(
+    machine: Machine, report: Report, stage: str, before: _Facts
+) -> None:
+    sudo = machine.run("pgrep -x sudo || true").split()
+    report.check(stage, "no sudo is left", not sudo, sudo)
+    facts = machine.guest("facts")
+    report.check(stage, "nothing restarted", facts["boot"] == before["boot"])
+    report.check(
+        stage, "the restart is on record as called off",
+        facts["status"]["status"] in {"canceled", "canceling"}, facts["status"],
+    )  # fmt: skip
+
+
 RUNS: dict[str, Callable[[Machine, Report], None]] = {
     **dict.fromkeys(_WAYS, _restart_with_agents),
     "password": _password,
+    "tui": _tui,
 }
 
 
