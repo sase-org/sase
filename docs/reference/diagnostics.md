@@ -52,10 +52,12 @@ read-only and provide cleanup/repair guidance. `workspace.occupancy_conflicts` r
 RUNNING-field and occupant-record collisions and never auto-repairs. `llm.cli_shadow`
 reports different installed versions of the same provider CLI found on `PATH` or in
 `NVM_BIN`; see [provider inventory](providers/agent-clis.md#inventory-and-updates) for
-the executable selection and recovery details. `config.macro_input_types` lists unknown
-type names, the deprecated `string` alias, and enum choice issues across macro sources.
-`config.macro_directives` locates definition files that still use retired directive
-syntax. `agent_holds.stale` warns about
+the executable selection and recovery details. `project.configured` counts your
+[configured projects](config/repositories.md#projects) and those not set up on this
+machine, and warns about invalid or conflicting entries and skipped aliases.
+`config.macro_input_types` lists unknown type names, the deprecated `string` alias, and
+enum choice issues across macro sources. `config.macro_directives` locates definition
+files that still use retired directive syntax. `agent_holds.stale` warns about
 [agent holds](agents/agent-holds.md#sase-agent-hold) whose armer died or whose TTL
 passed; it reconciles the hold store the same way `sase agent hold list` does, so the
 stale records it reports are pruned as a side effect. `project.beads` reports

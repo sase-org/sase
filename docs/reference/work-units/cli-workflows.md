@@ -88,13 +88,14 @@ owners, `-r` bypasses the cached repository lists, and `-a` includes the hidden 
 third-party local checkouts) that are otherwise only counted in the footer.
 
 `sase project add REF [-a|--alias ALIAS]... [-c|--check] [-j|--json] [-m|--make-current] [-n|--name NAME] [-S|--no-setup | -s|--setup] [-Q|--request-path PATH] [-R|--result-path PATH] [-y|--yes]`
-registers an existing repository. `--check` is read-only and emits one plan document
-with `--json`; JSON apply streams plan, step, and result events as NDJSON. New projects
-are enabled by default. Setup may write `sase/sase.yml`, commit the marker, and push the
-default branch; agents can preview and register with automatic setup omitted, while
-explicit `--setup` is human-only. Repeating the same command resumes an interrupted
-operation. After successful setup, a TTY can hand off to `sase init -p KEY`; sidecar
-creation there still requires its own confirmation.
+registers an existing repository. REF is a repository reference or the name of a
+[configured project](../config/repositories.md#projects). `--check` is read-only and
+emits one plan document with `--json`; JSON apply streams plan, step, and result events
+as NDJSON. New projects are enabled by default. Setup may write `sase/sase.yml`, commit
+the marker, and push the default branch; agents can preview and register with automatic
+setup omitted, while explicit `--setup` is human-only. Repeating the same command
+resumes an interrupted operation. After successful setup, a TTY can hand off to
+`sase init -p KEY`; sidecar creation there still requires its own confirmation.
 
 `sase project create REF [-a|--alias ALIAS]... [-c|--check] [-d|--description TEXT] [-j|--json] [-m|--make-current] [-n|--name NAME] [-O|--option KEY=VALUE]... [-S|--no-setup | -s|--setup] [-Q|--request-path PATH] [-R|--result-path PATH] [-v|--visibility VISIBILITY] [-y|--yes]`
 creates a repository (`gh:OWNER/NAME`, `OWNER/NAME`, or `git:NAME`) and registers it.
@@ -136,10 +137,12 @@ support configured linked repositories. Agents prepare one through `/sase_repo`;
 underlying audited open infers the host project and workspace from cwd. Agent-history
 views that need older artifacts opt into all project states explicitly. An explicitly
 typed known-project VCS ref is a launch-time exception: it re-enables a disabled project
-before claiming a workspace. A checkout cwd or mobile `project` value is only
-prompt-resolution context, not a workspace ref; without an explicit ref, a bare prompt
-defaults to `#git:home`. Direct low-level claims against a disabled ProjectSpec remain
-blocked until the project is enabled.
+before claiming a workspace, unless the project is one of your
+[configured projects](../config/repositories.md#projects), whose launch is refused. A
+checkout cwd or mobile `project` value is only prompt-resolution context, not a
+workspace ref; without an explicit ref, a bare prompt defaults to `#git:home`. Direct
+low-level claims against a disabled ProjectSpec remain blocked until the project is
+enabled.
 
 `sase plan` defaults to `sase plan list`. The dashboard has Proposed, Approved, and
 Rejected sections; use repeatable `-s/--status` options to select sections, `-n/--limit`

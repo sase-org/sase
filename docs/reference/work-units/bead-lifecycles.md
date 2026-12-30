@@ -268,7 +268,8 @@ is dead. It applies the first of these rules that fits:
 | is closed                                                          | An explicit launch attaches to it, as described above.                   |
 | has no agent, or already belongs to this agent or its session      | It is claimed as usual.                                                  |
 | has finished work that could not be committed                      | The launch is refused, because that work is still at risk.               |
-| has an agent that runs, waits, asks, hands over, or is hijacked    | The launch is refused. Stop that agent first; there is no force option.  |
+| has an agent that runs, waits, asks, or hands over                 | The launch is refused. Stop that agent first; there is no force option.  |
+| has an agent that is hijacked or paused by a restart               | The launch is refused. Continue that agent or give it up first.          |
 | has an agent that ended less than two minutes ago                  | The launch is refused, and the message says how many seconds are left.   |
 | has an agent whose end is unproven, or that ran on another machine | The launch is refused. Release the bead once you know the agent is gone. |
 | has an agent that is proven dead                                   | The new agent takes the bead over.                                       |
@@ -279,9 +280,12 @@ claim at a time have the bead, so two launches at once start only one agent. If 
 has changed in between, the runner refuses to start.
 
 A refusal starts nothing else in the agent's place. It names the agent that has the
-bead, what that agent is doing, and the command to run next. For finished work that
-could not be committed, it says where the work is and gives two commands: one continues
-in the earlier agent's session, and the other gives the work up.
+bead, what that agent is doing, and the command to run next. For a parked agent these
+are [`sase agent recover NAME`](../agents/agent-sessions.md#hijack-recovery) after a
+hijack or `sase reboot resume NAME` after a restart, and
+`sase agent recover NAME -a dismiss` to give it up. For finished work that could not be
+committed, it says where the work is and gives two commands: one continues in the
+earlier agent's session, and the other gives the work up.
 
 After a takeover, the bead has a `BEAD TAKEOVER:` note that names both agents and says
 where the earlier agent's saved work is. The new agent's prompt starts with the same

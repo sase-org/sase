@@ -219,19 +219,21 @@ For day-to-day read/write operations, including audited reads, see
 `sase memory read <selector>... -r <reason>` is the audited path for agent-initiated
 reference memory reads. Each selector is a flat note name relative to the selected
 project or home `sase/memory/` root (such as `generated_skills.md`), a bare memory-web
-name (such as `glossary`, which prints every strand), or a `web:keyword` strand
-reference (such as `glossary:stitch`); one unknown selector fails the whole batch. The
-command also accepts `-d/--depth`, `-f/--format`, and `-p/--project`, and it allows
-`type: reference` Markdown notes and rejects `type: core` notes because core memory is
-expected to arrive through instruction loading. The command strips one leading YAML
-frontmatter block from stdout and appends `## Children` when nested reference notes
-exist, but the audit log records only metadata such as path, agent name, timestamp, cwd,
-byte count, reason, and content hashes in Git's SHA-1 blob format. A flat note's hash
-covers its text including frontmatter; a strand's hash covers only its body. Batch reads
-record target/hash pairs. `sase memory log --id <read-id>` shows **Blob OID** and, when
-present, **Blob OIDs**; older events that lack the fields still load. Agent launch also
-attempts to store the workspace `HEAD` and an instruction-file inventory in
-`agent_meta.json`, without blocking launch on capture failure. See
+name (such as `glossary`, which prints every strand), a `web:keyword` strand reference
+(such as `glossary:stitch`), or a `roster:<web>` catalog; one unknown selector fails the
+whole batch. The command also accepts `-d/--depth`, `-f/--format`, and `-p/--project`.
+It allows `type: reference` Markdown notes and rejects the project's own `type: core`
+notes because they are expected to arrive through instruction loading. With `-p`,
+[another project's](../memory/memory.md#another-projects-memory) core notes and
+`AGENTS.md` can be read too. The command strips one leading YAML frontmatter block from
+stdout and appends `## Children` when nested reference notes exist, but the audit log
+records only metadata such as path, agent name, timestamp, cwd, byte count, reason, and
+content hashes in Git's SHA-1 blob format. A flat note's hash covers its text including
+frontmatter; a strand's hash covers only its body. Batch reads record target/hash pairs.
+`sase memory log --id <read-id>` shows **Blob OID** and, when present, **Blob OIDs**;
+older events that lack the fields still load. Agent launch also attempts to store the
+workspace `HEAD` and an instruction-file inventory in `agent_meta.json`, without
+blocking launch on capture failure. See
 [Audited Reads](../memory/memory.md#audited-reads) for the hash and snapshot details.
 
 This audited path is distinct from `#memory/<stem>` macro inclusion: an explicitly

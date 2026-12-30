@@ -103,7 +103,8 @@ sase artifact read <ref> "<why you need this context>"
 `read` strips leading frontmatter plus managed Links and Referenced By blocks before
 printing Markdown. Inside a SASE agent run with an agent identity, it also records a
 `read` edge from the agent to the artifact. Outside an agent run it still prints the
-artifact and writes the audit row, but warns that no graph edge was recorded. `show`,
+artifact and writes the audit row, but warns that no graph edge was recorded. A read of
+another project's artifact (`-p <project>`) is audited without an edge too. `show`,
 `path`, and `open` remain silent reads.
 
 After the body, `read` prints a `Links:` footer to stderr with up to five one-hop

@@ -244,8 +244,9 @@ listing.
 
 Known-project discovery defaults to enabled ProjectSpecs. Disabled and sibling records
 are omitted from broad project-local macro catalogs and completion menus. An explicitly
-typed `#` VCS ref can enable an unconfigured project. Launch preparation writes
-`PROJECT_STATE: enabled` before claiming the workspace. This is a persistent state
+typed `#` VCS ref re-enables a disabled project, unless your
+[`projects` config](../config/repositories.md#projects) names it. Launch preparation
+writes `PROJECT_STATE: enabled` before claiming the workspace. This is a persistent state
 change, so use `sase project enable <project>` first when you prefer to make the
 transition separately. A `+<project>` tag for a disabled project is rejected instead of
 re-enabling it (see [Project Tags](#project-tags)). A checkout cwd or mobile `project`
@@ -357,7 +358,8 @@ more: a tag or `#` workspace ref may follow only whitespace, directives, and mac
 references in its segment or branch. After other text it is refused, because `Review how
 +bob-cli does it` would run in bob-cli. A person can still launch that prompt. `sase
 bead work` is the exception: it writes `+<project>` prefixes itself and expands them
-without this validation, so, like a typed `#` ref, it re-enables a disabled project. A
+without this validation, so, like a typed `#` ref, it re-enables a disabled project
+unless your config names it. A
 prompt forwarded through [remote dispatch](directive-syntax.md#remote-dispatch) is sent
 verbatim and resolves on the remote host. A launch rejected by tag validation is kept in
 prompt history as a cancelled prompt, so you can recover and fix it. When sase's TUI

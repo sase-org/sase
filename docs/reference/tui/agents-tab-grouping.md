@@ -278,7 +278,9 @@ effective `max_running_agents` budget (temporary override first, configured valu
 second). An override appends `*`; a report older than about 25 s appends `⟳<age>`;
 invalid accounting renders `?/limit !` (never as free capacity); over-limit load appends
 `▲`. The first report is a roster estimate (`~5/8`); later values are authoritative.
-Normal agents claim `1.0`; non-default `%queue(weight=...)` / `%q(w=...)` launches claim
+Normal agents claim `1.0`, or their
+[role weight](../runner-slots.md#which-weight-a-turn-claims); non-default
+`%queue(weight=...)` / `%q(w=...)` launches claim
 their authored capacity units, and a `%q(w=0)` launch claims none. Both numbers render
 as integers when possible (`5/8`, not `5.0/8.0`), trimming to 2 decimals otherwise. If
 the capacity snapshot is unavailable, sase's TUI renders `—/—` instead of deriving a

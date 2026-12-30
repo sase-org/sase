@@ -319,8 +319,8 @@ lander. `%queue(weight=W)` /
 `2`, `.25`, or `2.5e-1`; negative, boolean, NaN, infinity, overflow, and underflow to
 zero are rejected. An authored zero is stored as `+0.0` and formats as `weight=0`. A
 zero-weight agent adds no load while it runs but still takes its queue turn: it waits
-only while the fleet is exactly full or over-committed. Omitted weight defaults to
-`1.0`, but an explicitly authored `1.0` is preserved when prompts are reconstructed. `w`
+only while the fleet is exactly full or over-committed. An explicitly authored `1.0`
+overrides a role weight and is preserved when prompts are reconstructed. `w`
 and `weight` are one field, so using both is a duplicate even when the values match.
 
 Admission requires occupied weighted load plus the requested weight to fit within the

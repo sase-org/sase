@@ -53,10 +53,12 @@ across those entry points:
    slots and validate their names.
 3. Resolve each slot's workspace reference, such as `+<project>` or a plugin-provided
    form. An explicit ref to a disabled known project re-enables that project before the
-   claim. Direct claims that bypass this launch preparation remain blocked by the
-   workspace claim guard. Providers may return a `canonical_ref` for a raw locator such
-   as a first-use owner/repo ref; launch metadata, history, and prompt MRU entries then
-   use that stable ref.
+   claim, unless the user's
+   [`projects` config](../reference/config/repositories.md#projects) names it; then the
+   launch is refused. Direct claims that bypass this launch preparation remain blocked
+   by the workspace claim guard. Providers may return a `canonical_ref` for a raw
+   locator such as a first-use owner/repo ref; launch metadata, history, and prompt MRU
+   entries then use that stable ref.
 4. Prepare fixed or deferred workspace metadata. For a normal launch, claim the final
    numbered workspace atomically immediately before spawning the process.
 5. In the detached runner, wait for `%wait` dependencies and time floors, then pass

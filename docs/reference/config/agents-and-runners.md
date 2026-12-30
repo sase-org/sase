@@ -76,17 +76,21 @@ Source: `src/sase/default_config.yml`, `src/sase/autonomy/roles.py`
 
 The configured global runner-capacity budget across all projects. The key remains an
 integer and the packaged default remains `10`, but the value is interpreted as capacity
-units. A normal launch claims `1.0`; `%queue(weight=...)` / `%q(w=...)` can request a
-non-negative finite weight (`%q(w=0)` adds no load but still takes its queue turn).
+units. A normal launch claims `1.0`, and a coder, epic phase agent, or lander claims its
+[role weight](#queuerole_weights) if one is set; `%queue(weight=...)` / `%q(w=...)` can
+request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
+turn).
 
 A standalone agent owns one claim of its effective weight. A live serial session shares
 one claim across its agent, monitor, and serial successor turns; serial continuations
 inherit the session weight when omitted, and must reacquire capacity after the session
-has released its claim. Independently launched clan members and live parallel clan
-members each hold their own claim. A processless gate turn deliberately releases runner
-capacity while it owns a user decision, even when it retains the session's workspace
-claim. Workflow Python/bash steps and axe Patch runners hold none of this capacity; axe
-runners continue to use their separate `axe.max_*_runners` limits.
+has released its claim. A turn that
+[changes the weight](../runner-slots.md#which-weight-a-turn-claims) takes a claim of its
+own. Independently launched clan members and live parallel clan members each hold their
+own claim. A processless gate turn deliberately releases runner capacity while it owns a
+user decision, even when it retains the session's workspace claim. Workflow Python/bash
+steps and axe Patch runners hold none of this capacity; axe runners continue to use
+their separate `axe.max_*_runners` limits.
 
 ```yaml
 max_running_agents: 10

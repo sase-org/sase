@@ -373,8 +373,10 @@ Project lifecycle still applies. Disabled projects are hidden from broad mobile 
 catalogs. Passing `project` alone neither enables the project nor targets its workspace;
 without a workspace ref, a bare prompt follows normal launch behavior and defaults to
 `#git:home`. If the prompt contains an explicit known-project VCS ref, SASE re-enables a
-disabled project before the claim. Run `sase project enable <project>` on the host first
-when you want to make that transition separately.
+disabled project before the claim. A disabled
+[configured project](../reference/config/repositories.md#projects) fails the launch
+instead. Run `sase project enable <project>` on the host first when you want to make
+that transition separately.
 
 For home-mode launches, omit `project` or pass `"home"`. For VCS-ref launches, include
 the normal SASE prompt syntax such as `#gh:12345` or legacy `#gh@12345`; the bridge

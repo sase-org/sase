@@ -288,7 +288,9 @@ picker lists, must have enabled and launchable ProjectSpecs; PR choices come fro
 enabled ProjectSpecs. Disabled projects do not appear in normal launch pickers until
 they are enabled with `sase project enable <project>`. You can also type a known-project
 VCS ref explicitly; launch preparation treats that as intent to resume work and
-re-enables the project before claiming a workspace. When the current project appears in
+re-enables the project before claiming a workspace. A disabled
+[configured project](../config/repositories.md#projects) is refused instead. When the
+current project appears in
 the list, the `+` picker highlights that row on mount; typing in the filter box still
 resets the highlight to the first match.
 

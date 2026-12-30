@@ -433,6 +433,26 @@ can look up a full ID across projects. To regenerate pages, `sase bead pages ref
 previews changes and `sase bead pages refresh --write` applies them. `sase agent sync`
 publishes eligible agent pages.
 
+`read`, `show`, `path`, and `open` accept `-p/--project` with a display name, alias, or
+canonical key, and resolve the reference in that project:
+
+```bash
+sase artifact read -p atlas research:202608/report.md "Compare the findings"
+```
+
+Naming the current project changes nothing. For document kinds, the lookup order depends
+on the project:
+
+- **This project.** The workspace first. If the document is missing there, SASE looks in
+  its own hidden clone of the sidecar.
+- **Another project.** Only that project's hidden clone, never its working checkout.
+
+If the hidden clone lacks the document or does not exist yet, SASE fetches or clones it
+once, within about 8 seconds. A failure is reported as `Hidden clone lookup failed` with
+the reason. A `read` of another project's artifact is audited with its `target_project`
+but adds no [artifact link](artifact-links.md), so a private reference cannot reach
+another project's published graph.
+
 A bare `default:<hash>` or `explicit:<hash>` index id is accepted as sugar for
 `file:<id>`. `path` exits 0 on success, 1 when the reference is malformed, missing, or
 ambiguous (status and candidates go to stderr), and 2 for kinds with no filesystem

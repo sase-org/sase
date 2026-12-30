@@ -231,8 +231,10 @@ numbered clone copies, and third-party local checkouts stay hidden unless `--all
 passed. The command is read-only, so agents may call it freely.
 
 `sase project add` registers an existing repository and leaves new projects enabled by
-default. It accepts the provider prefixes, owner/repository forms, URLs, SSH refs, and
-supported paths recognized by the workspace provider:
+default. It accepts the name of a
+[configured project](../config/repositories.md#projects) (`fleet` or `+fleet`), or the
+provider prefixes, owner/repository forms, URLs, SSH refs, and supported paths
+recognized by the workspace provider:
 
 ```bash
 sase project add REF [-a|--alias ALIAS]... [-c|--check] [-j|--json] [-m|--make-current] [-n|--name NAME] [-S|--no-setup | -s|--setup] [-Q|--request-path PATH] [-R|--result-path PATH] [-y|--yes]
@@ -329,14 +331,17 @@ workspace from cwd; agent-history views that need old artifacts pass an explicit
 all-state scan.
 
 Use `sase project list --state all` to inspect disabled projects and sibling records,
-and `sase project show <project>` to see state, workspace, launchability, and warnings.
-Run `sase project enable <project>` before a direct workspace claim, or use an explicit
-known-project VCS ref when automatic re-enablement is intended. The `enable`, `disable`,
-and `set-state` forms update the ProjectSpec under the normal ProjectSpec lock. The
-`activate`, `deactivate`, `archive`, and `close` aliases remain accepted for
-compatibility. Disabling refuses projects with live `RUNNING` claims or active artifact
-markers unless `--force` is passed. The system-managed `home` project cannot be mutated
-through this command.
+`--state not-set-up` for [configured projects](../config/repositories.md#projects) that
+this machine has not registered, and `sase project show <project>` to see state,
+workspace, launchability, and warnings. Run `sase project enable <project>` before a
+direct workspace claim, or use an explicit known-project VCS ref when automatic
+re-enablement is intended. A disabled configured project is never re-enabled that way:
+the launch is refused until you enable it. The `enable`, `disable`, and `set-state`
+forms update the ProjectSpec under the normal ProjectSpec lock. The `activate`,
+`deactivate`, `archive`, and `close` aliases remain accepted for compatibility.
+Disabling refuses projects with live `RUNNING` claims or active artifact markers unless
+`--force` is passed. The system-managed `home` project cannot be mutated through this
+command.
 
 sase's TUI exposes the same lifecycle operations through the Projects tab of the SASE
 Admin Center (press `#`). The tab shows enabled and disabled non-system projects
