@@ -87,9 +87,7 @@ def _refusal(check: BeadTakeoverCheck, project: str) -> list[str]:
 
 
 def _held_by_live_agent(holder: str, kind: str) -> list[str]:
-    from sase.agent.hijack.custody import held_record_for_agent
-
-    if kind == "asking" and held_record_for_agent(holder) is not None:
+    if _is_parked_hijack(holder, kind):
         return [
             f"{holder} was hijacked and is parked with its work",
             f"Choose how it goes on with: sase agent recover {holder}",
@@ -106,6 +104,19 @@ def _held_by_live_agent(holder: str, kind: str) -> list[str]:
         f"To stop it first: sase agent kill -n {holder}",
         "Then try again two minutes later.",
     ]
+
+
+def _is_parked_hijack(holder: str, kind: str) -> bool:
+    """Return whether *holder* was hijacked and waits for the user's choice."""
+    from sase.agent.hijack.custody import held_record_for_agent
+
+    if kind not in {"asking", "recovery"}:
+        return False
+    record = held_record_for_agent(holder)
+    if record is None:
+        return False
+    # A pending hijack counts as a recovery even before anybody has chosen one.
+    return kind == "asking" or record.get("state") != "resolving"
 
 
 def _release(bead_id: str) -> list[str]:

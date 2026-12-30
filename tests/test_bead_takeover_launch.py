@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -103,6 +105,30 @@ def test_a_parked_hijack_keeps_its_bead(world: TakeoverWorld) -> None:
         "Choose how it goes on with: sase agent recover old\n"
         "Or give it up with: sase agent recover old -a dismiss"
     )
+
+
+@pytest.mark.parametrize(
+    ("state", "why"),
+    [
+        ("held", "old was hijacked and is parked with its work"),
+        ("resolving", "old is being recovered"),
+    ],
+)
+def test_a_hijack_with_a_pending_recovery_says_who_acts_next(
+    world: TakeoverWorld, state: str, why: str
+) -> None:
+    """A real hijack writes ``recovery`` beside its outcome, unlike the case above."""
+    turn = world.ended_turn("old", outcome="hijacked")
+    done = Path(turn) / "done.json"
+    recovery = {"kind": "hijack", "hijack_id": "hijack-old", "state": "pending"}
+    done.write_text(json.dumps({**json.loads(done.read_text()), "recovery": recovery}))
+    index_turns()
+    world.monkeypatch.setattr(
+        "sase.agent.hijack.custody.held_record_for_agent",
+        lambda name: {"state": state} if name == "old" else None,
+    )
+
+    assert why in world.refused(world.held_bead("old"))
 
 
 def test_an_agent_that_just_ended_keeps_its_bead_for_two_minutes(
