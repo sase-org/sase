@@ -88,7 +88,10 @@ def observe_tick(
         started_today=decision["started_today"],
     )
     _append(lumberjack_name, chop.name, record)
-    worked_on = [item for item in findings if item["item"] in decision["items"]]
+    chosen = decision["items"] or [item for item in items if item is not None]
+    worked_on = [item for item in findings if item["item"] in chosen]
+    if not worked_on and chosen:
+        worked_on = [{"item": item, "evidence": ""} for item in dict.fromkeys(chosen)]
     run = OpenRun(
         routine=lumberjack_name,
         job=chop.name,

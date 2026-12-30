@@ -107,6 +107,47 @@ def test_the_differences_name_what_the_task_would_have_held_back(
     assert read_observed(ROUTINE, "files")[-1]["would_start"]
 
 
+def test_an_unstarted_launch_judges_only_its_launched_items(
+    observing: AgentWorld,
+) -> None:
+    other = {**LARGE, "item": "other.py"}
+    observing.standing.reports(
+        proposal("first", item="large.py"), findings=[LARGE, other]
+    )
+    first = observing.standing.tick()
+    assert first.status == "launched"
+    observe_tick(ROUTINE, observing.standing.chop, first)
+
+    # A second launch starts while the first run is still open; the standing
+    # task would not start it, so decision["items"] is empty, yet its verdict
+    # must still judge only the file that today's launch worked on.
+    observing.standing.reports(
+        proposal("second", item="large.py"), findings=[LARGE, other]
+    )
+    second = observing.standing.tick(force=True)
+    assert second.status == "launched"
+    observe_tick(ROUTINE, observing.standing.chop, second)
+
+    observing.standing.reports(findings=[other])
+    observing.end("first")
+    observing.end("second")
+    observing.settle()
+
+    records = read_observed(ROUTINE, "files")
+    second_end = next(
+        record
+        for record in records
+        if record["kind"] == "end" and record["run_id"] == second.run_id
+    )
+    assert second_end["items"] == ["large.py"]
+    assert second_end["verdict"] == "fixed"
+    assert second_end["missed_items"] == []
+    assert [
+        (diff.run_id, diff.today, diff.standing, diff.reason)
+        for diff in observed_differences(ROUTINE, "files")
+    ] == [(second.run_id, "launched", "starts nothing", "a run is already open")]
+
+
 def test_the_routine_settles_runs_of_a_job_that_is_not_due(
     observing: AgentWorld,
 ) -> None:
