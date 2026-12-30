@@ -78,12 +78,12 @@ Legends (`tier: legend`) coordinate multi-epic programs backed by pre-existing r
 and execute on the same `IssueType.PLAN` + `BeadTier.EPIC` bead engine and
 `EpicApproval` gate transport. In addition to epic fields, a legend requires:
 
-- `research`: a non-empty string scalar or a list of 1–5 unique non-empty strings naming
-  pre-existing, non-plan artifact refs (such as `research:202612/report.md`) or clean
-  repo-relative file paths (URLs, `plan:` refs, placeholders, and `..` / absolute paths
-  are rejected). `sase plan propose` enforces that each locator resolves, was not
-  created or modified during the planning turn, and (for artifact refs in agent turns)
-  was read via `sase artifact read`.
+- `research`: a non-empty string scalar or a list of 1–5 unique entries, each a string
+  or a [`ref` and `why`](#plan-research), naming pre-existing, non-plan artifact refs
+  (such as `research:202612/report.md`) or clean repo-relative file paths (URLs, `plan:`
+  refs, placeholders, and `..` / absolute paths are rejected). `sase plan propose`
+  enforces that each locator resolves, was not created or modified during the planning
+  turn, and (for artifact refs in agent turns) was read via `sase artifact read`.
 - At least 2 phases declaring `size: xlarge` (each commissions a child epic; smaller
   phases handle supporting prep, pilot, or integration work), and a non-empty
   `description` on every phase.
@@ -106,6 +106,36 @@ coder or `xsmall`/`small`/`medium` phase worker is launched with an optional com
 expectation: a commit still settles as met, and finishing without one settles quietly as
 optional instead of asking for a reason. The field is copied from the approved plan onto
 the phase bead and the coder launch, and the agent cannot change it.
+
+<a id="plan-research"></a>
+
+A tale or epic may name the reports that shaped it in an optional `research` list of 1–5
+entries. Each entry has exactly a `ref` and a one-line `why` of at most 240 characters:
+
+```yaml
+research:
+  - ref: research:202612/workspace_gc.md
+    why: Sets which checkouts are safe to delete and the order to check them
+```
+
+`why` says what the plan takes from the report, not what the report is. "Sets the
+takeover rules and the two refusals" is a good reason; "Lead research report" is not.
+SASE links the plan to each report with that reason, so a report named here cannot also
+appear in a [`links:`](../artifact-links.md) entry with `relation: derives-from`.
+Archived plans may hold plain strings, which carry no reason.
+
+`sase plan propose` checks each entry, and so does `sase plan validate` inside an agent
+session. A report written during the same effort is allowed.
+
+| Code                 | Result  | Cause                                                                             |
+| -------------------- | ------- | --------------------------------------------------------------------------------- |
+| `research-missing`   | error   | The report does not exist in this project. Name another project's in the body.    |
+| `research-private`   | error   | The report is private and the plans repository is public.                         |
+| `research-unread`    | warning | The planner's session has no `sase artifact read` of the report.                  |
+| `research-unchecked` | warning | SASE could not look for the report, or could not verify who can see its location. |
+
+Like `sase artifact read`, the check looks in the local checkout first and then in the
+project's own clone of the research repository.
 
 <a id="epic-example"></a>
 

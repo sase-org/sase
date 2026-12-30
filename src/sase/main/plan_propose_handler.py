@@ -177,7 +177,10 @@ def _handle_plan_propose_after_guard(
         get_auto_plan_approval_action,
         get_auto_plan_approval_argument,
     )
-    from sase.main.plan_validate_render import render_validation_human
+    from sase.main.plan_validate_render import (
+        render_validation_human,
+        render_validation_warnings,
+    )
     from sase.output import error_console
     from sase.sdd.artifact_link_inlet import (
         ArtifactLinkFrontmatterInletError,
@@ -206,6 +209,7 @@ def _handle_plan_propose_after_guard(
             console=error_console,
         )
         sys.exit(1)
+    render_validation_warnings(validation, path=plan_file, console=error_console)
 
     # Stage-time floor check: a below-floor draft converts to a pipe
     # escalation before any %auto handling, formatting, archiving, bead

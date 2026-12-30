@@ -19,9 +19,11 @@ from sase.main.plan_validate_render import (
 from sase.output import console, error_console
 from sase.sdd.plan_model_validation import validate_plan_models
 from sase.sdd.plan_validate import (
+    PlanDiagnostic,
     PlanValidationResult,
     plan_frontmatter_schema,
     validate_plan_file,
+    with_host_diagnostics,
 )
 from sase.sdd.plan_tiers import read_plan_tier
 
@@ -44,16 +46,13 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
         if validation.plan is not None
         else []
     )
+    research_diagnostics = _research_host_diagnostics(raw_content, validation, tier)
     validation = _apply_decision_host_checks(
         raw_content, validation, path_arg, tier, json_mode=is_json
     )
-    if model_diagnostics:
-        validation = PlanValidationResult(
-            schema_version=validation.schema_version,
-            ok=False,
-            diagnostics=(*validation.diagnostics, *model_diagnostics),
-            plan=None,
-        )
+    validation = with_host_diagnostics(
+        validation, (*model_diagnostics, *research_diagnostics)
+    )
     tier_hint = (
         INVALID_PLAN_TIER_HINT
         if authored_tier is None
@@ -96,6 +95,21 @@ def handle_plan_validate_command(args: argparse.Namespace) -> NoReturn:
 
     _print_decision_summary(validation, tier=tier, to_stdout=not is_json)
     sys.exit(0 if validation.ok else 1)
+
+
+def _research_host_diagnostics(
+    content: str, validation: PlanValidationResult, tier: str
+) -> list[PlanDiagnostic]:
+    """Check a tale's or epic's research while its planner can still fix it.
+
+    Legends get their stricter checks from ``sase plan propose`` alone.
+    """
+    from sase.sdd.plan_decisions import artifacts_dir_from_env, in_agent_context
+    from sase.sdd.plan_research_host import validate_plan_research
+
+    if tier == "legend" or not in_agent_context():
+        return []
+    return validate_plan_research(content, validation, artifacts_dir_from_env())
 
 
 def _plan_auto_applies(tier: str) -> bool:
@@ -228,14 +242,7 @@ def _apply_decision_host_checks(
                 line=None,
             )
         ]
-    if not extra:
-        return validation
-    return PlanValidationResult(
-        schema_version=validation.schema_version,
-        ok=False,
-        diagnostics=(*validation.diagnostics, *extra),
-        plan=None,
-    )
+    return with_host_diagnostics(validation, extra)
 
 
 def _print_decision_summary(

@@ -39,6 +39,14 @@ whose entries are indented bullets.
 In particular, name a parent plan through the `PARENT` bullet SASE writes, never through a `parent:` frontmatter
 property: that property is deprecated and is migrated into the bullet."""
 
+_PLAN_RESEARCH_GUIDANCE = """`research` is optional. When a report shaped the plan, name it: 1-5 entries, each with exactly `ref` and a one-line
+`why` of at most 240 characters. `why` says what this plan takes from the report, not what the report is: "Sets the
+takeover rules and the two refusals" is a good reason, and "Lead research report" is not. Leave the field out when no
+report shaped the plan or you only checked a fact. A report written during the same effort is fine. Never name the same
+report in a `links:` entry with `relation: derives-from`, and never name a private report in a public plans repository.
+If the report belongs to another project, name it in the plan body with
+`sase artifact read -p <project> <ref> "<why>"`."""
+
 TALE_PLAN_EXPLANATION = (
     """A tale requires this frontmatter shape:
 
@@ -48,6 +56,9 @@ tier: tale
 title: Focused capability rollout
 goal: Describe the outcome this plan will achieve.
 size: medium
+research:
+  - ref: research:202612/rollout_options.md
+    why: Sets the rollout order and the two cases it must refuse
 ---
 # Plan: Descriptive title
 
@@ -65,6 +76,8 @@ excuse work that might turn out to be unnecessary: a coder that finds nothing to
 typed `NO_COMMIT_REASON`.
 
 """
+    + _PLAN_RESEARCH_GUIDANCE
+    + "\n\n"
     + PLAN_HEADER_BLOCK_NOTE
     + "\n\n"
     + PLAN_DECISIONS_GUIDANCE
@@ -79,6 +92,9 @@ tier: epic
 title: Workspace GC rewrite
 goal: >
   Stale workspace checkouts are garbage-collected safely, and reclaim progress is visible.
+research:
+  - ref: research:202612/workspace_gc.md
+    why: Sets which checkouts are safe to delete and the order to check them
 phases:
   - id: core
     title: GC planner and safety checks
@@ -122,6 +138,8 @@ to change reports that itself with a typed `NO_COMMIT_REASON`. The field is per 
 `expect_commit`.
 
 """
+    + _PLAN_RESEARCH_GUIDANCE
+    + "\n\n"
     + PLAN_HEADER_BLOCK_NOTE
     + "\n\n"
     + PLAN_DECISIONS_GUIDANCE
@@ -160,8 +178,8 @@ Describe the program architecture and phase coordination.
 ```
 
 A legend requires:
-- `research`: a non-empty string scalar or a list of 1–5 unique non-empty strings pointing to pre-existing, non-plan
-  research (canonical non-plan artifact refs such as `research:202612/report.md` or clean repo-relative file paths;
+- `research`: a non-empty string scalar or a list of 1–5 unique entries, each a string or a `ref` with a one-line `why`,
+  pointing to pre-existing, non-plan research (canonical non-plan artifact refs such as `research:202612/report.md` or clean repo-relative file paths;
   URLs, `plan:` refs, placeholders, and `..` / absolute paths are rejected). Never create or modify the research
   artifact during the planning turn, and read any artifact ref via `sase artifact read <ref> "<reason>"` before
   proposing.

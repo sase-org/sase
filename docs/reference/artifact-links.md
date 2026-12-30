@@ -25,7 +25,7 @@ The registry is closed. Use one of these slugs exactly:
 | `related`      | `related`        | no       | CLI / plan inlet; `RELATED:` migration                               |
 | `supersedes`   | `superseded-by`  | yes      | CLI / plan inlet                                                     |
 | `implements`   | `implemented-by` | yes      | CLI / plan inlet; plan, agent, and stitch projections                |
-| `derives-from` | `derived-into`   | yes      | CLI / plan inlet; research lineage derivation                        |
+| `derives-from` | `derived-into`   | yes      | CLI / plan inlet; plan `research:` and research lineage derivation   |
 | `produced-by`  | `produced`       | yes      | projected from a stitch's recorded agent or an epic's creating agent |
 | `launched`     | `launched-by`    | yes      | projected from a configured job and its published agents             |
 | `awaits`       | `awaited-by`     | yes      | projected from a published agent's `wait_for_beads`                  |
@@ -228,6 +228,9 @@ SASE durably derives only relationships backed by deterministic structured evide
   public plan. Proposals and archive repairs alone never qualify.
 - `agent:<name> cites plan:<path>` by following a plan's canonical `PROMPT` header to
   the archived prompt's canonical `AGENTS` entries, after the agent page is published.
+- `plan:<path> derives-from <report>` from each artifact ref in a plan's
+  [`research:` frontmatter](work-units/plan-format.md#plan-research). The entry's `why`
+  becomes the link's reason.
 - A research lead `derives-from` its on-disk `__a` and `__b` research-swarm siblings.
 
 Derivation runs on relevant plan/archive and sidecar-commit paths. The built-in hourly

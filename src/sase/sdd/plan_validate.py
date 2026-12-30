@@ -7,12 +7,14 @@ into frozen Python records for CLI and workflow callers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from sase.core.rust import require_rust_binding
+from sase.sdd.plan_research import PlanResearchEntry
 
 PLAN_WIRE_SCHEMA_VERSION = 3
 
@@ -124,6 +126,8 @@ class _ValidatedPlan:
     # Tale-only: an epic opts out per phase, never at the top level.
     expect_commit: bool = True
     research: tuple[str, ...] = ()
+    # The same entries as ``research``, in the same order, with their reasons.
+    research_entries: tuple[PlanResearchEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -156,6 +160,22 @@ def validate_plan(
     binding = require_rust_binding("plan_validate")
     content = _content_for_core_plan_validator(content)
     return _validation_result_from_dict(binding(content, tier, mode))
+
+
+def with_host_diagnostics(
+    validation: PlanValidationResult,
+    extra: Sequence[PlanDiagnostic],
+) -> PlanValidationResult:
+    """Add host-check diagnostics; only an error fails the plan."""
+    if not extra:
+        return validation
+    ok = validation.ok and not any(diagnostic.is_error for diagnostic in extra)
+    return replace(
+        validation,
+        ok=ok,
+        diagnostics=(*validation.diagnostics, *extra),
+        plan=validation.plan if ok else None,
+    )
 
 
 def _content_for_core_plan_validator(content: str) -> str:
@@ -295,6 +315,10 @@ def _validated_plan_from_dict(payload: dict[str, Any]) -> _ValidatedPlan:
         decided_via=_optional_str(payload.get("decided_via")),
         expect_commit=payload.get("expect_commit") is not False,
         research=tuple(str(item) for item in payload.get("research") or ()),
+        research_entries=tuple(
+            PlanResearchEntry(str(item["ref"]), _optional_str(item.get("why")))
+            for item in payload.get("research_entries") or ()
+        ),
     )
 
 
@@ -382,4 +406,5 @@ __all__ = [
     "plan_frontmatter_schema",
     "validate_plan",
     "validate_plan_file",
+    "with_host_diagnostics",
 ]

@@ -30,6 +30,7 @@ def test_facade_rehydrates_valid_tale_and_ordered_schema() -> None:
         "tier",
         "title",
         "goal",
+        "research",
         "size",
         "expect_commit",
         "model",

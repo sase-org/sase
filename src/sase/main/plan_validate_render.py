@@ -109,6 +109,15 @@ def render_validation_human(
         )
 
 
+def render_validation_warnings(
+    validation: PlanValidationResult, *, path: str, console: Console
+) -> None:
+    """Print only the warnings of a plan that passed."""
+    for diagnostic in validation.diagnostics:
+        if diagnostic.severity is PlanDiagnosticSeverity.WARNING:
+            console.print(_diagnostic_text(path, diagnostic), soft_wrap=True)
+
+
 def _minimal_plan_example(
     schema: tuple[PlanFrontmatterFieldSpec, ...],
 ) -> str:
@@ -183,5 +192,6 @@ def _plural(count: int, noun: str) -> str:
 
 __all__ = [
     "render_validation_human",
+    "render_validation_warnings",
     "validation_json_payload",
 ]

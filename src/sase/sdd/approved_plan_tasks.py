@@ -10,6 +10,7 @@ from sase.artifact_links.derive._plan_implements import APPROVED_TASK_DESCRIPTIO
 from sase.bead.model import IssueType
 from sase.sdd.approved_plan_archive import ApprovedPlan
 from sase.sdd.artifact_link_store import ArtifactLinkStore
+from sase.sdd.repo_visibility import source_visible_from
 
 
 @dataclass(frozen=True)
@@ -70,22 +71,12 @@ class PlanLinkPass:
 
     @cached_property
     def visible(self) -> bool | None:
-        from sase.bead.attachments.remote_visibility import resolve_remote_visibility
-
         sdd = self.store.sdd_store
         if sdd is None:
             return None
-        plans = resolve_remote_visibility(
-            sdd.remote_url_for_kind("plans"), refresh=True
+        return source_visible_from(
+            sdd.remote_url_for_kind("plans"), sdd.remote_url_for_kind("beads")
         )
-        beads = resolve_remote_visibility(
-            sdd.remote_url_for_kind("beads"), refresh=True
-        )
-        if plans == "public" or beads == "private":
-            return True
-        if plans == "private" and beads == "public":
-            return False
-        return None
 
     @cached_property
     def manual_events(self) -> set[tuple[str, str]]:

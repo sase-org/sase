@@ -10,6 +10,7 @@ from typing import Literal
 from rich.text import Text
 
 from sase.ace.tui.widgets._prompt_preview_target import PreviewPayload
+from sase.sdd.plan_research import plan_research_entries
 from sase.sdd.plan_summary import decode_plan_counts, plan_counts_summary
 from sase.sdd.plan_tiers import parse_plan_frontmatter
 from sase.sdd.plan_validate import validate_plan
@@ -59,18 +60,7 @@ def extract_research_refs_from_content(plan_content: str | None) -> tuple[str, .
     frontmatter, error = parse_plan_frontmatter(plan_content)
     if error is not None or not frontmatter:
         return ()
-    return _normalize_research_field(frontmatter.get("research"))
-
-
-def _normalize_research_field(value: object) -> tuple[str, ...]:
-    if isinstance(value, str):
-        stripped = value.strip()
-        return (stripped,) if stripped else ()
-    if isinstance(value, (list, tuple)):
-        return tuple(
-            item.strip() for item in value if isinstance(item, str) and item.strip()
-        )
-    return ()
+    return tuple(entry.ref for entry in plan_research_entries(frontmatter))
 
 
 def _epic_phase_child_policy() -> tuple[Literal["auto", "ask"], str]:

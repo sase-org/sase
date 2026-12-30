@@ -83,7 +83,8 @@
       "negative_example": "research:202608/artifact_link_derivation__a.md derives-from research:202608/artifact_link_derivation.md",
       "recommended_source_kinds": [
         "plan",
-        "research"
+        "research",
+        "bead"
       ],
       "recommended_target_kinds": [
         "plan",

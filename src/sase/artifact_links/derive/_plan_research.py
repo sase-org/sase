@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from sase.artifact_links.derive._model import DerivableDocument, DerivedLinkCandidate
+from sase.sdd.plan_research import plan_research_entries
 from sase.sdd.plan_tiers import parse_plan_frontmatter
+
+# Link IDs are built from this text, so a plain-string entry must keep it.
+_DEFAULT_DESCRIPTION = "derived from the plan's `research:` frontmatter field"
+# Core's limit for a link reason. An archived plan may hold a longer one.
+_MAX_DESCRIPTION_CHARS = 240
 
 
 def derive_plan_research(
@@ -12,7 +18,8 @@ def derive_plan_research(
     """Emit canonical artifact lineage for resolvable plan research refs.
 
     Repo-relative paths and external URLs remain human-readable plan metadata;
-    only canonical artifact refs become link rows. Explicit ``links:`` entries
+    only canonical artifact refs become link rows. An entry's ``why`` becomes
+    the link's description. Explicit ``links:`` entries
     with the same ``derives-from`` target own their authored description and
     are not duplicated here.
     """
@@ -27,13 +34,8 @@ def derive_plan_research(
     if error is not None:
         return ()
 
-    raw_research = frontmatter.get("research")
-    research: tuple[str, ...]
-    if isinstance(raw_research, str):
-        research = (raw_research,)
-    elif isinstance(raw_research, list):
-        research = tuple(item for item in raw_research if isinstance(item, str))
-    else:
+    research = plan_research_entries(frontmatter)
+    if not research:
         return ()
 
     from sase.sdd.artifact_link_store import canonicalize_artifact_link_ref
@@ -53,9 +55,8 @@ def derive_plan_research(
 
     candidates: list[DerivedLinkCandidate] = []
     seen: set[str] = set()
-    for locator in research:
-        value = locator.strip()
-        if not value or value.startswith(("http://", "https://")) or ":" not in value:
+    for value, why in research:
+        if value.startswith(("http://", "https://")) or ":" not in value:
             continue
         try:
             canonical_ref = canonicalize_artifact_link_ref(value)
@@ -69,7 +70,11 @@ def derive_plan_research(
                 source_ref=document.ref,
                 relation="derives-from",
                 target_ref=canonical_ref,
-                description="derived from the plan's `research:` frontmatter field",
+                description=(
+                    why
+                    if why is not None and len(why) <= _MAX_DESCRIPTION_CHARS
+                    else _DEFAULT_DESCRIPTION
+                ),
             )
         )
     return tuple(candidates)

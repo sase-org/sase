@@ -356,3 +356,11 @@ def test_explain_precedes_human_results_for_legend_and_json_explain(
     assert payload["ok"] is True
     assert payload["tier"] == "legend"
     assert payload["explanation"] == LEGEND_PLAN_EXPLANATION
+
+
+@pytest.mark.parametrize("explanation", [TALE_PLAN_EXPLANATION, EPIC_PLAN_EXPLANATION])
+def test_explain_shows_a_research_entry_and_a_good_reason(explanation: str) -> None:
+    assert "research:\n  - ref: research:202612/" in explanation
+    assert "\n    why: Sets " in explanation
+    assert '"Lead research report" is not' in explanation
+    assert "Leave the field out" in explanation

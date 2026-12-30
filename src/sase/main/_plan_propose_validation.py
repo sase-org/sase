@@ -13,15 +13,20 @@ _SOURCE_LINE_LIMIT = 160
 
 
 def validate_plan_text(
-    text: str, target_tier: str, artifacts_dir: str
+    text: str,
+    target_tier: str,
+    artifacts_dir: str,
+    *,
+    check_research: bool = True,
 ) -> PlanValidationResult:
-    """Validate plan *text* in authoring mode, including decision host checks.
+    """Validate plan *text* in authoring mode, including the host checks.
 
     A failing host check (or an exception from it) comes back as a failed
-    result carrying the extra diagnostics, with no validated plan.
+    result carrying the extra diagnostics, with no validated plan. Host
+    warnings are added to the result without failing it.
     """
     from sase.sdd.plan_model_validation import validate_plan_models
-    from sase.sdd.plan_validate import PlanValidationResult, validate_plan
+    from sase.sdd.plan_validate import validate_plan, with_host_diagnostics
 
     validation = validate_plan(text, target_tier)
     if validation.plan is None:
@@ -52,33 +57,11 @@ def validate_plan_text(
                     line=None,
                 )
             )
-    if target_tier == "legend":
-        # Layer-2 research resolution and anti-self-creation run only in
-        # authoring (``sase plan propose``), never in CI ``mode="archived"``.
+    if check_research:
         from sase.sdd.plan_research_host import validate_plan_research
 
-        try:
-            extra.extend(validate_plan_research(text, validation, artifacts_dir))
-        except Exception as exc:
-            from sase.sdd.plan_validate import PlanDiagnostic, PlanDiagnosticSeverity
-
-            extra.append(
-                PlanDiagnostic(
-                    severity=PlanDiagnosticSeverity.ERROR,
-                    code="legend-research-host-check-failed",
-                    field_path="research",
-                    message=f"legend research host checks failed: {exc}",
-                    line=None,
-                )
-            )
-    if not extra:
-        return validation
-    return PlanValidationResult(
-        schema_version=validation.schema_version,
-        ok=False,
-        diagnostics=(*validation.diagnostics, *extra),
-        plan=None,
-    )
+        extra.extend(validate_plan_research(text, validation, artifacts_dir))
+    return with_host_diagnostics(validation, extra)
 
 
 _CalloutSignature = tuple[str, str | None, str]
@@ -88,6 +71,10 @@ def _callout_signature(validation: PlanValidationResult) -> list[_CalloutSignatu
     """The ordered ``(id, key, branch)`` of each callout; lines are ignored."""
     callouts = getattr(validation.plan, "decision_callouts", cast(Any, ()))
     return [(c.id, c.key, c.branch) for c in callouts]
+
+
+def _research(validation: PlanValidationResult) -> object:
+    return getattr(validation.plan, "research_entries", ())
 
 
 def _callout_label(signature: _CalloutSignature) -> str:
@@ -107,9 +94,12 @@ def formatted_plan_failure(
     Prettier may reshape the text the agent validated, and the host validates
     the archived copy only after the runner is gone.  This returns a short
     message (agents pipe propose into ``tail``) when the formatted text fails
-    validation or its decision callouts differ from the authored ones.
+    validation or its decision callouts or research differ from the authored
+    ones. The authored reports were just checked, so they aren't looked up again.
     """
-    result = validate_plan_text(formatted, target_tier, artifacts_dir)
+    result = validate_plan_text(
+        formatted, target_tier, artifacts_dir, check_research=False
+    )
     lines: list[str] = []
     source_lines = formatted.splitlines()
     for diagnostic in result.diagnostics:
@@ -138,6 +128,8 @@ def formatted_plan_failure(
             )
             if not lost and not gained:
                 lines.append("callouts were reordered")
+        if _research(authored) != _research(result):
+            lines.append("research entries changed")
     if result.ok and not lines:
         return None
     return "\n".join(

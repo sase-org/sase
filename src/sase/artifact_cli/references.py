@@ -123,6 +123,25 @@ def resolve_cli_reference(
     return _resolve_parsed_reference(value, parsed, context)
 
 
+def resolve_cli_document(value: str) -> ResolvedArtifactReference:
+    """Resolve *value* here, then in the project's hidden clone of its sidecar.
+
+    A workspace may hold no checkout of a sidecar, or an old one. This is how
+    ``sase artifact read`` finds a document, and it may fetch.
+    """
+    from sase.artifact_cli.project_query import resolve_hidden_document
+
+    result = resolve_cli_reference(value)
+    if (
+        result.resolution.status != "missing"
+        or result.parsed.kind_type != "document"
+        or result.parsed.kind == "attachment"
+        or result.context is None
+    ):
+        return result
+    return resolve_hidden_document(value, result.parsed, result.context, local=result)
+
+
 def resolve_query_reference(
     args: argparse.Namespace,
 ) -> ResolvedArtifactReference | None:
@@ -141,17 +160,7 @@ def _resolve_query(value: str, project: str | None) -> ResolvedArtifactReference
 
     target = query_project(project) if project is not None else None
     if target is None:
-        result = resolve_cli_reference(value)
-        if (
-            result.parsed.kind_type != "document"
-            or result.parsed.kind == "attachment"
-            or result.resolution.status != "missing"
-            or result.context is None
-        ):
-            return result
-        return resolve_hidden_document(
-            value, result.parsed, result.context, local=result
-        )
+        return resolve_cli_document(value)
 
     key, store, context = target
     parsed = parse_artifact_ref(_normalize_artifact_reference(value))
