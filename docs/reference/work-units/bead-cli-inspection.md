@@ -72,7 +72,10 @@ command's options.
 
 Read one or more beads and record why. Agents use `read` to consult a bead. Compared
 with [`sase bead show`](#sase-bead-show-id-id2), `read` omits note delivery status and
-fences [task-type sections](#task-type-sections) marked as quoted data.
+fences [task-type sections](#task-type-sections) marked as quoted data. For each
+approved plan, `read` prints a copyable `sase artifact read` command. Replace `<why>`
+with the reason for opening the plan. For a task in another project, the command
+includes `-p` and that project's display name.
 
 ```bash
 sase bead read <bead-id> -r "Need the epic scope"
@@ -218,9 +221,21 @@ longer each re-probe `git remote` and re-merge sidecar config from scratch), thi
 `sase bead show` fast regardless of store size or how many other beads reference the
 target — including beads with `refs`, without paying the repo-inventory cost twice.
 
-Typed artifact relationships appear after parent/children/dependency blocks and before
-description and notes. They are not scheduling edges: `DEPENDS ON` and `BLOCKS` stay
-backed only by `sase bead dep`. Full output shows every link that touches the bead,
+When a task has approved plans, `APPROVED PLANS` appears between `PARENT` and
+`CHILDREN`. Both `show` and `read` list each plan once with its title, tier, approval
+time and goal. A matching child epic adds its ID and current status. Plans appear newest
+first, with undated plans last and ties in reference order. `show` prints the plan
+reference.
+
+The task's stored approval link identifies the plan. Details come from the exact
+committed copy in that project's local plans archive. If the copy is missing, unreadable
+or names another task, the reference takes the place of the title. Sync the project
+before using the read command. Manual links and links derived only from `bead_id` stay
+in `LINKS`.
+
+Other typed artifact relationships appear after parent/children/dependency blocks and
+before description and notes. They are not scheduling edges: `DEPENDS ON` and `BLOCKS`
+stay backed only by `sase bead dep`. Full output shows every link that touches the bead,
 including links stored on another bead, document-sidecar rows, and aggregate-only
 automatic citations or audited reads. Each row is described from the displayed bead's
 perspective using the relation registry: outgoing directed edges keep their authored
@@ -245,7 +260,8 @@ REFERENCED BY (1)
 `LINKS` holds `manual`, `migrated`, and any other non-automatic origin. `REFERENCED BY`
 holds `prompt_ref`, `prompt_prose`, and `read` origins with friendly labels
 (`prompt citation`, `prose citation`, `audited read`) and accumulated use counts.
-Unknown origin values print as raw labels. Identity and provenance rows stay atomic;
+Unknown origin values print as raw labels. A derived link with a placeholder timestamp
+shows only its origin on the provenance line. Identity and provenance rows stay atomic;
 link reasons wrap with the same `--wrap` budget as description prose. Missing optional
 sidecars mean there are no external rows. A present but malformed or unsupported link
 index fails loudly and prints a hint to rerun with `--no-links`. Stored `issue.refs`
@@ -259,9 +275,12 @@ with `issue`, `ancestors`, `children`, `depends_on`, `blocks`, `plan`, and an ad
 reference includes a `resolved` flag and fixed null-valued fields for unresolved IDs.
 Each `artifact_links` row includes both stored endpoints, the stored and
 perspective-aware relations, direction (`outgoing`, `incoming`, or `symmetric`),
-counterpart ref, reason, origin, actor, timestamp, and uses. The existing `issue.links`
-outbound storage projection remains unchanged by default. `--no-links` omits both human
-link sections, the top-level `artifact_links` array, and `issue.links`.
+counterpart ref, reason, origin, actor, timestamp, and uses.
+
+Tasks with approved plans also include a top-level `approved_plans` array in display
+order. Each entry has `ref`, `title`, `goal`, `tier`, `approved_at` (ISO 8601) and
+`epic_id`. Unknown values are `null`. The links remain in `artifact_links` and
+`issue.links`. Use `--no-links` to omit all three link sections and their JSON fields.
 
 <a id="runs"></a>
 

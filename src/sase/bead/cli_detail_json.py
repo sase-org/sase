@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import sase
+from sase.bead.cli_detail_approved_plans import approved_plans_for_detail
 from sase.bead.cli_detail_decisions import decisions_wire_for_detail
 from sase.bead.cli_detail_links import BeadLinkView
 from sase.bead.cli_detail_resolution import IssueDetail, PlanLink
@@ -105,6 +106,8 @@ def issue_detail_wire_dict(
     if runs := detail.runs:
         envelope["runs"] = [_run_to_wire_dict(run) for run in runs]
     if emit_links:
+        if plans := approved_plans_for_detail(detail, _roots):
+            envelope["approved_plans"] = [plan.to_wire() for plan in plans]
         envelope["artifact_links"] = [
             _artifact_link_to_wire_dict(view) for view in detail.artifact_links
         ]

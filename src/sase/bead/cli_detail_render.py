@@ -9,6 +9,11 @@ from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_common import status_icon
 from sase.bead.cli_dep_render import ANSI_BOLD_BLUE
+from sase.bead.cli_detail_approved_plans import (
+    approved_plans_for_detail,
+    remaining_links,
+    render_approved_plan_lines,
+)
 from sase.bead.cli_detail_decisions import (
     decisions_wire_for_detail,
     render_decisions_content_lines,
@@ -238,6 +243,19 @@ def render_issue_detail(
             ]
         )
 
+    approved_plans = approved_plans_for_detail(detail, plan_roots)
+    lines.extend(
+        render_approved_plan_lines(
+            approved_plans,
+            palette=palette,
+            style=style,
+            wrap=wrap,
+            audited=quote_sections_as_data,
+            project_label=project_label,
+            workspace=design_cwd,
+        )
+    )
+
     if detail.phases or detail.child_epics:
         lines.extend(["", palette.section("CHILDREN")])
         if detail.phases:
@@ -317,7 +335,7 @@ def render_issue_detail(
     if detail.include_links:
         lines.extend(
             render_artifact_link_section_lines(
-                detail.artifact_links,
+                remaining_links(detail.artifact_links, approved_plans),
                 palette=palette,
                 style=style,
                 wrap=wrap,

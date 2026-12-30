@@ -153,7 +153,7 @@ def render_list_full(
 ) -> str:
     sections = [
         render_issue_detail(
-            resolve_issue_detail(view, issue),
+            resolve_issue_detail(view, issue, include_links=False),
             relativize_design=relativize_design,
             plan_roots=plan_roots,
             reference_context=reference_context,
@@ -412,7 +412,7 @@ def render_search_full(
 
     sections = [
         render_issue_detail(
-            resolve_issue_detail(view, match.issue),
+            resolve_issue_detail(view, match.issue, include_links=False),
             relativize_design=relativize_design,
             plan_roots=plan_roots,
             reference_context=reference_context,

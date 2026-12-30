@@ -390,9 +390,9 @@ def _add_bead_view_arguments(
         "--no-links",
         action="store_true",
         help=(
-            "Skip artifact-link neighborhood resolution and omit LINKS / "
-            "REFERENCED BY (and the JSON artifact_links array plus issue.links). "
-            "Compact format never expands links, with or without this option"
+            "Skip link resolution. Compact output never expands links. "
+            "Full output omits APPROVED PLANS, LINKS and REFERENCED BY. "
+            "JSON omits approved_plans, artifact_links and issue.links"
         ),
     )
     parser.add_argument(

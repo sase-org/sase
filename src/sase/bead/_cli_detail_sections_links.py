@@ -59,6 +59,7 @@ def _render_artifact_link_entry(
     provenance = [origin_text]
     if view.section == "referenced_by":
         provenance.append(uses_label(view.uses))
-    provenance.append(f"added {added_text} by {actor_text}")
+    if not (view.origin == "derived" and added == "1970-01-01T00:00:00Z"):
+        provenance.append(f"added {added_text} by {actor_text}")
     lines.append(f"    {palette.separator(' · '.join(provenance))}")
     return lines
