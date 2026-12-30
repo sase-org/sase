@@ -117,6 +117,51 @@ def test_agents_are_named_by_project(
     ]
 
 
+def test_bare_wait_after_project_cluster_waits_for_every_project_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launched: list[str]
+) -> None:
+    rows = _launch(
+        "%id:audit +bob-cli +sase review\n---\n%wait\nsummarize",
+        tmp_path,
+        monkeypatch,
+        launched,
+    )
+
+    assert rows[0][1] == "audit.bob_cli"
+    assert rows[1][1] == "audit.sase"
+    assert rows[2][0].startswith("%wait(audit.bob_cli, audit.sase)\n")
+
+
+def test_bare_wait_after_project_split_macro_swarm_waits_for_every_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launched: list[str]
+) -> None:
+    from sase.agent.launcher import launch_agents_from_cwd
+    from sase.macro.models import InputArg, InputType
+    from tests._macro_swarm_helpers import xp
+
+    named_crew = xp(
+        "named_crew",
+        "%id:{@c}.plan Plan {{ task }}\n---\n%id:{@c}.build %wait Build {{ task }}",
+        inputs=[InputArg(name="task", type=InputType.TEXT)],
+    )
+    isolate_launch_home(monkeypatch, tmp_path)
+    launched.clear()
+    with macro_catalog(named_crew):
+        results = launch_agents_from_cwd(
+            "+bob-cli +sase #named_crew: login\n---\n%wait\nsummarize",
+            origin="generated",
+        )
+
+    prior_names = [result.agent_name for result in results[:-1] if result.agent_name]
+    assert len(prior_names) == 4
+    assert launched[1].startswith(f"%id:{prior_names[1].split('.')[0]}.build") or (
+        f"%wait:{prior_names[0]}" in launched[1]
+    )
+    assert f"%wait:{prior_names[0]}" in launched[1]
+    assert f"%wait:{prior_names[2]}" in launched[3]
+    assert launched[-1].startswith(f"%wait({', '.join(prior_names)})\n")
+
+
 # --- Groups with names or without spaces ---------------------------------------
 
 

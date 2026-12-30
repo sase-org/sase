@@ -34,6 +34,7 @@ def launch_multi_prompt_branch(
     segment_swarm_macros: Sequence[tuple[str, ...]],
     submitted_query: str,
     recorder: LaunchHistoryRecorder,
+    segment_project_splits: Sequence[tuple[tuple[str, int], ...]] | None = None,
     before_agent_spawn: Callable[[int, int, object, object | None], None] | None = None,
     on_agent_launch_recorded: Callable[[int, int, object, object | None], None]
     | None = None,
@@ -111,6 +112,7 @@ def launch_multi_prompt_branch(
             segment_extra_env=segment_extra_env,
             segment_template_groups=segment_template_groups,
             segment_swarm_macros=segment_swarm_macros,
+            segment_project_splits=segment_project_splits,
             allow_reserved_agent_session_separator_names=internal_agent_name_bypass_for_launch(
                 extra_env,
                 segment_extra_env,

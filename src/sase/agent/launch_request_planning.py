@@ -142,17 +142,31 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
     directive prefix, which splits ``%if::`` / ``%proc(...)::`` from the fence
     they own. Typed planning therefore expands first and lets later agent
     dispatch apply the default VCS tag to remaining agent prose.
+
+    When a step splits into multiple typed units (by project axis or a
+    project-split macro swarm), a bare ``%wait`` in the next step is rewritten
+    to wait for every logical unit of that previous step instead of only its
+    last unit.
     """
     from sase.agent.multi_prompt import parse_multi_prompt
+    from sase.agent.multi_prompt_reference_directives import (
+        has_bare_wait_directive,
+        rewrite_bare_wait_directives_to_units,
+    )
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.plan_coder_bind import bind_plan_coders
     from sase.agent.project_axis import split_unit_by_project
+    from sase.core.agent_launch_facade import filter_conditional_prompt_text
     from sase.project_aliases import canonicalize_project_aliases_in_prompt
     from sase.project_tags import (
         check_submitted_project_tags,
         reject_project_tag_clusters_after_macro_expansion,
     )
-    from sase.macro.directives import has_typed_launch_directive
+    from sase.macro.directives import (
+        admission_only_directives,
+        has_hold_directive,
+        has_typed_launch_directive,
+    )
     from sase.macro.processor import (
         LAUNCH_DEFERRED_MACRO_NAMES,
         process_macro_references,
@@ -172,8 +186,8 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
         submitted=prompt,
         may_join=False,
     ).segments
-    expanded: list[str] = []
-    for segment in expanded_segments:
+    entries: list[tuple[list[str], tuple[tuple[str, int], ...]]] = []
+    for record, segment in zip(expanded_records, expanded_segments, strict=True):
         if "#" in segment and prompt_may_reference_macro(segment, multi.local_macros):
             segment = process_macro_references(
                 segment,
@@ -181,14 +195,81 @@ def expand_prompt_for_typed_launch(prompt: str) -> str:
                 defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES,
             )
         reject_project_tag_clusters_after_macro_expansion(segment)
+        filtered = filter_conditional_prompt_text(segment)
+        if not filtered.strip():
+            continue
         # Admission records one agent per unit, and a process runs in one
         # project, so a typed segment becomes one unit per project.
-        expanded.extend(
-            split_unit_by_project(segment)
-            if has_typed_launch_directive(segment)
-            else [segment]
+        pieces = (
+            split_unit_by_project(filtered)
+            if has_typed_launch_directive(filtered)
+            else [filtered]
         )
+        entries.append((pieces, record.project_split_path))
+
+    flat_segments = [piece for pieces, _path in entries for piece in pieces]
+    flat_prompt = "\n---\n".join(flat_segments)
+    will_use_typed_plan = (
+        any(has_typed_launch_directive(piece) for piece in flat_segments)
+        or bool(admission_only_directives(flat_prompt))
+        or has_hold_directive(flat_prompt)
+    )
+    if not will_use_typed_plan:
+        return flat_prompt
+
+    expanded: list[str] = []
+    previous_unit_ids: list[str] = []
+    split_group_unit_ids: dict[str, list[str]] = {}
+    prev_split_path: tuple[tuple[str, int], ...] = ()
+    unit_counter = 0
+    for pieces, curr_split_path in entries:
+        effective_prev_units = _effective_previous_unit_ids(
+            previous_unit_ids=previous_unit_ids,
+            split_group_unit_ids=split_group_unit_ids,
+            prev_split_path=prev_split_path,
+            curr_split_path=curr_split_path,
+        )
+        rewritten_pieces = [
+            rewrite_bare_wait_directives_to_units(piece, effective_prev_units)
+            if len(effective_prev_units) > 1 and has_bare_wait_directive(piece)
+            else piece
+            for piece in pieces
+        ]
+        step_unit_ids = [
+            f"unit-{unit_counter + offset + 1}"
+            for offset in range(len(rewritten_pieces))
+        ]
+        unit_counter += len(rewritten_pieces)
+        expanded.extend(rewritten_pieces)
+        previous_unit_ids = step_unit_ids
+        for group_id, _branch in curr_split_path:
+            split_group_unit_ids.setdefault(group_id, []).extend(step_unit_ids)
+        prev_split_path = curr_split_path
     return "\n---\n".join(expanded)
+
+
+def _effective_previous_unit_ids(
+    *,
+    previous_unit_ids: list[str],
+    split_group_unit_ids: dict[str, list[str]],
+    prev_split_path: tuple[tuple[str, int], ...],
+    curr_split_path: tuple[tuple[str, int], ...],
+) -> list[str]:
+    if prev_split_path == curr_split_path:
+        return list(previous_unit_ids)
+    common = 0
+    while (
+        common < len(prev_split_path)
+        and common < len(curr_split_path)
+        and prev_split_path[common] == curr_split_path[common]
+    ):
+        common += 1
+    if common < len(prev_split_path):
+        exited_group = prev_split_path[common][0]
+        if common < len(curr_split_path) and curr_split_path[common][0] == exited_group:
+            return []
+        return list(split_group_unit_ids.get(exited_group, ()))
+    return list(previous_unit_ids)
 
 
 def resolve_typed_launch_selected_project(expanded_prompt: str) -> str | None:

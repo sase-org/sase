@@ -305,6 +305,64 @@ class TestExtractDirectivesMetadata:
         assert "wait_for" not in meta
         assert not os.path.exists(macros_path)
 
+    def test_batch_predecessor_contexts_bind_all_predecessors_and_survive_refresh(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        first = batch_predecessor_context(
+            project_name="test",
+            timestamp="260501_120000",
+            artifact_dir=str(tmp_path / "prev_a"),
+            name="ag.sec",
+        )
+        second = batch_predecessor_context(
+            project_name="test",
+            timestamp="260501_120001",
+            artifact_dir=str(tmp_path / "prev_b"),
+            name=None,
+        )
+        encoded = encode_batch_predecessor_context([first, second])
+        expected_list = json.loads(encoded)
+
+        with (
+            patch.dict(
+                os.environ,
+                {SASE_AGENT_PREDECESSOR_CONTEXT_ENV: encoded},
+                clear=False,
+            ),
+            patch(
+                "sase.agent.names.get_most_recent_agent_name",
+                side_effect=AssertionError("global wait resolver should not run"),
+            ),
+        ):
+            result = run_extract(
+                tmp_path,
+                env_auto_dismiss=True,
+                prompt="%wait\nReview",
+            )
+
+        assert result["info"].wait_names == ["ag.sec"]
+        assert result["info"].wait_identity_deps == expected_list
+        assert result["meta"]["wait_for"] == ["ag.sec"]
+        assert result["meta"]["wait_for_artifacts"] == expected_list
+        assert result["meta"]["batch_predecessor_context"] == expected_list[0]
+        assert result["meta"]["batch_predecessor_contexts"] == expected_list
+
+        # Runner refresh re-exec (env consumed) recovers every predecessor.
+        with patch(
+            "sase.agent.names.get_most_recent_agent_name",
+            side_effect=AssertionError("global wait resolver should not run"),
+        ):
+            refreshed = run_extract(
+                tmp_path,
+                env_auto_dismiss=True,
+                prompt="%wait\nReview",
+            )
+
+        assert refreshed["info"].wait_names == ["ag.sec"]
+        assert refreshed["info"].wait_identity_deps == expected_list
+        assert refreshed["meta"]["batch_predecessor_contexts"] == expected_list
+
     def test_skips_auto_name_when_auto_dismiss(self, tmp_path: Path) -> None:
         """Auto-dismiss agents should not get an auto-assigned name."""
         result = run_extract(tmp_path, env_auto_dismiss=True)

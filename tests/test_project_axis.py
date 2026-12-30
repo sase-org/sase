@@ -427,3 +427,101 @@ def test_typed_split_rejects_a_bare_wait() -> None:
         expand_prompt_for_typed_launch(
             'do x\n---\n%wait %{+bob-cli | +sase} %proc("just check")'
         )
+
+
+def test_bare_wait_after_project_split_typed_proc_waits_for_every_unit() -> None:
+    expanded = expand_prompt_for_typed_launch(
+        '%{+bob-cli | +sase} %proc("just check")\n---\n%wait\nSummarize'
+    )
+
+    plan = prepare_typed_launch_plan(expanded, selected_project="gh_bobs-org__bob-cli")
+    assert [unit["logical_id"] for unit in plan["units"]] == [
+        "unit-1",
+        "unit-2",
+        "unit-3",
+    ]
+    assert [wait["logical_id"] for wait in plan["units"][2]["waits"]] == [
+        "unit-1",
+        "unit-2",
+    ]
+
+
+def test_bare_wait_after_project_split_typed_condition_waits_for_every_unit() -> None:
+    fence = "```bash\ntest -f x\n```"
+    expanded = expand_prompt_for_typed_launch(
+        f"%if::\n{fence}\n%{{+bob-cli | +sase}} Fix\n---\n%wait\nSummarize"
+    )
+
+    plan = prepare_typed_launch_plan(expanded, selected_project="gh_bobs-org__bob-cli")
+    assert [wait["logical_id"] for wait in plan["units"][2]["waits"]] == [
+        "unit-1",
+        "unit-2",
+    ]
+
+
+def test_bare_wait_after_project_split_survives_static_if_omission() -> None:
+    expanded = expand_prompt_for_typed_launch(
+        '%{+bob-cli | +sase} %proc("just check")\n'
+        "---\n"
+        "%if(should_run=false)\nSkipped\n"
+        "---\n"
+        "%wait\nSummarize"
+    )
+
+    plan = prepare_typed_launch_plan(expanded, selected_project="gh_bobs-org__bob-cli")
+    assert [unit["logical_id"] for unit in plan["units"]] == [
+        "unit-1",
+        "unit-2",
+        "unit-3",
+    ]
+    assert [wait["logical_id"] for wait in plan["units"][2]["waits"]] == [
+        "unit-1",
+        "unit-2",
+    ]
+
+
+def test_bare_wait_after_project_split_swarm_in_typed_launch_covers_all_units() -> None:
+    chained = xp("chained", "one\n---\n%wait two")
+    with patch_catalog({"chained": chained}):
+        expanded = expand_prompt_for_typed_launch(
+            '%{+bob-cli | +sase} #chained\n---\n%wait\n%proc("just check")'
+        )
+
+    plan = prepare_typed_launch_plan(expanded, selected_project="gh_bobs-org__bob-cli")
+    assert [unit["logical_id"] for unit in plan["units"]] == [
+        "unit-1",
+        "unit-2",
+        "unit-3",
+        "unit-4",
+        "unit-5",
+    ]
+    assert [wait["logical_id"] for wait in plan["units"][1]["waits"]] == ["unit-1"]
+    assert [wait["logical_id"] for wait in plan["units"][3]["waits"]] == ["unit-3"]
+    assert [wait["logical_id"] for wait in plan["units"][4]["waits"]] == [
+        "unit-1",
+        "unit-2",
+        "unit-3",
+        "unit-4",
+    ]
+
+
+def test_explicit_wait_after_project_split_typed_proc_is_left_alone() -> None:
+    proc_wait_expanded = expand_prompt_for_typed_launch(
+        '%id:chk %{+bob-cli | +sase} %proc("just check")\n'
+        "---\n"
+        "%wait(proc=chk.bob_cli)\nSummarize"
+    )
+    proc_wait_plan = prepare_typed_launch_plan(
+        proc_wait_expanded, selected_project="gh_bobs-org__bob-cli"
+    )
+    assert [wait["logical_id"] for wait in proc_wait_plan["units"][2]["waits"]] == [
+        "unit-1"
+    ]
+
+    agent_wait_expanded = expand_prompt_for_typed_launch(
+        '%id:chk %{+bob-cli | +sase} %proc("just check")\n---\n%wait:other\nSummarize'
+    )
+    agent_wait_plan = prepare_typed_launch_plan(
+        agent_wait_expanded, selected_project="gh_bobs-org__bob-cli"
+    )
+    assert agent_wait_plan["units"][2]["waits"] == [{"kind": "agent", "name": "other"}]

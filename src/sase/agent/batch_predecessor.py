@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 import json
 import os
 from typing import Any
@@ -36,49 +36,80 @@ def batch_predecessor_context(
 
 
 def encode_batch_predecessor_context(
-    context: BatchPredecessorContextWire,
+    context: BatchPredecessorContextWire | Sequence[BatchPredecessorContextWire],
 ) -> str:
-    """Serialize a predecessor context for launch environment transport."""
+    """Serialize one or more predecessor contexts for launch env transport.
 
+    A single predecessor encodes as an object for compatibility with single-slot
+    readers; multiple predecessors encode as an ordered JSON array.
+    """
+
+    if isinstance(context, BatchPredecessorContextWire):
+        return json.dumps(
+            agent_launch_wire_to_json_dict(context),
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    if not context:
+        raise ValueError("at least one predecessor context is required")
+    if len(context) == 1:
+        return json.dumps(
+            agent_launch_wire_to_json_dict(context[0]),
+            separators=(",", ":"),
+            sort_keys=True,
+        )
     return json.dumps(
-        agent_launch_wire_to_json_dict(context),
+        [agent_launch_wire_to_json_dict(item) for item in context],
         separators=(",", ":"),
         sort_keys=True,
     )
 
 
-def _decode_batch_predecessor_context(value: str) -> BatchPredecessorContextWire:
-    """Deserialize a predecessor context from launch environment transport."""
+def _decode_batch_predecessor_contexts(
+    value: str,
+) -> list[BatchPredecessorContextWire]:
+    """Deserialize one or more predecessor contexts from launch env transport."""
 
     payload = json.loads(value)
-    if not isinstance(payload, dict):
-        raise ValueError("context payload must be an object")
-    return batch_predecessor_context_from_dict(payload)
+    if isinstance(payload, dict):
+        return [batch_predecessor_context_from_dict(payload)]
+    if isinstance(payload, list):
+        if not payload or not all(isinstance(item, dict) for item in payload):
+            raise ValueError("context list payload must be a non-empty list of objects")
+        return [batch_predecessor_context_from_dict(item) for item in payload]
+    raise ValueError("context payload must be an object or list of objects")
 
 
-def consume_batch_predecessor_context_from_env(
+def consume_batch_predecessor_contexts_from_env(
     env: MutableMapping[str, str] | None = None,
-) -> BatchPredecessorContextWire | None:
-    """Pop and decode the predecessor context from *env* or ``os.environ``."""
+) -> list[BatchPredecessorContextWire]:
+    """Pop and decode predecessor contexts from *env* or ``os.environ``."""
 
     target = os.environ if env is None else env
     raw = target.pop(SASE_AGENT_PREDECESSOR_CONTEXT_ENV, None)
     if not raw:
-        return None
+        return []
     try:
-        return _decode_batch_predecessor_context(raw)
+        return _decode_batch_predecessor_contexts(raw)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise RuntimeError(
             f"Invalid {SASE_AGENT_PREDECESSOR_CONTEXT_ENV}: {exc}"
         ) from exc
 
 
-def preserved_batch_predecessor_context(
+def preserved_batch_predecessor_contexts(
     preserved: Mapping[str, Any],
-) -> BatchPredecessorContextWire | None:
-    """Return the persisted predecessor context from runner metadata, if present."""
+) -> list[BatchPredecessorContextWire]:
+    """Return persisted predecessor contexts from runner metadata, if present."""
 
+    raw_list = preserved.get("batch_predecessor_contexts")
+    if (
+        isinstance(raw_list, list)
+        and raw_list
+        and all(isinstance(item, Mapping) for item in raw_list)
+    ):
+        return [batch_predecessor_context_from_dict(dict(item)) for item in raw_list]
     payload = preserved.get("batch_predecessor_context")
     if not isinstance(payload, Mapping):
-        return None
-    return batch_predecessor_context_from_dict(dict(payload))
+        return []
+    return [batch_predecessor_context_from_dict(dict(payload))]

@@ -55,20 +55,20 @@ def prepare_prompt(
             "starting the runner."
         )
     from sase.agent.batch_predecessor import (
-        consume_batch_predecessor_context_from_env,
-        preserved_batch_predecessor_context,
+        consume_batch_predecessor_contexts_from_env,
+        preserved_batch_predecessor_contexts,
     )
 
     batch_predecessor_binding = None
-    predecessor_context = consume_batch_predecessor_context_from_env()
-    if predecessor_context is None:
-        predecessor_context = preserved_batch_predecessor_context(preserved_metadata)
-    if predecessor_context is not None:
+    predecessor_contexts = consume_batch_predecessor_contexts_from_env()
+    if not predecessor_contexts:
+        predecessor_contexts = preserved_batch_predecessor_contexts(preserved_metadata)
+    if predecessor_contexts:
         from sase.core.agent_launch_facade import bind_batch_predecessor_waits
 
         batch_predecessor_binding = bind_batch_predecessor_waits(
             expanded_for_directives,
-            predecessor_context,
+            predecessor_contexts,
         )
         expanded_for_directives = batch_predecessor_binding.prompt
 

@@ -290,6 +290,7 @@ def launch_agents_from_cwd_impl(
             segment_extra_env=expanded.segment_extra_env,
             segment_template_groups=expanded.template_groups,
             segment_swarm_macros=expanded.swarm_macros,
+            segment_project_splits=expanded.project_splits,
             submitted_query=submitted_query,
             recorder=recorder,
             before_agent_spawn=before_agent_spawn,

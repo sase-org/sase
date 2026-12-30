@@ -55,6 +55,7 @@ class _ExpandedMacroSwarmSegment:
     prompt: str
     template_group: str | None = None
     swarm_macros: tuple[str, ...] = ()
+    project_split_path: tuple[tuple[str, int], ...] = ()
 
 
 def _expand_embedded_macro_swarm_reference(
@@ -67,6 +68,8 @@ def _expand_embedded_macro_swarm_reference(
     swarm_macros: tuple[str, ...],
     group_counter: Iterator[int],
     qualification_counter: Iterator[int],
+    project_split_counter: Iterator[int],
+    project_split_path: tuple[tuple[str, int], ...],
 ) -> list[_ExpandedMacroSwarmSegment]:
     if max_depth <= 0:
         raise _MacroSwarmDepthError(
@@ -86,7 +89,11 @@ def _expand_embedded_macro_swarm_reference(
     if not sub_segments:
         reconstructed = segment[: ref.start] + segment[ref.end :]
         return (
-            [_ExpandedMacroSwarmSegment(reconstructed, group, current_swarm_macros)]
+            [
+                _ExpandedMacroSwarmSegment(
+                    reconstructed, group, current_swarm_macros, project_split_path
+                )
+            ]
             if reconstructed.strip()
             else []
         )
@@ -103,6 +110,8 @@ def _expand_embedded_macro_swarm_reference(
         swarm_macros=current_swarm_macros,
         group_counter=group_counter,
         qualification_counter=qualification_counter,
+        project_split_counter=project_split_counter,
+        project_split_path=project_split_path,
     )
 
 
@@ -116,6 +125,8 @@ def _expand_multiple_embedded_macro_swarm_references(
     swarm_macros: tuple[str, ...],
     group_counter: Iterator[int],
     qualification_counter: Iterator[int],
+    project_split_counter: Iterator[int],
+    project_split_path: tuple[tuple[str, int], ...],
 ) -> list[_ExpandedMacroSwarmSegment]:
     """Expand multiple embedded macro swarm refs in document order.
 
@@ -162,6 +173,8 @@ def _expand_multiple_embedded_macro_swarm_references(
                 swarm_macros=current_swarm_macros,
                 group_counter=group_counter,
                 qualification_counter=qualification_counter,
+                project_split_counter=project_split_counter,
+                project_split_path=project_split_path,
             )
         )
     return expanded
@@ -175,6 +188,7 @@ def expand_macro_swarms_with_metadata(
     _strict_segment_check: bool = True,
     group_counter: Iterator[int] | None = None,
     qualification_counter: Iterator[int] | None = None,
+    project_split_counter: Iterator[int] | None = None,
 ) -> list[_ExpandedMacroSwarmSegment]:
     """Expand any macro swarm references in *segments* into sub-segments.
 
@@ -222,6 +236,10 @@ def expand_macro_swarms_with_metadata(
         qualification_counter=(
             qualification_counter if qualification_counter is not None else count()
         ),
+        project_split_counter=(
+            project_split_counter if project_split_counter is not None else count()
+        ),
+        project_split_path=(),
     )
 
 
@@ -235,6 +253,8 @@ def _expand_macro_swarms_with_metadata(
     swarm_macros: tuple[str, ...],
     group_counter: Iterator[int],
     qualification_counter: Iterator[int],
+    project_split_counter: Iterator[int],
+    project_split_path: tuple[tuple[str, int], ...],
 ) -> list[_ExpandedMacroSwarmSegment]:
     from sase.project_tags import rewrite_project_tag_clusters_for_launch
 
@@ -245,7 +265,9 @@ def _expand_macro_swarms_with_metadata(
     # Fast path: if no segment contains '#', no macro reference is possible.
     if not any("#" in seg for seg in segments):
         return [
-            _ExpandedMacroSwarmSegment(seg, template_group, swarm_macros)
+            _ExpandedMacroSwarmSegment(
+                seg, template_group, swarm_macros, project_split_path
+            )
             for seg in segments
         ]
 
@@ -266,7 +288,8 @@ def _expand_macro_swarms_with_metadata(
             else None
         )
         if project_copies is not None:
-            for copy in project_copies:
+            split_group = f"project_split:{next(project_split_counter)}"
+            for branch_index, copy in enumerate(project_copies):
                 # No shared template group: each project's swarm allocates its
                 # own names, and therefore its own clan.
                 records = _expand_macro_swarms_with_metadata(
@@ -277,6 +300,11 @@ def _expand_macro_swarms_with_metadata(
                     swarm_macros=swarm_macros,
                     group_counter=group_counter,
                     qualification_counter=qualification_counter,
+                    project_split_counter=project_split_counter,
+                    project_split_path=(
+                        *project_split_path,
+                        (split_group, branch_index),
+                    ),
                 )
                 if records:
                     reject_previous_agent_reference(records[0].prompt)
@@ -316,6 +344,8 @@ def _expand_macro_swarms_with_metadata(
                 swarm_macros=current_swarm_macros,
                 group_counter=group_counter,
                 qualification_counter=qualification_counter,
+                project_split_counter=project_split_counter,
+                project_split_path=project_split_path,
             )
             expanded.extend(recursively_expanded)
         elif call is not None and call.marker is MacroReferenceMarker.STANDALONE:
@@ -353,6 +383,8 @@ def _expand_macro_swarms_with_metadata(
                             swarm_macros,
                             group_counter,
                             qualification_counter,
+                            project_split_counter,
+                            project_split_path,
                         )
                     )
                     continue
@@ -368,11 +400,15 @@ def _expand_macro_swarms_with_metadata(
                             swarm_macros,
                             group_counter,
                             qualification_counter,
+                            project_split_counter,
+                            project_split_path,
                         )
                     )
                     continue
             expanded.append(
-                _ExpandedMacroSwarmSegment(segment, template_group, swarm_macros)
+                _ExpandedMacroSwarmSegment(
+                    segment, template_group, swarm_macros, project_split_path
+                )
             )
 
     return expanded

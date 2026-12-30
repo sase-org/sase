@@ -177,7 +177,7 @@ def test_launch_multi_prompt_with_multi_model_segment(
     "sase.running_field.get_workspace_directory_for_num",
     side_effect=[("/ws1", None), ("/ws2", None)],
 )
-def test_launch_multi_prompt_waits_on_last_multi_model_generated_name(
+def test_launch_multi_prompt_waits_on_all_multi_model_generated_names(
     mock_ws_dir: MagicMock,
     mock_wait_ws_dir: MagicMock,
     mock_first_ws: MagicMock,
@@ -186,7 +186,7 @@ def test_launch_multi_prompt_waits_on_last_multi_model_generated_name(
     mock_wait: MagicMock,
     mock_spawn: MagicMock,
 ) -> None:
-    """Multi-model generated names are available for following bare waits."""
+    """Multi-model generated names are all waited on by a following bare wait."""
     mock_spawn.return_value = MagicMock(pid=1)
 
     launch_multi_prompt_agents(
@@ -202,7 +202,7 @@ def test_launch_multi_prompt_waits_on_last_multi_model_generated_name(
     assert mock_wait.call_count == 0
     assert mock_create_artifacts.call_count == 0
     assert mock_spawn.call_args_list[2].kwargs["prompt"] == (
-        "%wait:ag.cld_sonnet\nReview"
+        "%wait(ag.cld_opus, ag.cld_sonnet)\nReview"
     )
 
 
@@ -243,19 +243,19 @@ def test_launch_multi_prompt_generated_model_fanout_allocates_grouped_names(
     assert [result.agent_name for result in results] == [
         "0.cld",
         "0.cdx",
-        "0.cdx.w0",
+        "1",
     ]
     prompts = [c.kwargs["prompt"] for c in mock_spawn.call_args_list]
     assert prompts == [
         "%id:@.cld\n%model:opus\nBuild",
         "%id:@.cdx\n%model:gpt-6.2-sol\nBuild",
-        "%wait:0.cdx\nReview",
+        "%wait(0.cld, 0.cdx)\nReview",
     ]
     envs = [c.kwargs["extra_env"] for c in mock_spawn.call_args_list]
     assert [env["SASE_AGENT_PLANNED_NAME"] for env in envs] == [
         "0.cld",
         "0.cdx",
-        "0.cdx.w0",
+        "1",
     ]
     assert [env.get("SASE_AGENT_GENERATED_NAME") for env in envs] == [
         "1",
@@ -365,7 +365,7 @@ def test_launch_multi_prompt_explicit_template_model_fanout_groups_token(
     "sase.running_field.get_workspace_directory_for_num",
     side_effect=[("/ws1", None), ("/ws2", None)],
 )
-def test_launch_multi_prompt_waits_on_last_alt_generated_name(
+def test_launch_multi_prompt_waits_on_all_alt_generated_names(
     mock_ws_dir: MagicMock,
     mock_wait_ws_dir: MagicMock,
     mock_first_ws: MagicMock,
@@ -374,7 +374,7 @@ def test_launch_multi_prompt_waits_on_last_alt_generated_name(
     mock_wait: MagicMock,
     mock_spawn: MagicMock,
 ) -> None:
-    """Pure %alt generated names are available for following bare waits."""
+    """Pure %alt generated names are all waited on by a following bare wait."""
     mock_spawn.return_value = MagicMock(pid=1)
 
     launch_multi_prompt_agents(
@@ -393,7 +393,7 @@ def test_launch_multi_prompt_waits_on_last_alt_generated_name(
     assert prompts == [
         "%id:ag.sec\nBuild security",
         "%id:ag.perf\nBuild perf",
-        "%wait:ag.perf\nReview",
+        "%wait(ag.sec, ag.perf)\nReview",
     ]
 
 

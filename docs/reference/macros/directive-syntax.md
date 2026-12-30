@@ -67,7 +67,7 @@ Directives use the same argument syntax as macro references:
 %clan:research:: Audit the authentication boundary. # Text block; ends at the next top-level % or # line
 %wait:agent1                 # Wait for agent1
 %w:agent2                    # Wait for agent2 (alias)
-%wait                        # Bare — waits for the most recently named agent
+%wait                        # Bare — waits for the previous step or most recently named agent
 %wait:agent1,agent2          # Multi-value: equivalent to two separate %wait: lines
 %wait(agent1, agent2)        # Same, paren form
 %wait(agent=agent1)          # Named form of an ordinary agent wait
@@ -303,7 +303,7 @@ dispatch an earlier one.
 Static `%if` acts like literal deletion of the disabled segment and its separator. A
 false first, middle, last, sole, or all-disabled batch is valid; an all-disabled batch
 launches nothing rather than falling back to a blank agent. Bare `%wait` binds to the
-previous surviving unit exactly as if the omitted block had never been written, and
+previous surviving step exactly as if the omitted block had never been written, and
 surviving named waits keep their normal resolution behavior. Static conditions inside
 inline code, fenced code, directive-owned code bodies, or `%macros_enabled:false`
 regions are literal text.
@@ -439,8 +439,10 @@ boundary: the predicate runs with the SASE process's filesystem and network perm
 launch paths. An agent unit's `%wait` with an explicit `target=` stays in that unit's
 prompt so the launched agent binds it; see [Wait Directive](directive-launch.md).
 Logical-unit and proc-wait admission are active only in the admission coordinator.
-There, bare `%wait` targets the preceding unit, `%wait(unit=unit-N)` targets an exact
-logical unit, and `%wait(agent=<name>)` or `%wait(proc=<name-or-id>)` targets a matching
+There, bare `%wait` targets the preceding step — every unit produced when that step
+splits by project, and every spawned agent when a unit fans out — `%wait(unit=unit-N)`
+targets an exact logical unit, and `%wait(agent=<name>)` or `%wait(proc=<name-or-id>)`
+targets a matching
 unit in the same plan when possible, otherwise an existing agent or proc. A typed dependency is satisfied when the target settles, not when it launches: a
 proc settles at a terminal status, an agent when the last turn of its session finishes,
 and a unit that is skipped, cancelled, or never launches settles at once. A failed

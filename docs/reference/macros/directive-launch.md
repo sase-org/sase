@@ -16,7 +16,7 @@ allowed, and a leading `!` forces reuse of the derived name. `%id(<id>, tribe=<t
 tags an explicit id, while `%id(tribe=<tribe>)` and `#tribe:<tribe>` tag an auto-named
 agent. The `clan=`, `session=`, and `tribe=` keywords are mutually exclusive, and none
 can be combined with a `%clan` declaration in the same prompt. Bare `%wait` has two
-rules: inside one multi-prompt batch it binds to the batch predecessor
+rules: inside one multi-prompt batch it binds to every agent of the previous step
 (`previous_prompt`); otherwise it resolves to the most recently named agent
 (`latest_named`, raises an error if no previous agent exists). The resolution
 is pinned once in `agent_meta.json["bare_wait"]` with how it was resolved and
@@ -24,14 +24,13 @@ is never re-resolved on refresh re-execs; the Agents tab shows the pinned
 target in the row, the Wait lane, the prompt inlay, and the WAITING ON roster.
 
 When a prompt starts with two or more project tags separated only by whitespace,
-it launches one agent per project. A bare `%wait` in the next `---` segment still waits
-for only the final project agent. To wait for all of them, assign a base name and list
-the generated project names:
+it launches one agent per project. A bare `%wait` in the next `---` segment waits for
+every project agent from that step, while bare `#fork` still targets only the last one:
 
 ```text
 %id:audit +bob-cli +sase review the change
 ---
-%wait:audit.bob_cli,audit.sase summarize both reviews
+%wait summarize both reviews
 ```
 
 A session continues one agent, so a project-tag cluster cannot be used with

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import fcntl
 from pathlib import Path
 from typing import Any
@@ -195,15 +195,50 @@ def filter_conditional_prompt_text(prompt: str) -> str:
     return "\n---\n".join(_filter_conditional_launch_segments(prompt))
 
 
-def bind_batch_predecessor_waits(
+def _bind_single_batch_predecessor_waits(
     prompt: str,
     predecessor: BatchPredecessorContextWire,
 ) -> BatchPredecessorWaitBindingWire:
-    """Bind bare wait directives in *prompt* to one batch predecessor."""
-
     binding = require_rust_binding("bind_batch_predecessor_waits")
     payload = binding(prompt, agent_launch_wire_to_json_dict(predecessor))
     return batch_predecessor_wait_binding_from_dict(dict(payload))
+
+
+def bind_batch_predecessor_waits(
+    prompt: str,
+    predecessor: BatchPredecessorContextWire | Sequence[BatchPredecessorContextWire],
+) -> BatchPredecessorWaitBindingWire:
+    """Bind bare wait directives in *prompt* to one or more batch predecessors."""
+
+    predecessors = (
+        [predecessor]
+        if isinstance(predecessor, BatchPredecessorContextWire)
+        else list(predecessor)
+    )
+    if not predecessors:
+        raise ValueError("at least one batch predecessor is required")
+    first = _bind_single_batch_predecessor_waits(prompt, predecessors[0])
+    if len(predecessors) == 1:
+        return first
+    for item in predecessors[1:]:
+        _bind_single_batch_predecessor_waits("", item)
+    if first.bound_wait_count == 0:
+        return first
+    wait_names = list(
+        dict.fromkeys(
+            item.name
+            for item in predecessors
+            if isinstance(item.name, str) and item.name
+        )
+    )
+    wait_for_artifacts = [agent_launch_wire_to_json_dict(item) for item in predecessors]
+    return BatchPredecessorWaitBindingWire(
+        schema_version=first.schema_version,
+        prompt=first.prompt,
+        wait_names=wait_names,
+        wait_for_artifacts=wait_for_artifacts,
+        bound_wait_count=first.bound_wait_count,
+    )
 
 
 def plan_typed_launch_units(

@@ -134,7 +134,7 @@ def write_unit_receipt(
     identity: str,
     unit: LaunchUnitWire | None = None,
     extra: Mapping[str, Any] | None = None,
-    producer: Mapping[str, str | int] | None = None,
+    producer: Mapping[str, Any] | None = None,
 ) -> None:
     """Persist one launched unit's receipt.
 

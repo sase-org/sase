@@ -16,15 +16,16 @@ same `---`-separator convention also applies inside a macro body -- see
 [Macro Swarms (Library-Defined Fan-Out)](#macro-swarms-library-defined-fan-out) below.
 
 Within one multi-agent launch, bare `%wait` / `%w` in any segment after the first means
-"wait for the previous launched segment." Empty or whitespace-only parentheses
-(`%wait()`, `%wait( )`) count as bare, including when the wait is introduced by macro
-expansion. If the previous segment fans out, the dependency targets that segment's last
-launched child; siblings in the current segment all inherit the same previous-segment
-dependency. Explicit waits such as `%wait:agent`, bead/time waits, `%queue`, and waits
-inside fenced code or disabled macro regions keep their normal meanings. If the
-predecessor name is not known yet, SASE records the predecessor artifact identity and
-waits on that agent or session completion instead of resolving bare `%wait` against the
-global latest agent.
+"wait for the previous launched step." Empty or whitespace-only parentheses (`%wait()`,
+`%wait( )`) count as bare, including when the wait is introduced by macro expansion. If
+the previous step fans out or splits by project, bare `%wait` waits for every agent
+launched by that step; siblings in the current segment all inherit those same
+previous-step dependencies. Bare `#fork` still targets only the last launched agent
+because it can resume only one conversation. Explicit waits such as `%wait:agent`,
+bead/time waits, `%queue`, and waits inside fenced code or disabled macro regions keep
+their normal meanings. If any predecessor name is not known yet, SASE records every
+predecessor's artifact identity and waits on all of those agents or sessions instead of
+resolving bare `%wait` against the global latest agent.
 
 ### Frontmatter Panel (sase's TUI)
 

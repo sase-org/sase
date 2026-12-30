@@ -533,3 +533,84 @@ def test_idle_coordinator_backs_off_while_a_producer_runs(tmp_path: Path) -> Non
     assert sleeps[0] == POLL_SECONDS
     assert sleeps == sorted(sleeps)
     assert sleeps[-1] == MAX_IDLE_POLL_SECONDS
+
+
+def test_fanout_agent_unit_waits_for_every_spawned_agent_to_settle(
+    tmp_path: Path,
+) -> None:
+    """A typed unit that fans out into several agents settles only after all do."""
+    first_dir = add_agent_record("work.a", timestamp="20261212100000", pid=os.getpid())
+    second_dir = add_agent_record("work.b", timestamp="20261212100001", pid=os.getpid())
+    spawned = [
+        AgentLaunchResult(
+            pid=os.getpid(),
+            workspace_num=2,
+            workspace_dir="",
+            output_path="",
+            artifacts_dir=str(first_dir),
+            agent_name="work.a",
+        ),
+        AgentLaunchResult(
+            pid=os.getpid(),
+            workspace_num=3,
+            workspace_dir="",
+            output_path="",
+            artifacts_dir=str(second_dir),
+            agent_name="work.b",
+        ),
+    ]
+    run, agents, bundle = _agent_chain(tmp_path, (True, "work.a", None, spawned))
+
+    assert not run().admission_complete
+    assert agents.calls == ["unit-1"]
+
+    # Finishing only the first variant must not unblock the waiting unit.
+    finish_agent_record(first_dir, "completed")
+    assert not run().admission_complete
+    assert agents.calls == ["unit-1"]
+
+    # Once every variant settles, the dependent unit dispatches.
+    finish_agent_record(second_dir, "completed")
+    assert run().admission_complete
+    assert agents.calls == ["unit-1", "unit-2"]
+    (waited,) = _waited_outcomes(bundle, "unit-2")
+    assert waited["outcome"] == "launched"
+    assert waited["identity"] == "work.a,work.b"
+
+
+def test_fanout_agent_unit_reports_failure_when_any_variant_fails(
+    tmp_path: Path,
+) -> None:
+    first_dir = add_agent_record("work.a", timestamp="20261212100000", pid=os.getpid())
+    second_dir = add_agent_record("work.b", timestamp="20261212100001", pid=os.getpid())
+    spawned = [
+        AgentLaunchResult(
+            pid=os.getpid(),
+            workspace_num=2,
+            workspace_dir="",
+            output_path="",
+            artifacts_dir=str(first_dir),
+            agent_name="work.a",
+        ),
+        AgentLaunchResult(
+            pid=os.getpid(),
+            workspace_num=3,
+            workspace_dir="",
+            output_path="",
+            artifacts_dir=str(second_dir),
+            agent_name="work.b",
+        ),
+    ]
+    run, agents, bundle = _agent_chain(tmp_path, (True, "work.a", None, spawned))
+
+    assert not run().admission_complete
+    finish_agent_record(first_dir, "completed")
+    finish_agent_record(second_dir, "failed")
+    assert run().admission_complete
+    assert agents.calls == ["unit-1", "unit-2"]
+    (waited,) = _waited_outcomes(bundle, "unit-2")
+    assert (waited["outcome"], waited["message"], waited["identity"]) == (
+        "launch_error",
+        "failed",
+        "work.b",
+    )

@@ -83,6 +83,7 @@ def launch_multi_prompt_agents(
     segment_extra_env: Sequence[dict[str, str] | None] | None = None,
     segment_template_groups: Sequence[str | None] | None = None,
     segment_swarm_macros: Sequence[Sequence[str]] | None = None,
+    segment_project_splits: Sequence[tuple[tuple[str, int], ...]] | None = None,
     preplanned_fanout_plans: Sequence[LaunchFanoutPlanWire | None] | None = None,
     allow_reserved_agent_session_separator_names: bool = False,
     allow_hyphenated_names: bool | None = None,
@@ -127,6 +128,7 @@ def launch_multi_prompt_agents(
             segment_extra_env=segment_extra_env,
             segment_template_groups=segment_template_groups,
             segment_swarm_macros=segment_swarm_macros,
+            segment_project_splits=segment_project_splits,
             preplanned_fanout_plans=preplanned_fanout_plans,
             allow_reserved_agent_session_separator_names=(
                 allow_reserved_agent_session_separator_names

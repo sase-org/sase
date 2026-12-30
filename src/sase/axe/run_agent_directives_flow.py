@@ -30,6 +30,7 @@ class WaitResolution:
     wait_beads: list[str]
     wait_hoods: list[str]
     batch_predecessor_context_payload: dict[str, Any] | None
+    batch_predecessor_contexts_payload: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ def resolve_wait_state(
         list(preserved_identity) if preserved_identity is not None else []
     )
     batch_predecessor_context_payload: dict[str, Any] | None = None
+    batch_predecessor_contexts_payload: list[dict[str, Any]] | None = None
     if batch_predecessor_binding is not None and (
         batch_predecessor_binding.bound_wait_count
     ):
@@ -88,6 +90,10 @@ def resolve_wait_state(
             batch_predecessor_context_payload = dict(
                 batch_predecessor_binding.wait_for_artifacts[0]
             )
+            if len(batch_predecessor_binding.wait_for_artifacts) > 1:
+                batch_predecessor_contexts_payload = [
+                    dict(item) for item in batch_predecessor_binding.wait_for_artifacts
+                ]
     wait_fork_sources: list[dict[str, Any]] = []
     wait_beads = list(directives.wait_beads)
     wait_hoods = list(directives.wait_hoods)
@@ -264,6 +270,7 @@ def resolve_wait_state(
         wait_beads=wait_beads,
         wait_hoods=wait_hoods,
         batch_predecessor_context_payload=batch_predecessor_context_payload,
+        batch_predecessor_contexts_payload=batch_predecessor_contexts_payload,
     )
 
 

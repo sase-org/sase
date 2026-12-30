@@ -330,14 +330,14 @@ For example, `%{+bob-cli | +sase} #research_swarm: foo` and
   with more in it, such as `%{+bob-cli %m:opus | +sase}`, fans out normally.
 - An explicit `%id:audit` becomes `audit.<project>` in each run, with the suffixes
   described above. Without one, each run names itself.
-- A bare `%wait` in the next `---` segment still waits for only the final project agent.
-  To wait for every project agent, give them an explicit base name and list each
-  generated name:
+- A bare `%wait` in the next `---` segment waits for every agent of the previous
+  project-split step (including a project-split macro swarm or typed unit), while bare
+  `#fork` still targets only the last agent:
 
   ```text
   %id:audit +bob-cli +sase review the change
   ---
-  %wait:audit.bob_cli,audit.sase summarize both reviews
+  %wait summarize both reviews
   ```
 
 - When a cluster is split into complete per-project runs, a bare `%wait` or `#fork` in

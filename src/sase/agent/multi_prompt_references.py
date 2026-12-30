@@ -11,6 +11,7 @@ from sase.agent.multi_prompt_reference_directives import (
     extract_static_name_directive,
     has_bare_wait_directive,
     rewrite_bare_wait_directives,
+    rewrite_bare_wait_directives_to_units,
 )
 from sase.agent.multi_prompt_reference_naming import (
     _GENERATED_AGENT_NAME_ENV,
@@ -33,5 +34,6 @@ __all__ = [
     "has_bare_wait_directive",
     "rewrite_bare_resume_references",
     "rewrite_bare_wait_directives",
+    "rewrite_bare_wait_directives_to_units",
     "wait_for_agent_naming",
 ]

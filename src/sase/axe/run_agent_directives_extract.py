@@ -158,6 +158,7 @@ def extract_directives_and_write_meta(
     wait_beads = wait_state.wait_beads
     wait_hoods = wait_state.wait_hoods
     batch_predecessor_context_payload = wait_state.batch_predecessor_context_payload
+    batch_predecessor_contexts_payload = wait_state.batch_predecessor_contexts_payload
 
     auto_dismiss = os.environ.get("SASE_AGENT_AUTO_DISMISS")
     name_request = prepare_agent_name_request(
@@ -247,6 +248,8 @@ def extract_directives_and_write_meta(
     agent_meta = identity.meta
     if batch_predecessor_context_payload is not None:
         agent_meta["batch_predecessor_context"] = batch_predecessor_context_payload
+    if batch_predecessor_contexts_payload is not None:
+        agent_meta["batch_predecessor_contexts"] = batch_predecessor_contexts_payload
 
     summary_outcome: ClanSummaryOutcome = resolve_clan_summary_outcome(
         directives=directives,

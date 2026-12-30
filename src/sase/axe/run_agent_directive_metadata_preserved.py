@@ -110,6 +110,15 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     batch_predecessor_context = existing_meta.get("batch_predecessor_context")
     if isinstance(batch_predecessor_context, dict):
         preserved["batch_predecessor_context"] = dict(batch_predecessor_context)
+    batch_predecessor_contexts = existing_meta.get("batch_predecessor_contexts")
+    if (
+        isinstance(batch_predecessor_contexts, list)
+        and batch_predecessor_contexts
+        and all(isinstance(item, dict) for item in batch_predecessor_contexts)
+    ):
+        preserved["batch_predecessor_contexts"] = [
+            dict(item) for item in batch_predecessor_contexts
+        ]
     from sase.agent.bare_wait import coerce_preserved_bare_wait
 
     bare_wait = coerce_preserved_bare_wait(existing_meta.get("bare_wait"))

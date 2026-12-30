@@ -75,6 +75,7 @@ def spawn_segments_into(
     timestamp_allocator: LaunchTimestampBatchAllocator,
     results: list[AgentLaunchResult],
     wait_for_agent_naming: Callable[[str], str | None],
+    segment_project_splits: Sequence[tuple[tuple[str, int], ...]] | None = None,
     name_reservation_evidence: Sequence[LaunchNameReservationEvidence | None]
     | None = None,
     on_agent_plan_prepared: Callable[[int, int, str, ClanMembershipPlan | None], None]
@@ -126,6 +127,12 @@ def spawn_segments_into(
     if segment_swarm_macros is not None and len(segment_swarm_macros) != len(segments):
         raise ValueError(
             "segment_swarm_macros must have one entry per multi-prompt segment"
+        )
+    if segment_project_splits is not None and len(segment_project_splits) != len(
+        segments
+    ):
+        raise ValueError(
+            "segment_project_splits must have one entry per multi-prompt segment"
         )
     if name_reservation_evidence is not None and len(name_reservation_evidence) != len(
         segments
@@ -195,8 +202,10 @@ def spawn_segments_into(
         name_allocator.release_uncommitted_template_reservations()
         raise
     paused = False
-    previous_agent_name: str | None = None
-    previous_agent_context: BatchPredecessorContextWire | None = None
+    previous_resume_name: str | None = None
+    previous_wait_contexts: list[BatchPredecessorContextWire] = []
+    split_group_contexts: dict[str, list[BatchPredecessorContextWire]] = {}
+    prev_split_path: tuple[tuple[str, int], ...] = ()
     upstreams: list[dict[str, Any]] = []
     pending_agent_session_parents: list[Any] = []
     multi_agent_prompt_file: str | None = None
@@ -208,7 +217,15 @@ def spawn_segments_into(
         segment_env = (
             dict(segment_extra_env[i] or {}) if segment_extra_env is not None else {}
         )
-        inherited_predecessor_context = previous_agent_context
+        curr_split_path: tuple[tuple[str, int], ...] = (
+            () if segment_project_splits is None else segment_project_splits[i]
+        )
+        inherited_predecessor_contexts = _effective_predecessor_contexts(
+            previous_wait_contexts=previous_wait_contexts,
+            split_group_contexts=split_group_contexts,
+            prev_split_path=prev_split_path,
+            curr_split_path=curr_split_path,
+        )
         segment_swarm_names = (
             () if segment_swarm_macros is None else segment_swarm_macros[i]
         )
@@ -220,21 +237,26 @@ def spawn_segments_into(
             segment = name_allocator.rewrite_template_references(segment)
             segment_has_bare_wait = has_bare_wait_directive(segment)
             segment_has_bare_resume = has_bare_resume_reference(segment)
-            if previous_agent_name:
-                if segment_has_bare_wait:
-                    segment = rewrite_bare_wait_directives(segment, previous_agent_name)
-                if segment_has_bare_resume:
-                    segment = rewrite_bare_resume_references(
-                        segment, previous_agent_name
-                    )
+            if segment_has_bare_wait and inherited_predecessor_contexts:
+                known_wait_names = [
+                    ctx.name for ctx in inherited_predecessor_contexts if ctx.name
+                ]
+                if len(known_wait_names) == len(inherited_predecessor_contexts):
+                    segment = rewrite_bare_wait_directives(segment, known_wait_names)
+            if segment_has_bare_resume and previous_resume_name:
+                segment = rewrite_bare_resume_references(segment, previous_resume_name)
         segment_explicit_name = extract_static_name_directive(segment)
         with timer.stage("prompt_parse", segment_index=i):
             has_wait = has_deferred_start_directive(segment)
             segment_local_macros = local_macros_for_segment(segment, local_macros)
-        next_segment_needs_name = i < len(segments) - 1 and (
-            has_bare_wait_directive(segments[i + 1])
-            or has_bare_resume_reference(segments[i + 1])
+        next_step_needs_wait_names = _segment_predecessors_needed_for_bare_wait(
+            segments,
+            i,
+            segment_project_splits,
         )
+        next_segment_needs_resume_name = i < len(
+            segments
+        ) - 1 and has_bare_resume_reference(segments[i + 1])
 
         # Check for launch fan-out directives (e.g.,
         # %{%m:opus | %m:sonnet}, %alt(a,b), or %{a | b}).
@@ -386,9 +408,9 @@ def spawn_segments_into(
                     else slot_planned_name
                 )
                 slot_env = dict(segment_env)
-                if inherited_predecessor_context is not None:
+                if inherited_predecessor_contexts:
                     slot_env[SASE_AGENT_PREDECESSOR_CONTEXT_ENV] = (
-                        encode_batch_predecessor_context(inherited_predecessor_context)
+                        encode_batch_predecessor_context(inherited_predecessor_contexts)
                     )
                 if upstreams_json is not None:
                     slot_env[SASE_AGENT_VAR_UPSTREAMS_ENV] = upstreams_json
@@ -540,38 +562,52 @@ def spawn_segments_into(
                 paused = True
                 break
             continue
-        last_record = execution.records[-1]
-        last_timestamp = last_record.request.timestamp
-        last_project_name = last_record.request.project_name
-        last_artifacts_dir = slot_artifacts_dirs[last_record.slot.slot_index]
-        last_planned_name = planned_names.get(last_record.slot.slot_index)
-
-        previous_agent_name = last_planned_name
-        # Fall back to the legacy naming poll only when the next segment has
-        # a bare %wait and the previous agent name could not be planned.
-        if next_segment_needs_name and previous_agent_name is None:
-            assert last_timestamp is not None
-            assert last_project_name is not None
-            artifacts_dir = create_artifacts_directory(
-                "ace-run",
-                project_name=last_project_name,
-                timestamp=last_timestamp,
+        step_contexts: list[BatchPredecessorContextWire] = []
+        last_record_index = len(execution.records) - 1
+        for record_index, record in enumerate(execution.records):
+            rec_timestamp = record.request.timestamp
+            rec_project_name = record.request.project_name
+            rec_artifacts_dir = slot_artifacts_dirs[record.slot.slot_index]
+            rec_name = planned_names.get(record.slot.slot_index)
+            is_last_record = record_index == last_record_index
+            # Fall back to the legacy naming poll only when a later bare %wait
+            # needs this predecessor's name (or a bare #fork needs the last
+            # predecessor's name) and it could not be planned.
+            if rec_name is None and (
+                next_step_needs_wait_names
+                or (next_segment_needs_resume_name and is_last_record)
+            ):
+                assert rec_timestamp is not None
+                assert rec_project_name is not None
+                artifacts_dir = create_artifacts_directory(
+                    "ace-run",
+                    project_name=rec_project_name,
+                    timestamp=rec_timestamp,
+                )
+                # The artifacts dir is already created by the runner; we just
+                # need the path to poll agent_meta.json.
+                with timer.stage("multi_prompt_naming_wait", segment_index=i):
+                    agent_name = wait_for_agent_naming(artifacts_dir)
+                if agent_name:
+                    rec_name = agent_name
+                    print(f"  Agent {i + 1}/{len(segments)} named '{agent_name}'")
+                else:
+                    print(
+                        f"  Agent {i + 1}/{len(segments)} naming timed out, continuing"
+                    )
+            step_contexts.append(
+                batch_predecessor_context(
+                    project_name=rec_project_name,
+                    timestamp=rec_timestamp,
+                    artifact_dir=str(rec_artifacts_dir),
+                    name=rec_name,
+                )
             )
-            # The artifacts dir is already created by the runner; we just
-            # need the path to poll agent_meta.json.
-            with timer.stage("multi_prompt_naming_wait", segment_index=i):
-                agent_name = wait_for_agent_naming(artifacts_dir)
-            if agent_name:
-                previous_agent_name = agent_name
-                print(f"  Agent {i + 1}/{len(segments)} named '{agent_name}'")
-            else:
-                print(f"  Agent {i + 1}/{len(segments)} naming timed out, continuing")
-        previous_agent_context = batch_predecessor_context(
-            project_name=last_project_name,
-            timestamp=last_timestamp,
-            artifact_dir=str(last_artifacts_dir),
-            name=previous_agent_name,
-        )
+        previous_resume_name = step_contexts[-1].name
+        previous_wait_contexts = step_contexts
+        for group_id, _branch in curr_split_path:
+            split_group_contexts.setdefault(group_id, []).extend(step_contexts)
+        prev_split_path = curr_split_path
         if getattr(execution, "paused", False):
             paused = True
             break
@@ -579,6 +615,58 @@ def spawn_segments_into(
         on_launch_paused()
     timer.finish(outcome="paused" if paused else "ok", launched=len(results))
     return paused
+
+
+def _effective_predecessor_contexts(
+    *,
+    previous_wait_contexts: Sequence[BatchPredecessorContextWire],
+    split_group_contexts: dict[str, list[BatchPredecessorContextWire]],
+    prev_split_path: tuple[tuple[str, int], ...],
+    curr_split_path: tuple[tuple[str, int], ...],
+) -> list[BatchPredecessorContextWire]:
+    if prev_split_path == curr_split_path:
+        return list(previous_wait_contexts)
+    common = 0
+    while (
+        common < len(prev_split_path)
+        and common < len(curr_split_path)
+        and prev_split_path[common] == curr_split_path[common]
+    ):
+        common += 1
+    if common < len(prev_split_path):
+        exited_group = prev_split_path[common][0]
+        if common < len(curr_split_path) and curr_split_path[common][0] == exited_group:
+            # Entering a sibling project branch of the same split: never bind to
+            # an earlier project's agents.
+            return []
+        return list(split_group_contexts.get(exited_group, ()))
+    return list(previous_wait_contexts)
+
+
+def _segment_predecessors_needed_for_bare_wait(
+    segments: Sequence[str],
+    index: int,
+    segment_project_splits: Sequence[tuple[tuple[str, int], ...]] | None,
+) -> bool:
+    curr_path: tuple[tuple[str, int], ...] = (
+        () if segment_project_splits is None else segment_project_splits[index]
+    )
+    if index + 1 < len(segments):
+        next_path: tuple[tuple[str, int], ...] = (
+            () if segment_project_splits is None else segment_project_splits[index + 1]
+        )
+        if next_path == curr_path and has_bare_wait_directive(segments[index + 1]):
+            return True
+    if not curr_path or segment_project_splits is None:
+        return False
+    for group_id, _branch in curr_path:
+        for future_index in range(index + 1, len(segments)):
+            future_groups = {gid for gid, _ in segment_project_splits[future_index]}
+            if group_id not in future_groups:
+                if has_bare_wait_directive(segments[future_index]):
+                    return True
+                break
+    return False
 
 
 def _reservation_evidence_covers_segments(

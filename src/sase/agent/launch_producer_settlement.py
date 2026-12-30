@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from sase.core.wait_dependency_resolution._types import AgentSessionCandidate
 
 #: Receipt keys written by :func:`launched_agent_evidence`.
-PRODUCER_EVIDENCE_KEYS = ("artifacts_dir", "pid", "process_identity")
+PRODUCER_EVIDENCE_KEYS = ("artifacts_dir", "pid", "process_identity", "producers")
 
 PID_IDENTITY_PREFIX = "pid:"
 
@@ -40,26 +40,50 @@ class AgentSettlement:
     outcome: str
 
 
-def launched_agent_evidence(
-    spawned: Iterable[AgentLaunchResult],
-) -> dict[str, str | int]:
-    """Return durable evidence that identifies a just-spawned local agent.
-
-    The artifacts directory tells this launch from an older agent with the same
-    name, and the process identity tells its PID from a later reuse.
-    """
+def _single_agent_evidence(item: AgentLaunchResult) -> dict[str, str | int]:
     from sase.core.process_identity import process_identity_token
 
-    first = next(iter(spawned), None)
-    if first is None:
-        return {}
-    pid = int(getattr(first, "pid", 0) or 0)
+    pid = int(getattr(item, "pid", 0) or 0)
     evidence: dict[str, str | int] = {
-        "artifacts_dir": str(getattr(first, "artifacts_dir", "") or ""),
+        "artifacts_dir": str(getattr(item, "artifacts_dir", "") or ""),
         "pid": max(pid, 0),
         "process_identity": process_identity_token(pid) if pid > 0 else "",
     }
     return {key: value for key, value in evidence.items() if value}
+
+
+def launched_agent_evidence(
+    spawned: Iterable[AgentLaunchResult],
+) -> dict[str, Any]:
+    """Return durable evidence that identifies one or more just-spawned agents.
+
+    The artifacts directory tells this launch from an older agent with the same
+    name, and the process identity tells its PID from a later reuse. When a
+    typed unit fans out into multiple spawned agents, ``producers`` records
+    every spawned agent so waits settle only after all of them finish.
+    """
+    items = list(spawned)
+    if not items:
+        return {}
+    evidence: dict[str, Any] = dict(_single_agent_evidence(items[0]))
+    if len(items) > 1:
+        producers: list[dict[str, str | int]] = []
+        for item in items:
+            entry = _single_agent_evidence(item)
+            agent_name = getattr(item, "agent_name", None)
+            pid = int(getattr(item, "pid", 0) or 0)
+            identity = (
+                agent_name
+                if isinstance(agent_name, str) and agent_name
+                else (f"{PID_IDENTITY_PREFIX}{pid}" if pid > 0 else "")
+            )
+            if identity:
+                entry["identity"] = identity
+            if entry:
+                producers.append(entry)
+        if producers:
+            evidence["producers"] = producers
+    return evidence
 
 
 def launched_agent_settlement(
@@ -67,12 +91,41 @@ def launched_agent_settlement(
 ) -> AgentSettlement | None:
     """Return how a launched local producer settled, or ``None`` while it runs.
 
-    *producer* is the unit's admission state. An agent launched without a name
+    *producer* is the unit's admission state. When the unit fanned out into
+    multiple spawned agents (recorded under ``producers``), the unit settles
+    only once every spawned agent has settled. An agent launched without a name
     is recorded as ``pid:<n>``: its runner may name itself later, and if it
     exits without recording a result the wait resolves as a failure. So does the
     wait on a named agent whose runner exits before it records that name, since
     no lookup by name can ever find it.
     """
+    raw_producers = producer.get("producers")
+    if (
+        isinstance(raw_producers, list)
+        and raw_producers
+        and all(isinstance(item, Mapping) for item in raw_producers)
+    ):
+        settlements: list[AgentSettlement] = []
+        for entry in raw_producers:
+            settled = _single_launched_agent_settlement(entry)
+            if settled is None:
+                return None
+            settlements.append(settled)
+        failed = next((item for item in settlements if not item.succeeded), None)
+        if failed is not None:
+            return failed
+        identities = ",".join(item.identity for item in settlements if item.identity)
+        return AgentSettlement(
+            identity=identities or str(producer.get("identity") or ""),
+            succeeded=True,
+            outcome=SUCCESS_OUTCOME,
+        )
+    return _single_launched_agent_settlement(producer)
+
+
+def _single_launched_agent_settlement(
+    producer: Mapping[str, Any],
+) -> AgentSettlement | None:
     identity = str(producer.get("identity") or "")
     raw_dir = producer.get("artifacts_dir")
     launched_dir = Path(raw_dir) if isinstance(raw_dir, str) and raw_dir else None

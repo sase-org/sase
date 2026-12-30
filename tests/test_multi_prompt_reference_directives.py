@@ -10,6 +10,7 @@ from sase.agent.multi_prompt_reference_directives import (
     extract_static_name_directive,
     has_bare_wait_directive,
     rewrite_bare_wait_directives,
+    rewrite_bare_wait_directives_to_units,
 )
 
 
@@ -80,4 +81,20 @@ def test_whitespace_parenthesized_wait_is_bare(source: str) -> None:
     assert has_bare_wait_directive(prompt) is True
     assert rewrite_bare_wait_directives(prompt, "previous") == (
         f"%{source[1:].split('(')[0]}:previous\nDo work"
+    )
+
+
+def test_rewrite_bare_wait_supports_multiple_targets_and_deduplicates() -> None:
+    prompt = "%wait\n%w()\n%wait:explicit\nDo work"
+
+    assert rewrite_bare_wait_directives(prompt, ["ag.a", "ag.b", "ag.a"]) == (
+        "%wait(ag.a, ag.b)\n%w(ag.a, ag.b)\n%wait:explicit\nDo work"
+    )
+
+
+def test_rewrite_bare_wait_to_units_targets_every_logical_unit() -> None:
+    prompt = "%wait\n%wait:explicit\nSummarize"
+
+    assert rewrite_bare_wait_directives_to_units(prompt, ["unit-1", "unit-2"]) == (
+        "%wait(unit=unit-1) %wait(unit=unit-2)\n%wait:explicit\nSummarize"
     )

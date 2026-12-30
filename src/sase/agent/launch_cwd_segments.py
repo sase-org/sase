@@ -22,6 +22,7 @@ class _ExpandedLaunchSegments:
     swarm_macros: list[tuple[str, ...]]
     segment_extra_env: list[dict[str, str] | None] | None
     local_macros: dict[str, Macro]
+    project_splits: list[tuple[tuple[str, int], ...]]
 
 
 def expand_launch_segments(
@@ -38,6 +39,7 @@ def expand_launch_segments(
     expanded_segment_extra_env: list[dict[str, str] | None] | None = None
     expanded_segment_template_groups: list[str | None] = []
     expanded_segment_swarm_macros: list[tuple[str, ...]] = []
+    expanded_segment_project_splits: list[tuple[tuple[str, int], ...]] = []
     if launch_units is not None:
         if segment_extra_env is not None and len(segment_extra_env) != len(
             launch_units
@@ -50,6 +52,7 @@ def expand_launch_segments(
         expanded_segment_swarm_macros = [
             tuple(unit.swarm_macros) for unit in launch_units
         ]
+        expanded_segment_project_splits = [() for _ in launch_units]
         if segment_extra_env is not None:
             expanded_segment_extra_env = list(segment_extra_env)
     elif segment_extra_env is not None:
@@ -66,12 +69,14 @@ def expand_launch_segments(
         # groups, exactly as the single-call branch below allocates them.
         macro_group_counter = count()
         macro_qualification_counter = count()
+        macro_project_split_counter = count()
         for segment, env in zip(multi.segments, segment_extra_env, strict=True):
             segment_expansions = expand_macro_swarms_with_metadata(
                 [segment],
                 multi.local_macros,
                 group_counter=macro_group_counter,
                 qualification_counter=macro_qualification_counter,
+                project_split_counter=macro_project_split_counter,
             )
             expanded_segments.extend(record.prompt for record in segment_expansions)
             if env is not None and SASE_AGENT_FORCE_REUSE_BEAD_ENV in env:
@@ -92,6 +97,9 @@ def expand_launch_segments(
             expanded_segment_swarm_macros.extend(
                 record.swarm_macros for record in segment_expansions
             )
+            expanded_segment_project_splits.extend(
+                record.project_split_path for record in segment_expansions
+            )
     else:
         expanded_records = expand_macro_swarms_with_metadata(
             multi.segments, multi.local_macros
@@ -103,6 +111,9 @@ def expand_launch_segments(
         expanded_segment_swarm_macros = [
             record.swarm_macros for record in expanded_records
         ]
+        expanded_segment_project_splits = [
+            record.project_split_path for record in expanded_records
+        ]
 
     return _ExpandedLaunchSegments(
         segments=expanded_segments,
@@ -110,4 +121,5 @@ def expand_launch_segments(
         swarm_macros=expanded_segment_swarm_macros,
         segment_extra_env=expanded_segment_extra_env,
         local_macros=multi.local_macros,
+        project_splits=expanded_segment_project_splits,
     )
