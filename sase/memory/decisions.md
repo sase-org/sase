@@ -131,8 +131,9 @@ what it costs, and the condition that would reopen it.
     - SASE does not build memory retrieval or linking machinery ahead of a corpus that
       demonstrably needs it.
 30. **One Telegram Bot Per Machine** (`one-telegram-bot-per-machine`)
-    - Each machine runs its own Telegram bot in one shared private group, and every bot
-      applies the same rules so that exactly one machine acts on a message.
+    - _[partly superseded by `all-tag-read-only-commands`]_ Each machine runs its own
+      Telegram bot in one shared private group, and every bot applies the same rules so
+      that exactly one machine acts on a message.
 31. **Plugins May Mount Top-Level Commands** (`plugin-commands`)
     - Plugins may mount top-level `sase <name>` commands through `sase_commands`;
       listen's standalone-only stance is superseded.
@@ -158,20 +159,23 @@ what it costs, and the condition that would reopen it.
     - Built-in size aliases run a model at xhigh on its first appearance from @xlarge
       down and one rung lower on each reappearance; every alias should span more than
       one provider.
-38. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
+38. **The @all Tag Takes Read-Only Commands** (`all-tag-read-only-commands`)
+    - Telegram's @all tag lets the owner compare machines with explicitly listed
+      read-only commands.
+39. **The Committed AGENTS.md Stays A Readable Projection** (`readable-agents-md`)
     - The repo commits the full runtime AGENTS.md projection plus a CLAUDE.md copy,
       checked by CI; SASE runs still get per-invocation bundles, and agy, Qwen, and
       OpenCode stay on native AGENTS.md discovery.
-39. **The Rust Core Is Required** (`rust-core-required`)
+40. **The Rust Core Is Required** (`rust-core-required`)
     - Shared backend behavior lives in sase-core with no Python fallback and no env-var
       backend switch.
-40. **Triage Annotates; It Never Changes an Exit Code**
+41. **Triage Annotates; It Never Changes an Exit Code**
     (`triage-annotates-does-not-change-exit-codes`) - KNOWN needs an independent
     witness; triage classifies failure evidence without changing command outcomes.
-41. **Usage Pacing Lets Smaller Tasks Borrow a Large Model** (`usage-pacing`)
+42. **Usage Pacing Lets Smaller Tasks Borrow a Large Model** (`usage-pacing`)
     - With pacing enabled, spare weekly allowance lets @medium and @small borrow an
       @large entry at its configured effort when the agent starts.
-42. **Verification Is Two-Speed** (`two-speed-verification`)
+43. **Verification Is Two-Speed** (`two-speed-verification`)
     - _[superseded by `check-full-is-explicit`]_ just check is the agent default and
       just check-full gates landing, because host capacity is the constraint, not test
       speed.

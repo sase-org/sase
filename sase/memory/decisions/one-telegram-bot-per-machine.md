@@ -5,9 +5,13 @@ summary:
   Each machine runs its own Telegram bot in one shared private group, and every bot
   applies the same rules so that exactly one machine acts on a message.
 metadata:
-  status: accepted
+  status: superseded-in-part
+  superseded_by: decisions/all-tag-read-only-commands
   decided: 2026-12-27
 ---
+
+[[decisions:all-tag-read-only-commands]] supersedes only the rule limiting `@all` to
+`/list` and `/usage`.
 
 **Claim.** Each machine runs all of `sase-telegram` with a bot of its own, and all the
 bots sit in one private group with the owner. Every bot sees every message, so each

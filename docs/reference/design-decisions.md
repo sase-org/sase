@@ -600,7 +600,8 @@ that the mechanism is the right shape.
 
 ## One Telegram Bot Per Machine {#one-telegram-bot-per-machine}
 
-_Status: accepted · Decided: 2026-12-27._
+_Status: superseded-in-part · Decided: 2026-12-27 · Superseded by:
+[The @all Tag Takes Read-Only Commands](#all-tag-read-only-commands)._
 
 _Also known as: one-telegram-bot-per-machine, telegram.group, telegram group._
 
@@ -758,6 +759,22 @@ ordered fallback, or a `(A | B) || C` last resort, whenever more than one provid
 serve that size.
 
 [Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/size-alias-effort-ladder.md)
+
+## The @all Tag Takes Read-Only Commands {#all-tag-read-only-commands}
+
+_Status: accepted · Decided: 2026-12-30._
+
+_Also known as: all-tag-read-only-commands._
+
+Telegram's @all tag lets the owner compare machines with explicitly listed read-only
+commands.
+
+**Claim.** Each machine answers `@all` only for built-in commands explicitly listed as
+read-only. Today these are `/capacity`, `/list` and `/usage`. The default machine alone
+refuses other `@all` requests. The owner and reply rules in
+[One Telegram Bot Per Machine](#one-telegram-bot-per-machine) still apply.
+
+[Read the full record on GitHub.](https://github.com/sase-org/sase/blob/master/sase/memory/decisions/all-tag-read-only-commands.md)
 
 ## The Committed AGENTS.md Stays A Readable Projection {#readable-agents-md}
 
