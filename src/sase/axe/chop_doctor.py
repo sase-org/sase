@@ -290,7 +290,9 @@ def _declarative_chop_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
 
 
 def _standing_task_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
-    """Warn about scheduled jobs that launch agents without a standing task."""
+    """Warn about scheduled jobs that propose or launch agents without a standing task."""
+    from sase.feature_flags import FeatureFlag, current_flags
+
     jobs = tuple(
         f"{chop.lumberjack}/{chop.name}"
         for chop in inventory.configured_chops
@@ -300,6 +302,21 @@ def _standing_task_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
     )
     if not jobs:
         return ()
+    if current_flags().enabled(FeatureFlag.scheduled_agents_require_standing_task):
+        return (
+            ChopCheck(
+                id="standing_tasks",
+                status="WARN",
+                summary=(
+                    "Scheduled jobs proposed agents without naming a standing task; "
+                    "their launches are refused."
+                ),
+                details=jobs,
+                next_steps=(
+                    "Add `standing: <key>` to each job, then run `sase standing new`.",
+                ),
+            ),
+        )
     return (
         ChopCheck(
             id="standing_tasks",
@@ -314,13 +331,19 @@ def _standing_task_checks(inventory: ChopInventory) -> tuple[ChopCheck, ...]:
 
 
 def _launched_on_schedule(chop: ConfiguredChopRecord) -> bool:
-    """Return whether a recent scheduled run of the job launched an agent."""
+    """Return whether a recent scheduled run of the job launched or proposed an agent."""
     runs = (
         read_chop_run(chop.lumberjack, chop.name, run_id)
         for run_id in read_chop_run_index(chop.lumberjack, chop.name)
     )
     return any(
-        run is not None and run.source == "scheduled" and bool(run.launches)
+        run is not None
+        and run.source == "scheduled"
+        and not run.dry_run
+        and (
+            bool(run.launches)
+            or (run.status == "action_failed" and bool(run.proposals))
+        )
         for run in runs
     )
 

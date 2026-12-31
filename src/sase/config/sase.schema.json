@@ -6803,6 +6803,12 @@
           "description": "Deliver Muse instruction bundles as a prompt prefix",
           "default": true,
           "deprecated": true
+        },
+        "scheduled_agents_require_standing_task": {
+          "type": "boolean",
+          "description": "Refuse scheduled job agent launches when the job names no standing task.",
+          "default": true,
+          "deprecated": true
         }
       }
     },

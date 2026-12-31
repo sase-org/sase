@@ -29,6 +29,7 @@ class FeatureFlag(StrEnum):
     grok_explicit_instructions = "grok_explicit_instructions"
     local_config_command_trust = "local_config_command_trust"
     muse_explicit_instructions = "muse_explicit_instructions"
+    scheduled_agents_require_standing_task = "scheduled_agents_require_standing_task"
 
 
 _FEATURE_FLAG_DEFINITIONS: dict[FeatureFlag, FeatureFlagDefinition] = {
@@ -93,6 +94,14 @@ _FEATURE_FLAG_DEFINITIONS: dict[FeatureFlag, FeatureFlagDefinition] = {
             "Require human acknowledgment of project-local commands before hooks or config-defined workflows run"
         ),
         bead="sase-1sc",
+    ),
+    FeatureFlag.scheduled_agents_require_standing_task: FeatureFlagDefinition(
+        key=FeatureFlag.scheduled_agents_require_standing_task,
+        kind="sunset",
+        description=(
+            "Refuse scheduled job agent launches when the job names no standing task."
+        ),
+        bead="sase-29v",
     ),
 }
 

@@ -17,6 +17,8 @@ from sase.axe import standing_launch, standing_store, state
 from sase.axe._config_types import StandingRunsConfig
 from sase.axe.chop_batch_store import load_chop_batch
 from sase.bead.model import Resolution, Status
+from sase.feature_flags import override_flags
+from sase.notifications.store import load_notifications, mark_dismissed
 from tests._axe_chop_proposal_launch_helpers import patch_condition_workspace_lease
 from tests._bead_cancel_helpers import (
     PROJECT,
@@ -389,12 +391,88 @@ def test_a_queued_agent_gets_the_run_when_it_is_admitted(
 # --- Jobs that record no runs ----------------------------------------------------
 
 
-def test_a_job_without_a_standing_task_launches_as_before_and_warns(
+def _standing_notices() -> list[Any]:
+    return [
+        row
+        for row in load_notifications(include_dismissed=True)
+        if (row.dedup_key or "").startswith("standing:")
+    ]
+
+
+def test_a_scheduled_job_without_a_standing_task_is_refused_and_notifies_once(
+    standing: StandingWorld,
+) -> None:
+    task = standing.task()
+    standing.chop = replace(
+        standing.chop,
+        standing=None,
+        once_per={"key": "{proposal.id}", "capacity": 16},
+    )
+
+    first = standing.tick()
+    assert first.status == "action_failed"
+    assert standing.launched == []
+    assert standing.runs(task) == []
+    assert first.error is not None
+    for text in (
+        str(first.error),
+        str(first.reason),
+        str(entry(first.run_id).error),
+        state.read_chop_run_log_tail(ROUTINE, "files", str(first.run_id)),
+    ):
+        assert "standing:" in text
+        assert "sase standing new" in text
+    assert entry(first.run_id).status == "action_failed"
+    assert entry(first.run_id).launches == []
+
+    # Tell Bryan once per job, not on every tick — even after dismissal or on
+    # another target instance of the same configured job.
+    [notice] = _standing_notices()
+    assert notice.sender == "axe"
+    assert notice.dedup_key == f"standing:no-standing-task:{ROUTINE}/files"
+    assert "standing" in notice.tags
+    joined = "\n".join(notice.notes)
+    assert f"{ROUTINE}/files" in joined
+    assert "standing:" in joined
+    assert "sase standing new" in joined
+
+    mark_dismissed(notice.id)
+    second = standing.tick()
+    assert second.status == "action_failed" and standing.launched == []
+    assert len(_standing_notices()) == 1
+
+    standing.chop = replace(standing.chop, name="files[other]", base_name="files")
+    third = standing.tick()
+    assert third.status == "action_failed" and standing.launched == []
+    assert len(_standing_notices()) == 1
+
+    # A different job gets its own one-time notification.
+    standing.chop = replace(standing.chop, name="other_job", base_name=None)
+    fourth = standing.tick()
+    assert fourth.status == "action_failed" and standing.launched == []
+    assert [row.dedup_key for row in _standing_notices()] == [
+        f"standing:no-standing-task:{ROUTINE}/files",
+        f"standing:no-standing-task:{ROUTINE}/other_job",
+    ]
+
+    # Refusal released once_per keys, so once standing: is restored the proposal runs.
+    standing.chop = replace(
+        standing.chop,
+        name="files",
+        base_name=None,
+        standing="file-size",
+    )
+    assert standing.tick().status == "launched"
+    assert standing.names == ["split"]
+
+
+def test_a_job_without_a_standing_task_launches_and_warns_when_flag_is_off(
     standing: StandingWorld,
 ) -> None:
     task = standing.task()
     standing.chop = replace(standing.chop, standing=None)
-    outcome = standing.tick()
+    with override_flags(scheduled_agents_require_standing_task=False):
+        outcome = standing.tick()
     assert outcome.status == "launched" and standing.names == ["split"]
     assert SASE_LAUNCH_BEAD_ID_ENV not in standing.launched[0][1]
     assert standing.runs(task) == []
@@ -402,6 +480,39 @@ def test_a_job_without_a_standing_task_launches_as_before_and_warns(
     assert "set_aside" not in context
     log = state.read_chop_run_log_tail(ROUTINE, "files", str(outcome.run_id))
     assert "without a standing task" in log
+    assert _standing_notices() == []
+
+
+@pytest.mark.parametrize("source", ["oneshot", "manual"])
+def test_non_scheduled_runs_without_a_standing_task_still_launch(
+    standing: StandingWorld, source: state.ChopRunSource
+) -> None:
+    standing.chop = replace(standing.chop, standing=None)
+    outcome = standing.tick(source=source)
+    assert outcome.status == "launched" and standing.names == ["split"]
+    assert _standing_notices() == []
+    log = state.read_chop_run_log_tail(ROUTINE, "files", str(outcome.run_id))
+    assert "without a standing task" not in log
+    assert "Refused scheduled agent launch" not in log
+
+
+def test_a_scheduled_job_without_a_standing_task_and_no_proposals_succeeds(
+    standing: StandingWorld,
+) -> None:
+    standing.chop = replace(standing.chop, standing=None)
+    standing.reports()
+    outcome = standing.tick()
+    assert outcome.status == "success" and standing.launched == []
+    assert _standing_notices() == []
+
+
+def test_a_scheduled_dry_run_without_a_standing_task_is_not_refused(
+    standing: StandingWorld,
+) -> None:
+    standing.chop = replace(standing.chop, standing=None)
+    outcome = standing.tick(dry_run=True)
+    assert outcome.status == "success" and standing.launched == []
+    assert _standing_notices() == []
 
 
 def test_an_observing_job_needs_no_standing_task(standing: StandingWorld) -> None:

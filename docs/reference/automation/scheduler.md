@@ -74,8 +74,10 @@ See [Scheduler jobs](scheduler-jobs.md).
 
 - **Job**: A single script-only job unit executed by a routine. The executable reads
   context JSON and may return a structured result containing validated agent-launch
-  proposals. The runner, never the script, launches those agents. Jobs can declare
-  cadence, triggers, guards, target fan-out, environment, and dedupe policy.
+  proposals. The runner, never the script, launches those agents. Scheduled jobs that
+  propose agents require an open
+  [standing task](../work-units/standing-tasks.md#how-a-job-starts-a-run). Jobs can
+  declare cadence, triggers, guards, target fan-out, environment, and dedupe policy.
 
 - **Candidate Patches**: Every cycle (checks, jobs, and the routine job list) first
   filters out Patches with [`PR_ORIGIN: external`](../work-units/patches.md#pr_origin)
@@ -417,6 +419,7 @@ See [TUI keymaps](../tui/keymaps.md) for the Services tab keybinding reference.
 - [Scheduler configuration](scheduler-configuration.md)
 - [Scheduler description grammar](scheduler-description-grammar.md)
 - [Scheduler jobs](scheduler-jobs.md)
+- [Standing tasks](../work-units/standing-tasks.md)
 - [Schedule recurring work](../../guides/schedule-recurring-work.md)
 - [Automation migration notes](../upgrading/automation.md)
 

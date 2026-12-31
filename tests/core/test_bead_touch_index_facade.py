@@ -13,6 +13,11 @@ from sase.core.agent_identity_facade import (
 )
 from sase.core.bead_touch_index_query import _touch_from_dict
 from sase.core.bead_touch_index_store import _refresh_touch_index
+from sase.core.rust import require_rust_binding
+
+_TOUCH_INDEX_SCHEMA_VERSION = int(
+    require_rust_binding("bead_touch_index_wire_schema_version")()
+)
 
 _CREATOR = "claude_coder"
 _OWNER = AgentOwnerIdentity("bbugyi200", "athena")
@@ -88,7 +93,7 @@ def test_query_actor_filter_and_missing_index_are_harmless(
             _IDENTITY,
         )
         assert len(rows) == 1
-        assert schema == 4
+        assert schema == _TOUCH_INDEX_SCHEMA_VERSION
         assert generation != ""
 
         nobody, _source, _generation, _schema = touch_index.query_touch_index_members(
@@ -334,11 +339,11 @@ def test_fold_touches_per_bead_carries_read_reasons() -> None:
 
 
 def _write_member_index(index_path: Path, touches: list[dict[str, object]]) -> None:
-    """Write a raw schema-4 touch index with one row per mapping."""
+    """Write a raw touch index at the live schema version with one row per mapping."""
     import json
 
     doc = {
-        "schema_version": 4,
+        "schema_version": _TOUCH_INDEX_SCHEMA_VERSION,
         "generation": "gen-member",
         "streams": {"s-1": [7, 700]},
         "touches": [
@@ -438,7 +443,9 @@ def test_member_query_rejects_truncated_and_wrong_schema_indexes(
     members = [touch_index.TouchQueryMember(_GLOBALIZED, "0oa")]
 
     truncated = tmp_path / "truncated.json"
-    truncated.write_bytes(b'{"schema_version":4,"touches":[{')
+    truncated.write_bytes(
+        f'{{"schema_version":{_TOUCH_INDEX_SCHEMA_VERSION},"touches":[{{'.encode()
+    )
     rows, source, generation, _schema = touch_index.query_touch_index_members(
         truncated, members, _IDENTITY
     )
@@ -446,7 +453,7 @@ def test_member_query_rejects_truncated_and_wrong_schema_indexes(
 
     wrong_schema = tmp_path / "wrong.json"
     wrong_schema.write_text(
-        '{"schema_version": 3, "generation": "g", "touches": []}',
+        f'{{"schema_version": {_TOUCH_INDEX_SCHEMA_VERSION - 1}, "generation": "g", "touches": []}}',
         encoding="utf-8",
     )
     rows, _source, generation, _schema = touch_index.query_touch_index_members(

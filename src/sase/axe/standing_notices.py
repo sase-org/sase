@@ -69,6 +69,18 @@ def tell_unjudged(task: Issue, run: Issue, waited: str, reason: str) -> None:
     )
 
 
+def tell_missing_standing_task(routine: str, job: str) -> None:
+    """Say that a scheduled job proposed agents without naming a standing task."""
+    label = f"{routine}/{job}"
+    _tell_once(
+        f"no-standing-task:{label}",
+        f"Refused scheduled agent launch for {label}: no standing task",
+        "A scheduled job can start agents only through an open standing task.",
+        f"To fix: add `standing: <key>` to {label} in your sase config, "
+        "then run `sase standing new`.",
+    )
+
+
 def _tell_once(what: str, *notes: str) -> None:
     key = f"standing:{what}"
     if any(
@@ -89,6 +101,7 @@ def _tell_once(what: str, *notes: str) -> None:
 
 
 __all__ = [
+    "tell_missing_standing_task",
     "tell_paused",
     "tell_queued",
     "tell_set_aside",

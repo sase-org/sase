@@ -39,11 +39,18 @@ axe:
 
             Runs the fast linter and proposes a fix agent when findings appear.
           run_every: "1h"
+          standing: lint
+          for_each:
+            source: projects
+            names: [my-project]
 ```
 
 A job originates scheduled agent work only through its script's structured launch
-proposals; prompts embedded in configuration are rejected. See the scheduler reference
-for timeouts, triggers, and per-target expansion.
+proposals; prompts embedded in configuration are rejected. Scheduled jobs that propose
+agents also need `standing:` and an open
+[standing task](../reference/work-units/standing-tasks.md#create-or-reopen-a-task)
+created with `sase standing new`. See the scheduler reference for timeouts, triggers,
+and per-target expansion.
 
 ## 2. Run the job once by hand
 

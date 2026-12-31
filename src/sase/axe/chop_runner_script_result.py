@@ -454,6 +454,22 @@ def process_script_chop_result(
             start=start,
         )
     if chop.standing is None and source == "scheduled":
+        from .standing_refusal import refuse_if_standing_task_required
+
+        refused = refuse_if_standing_task_required(
+            lumberjack_name=lumberjack_name,
+            chop=chop,
+            run_id=run_id,
+            started_at=started_at,
+            result_path=result_path,
+            chop_verbose=chop_verbose,
+            preflight=preflight,
+            structured_result=structured_result,
+            accepted_proposals=accepted_proposals,
+            proposals=proposals,
+        )
+        if refused is not None:
+            return refused
         append_chop_run_output(
             lumberjack_name,
             chop.name,

@@ -98,6 +98,10 @@ index or ID). With `clan`, `agent_name` is the member ID and the runner owns con
 clan allocation plus the full `<clan>.<member>` identity. Clan proposals cannot also set
 `tribe`; the first accepted member declares the clan with the default job tribe.
 
+Scheduled `proposed_launches` require a
+[standing task](../work-units/standing-tasks.md#how-a-job-starts-a-run); manual runs are
+unaffected.
+
 The built-in job tribe is stored under its historical `chop` identity and displayed as
 `job` on public surfaces. A proposal that sets `tribe: job` (or omits `tribe`) resolves
 to that stored identity before anything is written, so scaffolded directives read
@@ -486,6 +490,7 @@ axe:
           script: sase_job_refresh_docs
           description: Refresh documentation after meaningful repository drift
           run_every: "30m"
+          standing: docs
           trigger:
             git.commits_since:
               project: "{target.name}"

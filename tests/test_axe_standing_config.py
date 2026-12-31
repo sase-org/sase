@@ -12,6 +12,7 @@ from sase.axe.config import AxeConfig, ChopConfig, LumberjackConfig
 from sase.chops import ChopResultBuilder
 from sase.config.inventory import load_config_schema
 from sase.core.axe_chop_facade import validate_chop_result
+from sase.feature_flags import override_flags
 from tests._axe_chop_doctor_helpers import report_for_config
 
 pytest_plugins = ["tests.axe_chop_runner_fixtures"]
@@ -71,20 +72,26 @@ def test_a_result_reports_what_is_false_and_what_a_launch_works_on() -> None:
 
 
 @pytest.mark.parametrize(
-    ("standing", "source", "launched", "warns"),
+    ("standing", "source", "status", "launched", "proposed", "warns"),
     [
-        (None, "scheduled", True, True),
-        ("file-size", "scheduled", True, False),
-        (None, "manual", True, False),
-        (None, "scheduled", False, False),
+        (None, "scheduled", "action_succeeded", True, False, True),
+        (None, "scheduled", "action_failed", False, True, True),
+        ("file-size", "scheduled", "action_succeeded", True, False, False),
+        (None, "manual", "action_succeeded", True, False, False),
+        (None, "oneshot", "action_succeeded", True, False, False),
+        (None, "scheduled", "success", False, False, False),
     ],
 )
+@pytest.mark.parametrize("flag_on", [True, False])
 def test_the_doctor_warns_about_launches_without_a_standing_task(
     temp_state_dir: Path,
     standing: str | None,
     source: state.ChopRunSource,
+    status: state.ChopRunStatus,
     launched: bool,
+    proposed: bool,
     warns: bool,
+    flag_on: bool,
 ) -> None:
     del temp_state_dir
     state.write_chop_run(
@@ -95,23 +102,32 @@ def test_the_doctor_warns_about_launches_without_a_standing_task(
             started_at="2026-12-28T12:00:00Z",
             finished_at="2026-12-28T12:00:01Z",
             duration_ms=1,
-            status="action_succeeded",
+            status=status,
             source=source,
             launches=[{"agent_name": "split"}] if launched else [],
+            proposals=[{"agent_name": "split"}] if proposed else [],
         )
     )
     chop = ChopConfig(name="files", description="Check files", standing=standing)
-    report = report_for_config(
-        AxeConfig(
-            lumberjacks={
-                "daily": LumberjackConfig(
-                    name="daily", description="Checks", interval=60, chops=[chop]
-                )
-            }
+    with override_flags(scheduled_agents_require_standing_task=flag_on):
+        report = report_for_config(
+            AxeConfig(
+                lumberjacks={
+                    "daily": LumberjackConfig(
+                        name="daily", description="Checks", interval=60, chops=[chop]
+                    )
+                }
+            )
         )
-    )
     found = [check for check in report.checks if check.id == "standing_tasks"]
     assert [(check.status, check.details) for check in found] == (
         [("WARN", ("daily/files",))] if warns else []
     )
-    assert all("later version" in " ".join(check.next_steps) for check in found)
+    for check in found:
+        steps = " ".join(check.next_steps)
+        assert "standing: <key>" in steps and "sase standing new" in steps
+        if flag_on:
+            assert "refused" in check.summary
+            assert "later version" not in steps
+        else:
+            assert "later version" in steps

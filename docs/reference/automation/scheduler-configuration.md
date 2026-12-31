@@ -121,7 +121,11 @@ Configuration is validated fail-closed. Unknown fields, duplicate job identities
 invalid or non-positive durations produce actionable errors with their config paths.
 Secret references resolve at dispatch and fail closed with provider-specific
 diagnostics. Scheduled agent work must originate from a script's structured launch
-proposals; `agent:` and `macro:` job fields are rejected. See
+proposals; `agent:` and `macro:` job fields are rejected. A scheduled job that emits
+launch proposals must also set `standing:` to name an open
+[standing task](../work-units/standing-tasks.md#how-a-job-starts-a-run), or its
+scheduled launches are refused; manual runs, mentors, hooks, and recovery agents are
+unaffected. See
 [Automation migration notes](../upgrading/automation.md#rejected-agent-and-macro-job-fields).
 
 ## Related

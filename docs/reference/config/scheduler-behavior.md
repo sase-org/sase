@@ -468,6 +468,7 @@ axe:
           description: Refresh documentation after meaningful repository drift
           script: sase_job_refresh_docs
           run_every: "30m"
+          standing: docs
           trigger:
             git.commits_since:
               project: "{target.name}"

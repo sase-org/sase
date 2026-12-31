@@ -66,8 +66,13 @@ Otherwise SASE records the run, publishes it, and only then launches. One run co
 every agent of that launch. After a crash, the job's next tick finds the same run and
 finishes the same launch. If no agent could start, the run ends as `interrupted`.
 
-A scheduled job that launches agents without `standing` still works, but its output and
-`sase axe job doctor` warn that a later version will refuse it.
+A scheduled job run whose result proposes agents (`proposed_launches`) without naming
+`standing:` launches nothing. The job run ends as `action_failed` with an error naming
+both steps to fix it (add `standing:` and run `sase standing new`), and SASE sends one
+notification per job. The `scheduled_agents_require_standing_task` sunset flag (on by
+default) controls this check: turning it off restores launching with a warning in the
+job output and `sase axe job doctor`. Manual runs (`sase axe job run`, TUI `r`),
+mentors, hooks, and recovery agents are unaffected.
 
 ### Review every run
 

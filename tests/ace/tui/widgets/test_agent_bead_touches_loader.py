@@ -25,7 +25,12 @@ from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     AgentOwnerIdentity,
 )
+from sase.core.rust import require_rust_binding
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
+
+_TOUCH_INDEX_SCHEMA_VERSION = int(
+    require_rust_binding("bead_touch_index_wire_schema_version")()
+)
 
 __all__ = [
     "test_agent_session_loader_attributes_touches_with_role_labels",
@@ -47,9 +52,9 @@ class _StubSnapshot:
 
 
 def _write_index(index_path: Path, rows: list[tuple[str, str, str]]) -> None:
-    """Write a schema-4 touch index with one ``updated`` row per triple."""
+    """Write a live-schema touch index with one ``updated`` row per triple."""
     doc = {
-        "schema_version": 4,
+        "schema_version": _TOUCH_INDEX_SCHEMA_VERSION,
         "generation": "gen-1",
         "streams": {"s-1": [1, 100]},
         "touches": [
