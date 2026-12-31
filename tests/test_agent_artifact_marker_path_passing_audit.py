@@ -270,6 +270,12 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "inspected before consulting an exact dismissed-archive fallback."
         ),
     ),
+    "src/sase/agent/names/_registry_owners.py:_is_unwritten_claim": PathPassingReview(
+        exemption=(
+            "Read-only name lookup: agent_meta.json and done.json are inspected only "
+            "to tell a claim without metadata from a directory that names an agent."
+        ),
+    ),
     (
         "src/sase/agent/names/_registry_scan_collectors.py:collect_inflight_claim_entries"
     ): PathPassingReview(

@@ -10,6 +10,7 @@ put the toast text on the ``RUN_LAUNCH`` result payload.
 from __future__ import annotations
 
 from contextlib import ExitStack
+import gc
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -139,6 +140,23 @@ def test_launch_query_records_its_stages_and_a_clean_exit_as_ok(
     assert summary["operation"] == "run_launch"
     assert summary["outcome"] == "ok"
     assert [row["stage"] for row in summary["stages"]] == ["launch"]
+
+
+def test_launch_query_pauses_the_collector_only_for_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    collecting: list[bool] = []
+
+    def record(_row: dict[str, Any]) -> None:
+        collecting.append(gc.isenabled())
+
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", record)
+    assert gc.isenabled()
+
+    _run_successful_launch_query(monkeypatch, "do work")
+
+    assert collecting and not any(collecting)
+    assert gc.isenabled()
 
 
 def test_launch_query_forwards_pinned_workspace_fallback(

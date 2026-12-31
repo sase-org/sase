@@ -12,6 +12,10 @@ class AgentType(Enum):
     WORKFLOW = "workflow"  # Multi-step YAML workflows
     NAMED_PROC = "named-proc"  # Stand-alone durable named proc projection
 
+    # Members are singletons. Enum's own hash runs Python code for every member of
+    # the sets of identities, which hold one entry per dismissed agent.
+    __hash__ = object.__hash__
+
     @classmethod
     def _missing_(cls, value: object) -> AgentType | None:
         # legacy sase-shell spelling: pre-rename rows carry ``proc-shell``.

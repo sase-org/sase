@@ -18,9 +18,11 @@ from sase.agent.names._registry_sources import NameSources, scan_name_sources
 from sase.agent.names._wipe_payload import payload_outgoing_suffixes
 
 
+# Records keep plain strings. A catalog has over 100,000 of them, and building and
+# hashing as many Path objects takes seconds.
 @dataclass
 class ArtifactRecord:
-    path: Path
+    path: str
     suffix: str
     project_name: str | None
     names: set[str] = field(default_factory=set)
@@ -31,7 +33,7 @@ class ArtifactRecord:
 
 @dataclass
 class BundleRecord:
-    path: Path
+    path: str
     raw_suffix: str | None
     names: set[str] = field(default_factory=set)
     relation_refs: set[str] = field(default_factory=set)
@@ -48,11 +50,15 @@ class WipeCatalog:
     @cached_property
     def artifact_dirs(self) -> frozenset[Path]:
         """Every agent that existed when the catalog was read."""
-        return frozenset(record.path for record in self.artifacts)
+        return frozenset(Path(record.path) for record in self.artifacts)
 
 
-def load_wipe_catalog(identity: Any | None = None) -> WipeCatalog:
+def load_wipe_catalog(
+    identity: Any | None = None, *, sources: NameSources | None = None
+) -> WipeCatalog:
     """Read every artifact and bundle that a wipe could reach.
+
+    *sources* is a scan that the caller has just made for the same wipe.
 
     Raises:
         NameSourcesIncompleteError: If some agent files cannot be read. One of
@@ -63,7 +69,8 @@ def load_wipe_catalog(identity: Any | None = None) -> WipeCatalog:
     )
 
     resolved_identity = _resolve_scan_identity(identity)
-    sources = scan_name_sources()
+    if sources is None:
+        sources = scan_name_sources()
     return WipeCatalog(
         artifacts=tuple(_scan_artifacts(resolved_identity, sources)),
         bundles=tuple(_scan_bundles(resolved_identity, sources)),
@@ -79,7 +86,7 @@ def _scan_artifacts(identity: Any, sources: NameSources) -> list[ArtifactRecord]
     return [
         ArtifactRecord(
             path=resolve(source.path),
-            suffix=source.path.name,
+            suffix=os.path.basename(source.path),
             project_name=source.project_name,
             names=owner_identity_names(source.meta, source.done),
             relation_refs=_payload_relation_refs(source.meta)
@@ -131,18 +138,17 @@ class _PathResolver:
     """Resolve many siblings while following their shared parents only once."""
 
     def __init__(self) -> None:
-        # Plain strings hash many times faster than paths.
         self._parents: dict[str, str] = {}
 
-    def __call__(self, path: Path) -> Path:
+    def __call__(self, path: str) -> str:
         if os.path.islink(path):
-            return path.resolve(strict=False)
-        parent, name = os.path.split(str(path))
+            return str(Path(path).resolve(strict=False))
+        parent, name = os.path.split(path)
         resolved = self._parents.get(parent)
         if resolved is None:
             resolved = str(Path(parent).resolve(strict=False))
             self._parents[parent] = resolved
-        return Path(resolved, name)
+        return os.path.join(resolved, name)
 
 
 def _payload_relation_refs(payload: Mapping[str, Any] | None) -> set[str]:

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 import json
 from pathlib import Path
+import shutil
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -265,3 +267,57 @@ def test_an_agent_dismissed_again_during_the_wipe_stays_hidden(
     assert stores.row_count() == 2
     assert lifecycle.sync_dismissed_agent_artifact_index(index_path=stores.index)
     assert stores.row_count() == 2
+
+
+def test_a_session_relaunch_asks_only_for_its_own_names(home: Path) -> None:
+    """Other relaunches keep outdating the registry while this one works."""
+    session: dict[str, object] = {"agent_session": "s", "workflow_name": "s"}
+    root = make_wipe_artifact(home, FOO, "s--plan", done=True, meta=session)
+    code = make_wipe_artifact(
+        home, BAR, "s--code", done=True, meta={**session, "parent_timestamp": FOO}
+    )
+    others = [
+        make_wipe_artifact(home, f"2026070101020{index}", f"other-{index}")
+        for index in range(2)
+    ]
+    rebuild_name_registry()
+    real_catalog = _wipe_scan.load_wipe_catalog
+    real_execute = _wipe.execute_wipe_plan
+    scans: list[None] = []
+    real_scan = _registry._scan_name_sources
+
+    def catalog(*args: Any) -> Any:
+        result = real_catalog(*args)
+        shutil.rmtree(others[0])
+        return result
+
+    def execute(plan: Any) -> Any:
+        result = real_execute(plan)
+        shutil.rmtree(others[1])
+        return result
+
+    def scan() -> Any:
+        scans.append(None)
+        return real_scan()
+
+    with (
+        patch.object(_wipe_scan, "load_wipe_catalog", catalog),
+        patch.object(_wipe, "execute_wipe_plan", execute),
+        patch.object(_registry, "_scan_name_sources", scan),
+        patch(
+            "sase.agent.names.find_agent_session",
+            lambda name: _session(name, "s--plan", "s--code"),
+        ),
+    ):
+        wipe_force_reuse_owners(["s"], allow_container_skip=False)
+
+    assert not root.exists() and not code.exists()
+    # Only the rebuild that releases the names.
+    assert len(scans) == 1
+    assert get_reserved_agent_names() == {"zeus"}
+
+
+def _session(name: str, *members: str) -> Any:
+    return SimpleNamespace(
+        base_name=name, members=[SimpleNamespace(name=member) for member in members]
+    )

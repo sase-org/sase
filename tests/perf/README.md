@@ -17,6 +17,24 @@ from timing; `--warm-registry` rebuilds the name registry after seeding and excl
 that rebuild from the measured window. Ordinary CI only runs
 `test_bench_epic_launch_smoke`.
 
+## Agent relaunch
+
+Measure the two procs behind `,x`, `sase agent persist-cleanup` and then `sase run`, for
+a running and a finished agent, alone and four at once:
+
+```bash
+just bench-agent-relaunch
+just bench-agent-relaunch --copy-home ~/.sase --states warm --output relaunch.json
+```
+
+Every step is a real process in a private temporary `SASE_HOME`. Signals only reach
+sleepers that the benchmark started, the only program it runs is `git` below its own
+directory, and the agent runner is a made-up pid. The default archive is generated.
+`--copy-home` copies the needed stores of a real home instead, moves every path into the
+copy, and needs about 3 GB for athena. `--source-root` measures another checkout. The
+results and how to read them are in the
+[perf runbook](../../docs/contribute/perf-runbook.md#agent-relaunch-timings).
+
 ## Prompt Search
 
 Measure fresh-process `sase prompt search` on disposable synthetic prompt stores:

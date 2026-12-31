@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -94,11 +95,11 @@ def entry_owner_missing(entry: dict[str, Any]) -> bool:
     source = entry.get("source")
     if source == "artifact":
         artifacts_dir = entry.get("artifacts_dir")
-        if isinstance(artifacts_dir, str) and not Path(artifacts_dir).exists():
+        if isinstance(artifacts_dir, str) and not os.path.exists(artifacts_dir):
             return True
     elif source == "dismissed_bundle":
         bundle_path = entry.get("bundle_path")
-        if isinstance(bundle_path, str) and not Path(bundle_path).is_file():
+        if isinstance(bundle_path, str) and not os.path.isfile(bundle_path):
             return True
     collision_owners = entry.get("collision_owners")
     if isinstance(collision_owners, list):

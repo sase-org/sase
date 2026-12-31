@@ -52,7 +52,11 @@ owner and then claim the name for the new agent. Reviving and dismissing agents 
 their stored names.
 
 The durable registry lives at `~/.sase/agent_name_registry.json` and is rebuilt from
-visible artifacts plus dismissed bundles when missing or stale. Use
+visible artifacts plus dismissed bundles when missing or stale. Rebuilds and forced name
+reuse keep the fields they parsed in `~/.sase/agent_name_sources.sqlite`, so that the
+next one reads only the files that changed. You can delete that cache at any time: the
+next rebuild creates it again and takes longer once. If SASE cannot read an agent file,
+it refuses to call any other name free until the file is readable or gone. Use
 `sase agent names migrate-auto` to move older generated names into the permanent
 namespace; see [TUI migration notes](../upgrading/tui.md#auto-name-migration).
 

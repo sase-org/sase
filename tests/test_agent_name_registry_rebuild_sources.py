@@ -59,7 +59,7 @@ def test_registry_rebuild_collects_sharded_agent_and_tracks_day_dir(
 ) -> None:
     first = _make_sharded_agent(tmp_path, "proj", "20260613120000", "sharded")
     with patch.object(Path, "home", return_value=tmp_path):
-        assert [source.path for source in scan_name_sources().artifacts] == [first]
+        assert [source.path for source in scan_name_sources().artifacts] == [str(first)]
 
         data = rebuild_name_registry()
         assert data["entries"]["sharded"]["project_name"] == "proj"
@@ -190,8 +190,8 @@ def test_registry_rebuild_stays_under_sase_home(monkeypatch, tmp_path: Path) -> 
         "agent_name_registry.json"
     )
     for source in scan_name_sources().artifacts:
-        assert isolated_sase_home in source.path.parents
-        assert real_sase_home not in source.path.parents
+        assert Path(source.path).is_relative_to(isolated_sase_home)
+        assert not Path(source.path).is_relative_to(real_sase_home)
 
     data = rebuild_name_registry()
     loaded = load_name_registry()

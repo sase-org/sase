@@ -1713,6 +1713,11 @@ bench-agent-launch *args: _setup
 bench-epic-launch *args: _setup
     {{ venv_bin }}/python tests/perf/bench_epic_launch.py {{ args }}
 
+# Run the `,x` relaunch benchmark in a private SASE_HOME. Signals, programs, and
+# agent runners are stubbed. `--copy-home ~/.sase` measures at real size.
+bench-agent-relaunch *args: _setup
+    {{ venv_bin }}/python tests/perf/bench_agent_relaunch.py {{ args }}
+
 # Run the fresh-process prompt-search benchmark on disposable synthetic stores.
 bench-prompt-search *args: _setup
     {{ venv_bin }}/python tests/perf/bench_prompt_search.py {{ args }}

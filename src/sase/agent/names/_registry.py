@@ -272,9 +272,10 @@ def rebuild_name_registry(*, release: NameRelease | None = None) -> dict[str, An
     Source parsing happens outside the allocation lock. The lock covers only
     the merge of in-flight reservations, a check for owners that appeared since
     the scan began, and the registry write. A rebuild never discards a live
-    claim it cannot disprove. A concurrent writer or a new owner invalidates
-    the attempt; a bounded retry rescans, and a last-resort locked rebuild
-    preserves correctness under sustained races.
+    claim it cannot disprove. When somebody else wrote the registry meanwhile,
+    their result is used if it is current, and this scan if that is. A new
+    owner invalidates the attempt, and so does a removed import; a bounded retry rescans, and a last-resort locked
+    rebuild preserves correctness under sustained races.
 
     *release* names the reservations that a finished wipe frees.
 
@@ -342,15 +343,30 @@ def _commit_rebuild_locked(
         after_sig = _file_signature(path)
     except OSError:
         after_sig = None
-    if after_sig != before_sig:
-        if release is not None:
-            return None
+    rewritten = after_sig != before_sig
+    if rewritten:
         # Another process may have rebuilt from the same sources meanwhile.
         existing = _read_and_cache_registry(path)
-        if existing is None or _registry_file_is_stale(existing):
-            return None
-        return existing
+        if existing is not None and not _registry_file_is_stale(existing):
+            if release is None:
+                return existing
+            entries = release.free_stored(existing["entries"], identity)
+            if entries is None:
+                return existing
+            data = _store_registry_data(entries, _carried_stamp(existing))
+            _write_and_cache_registry_locked(path, data)
+            return data
     if not _scan_is_current(sources, scanned, identity):
+        return None
+    # Several relaunches remove their old agents at the same time. Publishing one
+    # that is gone would outdate the registry for all of them.
+    from sase.agent.names._registry_owners import without_gone_owners
+
+    remaining = without_gone_owners(scanned, sources, identity)
+    if remaining is not None:
+        scanned = remaining
+    elif rewritten:
+        # The other writer may have freed this name and somebody else taken it.
         return None
     return _publish_rebuild_locked(scanned, path, identity, sources, release)
 
@@ -456,19 +472,14 @@ def _load_registry_for_reservations() -> dict[str, Any]:
     return load_name_registry(trust_stale_proof_memo=False)
 
 
-# A registry is stamped with the sources present when it is *written*, but it
-# scanned them earlier, and a contended rebuild can take over a minute. Sources
-# this much older than the file are therefore re-read rather than trusted.
-_CHANGED_SOURCE_SLACK_NS = 600 * 1_000_000_000
-
-
 def reserved_spellings_of(names: Collection[str]) -> set[str]:
     """Return the reserved stored spellings of *names*, without a full rebuild.
 
     This is an allocation-grade answer for a few exact names. It reads the
     registry file as it is now, so a new claim is visible at once. When the file
-    does not hold a name, only a source newer than the file could, so only those
-    are parsed. ``get_reserved_agent_names`` answers for every name instead, and
+    does not hold a name, only a source newer than its last scan could, so only
+    those are parsed. The file's own time does not count: a reservation rewrites
+    it without a scan. ``get_reserved_agent_names`` answers for every name instead, and
     re-parses the whole archive whenever any source moved.
 
     An answer that needs the full proof (an unreadable or outdated registry, or
@@ -480,16 +491,13 @@ def reserved_spellings_of(names: Collection[str]) -> set[str]:
         for name in names
     }
     spellings = set().union(*spellings_by_name.values())
-    path = _registry_path()
-    try:
-        written_ns = path.stat().st_mtime_ns
-    except OSError:
-        return spellings & get_reserved_agent_names()
-    data = _read_registry(path)
+    data = _read_registry(_registry_path())
+    scanned_at_ns = None if data is None else data.get("scanned_at_ns")
     if (
         data is None
         or data.get("_needs_rebuild") is True
         or data.get("scan_version") != _SCAN_VERSION
+        or not isinstance(scanned_at_ns, int)
     ):
         return spellings & get_reserved_agent_names()
     stored = data["entries"]
@@ -503,9 +511,7 @@ def reserved_spellings_of(names: Collection[str]) -> set[str]:
         return reserved
     changed: dict[str, dict[str, Any]] = {}
     try:
-        _collect_changed_source_entries(
-            changed, identity, since_ns=written_ns - _CHANGED_SOURCE_SLACK_NS
-        )
+        _collect_changed_source_entries(changed, identity, scanned_at_ns=scanned_at_ns)
     except OSError:
         # The unread file may hold one of the names. The full proof retries it
         # and refuses to answer if it stays unreadable.

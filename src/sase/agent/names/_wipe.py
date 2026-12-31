@@ -90,8 +90,8 @@ def wipe_agent_names_for_reuse(
 ) -> tuple[AgentNameWipeResult, ...]:
     """Remove previous owners for a forced-reuse cleanup batch.
 
-    The batch shares one fresh registry snapshot, one artifact/bundle catalog,
-    and one final registry rebuild across all actionable owners. Individual
+    The batch shares one scan of all agents, one artifact/bundle catalog, and one
+    final registry rebuild across all actionable owners. Individual
     results preserve the single-name API shape while side effects are
     deduplicated over the union of every selected closure.
 
@@ -101,12 +101,20 @@ def wipe_agent_names_for_reuse(
     """
 
     # Planning is only needed by a wipe, so the TUI does not load it at startup.
+    from sase.agent.names._registry_owners import scanned_owners_of
+    from sase.agent.names._registry_sources import scan_name_sources
     from sase.agent.names._wipe_plan import build_wipe_plan, merge_wipe_plans
     from sase.agent.names._wipe_scan import load_wipe_catalog
 
-    resolved = _resolve_wipe_targets(owners_or_names)
-    if not resolved:
+    if not owners_or_names:
         return ()
+    names = {item for item in owners_or_names if isinstance(item, str)}
+    # One scan tells who owns the names and what a wipe of them reaches.
+    sources = scan_name_sources() if names else None
+    resolved = _resolve_wipe_targets(
+        owners_or_names,
+        {} if sources is None else scanned_owners_of(names, sources),
+    )
 
     active_catalog = catalog
     plans: dict[int, WipePlan] = {}
@@ -134,7 +142,7 @@ def wipe_agent_names_for_reuse(
             continue
 
         if active_catalog is None:
-            active_catalog = load_wipe_catalog()
+            active_catalog = load_wipe_catalog(sources=sources)
         plan = build_wipe_plan(owner, target.target_name, catalog=active_catalog)
         if not plan.names:
             plan.names.add(target.target_name)
@@ -252,21 +260,14 @@ def _target_failure(target: _ResolvedWipeTarget, reason: str) -> WipeFailure:
 
 def _resolve_wipe_targets(
     owners_or_names: Sequence[str | Mapping[str, Any]],
+    owners: Mapping[str, Mapping[str, Any]],
 ) -> tuple[_ResolvedWipeTarget, ...]:
-    if not owners_or_names:
-        return ()
-
-    snapshot = None
-    if any(isinstance(item, str) for item in owners_or_names):
-        from sase.agent.names import registered_name_reservation_snapshot
-
-        snapshot = registered_name_reservation_snapshot()
-
     resolved: list[_ResolvedWipeTarget] = []
     for item in owners_or_names:
         if isinstance(item, str):
-            owner = snapshot.lookup(item) if snapshot is not None else None
-            resolved.append(_ResolvedWipeTarget(target_name=item, owner=owner))
+            resolved.append(
+                _ResolvedWipeTarget(target_name=item, owner=owners.get(item))
+            )
         else:
             resolved.append(
                 _ResolvedWipeTarget(

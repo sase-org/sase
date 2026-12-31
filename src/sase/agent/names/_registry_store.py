@@ -21,6 +21,7 @@ from sase.agent.names._registry_scan import NameSources, later_sources_are_cover
 from sase.agent.names._registry_sources import (
     SourceSignature,
     current_source_signature,
+    dismissed_agents_version,
 )
 from sase.core.agent_identity_facade import AgentIdentitySnapshot
 from sase.core.paths import sase_home
@@ -346,11 +347,16 @@ def _registry_file_is_stale(data: dict[str, Any]) -> bool:
 
 def _sources_match(data: Mapping[str, Any], entries: dict[str, Any]) -> bool:
     global _PROVEN_STAMP
+    stamp = carried_stamp(data)
+    signature = stamp["source_signature"]
+    if (
+        isinstance(signature, dict)
+        and signature.get("dismissed_agents") != dismissed_agents_version()
+    ):
+        return False  # known without looking at any other source
     current = _source_signature()
     if current is None:
         return False
-    stamp = carried_stamp(data)
-    signature = stamp["source_signature"]
     if signature == current:
         return True
     scanned_at_ns = stamp["scanned_at_ns"]

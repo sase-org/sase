@@ -2036,6 +2036,104 @@ block growth (about 8 M → 19 M), run one `SASE_TUI_GC_CENSUS=1` soak on a rest
 instance _before_ any retention work. The census lengthens idle pauses; leave it off for
 the acceptance window itself.
 
+## Agent relaunch timings
+
+`,x` on the Agents tab runs two procs in a row: `sase agent persist-cleanup` ends the
+old agent, then `sase run` takes over its name and starts the new one. Each writes one
+summary to `~/.sase/logs/tui_launch_timing.jsonl` when it ends, and one row per stage as
+it goes.
+
+| `operation`     | Top-level stages                                                                                 | Extra fields                       |
+| --------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `agent_cleanup` | `load`, `terminate`, `dismissed_index`, `artifact_index`, `notifications`, `side_effects`        | `transaction`, `target`, `outcome` |
+| `run_launch`    | `force_reuse_plan`, `wipe`, `launch` (`typed_launch` instead for a prompt with `%if` or `%proc`) | `outcome`                          |
+
+```bash
+# The last relaunches: total time and the top-level stages, in seconds.
+jq -c 'select(.event == "launch_timing"
+              and (.operation == "agent_cleanup" or .operation == "run_launch"))
+  | {at: (.ts | todate), operation, outcome, total_s: (.total_ms / 1000 | round),
+     stages: ([.stages[] | select(.parent_stage == null)
+               | {(.stage): (.elapsed_ms / 1000 | round)}] | add)}' \
+  ~/.sase/logs/tui_launch_timing.jsonl | tail -n 20
+```
+
+How to read them:
+
+- `total_ms` minus the top-level stages is unmeasured time. The two totals start after
+  Python has started and the command is imported, which adds 2 to 3 s to each proc. For
+  the whole time, compare the `kill` and `launch` procs in `sase proc list`.
+- Dismissals run `notifications` inside `side_effects`, so do not add the two up.
+- The registry stages nest below `wipe` and `launch`. `registry_source_scan_counts` has
+  `parsed_source_files` and `reused_source_files`. After the first use, only the files
+  that changed are parsed.
+- One relaunch needs one `registry_rebuild` stage and two `registry_source_scan` stages,
+  or three for a whole session. More of them mean that another process kept changing the
+  registry or the agents.
+- `locked_fallback` on a `registry_rebuild` means that the rebuild gave up on scanning
+  outside of the name lock. Every other launch waits for it. This should be rare.
+- `lock_wait_ms` on `registry_lock_hold` is the time spent waiting for other launches.
+- An `artifact_index` stage of a minute or more means that the machine had no verified
+  projection to start from, so the cleanup checked every bundle once. Usually the TUI
+  has done that in the background after an update. The next cleanup is fast again.
+- A `run_launch` without any stage is an approval request, a remote dispatch, or an
+  early refusal. Stages without a summary belong to a launch that restarted itself after
+  a code swap.
+- `store_git_write_lock` rows appear only for a wait of 100 ms or more, or when the lock
+  was not acquired.
+
+### Benchmark
+
+`just bench-agent-relaunch` runs both procs as real processes in a private home, against
+a generated archive. `--copy-home ~/.sase` copies the needed stores of a real home
+instead and never changes that home; see `tests/perf/README.md` for what is stubbed. Run
+it on a quiet host, because the scans are slow once other work has pushed the files out
+of memory.
+
+### Results on athena (sase-29f.1.6)
+
+Bead `sase-29f.1.6` measured private copies of athena's stores on 2026-12-31: 31,000
+artifact folders, 86,500 bundles, and 40,000 names. Both versions ran the same
+benchmark. The host was in normal use, with a load of 16 to 60 on 64 threads and 33 GB
+in swap. Each number is the wall time of a whole proc. For four at once it is the
+slowest of the four. A range covers two rounds, or three for the running agent and the
+session, which ran once more on the final code.
+
+| Case                       | Cleanup before | Cleanup now  | `sase run` before | `sase run` now | Goal        |
+| -------------------------- | -------------- | ------------ | ----------------- | -------------- | ----------- |
+| running agent, alone       | 62 s           | 3.1 to 3.8 s | 159 s             | 22 to 31 s     | 10 s / 30 s |
+| finished agent, alone      | 14 s           | 4.8 to 14 s  | 162 s             | 23 to 34 s     | 10 s / 30 s |
+| session of two turns       | not measured   | 4.6 to 5.5 s | not measured      | 25 to 29 s     | 10 s / 30 s |
+| running agent, four        | 69 s           | 4.0 to 4.4 s | 245 s             | 39 to 44 s     | 10 s / 60 s |
+| finished agent, four       | failed         | 5.0 to 6.7 s | not reached       | 34 to 36 s     | 10 s / 60 s |
+| session of two turns, four | not measured   | 5.0 to 8.9 s | not measured      | 36 to 71 s     | 10 s / 60 s |
+
+The second round met every goal. Three batches of the other two missed one, while the
+host was busy:
+
+- The first two single relaunches, right after the 2.5 GB copy, took 31 and 34 s. One
+  scan in each took 7 to 9 s instead of 2.3 s, because its files were no longer in
+  memory. One of the cleanups took 14 s.
+- Four sessions at once took 71 s in the last round, while the host stalled for 9 s on
+  the disk and 3 s on memory.
+
+The CPU time of a launch alone was 20 to 25 s.
+
+- **Before**, one round of the code from before the epic (`d2d9e9580d`) ran under the
+  same conditions. With four finished agents at once, one cleanup failed because the
+  artifact index was locked. A launch did 3 to 7 rebuilds and 6 to 14 scans.
+- **Counts.** Now each launch did one rebuild and two scans, or three for a session. No
+  launch used the locked fallback, no cleanup verified the archive, and the scans parsed
+  at most 4 of 122,700 files. Four at once waited up to 17 s for the name lock. All 40
+  relaunches succeeded.
+- **Raw results:** `~/.sase/perf/agent_relaunch_sase-29f.1.6_*` on athena.
+- **First use after the upgrade**, with no caches and no files in memory: one relaunch
+  took 27 s and four took 36 s. The cleanup before it took 132 s, because it verified
+  the whole archive. That happens once per machine.
+- **Not measured:** the start of the runner itself, its own claim of the name, any
+  preparation of a workspace, the wait for a free runner slot, and about 40 short `git`
+  calls that look up the remotes of known projects.
+
 ## Startup telemetry capture
 
 `~/.sase/logs/tui_startup.jsonl` (`sase/logs/tui_telemetry.py:log_tui_startup`) gets one

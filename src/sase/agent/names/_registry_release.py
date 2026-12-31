@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sase.agent.names._registry_entries import CARRIED_RESERVATION_KINDS
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     current_owner_agent_name_lookup_candidates,
@@ -50,6 +51,26 @@ class NameRelease:
                 entry = carried.get(spelling)
                 if entry is not None and self._is_wiped(name, entry):
                     del carried[spelling]
+
+    def free_stored(
+        self, entries: Mapping[str, Any], identity: AgentIdentitySnapshot
+    ) -> dict[str, Any] | None:
+        """Return the *entries* of a current registry without the wiped owners' ones.
+
+        A current registry holds no owner whose files are gone. Only reservations
+        that no file backs can be left of them. Returns ``None`` if there are none.
+        """
+        carried = {
+            name: entry
+            for name, entry in entries.items()
+            if entry.get("reservation_kind") in CARRIED_RESERVATION_KINDS
+        }
+        kept = dict(carried)
+        self.drop_carried(kept, identity)
+        freed = carried.keys() - kept.keys()
+        if not freed:
+            return None
+        return {name: entry for name, entry in entries.items() if name not in freed}
 
     def _is_wiped(self, name: str, entry: Mapping[str, Any]) -> bool:
         directory = _owner_dir(entry)

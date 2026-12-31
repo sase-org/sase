@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.force_reuse_bead import ForceReuseBeadAssociation
 from sase.plan_chain import AGENT_SESSION_SEPARATOR
+
+if TYPE_CHECKING:
+    from sase.core.agent_identity_facade import AgentIdentitySnapshot
 
 __all__ = [
     "AgentNameLaunchCollisionError",
@@ -247,8 +250,10 @@ def validate_launch_name_requests(
         get_reserved_agent_names,
         get_reserved_clan_names,
         get_reserved_agent_session_names,
-        lowest_name_suggestion,
+        load_name_registry,
+        reserved_spellings_of,
     )
+    from sase.agent.names._registry import name_registry_load_session
 
     from sase.core.agent_identity_facade import (
         AgentIdentitySnapshot,
@@ -256,71 +261,70 @@ def validate_launch_name_requests(
     )
 
     identity = AgentIdentitySnapshot.current()
+
+    def reserved_keys_by_kind() -> tuple[set[str], set[str], set[str]]:
+        """Return the keys of all reserved names, of clans, and of sessions."""
+        # The first read proves the registry against its sources. The lock keeps
+        # everyone else from writing it, so the other two only select from the
+        # same registry and do not repeat that proof.
+        reserved_names = get_reserved_agent_names()
+        with name_registry_load_session():
+            clan_names = get_reserved_clan_names()
+            agent_session_names = get_reserved_agent_session_names()
+        reserved, clans, sessions = (
+            {current_owner_agent_name_key(name, identity) for name in names}
+            for names in (reserved_names, clan_names, agent_session_names)
+        )
+        return reserved, clans, sessions
+
+    names = {request.name for request in requests if not request.name_template}
+    if not names:
+        return
+    # A name is usually free, and that has a proof of its own. Only a reserved one
+    # needs the whole registry, once for all names. Another relaunch may have just
+    # outdated it, and every launch waits for the lock, so a rebuild comes first.
+    for registry_is_ready in (False, True):
+        if registry_is_ready:
+            load_name_registry()
+        with agent_name_allocation_lock():
+            if not reserved_spellings_of(names):
+                keys: tuple[set[str], set[str], set[str]] = (set(), set(), set())
+            elif registry_is_ready:
+                keys = reserved_keys_by_kind()
+            else:
+                continue
+            _refuse_reserved_names(requests, keys, identity)
+        return
+
+
+def _refuse_reserved_names(
+    requests: Sequence[_LaunchNameRequest],
+    keys: tuple[set[str], set[str], set[str]],
+    identity: AgentIdentitySnapshot,
+) -> None:
+    """Raise for the first request whose name is taken or repeated."""
+    from sase.agent.names import lowest_name_suggestion
+    from sase.core.agent_identity_facade import current_owner_agent_name_key
+
+    reserved_keys, clan_keys, agent_session_keys = keys
     seen: set[str] = set()
-    # Load the reserved-name set once per launch instead of per explicit name.
-    # ``is_name_reserved`` reloads the registry (and re-runs O(entries) stale-owner
-    # checks) on every call, so a multi-prompt launch with N explicit names paid
-    # that cost N times. Computing the set once under the allocation lock keeps the
-    # same collision contract while making validation independent of segment count.
-    reserved_names: set[str] | None = None
-    clan_names: set[str] | None = None
-    agent_session_names: set[str] | None = None
-    reserved_keys: set[str] | None = None
-    clan_keys: set[str] | None = None
-    agent_session_keys: set[str] | None = None
-    with agent_name_allocation_lock():
-        for request in requests:
-            if request.name_template:
-                continue
-            if request.force_reuse:
-                if reserved_names is None:
-                    reserved_names = get_reserved_agent_names()
-                    clan_names = get_reserved_clan_names()
-                    agent_session_names = get_reserved_agent_session_names()
-                    reserved_keys = {
-                        current_owner_agent_name_key(name, identity)
-                        for name in reserved_names
-                    }
-                    clan_keys = {
-                        current_owner_agent_name_key(name, identity)
-                        for name in clan_names
-                    }
-                    agent_session_keys = {
-                        current_owner_agent_name_key(name, identity)
-                        for name in agent_session_names
-                    }
-                request_key = current_owner_agent_name_key(request.name, identity)
-                if clan_keys is not None and request_key in clan_keys:
-                    raise _AgentNameClanCollisionError(request.name)
-                if agent_session_keys is not None and request_key in agent_session_keys:
-                    raise _AgentNameAgentSessionCollisionError(request.name)
-                continue
-            if reserved_names is None:
-                reserved_names = get_reserved_agent_names()
-                clan_names = get_reserved_clan_names()
-                agent_session_names = get_reserved_agent_session_names()
-                reserved_keys = {
-                    current_owner_agent_name_key(name, identity)
-                    for name in reserved_names
-                }
-                clan_keys = {
-                    current_owner_agent_name_key(name, identity) for name in clan_names
-                }
-                agent_session_keys = {
-                    current_owner_agent_name_key(name, identity)
-                    for name in agent_session_names
-                }
-            request_key = current_owner_agent_name_key(request.name, identity)
-            assert reserved_keys is not None
-            if request_key in seen or request_key in reserved_keys:
-                if clan_keys is not None and request_key in clan_keys:
-                    raise _AgentNameClanCollisionError(request.name)
-                if agent_session_keys is not None and request_key in agent_session_keys:
-                    raise _AgentNameAgentSessionCollisionError(request.name)
-                raise AgentNameLaunchCollisionError(
-                    request.name, lowest_name_suggestion(request.name)
-                )
-            seen.add(request_key)
+    for request in requests:
+        if request.name_template:
+            continue
+        request_key = current_owner_agent_name_key(request.name, identity)
+        taken = request_key in seen or request_key in reserved_keys
+        if request.force_reuse or taken:
+            if request_key in clan_keys:
+                raise _AgentNameClanCollisionError(request.name)
+            if request_key in agent_session_keys:
+                raise _AgentNameAgentSessionCollisionError(request.name)
+        if request.force_reuse:
+            continue
+        if taken:
+            raise AgentNameLaunchCollisionError(
+                request.name, lowest_name_suggestion(request.name)
+            )
+        seen.add(request_key)
 
 
 def preflight_launch_name_requests(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
+import shutil
 from typing import Any
 from unittest.mock import patch
 
@@ -33,6 +34,7 @@ from sase.agent.launch_validation import (
 from sase.agent.launch_validation import (
     _AgentNameAgentSessionCollisionError as AgentNameAgentSessionCollisionError,
 )
+from tests._agent_names_fixtures import make_agent
 
 
 def _make_agent(home: Path, name: str, suffix: str = "run-old") -> Path:
@@ -231,18 +233,74 @@ def test_forced_reuse_wipe_result_errors_abort_launch_cleanup() -> None:
 def test_validation_loads_reserved_name_set_once_for_many_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The reserved-name set is loaded once per launch, not once per name."""
-    calls = {"count": 0}
+    """The registry is asked once per launch, not once per name."""
+    asked: list[set[str]] = []
 
-    def counting_reserved() -> set[str]:
-        calls["count"] += 1
+    def counting_reserved(names: set[str]) -> set[str]:
+        asked.append(names)
         return set()
 
-    monkeypatch.setattr("sase.agent.names.get_reserved_agent_names", counting_reserved)
+    monkeypatch.setattr("sase.agent.names.reserved_spellings_of", counting_reserved)
 
     validate_launch_name_requests([f"%id:agent{i}\nDo work" for i in range(8)])
 
-    assert calls["count"] == 1
+    assert asked == [{f"agent{i}" for i in range(8)}]
+
+
+@pytest.fixture
+def locked_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, bool]]:
+    """The expensive registry work, and whether it ran under the name lock."""
+    from sase.agent.names import _registry, _resume
+
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    make_agent(tmp_path, "proj", "20260701010101", "taken")
+    _registry.reset_name_registry_caches_for_tests()
+    _registry.rebuild_name_registry()
+    work: list[tuple[str, bool]] = []
+    for name in ("_registry_file_is_stale", "_scan_name_sources"):
+        real = getattr(_registry, name)
+
+        def tracked(*args: Any, _real: Any = real, _name: str = name) -> Any:
+            work.append((_name, getattr(_resume._LOCK_STATE, "depth", 0) > 0))
+            return _real(*args)
+
+        monkeypatch.setattr(_registry, name, tracked)
+    # Another relaunch removes its agent, which outdates the registry.
+    gone = make_agent(tmp_path, "proj", "20260701010103", "gone")
+    _registry.rebuild_name_registry()
+    shutil.rmtree(gone)
+    work.clear()
+    return work
+
+
+def test_validating_free_names_never_rebuilds_the_registry(
+    locked_work: list[tuple[str, bool]],
+) -> None:
+    validate_launch_name_requests(["%id:one\nDo work", "%id:two\nDo work"])
+
+    assert locked_work == []
+
+
+def test_validation_rebuilds_for_a_taken_name_before_it_takes_the_lock(
+    locked_work: list[tuple[str, bool]],
+) -> None:
+    with pytest.raises(AgentNameLaunchCollisionError, match="taken"):
+        validate_launch_name_requests(["%id:one\nDo work", "%id:taken\nDo work"])
+
+    assert locked_work.count(("_scan_name_sources", False)) == 1
+    assert ("_scan_name_sources", True) not in locked_work
+
+
+def test_validation_notices_an_agent_that_started_without_a_registry_write(
+    tmp_path: Path, locked_work: list[tuple[str, bool]]
+) -> None:
+    del locked_work
+    make_agent(tmp_path, "proj", "20260701010104", "late")
+
+    with pytest.raises(AgentNameLaunchCollisionError, match="late"):
+        validate_launch_name_requests(["%id:late\nDo work"])
 
 
 def test_user_agent_names_cannot_contain_reserved_agent_session_separator() -> None:

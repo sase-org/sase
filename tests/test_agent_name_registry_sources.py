@@ -27,6 +27,7 @@ from sase.agent.names import (
     wipe_agent_name_for_reuse,
 )
 from sase.agent.names import _registry, _registry_sources, _registry_store, _wipe_scan
+from sase.agent.names._registry_owners import scanned_owners_of, without_gone_owners
 from sase.agent.names._registry_scan import later_sources_are_covered
 from sase.agent.names._registry_scan_payloads import NAME_SOURCE_FIELDS
 from sase.agent.names._registry_sources import (
@@ -180,6 +181,92 @@ def test_cold_and_warm_scans_derive_what_direct_reads_do(
     )
 
 
+def _derive_entries(sources: NameSources) -> dict[str, Any]:
+    identity = AgentIdentitySnapshot.current()
+    return dict(_registry._collect_rebuild_source_entries(identity, sources))
+
+
+def test_leaving_out_removed_agents_gives_what_a_new_scan_does(tmp_path: Path) -> None:
+    _make_varied_archive(tmp_path)
+    # More shared names: a third session turn, and prefixes with several owners.
+    session: dict[str, object] = {"agent_session": "s", "workflow_name": "s"}
+    make_wipe_artifact(tmp_path, "20260701010130", "s--tail", meta=session)
+    make_wipe_artifact(tmp_path, "20260701010131", "1.more")
+    make_wipe_artifact(tmp_path, "20260701010132", "c.two", meta={"agent_clan": "c"})
+    make_wipe_bundle(tmp_path, "20260701010133", "plain")
+    sources = _registry_sources.scan_name_sources()
+    entries = _derive_entries(sources)
+    identity = AgentIdentitySnapshot.current()
+    paths = [
+        *(Path(source.path) for source in sources.artifacts),
+        *(Path(bundle.path) for bundle in sources.bundles),
+    ]
+    session_turns = [
+        Path(source.path)
+        for source in sources.artifacts
+        if (source.meta or {}).get("workflow_name") == "s"
+    ]
+    assert len(session_turns) >= 2
+    refused = []
+
+    for removed in (*([path] for path in paths), session_turns, paths[:4], paths[2:9]):
+        for path in removed:
+            path.rename(tmp_path / f"away-{path.name}")
+        result = without_gone_owners(entries, sources, identity)
+        if result is None:
+            refused.append(removed)
+        else:
+            rescanned = _derive_entries(_registry_sources.scan_name_sources())
+            assert result == rescanned, removed
+        for path in removed:
+            (tmp_path / f"away-{path.name}").rename(path)
+
+    # Only a removed import needs a new scan, and most removals are not one.
+    assert 0 < len(refused) < len(paths) / 3
+
+
+def test_every_name_has_the_owner_that_a_rebuild_gives_it(tmp_path: Path) -> None:
+    _make_varied_archive(tmp_path)
+    make_wipe_artifact(tmp_path, "20260701010131", "1.more")
+    make_wipe_artifact(tmp_path, "20260701010134", "athena.qualified.1")
+    runs = tmp_path / ".sase/projects/proj/artifacts/ace-run"
+    # A launch reserved these. One of them has an agent by now.
+    reserve_registered_name("planned", runs / "20260701010140")
+    reserve_registered_name("started", runs / "20260701010141")
+    make_wipe_artifact(tmp_path, "20260701010141", "started")
+    sources = _registry_sources.scan_name_sources()
+    stored = rebuild_name_registry()["entries"]
+    names = {*stored, "alice.athena.plain", "athena.plain", "qualified", "free", "pla"}
+
+    expected = {
+        name: owner for name in names if (owner := lookup_registered_name(name))
+    }
+
+    assert {"planned", "started", "s", "c", "zeus", "1", "plain"} <= expected.keys()
+    assert not {"free", "pla"} & expected.keys()
+    assert scanned_owners_of(names, sources) == expected
+    # A name gets the same answer when nobody asks about the others.
+    for name in names:
+        alone = scanned_owners_of({name}, sources)
+        assert alone == ({name: expected[name]} if name in expected else {}), name
+
+
+def test_a_claim_without_metadata_has_an_owner_until_its_folder_names_another(
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / ".sase/projects/proj/artifacts/ace-run/20260701010101"
+    run.mkdir(parents=True)
+    claim_registered_name("early", run)
+
+    owners = scanned_owners_of({"early"}, _registry_sources.scan_name_sources())
+    assert owners["early"]["artifacts_dir"] == str(run)
+
+    # A wipe of the old name must not reach the agent that is there now.
+    _write(run / "agent_meta.json", '{"name": "renamed"}')
+    sources = _registry_sources.scan_name_sources()
+    assert scanned_owners_of({"early", "renamed"}, sources).keys() == {"renamed"}
+
+
 class _RecordingPayload(dict[str, Any]):
     """A payload that remembers which fields were read from it."""
 
@@ -217,12 +304,12 @@ def test_every_field_that_is_read_is_requested(fields: dict[str, Any]) -> None:
             ArtifactSource(
                 "proj",
                 "ace-run",
-                Path("/x/run"),
+                "/x/run",
                 _RecordingPayload(seen, **fields),
                 _RecordingPayload(seen, **fields),
             ),
         ),
-        bundles=(BundleSource(Path("/x/b.json"), _RecordingPayload(seen, **fields)),),
+        bundles=(BundleSource("/x/b.json", _RecordingPayload(seen, **fields)),),
         dismissed_suffixes=frozenset(),
         signature=None,
     )

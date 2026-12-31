@@ -12,7 +12,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -77,7 +76,7 @@ class ArtifactSource:
 
     project_name: str
     workflow_name: str
-    path: Path
+    path: str
     meta: dict[str, Any] | None
     done: dict[str, Any] | None
 
@@ -86,7 +85,7 @@ class ArtifactSource:
 class BundleSource:
     """One dismissed bundle that holds an object."""
 
-    path: Path
+    path: str
     payload: dict[str, Any]
 
 
@@ -128,7 +127,7 @@ def current_source_signature() -> SourceSignature | None:
     """Return the sources' versions from file stats alone, if provable."""
     from sase.core.agent_name_sources import agent_name_sources_signature
 
-    dismissed = _dismissed_agents_version()
+    dismissed = dismissed_agents_version()
     return _signature(agent_name_sources_signature(_request()), dismissed)
 
 
@@ -151,7 +150,7 @@ def _scan_once() -> NameSources:
 
     scanned_at_ns = time.time_ns()
     # The version comes first: a dismissal during the scan leaves it outdated.
-    dismissed = _dismissed_agents_version()
+    dismissed = dismissed_agents_version()
     dismissed_suffixes = frozenset(load_dismissed_suffixes())
     scan = scan_agent_name_sources(_request())
     problems = _scan_problems(scan)
@@ -167,13 +166,13 @@ def _scan_once() -> NameSources:
             ArtifactSource(
                 project_name=item["project_name"],
                 workflow_name=item["workflow_dir"],
-                path=Path(item["artifact_dir"]),
+                path=item["artifact_dir"],
                 meta=meta,
                 done=done,
             )
         )
     bundles = [
-        BundleSource(Path(source["path"]), payload)
+        BundleSource(source["path"], payload)
         for source in scan["bundles"]
         if (payload := _payload(source)) is not None
     ]
@@ -198,7 +197,8 @@ def _signature(files: str | None, dismissed: str) -> SourceSignature | None:
     return None if files is None else {"files": files, "dismissed_agents": dismissed}
 
 
-def _dismissed_agents_version() -> str:
+def dismissed_agents_version() -> str:
+    """Return the version of the dismissed-agents file."""
     try:
         stat = os.stat(sase_home() / "dismissed_agents.json")
     except OSError:
@@ -277,5 +277,6 @@ __all__ = [
     "NameSourcesIncompleteError",
     "SourceSignature",
     "current_source_signature",
+    "dismissed_agents_version",
     "scan_name_sources",
 ]

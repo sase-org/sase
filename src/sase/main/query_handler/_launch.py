@@ -5,11 +5,12 @@ This module owns the launch flow. Its helpers live in the sibling
 ``%hold`` confirmation, failed-result reporting, and VCS macro MRU recording.
 """
 
+import gc
 import json
 import os
 import sys
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 
 from sase.agent.launch_project_scope import launch_notices, launch_project_scope
 from sase.agent.launch_swap_retry import (
@@ -99,10 +100,30 @@ def _launch_query_with_handed_off_lock(query: str) -> None:
     sys.exit(1)
 
 
+@contextmanager
+def _collector_paused() -> Iterator[None]:
+    """Keep the garbage collector off for one launch.
+
+    This process ends with the launch. It reads registries and archives of
+    several hundred thousand objects that are all still in use, and the
+    collector would walk them again and again for nearly half of the time.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
 @launch_project_scope()
 def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
     """Launch *query* and record how long each stage took."""
-    with LaunchTimingRecorder("run_launch", durable=True) as timer:
+    with (
+        _collector_paused(),
+        LaunchTimingRecorder("run_launch", durable=True) as timer,
+    ):
         try:
             _run_launch(query, release_swap_lock=release_swap_lock)
         except SystemExit as exc:

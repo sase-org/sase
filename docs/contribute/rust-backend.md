@@ -665,6 +665,7 @@ the standing rule is:
 | File(s)                                       | Owner     | Opened via                   |
 | --------------------------------------------- | --------- | ---------------------------- |
 | `agent_artifact_index.sqlite`                 | Rust core | `sase_core_rs` bindings only |
+| `agent_name_sources.sqlite` (cache)           | Rust core | `sase_core_rs` bindings only |
 | `dismissed_bundles/index.sqlite`              | Rust core | `sase_core_rs` bindings only |
 | `tools/runs.sqlite`                           | Rust core | `sase_core_rs` bindings only |
 | `telemetry/metrics.sqlite`                    | Rust core | `sase_core_rs` bindings only |

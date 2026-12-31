@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -42,11 +43,12 @@ def _bundle(home: Path, name: str) -> Path:
     return path
 
 
-def _age_registry_past_slack() -> None:
-    """Date the registry well after every source written so far."""
+def _age_sources() -> None:
+    """Date the last scan well after every source written so far."""
     path = _registry_store.registry_path()
-    later = path.stat().st_mtime_ns + 2 * _registry._CHANGED_SOURCE_SLACK_NS
-    os.utime(path, ns=(later, later))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["scanned_at_ns"] += 10 * 1_000_000_000
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def test_stored_and_free_names(tmp_path: Path) -> None:
@@ -75,12 +77,33 @@ def test_sources_newer_than_the_registry_are_read(tmp_path: Path) -> None:
     assert found == get_reserved_agent_names() & set(names)
 
 
+def test_a_source_that_no_scan_has_seen_is_read_however_old_it_is(
+    tmp_path: Path,
+) -> None:
+    owner = make_agent(tmp_path, "proj", "20260701010101", "foo")
+    rebuild_name_registry()
+    real_write = _registry._write_registry
+
+    def write(path: Path, data: dict[str, Any]) -> None:
+        # It appears after the last proof, and a reservation scans nothing.
+        make_agent(tmp_path, "proj", "20260701010102", "late")
+        real_write(path, data)
+
+    with patch.object(_registry, "_write_registry", write):
+        claim_registered_name("claimed", owner)
+    path = _registry_store.registry_path()
+    hours_later = path.stat().st_mtime_ns + 7200 * 1_000_000_000
+    os.utime(path, ns=(hours_later, hours_later))
+
+    assert _without_rebuild("late", "free") == {"late"}
+
+
 def test_unchanged_sources_are_never_parsed(tmp_path: Path) -> None:
     for index in range(5):
         make_agent(tmp_path, "proj", f"2026070101010{index}", f"foo{index}")
     _bundle(tmp_path, "old-bundle")
     rebuild_name_registry()
-    _age_registry_past_slack()
+    _age_sources()
     # Dismissing any agent rewrites this file and makes the whole registry stale.
     (tmp_path / ".sase" / "dismissed_agents.json").write_text("[]", encoding="utf-8")
     with patch(
@@ -101,7 +124,7 @@ def test_entry_with_a_missing_owner_takes_the_full_proof(tmp_path: Path) -> None
 def test_unusable_registry_takes_the_full_proof(tmp_path: Path, damage: str) -> None:
     make_agent(tmp_path, "proj", "20260701010101", "foo")
     rebuild_name_registry()
-    _age_registry_past_slack()
+    _age_sources()
     path = _registry_store.registry_path()
     if damage == "missing":
         path.unlink()

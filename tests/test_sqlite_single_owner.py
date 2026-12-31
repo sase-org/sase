@@ -42,6 +42,7 @@ ALLOWLIST = {
 # through stdlib sqlite3 (retired WAL mirror, see sase-1kp / sase-1tc.4).
 RUST_OWNED_FILENAME_MARKERS = (
     "agent_artifact_index.sqlite",
+    "agent_name_sources.sqlite",
     "index.sqlite",
     "runs.sqlite",
     "metrics.sqlite",

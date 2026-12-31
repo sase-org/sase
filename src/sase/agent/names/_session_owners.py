@@ -8,6 +8,7 @@ bundle-only owner) cannot leave a residual reservation behind.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +60,7 @@ def _session_owner_wipe_targets(
         if matched is None:
             continue
         concrete = sorted(record.names)[0] if record.names else matched
-        artifact_dir = str(record.path)
+        artifact_dir = record.path
         artifact_key_pair: tuple[str | None, str | None] = (
             _resolve_key(artifact_dir),
             None,
@@ -82,7 +83,7 @@ def _session_owner_wipe_targets(
         if matched_bundle is None:
             continue
         concrete_bundle = sorted(record.names)[0] if record.names else matched_bundle
-        bundle_path = str(record.path)
+        bundle_path = record.path
         raw_suffix = record.raw_suffix or Path(bundle_path).stem
         artifact_key = (
             _resolve_key(record.artifacts_dir) if record.artifacts_dir else None
@@ -285,7 +286,12 @@ def wipe_agent_sessions_for_forced_reuse(
     rebuild so a late catalog writer is absorbed; the recursive call passes
     ``False``.
     """
-    from sase.agent.names import find_agent_session, load_name_registry
+    from sase.agent.names import (
+        find_agent_session,
+        load_name_registry,
+        reserved_spellings_of,
+    )
+    from sase.agent.names._registry_owners import stored_owners_of
     from sase.agent.names._registry_entries import AGENT_SESSION_CONTAINER_KIND
     from sase.agent.names._wipe_attempt import retrying_wipe
     from sase.agent.names._wipe_scan import load_wipe_catalog
@@ -348,11 +354,9 @@ def wipe_agent_sessions_for_forced_reuse(
     }
     path_to_sessions: dict[str, set[str]] = {}
     for artifact_record in catalog.artifacts:
-        catalog_key = str(artifact_record.path)
-        path_to_sessions[catalog_key] = set(artifact_record.sessions)
+        path_to_sessions[artifact_record.path] = artifact_record.sessions
     for bundle_record in catalog.bundles:
-        catalog_key = str(bundle_record.path)
-        path_to_sessions[catalog_key] = set(bundle_record.sessions)
+        path_to_sessions[bundle_record.path] = bundle_record.sessions
     for target in owner_targets:
         if not isinstance(target, dict):
             continue
@@ -366,17 +370,9 @@ def wipe_agent_sessions_for_forced_reuse(
         matched: str | None = None
         for session_name in materialized:
             wanted = candidates_map[session_name]
-            for target_path in target_paths:
-                for catalog_path, sessions in path_to_sessions.items():
-                    if (
-                        _resolve_path_key(catalog_path) == target_path
-                        and sessions & wanted
-                    ):
-                        matched = session_name
-                        break
-                if matched is not None:
-                    break
-            if matched is not None:
+            # The catalog's paths are resolved already.
+            if any(path_to_sessions.get(path, set()) & wanted for path in target_paths):
+                matched = session_name
                 break
         if matched is None:
             matched = materialized[0]
@@ -410,20 +406,43 @@ def wipe_agent_sessions_for_forced_reuse(
             seen_path_keys.add(target_key)
             union_targets.append(target)
 
+    # Most members are targets already. The catalog is newer than the registry, and
+    # a wipe reaches every other owner of its targets' names, so a stored owner
+    # among the targets is enough to skip one. The rest need a proven registry.
+    stored_owners = stored_owners_of(
+        {
+            member_name
+            for session_name in active_sessions
+            for member_name in members_by_agent_session.get(session_name, ())
+        }
+    )
+    covered = {
+        member_name
+        for member_name, owner in stored_owners.items()
+        if _owner_path_key(owner, fallback_name=member_name) in seen_path_keys
+    }
+    members_by_session = {
+        session_name: [
+            member_name
+            for member_name in members_by_agent_session.get(session_name, ())
+            if member_name not in covered
+        ]
+        for session_name in active_sessions
+    }
     snapshot_owners: dict[str, Any] = {}
-    try:
-        from sase.agent.names import registered_name_reservation_snapshot
+    if any(members_by_session.values()):
+        try:
+            from sase.agent.names import registered_name_reservation_snapshot
 
-        snapshot = registered_name_reservation_snapshot()
-        for session_name in active_sessions:
-            for member_name in members_by_agent_session.get(session_name, ()):
-                owner = snapshot.lookup(member_name)
-                snapshot_owners[member_name] = owner
-    except Exception:
-        snapshot_owners = {}
+            snapshot = registered_name_reservation_snapshot()
+            for remaining in members_by_session.values():
+                for member_name in remaining:
+                    snapshot_owners[member_name] = snapshot.lookup(member_name)
+        except Exception:
+            snapshot_owners = {}
 
     for session_name in active_sessions:
-        for member_name in members_by_agent_session.get(session_name, ()):
+        for member_name in members_by_session[session_name]:
             owner = snapshot_owners.get(member_name)
             owner_key = _owner_path_key(owner, fallback_name=member_name)
             if owner_key in seen_path_keys:
@@ -479,6 +498,12 @@ def wipe_agent_sessions_for_forced_reuse(
         raise_forced_reuse_batch_errors(errors, tuple(error_target_names), results)
 
     try:
+        # Other relaunches keep outdating the registry. These few names have a
+        # proof of their own, and only one that is still taken needs the rest.
+        if not reserved_spellings_of(
+            {*active_sessions, *chain.from_iterable(members_by_agent_session.values())}
+        ):
+            return
         registry = load_name_registry()
     except Exception as exc:  # noqa: BLE001
         raise ForcedReuseCleanupError(

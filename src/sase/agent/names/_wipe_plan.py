@@ -48,21 +48,24 @@ def build_wipe_plan(
     if catalog is None:
         catalog = load_wipe_catalog()
     plan.known_dirs = catalog.artifact_dirs
+    paths = {str(path) for path in plan.artifact_dirs | plan.bundle_paths}
     changed = True
     while changed:
         changed = False
         for artifact_record in catalog.artifacts:
             if (
-                _artifact_related(artifact_record, plan)
-                and artifact_record.path not in plan.artifact_dirs
+                _artifact_related(artifact_record, plan, paths)
+                and artifact_record.path not in paths
             ):
+                paths.add(artifact_record.path)
                 _add_artifact_record(plan, artifact_record)
                 changed = True
         for bundle_record in catalog.bundles:
             if (
-                _bundle_related(bundle_record, plan)
-                and bundle_record.path not in plan.bundle_paths
+                _bundle_related(bundle_record, plan, paths)
+                and bundle_record.path not in paths
             ):
+                paths.add(bundle_record.path)
                 _add_bundle_record(plan, bundle_record)
                 changed = True
     return plan
@@ -116,18 +119,18 @@ def _seed_payload_suffixes(plan: WipePlan, payload: Mapping[str, Any] | None) ->
     plan.suffixes.update(payload_outgoing_suffixes(payload))
 
 
-def _artifact_related(record: ArtifactRecord, plan: WipePlan) -> bool:
+def _artifact_related(record: ArtifactRecord, plan: WipePlan, paths: set[str]) -> bool:
     return (
-        record.path in plan.artifact_dirs
+        record.path in paths
         or record.suffix in plan.suffixes
         or bool(record.names & plan.names)
         or bool(record.relation_refs & plan.suffixes)
     )
 
 
-def _bundle_related(record: BundleRecord, plan: WipePlan) -> bool:
+def _bundle_related(record: BundleRecord, plan: WipePlan, paths: set[str]) -> bool:
     return (
-        record.path in plan.bundle_paths
+        record.path in paths
         or (record.raw_suffix is not None and record.raw_suffix in plan.suffixes)
         or bool(record.names & plan.names)
         or bool(record.relation_refs & plan.suffixes)
@@ -135,14 +138,14 @@ def _bundle_related(record: BundleRecord, plan: WipePlan) -> bool:
 
 
 def _add_artifact_record(plan: WipePlan, record: ArtifactRecord) -> None:
-    plan.artifact_dirs.add(record.path)
+    plan.artifact_dirs.add(Path(record.path))
     plan.suffixes.add(record.suffix)
     plan.suffixes.update(record.outgoing_suffixes)
     plan.names.update(record.names)
 
 
 def _add_bundle_record(plan: WipePlan, record: BundleRecord) -> None:
-    plan.bundle_paths.add(record.path)
+    plan.bundle_paths.add(Path(record.path))
     if record.raw_suffix:
         plan.suffixes.add(record.raw_suffix)
     plan.suffixes.update(record.outgoing_suffixes)

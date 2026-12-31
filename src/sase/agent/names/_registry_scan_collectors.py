@@ -100,7 +100,7 @@ def collect_inflight_claim_entries(
             # An unreadable owner cannot be disproved, so its name stays taken.
             entries[name] = dict(entry)
             continue
-        if _payload_has_identity(meta, done):
+        if payload_has_identity(meta, done):
             context = _artifact_directory_context(artifact_path)
             if context is None:
                 continue
@@ -108,10 +108,14 @@ def collect_inflight_claim_entries(
             if dismissed_suffixes is None:
                 dismissed_suffixes = load_dismissed_suffixes()
             derived: dict[str, dict[str, Any]] = {}
-            _add_artifact_entries(
+            add_artifact_entries(
                 derived,
                 ArtifactSource(
-                    project_dir.name, workflow_dir.name, artifact_path, meta, done
+                    project_dir.name,
+                    workflow_dir.name,
+                    str(artifact_path),
+                    meta,
+                    done,
                 ),
                 dismissed_suffixes,
                 identity,
@@ -143,7 +147,7 @@ def _is_present_dir(path: Path) -> bool:
     return stat is not None and S_ISDIR(stat.st_mode)
 
 
-def _payload_has_identity(
+def payload_has_identity(
     meta: dict[str, Any] | None,
     done: dict[str, Any] | None,
 ) -> bool:
@@ -170,10 +174,10 @@ def collect_artifact_entries(
 ) -> None:
     """Derive the entries of every scanned artifact directory."""
     for source in sources.artifacts:
-        _add_artifact_entries(entries, source, sources.dismissed_suffixes, identity)
+        add_artifact_entries(entries, source, sources.dismissed_suffixes, identity)
 
 
-def _add_artifact_entries(
+def add_artifact_entries(
     entries: dict[str, dict[str, Any]],
     source: ArtifactSource,
     dismissed_suffixes: Collection[str],
@@ -184,7 +188,7 @@ def _add_artifact_entries(
     if meta is None and done is None:
         return
     state = "done" if done is not None else "active"
-    if source.path.name in dismissed_suffixes:
+    if os.path.basename(source.path) in dismissed_suffixes:
         state = "dismissed"
     owner = artifact_owner(
         project_name=source.project_name,
@@ -226,10 +230,10 @@ def collect_dismissed_bundle_entries(
 ) -> None:
     """Derive the entries of every scanned dismissed bundle."""
     for bundle in sources.bundles:
-        _collect_single_bundle_entries(entries, bundle, identity)
+        collect_single_bundle_entries(entries, bundle, identity)
 
 
-def _collect_single_bundle_entries(
+def collect_single_bundle_entries(
     entries: dict[str, dict[str, Any]],
     source: BundleSource,
     identity: AgentIdentitySnapshot,
@@ -282,9 +286,7 @@ def later_sources_are_covered(
     """
     later: dict[str, dict[str, Any]] = {}
     try:
-        collect_changed_source_entries(
-            later, identity, since_ns=scanned_at_ns - _CLOCK_SLACK_NS
-        )
+        collect_changed_source_entries(later, identity, scanned_at_ns=scanned_at_ns)
     except OSError:
         return False
     return all(
@@ -296,9 +298,9 @@ def collect_changed_source_entries(
     entries: dict[str, dict[str, Any]],
     identity: AgentIdentitySnapshot,
     *,
-    since_ns: int,
+    scanned_at_ns: int,
 ) -> None:
-    """Derive entries only from sources that changed at or after *since_ns*.
+    """Derive entries only from sources that may have changed since a scan began.
 
     Every source is still stat'ed, but an unchanged one is never parsed, so
     this stays cheap on an archive of any size.
@@ -306,6 +308,7 @@ def collect_changed_source_entries(
     Raises:
         OSError: If a source could not be read. It may hold any name.
     """
+    since_ns = scanned_at_ns - _CLOCK_SLACK_NS
     projects_dir = sase_projects_dir()
     for project_dir in _child_dirs(projects_dir):
         for workflow_dir in _child_dirs(project_dir / "artifacts"):
@@ -321,10 +324,10 @@ def collect_changed_source_entries(
                 ):
                     continue
                 meta, done = (read_present_json_object(Path(path)) for path in files)
-                _add_artifact_entries(
+                add_artifact_entries(
                     entries,
                     ArtifactSource(
-                        project_dir.name, workflow_dir.name, artifact_dir, meta, done
+                        project_dir.name, workflow_dir.name, directory, meta, done
                     ),
                     # Dismissal sets only an entry's state, never its names.
                     (),
@@ -333,8 +336,8 @@ def collect_changed_source_entries(
     for path in _changed_bundle_files(sase_subdir("dismissed_bundles"), since_ns):
         payload = read_present_json_object(path)
         if payload is not None:
-            _collect_single_bundle_entries(
-                entries, BundleSource(path, payload), identity
+            collect_single_bundle_entries(
+                entries, BundleSource(str(path), payload), identity
             )
     collect_owner_namespace_entries(entries, identity)
 

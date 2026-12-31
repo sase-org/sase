@@ -9,6 +9,7 @@ from sase.plan_chain import (
     agent_session_value,
 )
 
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -149,37 +150,39 @@ def artifact_owner(
     *,
     project_name: str,
     workflow_name: str,
-    artifact_dir: Path,
+    artifact_dir: str,
     state: str,
 ) -> dict[str, Any]:
+    suffix = os.path.basename(artifact_dir)
     return {
         "source": "artifact",
         "project_name": project_name,
         "workflow_dir": workflow_name,
-        "raw_suffix": artifact_dir.name,
-        "artifacts_dir": str(artifact_dir),
+        "raw_suffix": suffix,
+        "artifacts_dir": artifact_dir,
         "state": state,
-        "created_at": artifact_dir.name,
+        "created_at": suffix,
     }
 
 
-def bundle_owner(path: Path, bundle: dict[str, Any]) -> dict[str, Any]:
+def bundle_owner(path: str, bundle: dict[str, Any]) -> dict[str, Any]:
+    suffix = _str_or_none(bundle.get("raw_suffix")) or Path(path).stem
     return {
         "source": "dismissed_bundle",
         "project_name": _project_name_from_bundle(bundle),
         "workflow_dir": "ace-run",
-        "raw_suffix": _str_or_none(bundle.get("raw_suffix")) or path.stem,
+        "raw_suffix": suffix,
         "artifacts_dir": _str_or_none(bundle.get("artifacts_dir")),
-        "bundle_path": str(path),
+        "bundle_path": path,
         "state": "dismissed",
-        "created_at": _str_or_none(bundle.get("raw_suffix")) or path.stem,
+        "created_at": suffix,
     }
 
 
 def _project_name_from_bundle(bundle: dict[str, Any]) -> str | None:
     project_file = bundle.get("project_file")
     if isinstance(project_file, str) and project_file:
-        return Path(project_file).parent.name
+        return _parent_name(project_file)
     artifacts_dir = bundle.get("artifacts_dir")
     if isinstance(artifacts_dir, str) and artifacts_dir:
         parts = Path(artifacts_dir).parts
@@ -190,6 +193,12 @@ def _project_name_from_bundle(bundle: dict[str, Any]) -> str | None:
         if idx + 1 < len(parts):
             return parts[idx + 1]
     return None
+
+
+@lru_cache(maxsize=1024)
+def _parent_name(path: str) -> str:
+    """Return the name of *path*'s directory. Many bundles share one project file."""
+    return Path(path).parent.name
 
 
 def _str_or_none(value: object) -> str | None:
