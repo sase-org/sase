@@ -60,8 +60,14 @@ def detach_scope(
     start_new_session: bool = True,
     proc_root: Path = Path("/proc"),
     runtime_dir: Path | None = None,
+    unit_env: str | None = None,
 ) -> _DetachScopeCommand:
-    """Return a detach command escaped from SASE's service cgroup when needed."""
+    """Return a detach command escaped from SASE's service cgroup when needed.
+
+    When *unit_env* is given and the command gets a ``systemd-run`` scope of
+    its own, the process is told that scope's name in that variable. A command
+    returned unwrapped gets nothing.
+    """
 
     command = [str(part) for part in argv]
     if _detach_scope_disabled():
@@ -121,6 +127,8 @@ def detach_scope(
         and systemd_version >= _OOM_POLICY_MIN_SYSTEMD_VERSION
     ):
         scope_argv.append("--property=OOMPolicy=continue")
+    if unit_env is not None:
+        scope_argv.append(f"--setenv={unit_env}={unit_name}.scope")
     scope_argv.extend(["--", *command])
     return _DetachScopeCommand(
         scope_argv,

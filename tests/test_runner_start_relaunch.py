@@ -21,6 +21,7 @@ from sase.agent.launch_unit import launch_unit_env
 from sase.agent.multi_prompt_launcher import launch_multi_prompt_agents
 from sase.agent.runner_relaunch import RunnerRelaunchError, prepare_runner_relaunch
 from sase.agent.runner_start_read import read_runner_start
+from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_ENV
 from sase.axe.agent_meta import read_live_agent_meta
 from sase.axe.commit_expectation_stamp import (
     SOURCE_WORK_PHASE_BEAD,
@@ -84,15 +85,25 @@ def _differing(first: dict[str, str], second: dict[str, str]) -> set[str]:
 
 def test_an_ordinary_waiter(rig: LaunchRig) -> None:
     rig.monkeypatch.setenv("SENTINEL", SECRET)
-    result = rig.launch("%wait:other\nDo the work.")
+    # A parent that owns a scope launches. No scope is made here (the suite
+    # turns wrapping off), so neither boot may inherit the parent's marker.
+    rig.monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, "sase-agent-1-2.scope")
+    result = rig.launch(
+        "%wait:other\nDo the work.",
+        extra_env={AGENT_SCOPE_UNIT_ENV: "sase-agent-1-2.scope"},
+    )
     assert SECRET not in start_file(result.artifacts_dir).read_text(encoding="utf-8")
     assert stat.S_IMODE(start_file(result.artifacts_dir).stat().st_mode) == 0o600
 
     # The process that starts it again is a job, which has values of its own.
     for name in ("SASE_JOB_NAME", "SASE_CHOP_NAME", "SASE_BEAD_ID", "SASE_REPEAT_NAME"):
         rig.monkeypatch.setenv(name, "someone-else")
+    rig.monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, "sase-agent-3-4.scope")
     first, second = _boot_twice(rig, result.artifacts_dir)
 
+    for facts in (first, second):
+        assert AGENT_SCOPE_UNIT_ENV not in facts["env"]
+        assert AGENT_SCOPE_UNIT_ENV not in facts["env_after"]
     assert first["waits"] == ["other"]
     assert second["python"] == sys.executable
     assert second["env"]["SASE_AGENT_PLANNED_NAME"] == first["name"]

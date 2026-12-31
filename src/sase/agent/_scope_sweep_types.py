@@ -16,6 +16,11 @@ from pathlib import Path
 
 #: Unit prefix for agent runner scopes (see ``agent/launch_spawn.py``).
 AGENT_SCOPE_UNIT_PREFIX = "sase-agent"
+#: Names, inside a runner, the scope that was created for it. Only that runner
+#: may sweep the scope. Defined here and not in ``env_contracts``: a running
+#: process can first import the sweep modules between turns or on exit, next to
+#: an already loaded, older ``env_contracts``.
+AGENT_SCOPE_UNIT_ENV = "SASE_AGENT_SCOPE_UNIT"
 #: Runner script basename identifying the live runner process.
 RUNNER_SCRIPT_NAME = "run_agent_runner.py"
 #: Lean waiter basename: a runner parked on a wait ``exec``s into this script
@@ -106,6 +111,7 @@ class ReapResult:
 
 
 __all__ = [
+    "AGENT_SCOPE_UNIT_ENV",
     "AGENT_SCOPE_UNIT_PREFIX",
     "DEFAULT_SPARE_PROCESS_PATTERNS",
     "LEAN_WAITER_SCRIPT_NAME",

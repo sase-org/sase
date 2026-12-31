@@ -14,7 +14,9 @@ from tests.test_agent_scope_sweep_execute import (
 )
 from tests.test_agent_scope_sweep_own import (
     test__own_agent_scope_accepts_the_parked_lean_waiter,
+    test__own_agent_scope_declines_a_scope_made_for_another,
     test__own_agent_scope_gates,
+    test_nested_runner_leaves_the_outer_agent_alone,
     test_sweep_never_raises,
     test_sweep_prints_summary_line,
     test_sweep_skipped_outside_scope,
@@ -43,6 +45,7 @@ __test__ = False
 
 __all__ = [
     "test__own_agent_scope_accepts_the_parked_lean_waiter",
+    "test__own_agent_scope_declines_a_scope_made_for_another",
     "test__own_agent_scope_gates",
     "test_exec_loop_no_sweep_for_single_turn",
     "test_exec_loop_sweeps_only_from_second_iteration",
@@ -59,6 +62,7 @@ __all__ = [
     "test_main_sweeps_on_agent_exception",
     "test_main_sweeps_on_plain_system_exit",
     "test_main_sweeps_on_user_kill",
+    "test_nested_runner_leaves_the_outer_agent_alone",
     "test_protect_root_descendants_survive",
     "test_protect_root_pid_form",
     "test_read_scope_members_skips_zombie_and_unreadable",

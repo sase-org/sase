@@ -108,12 +108,13 @@ def prepare_runner_process(
 def detached_runner(prepared: AgentLaunchPreparedWire) -> AgentLaunchPreparedWire:
     """Return *prepared* as a process that outlives whoever starts it."""
     # Imported lazily to keep the TUI startup closure lean.
-    from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_PREFIX
+    from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_ENV, AGENT_SCOPE_UNIT_PREFIX
 
     scoped_launch = detach_scope(
         prepared.argv,
         description="SASE agent runner",
         unit_prefix=AGENT_SCOPE_UNIT_PREFIX,
+        unit_env=AGENT_SCOPE_UNIT_ENV,
     )
     if scoped_launch.argv == prepared.argv:
         return prepared
@@ -169,8 +170,12 @@ def spawn_agent_subprocess(
     # launch ingress. Funnel callers already carry the earlier request stamp.
     from sase.agent.launch_submission import capture_launch_submitted_at
     from sase.env_contracts import SASE_LAUNCH_SUBMITTED_AT_ENV
+    from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_ENV
 
     extra_env = dict(extra_env or {})
+    # A parent's scope marker is never an input of this launch: the runner gets
+    # one only from the systemd-run command that creates its own scope.
+    extra_env.pop(AGENT_SCOPE_UNIT_ENV, None)
     if SASE_LAUNCH_SUBMITTED_AT_ENV not in extra_env:
         extra_env[SASE_LAUNCH_SUBMITTED_AT_ENV] = capture_launch_submitted_at()
 

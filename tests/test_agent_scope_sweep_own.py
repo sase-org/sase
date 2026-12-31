@@ -12,7 +12,11 @@ from pathlib import Path
 import pytest
 
 from sase.agent._scope_sweep_own import _own_agent_scope
-from sase.agent.scope_sweep import RUNNER_SCRIPT_NAME, sweep_own_agent_scope
+from sase.agent.scope_sweep import (
+    AGENT_SCOPE_UNIT_ENV,
+    RUNNER_SCRIPT_NAME,
+    sweep_own_agent_scope,
+)
 from tests._agent_scope_sweep_helpers import (
     SCOPE_CGROUP,
     SCOPE_UNIT,
@@ -54,6 +58,7 @@ def test__own_agent_scope_gates(
     scope_dir, cgroup_root = _make_scope(tmp_path, [], proc_root=proc_root)
     monkeypatch.delenv("SASE_DETACH_SCOPE_DISABLE", raising=False)
     monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, SCOPE_UNIT)
     monkeypatch.setattr("sase.agent._scope_sweep_own.sys.platform", "linux")
 
     assert (
@@ -112,6 +117,7 @@ def test__own_agent_scope_accepts_the_parked_lean_waiter(
     scope_dir, cgroup_root = _make_scope(tmp_path, [], proc_root=proc_root)
     monkeypatch.delenv("SASE_DETACH_SCOPE_DISABLE", raising=False)
     monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, SCOPE_UNIT)
     monkeypatch.setattr("sase.agent._scope_sweep_own.sys.platform", "linux")
     (proc_root / str(os.getpid()) / "cmdline").write_bytes(
         b"python\0/opt/sase/src/sase/axe/run_agent_lean_wait.py\0label\0"
@@ -120,6 +126,56 @@ def test__own_agent_scope_accepts_the_parked_lean_waiter(
         _own_agent_scope(proc_root=proc_root, cgroup_root=cgroup_root, enabled=True)
         == scope_dir
     )
+
+
+@pytest.mark.parametrize("marker", [None, "sase-agent-111-222.scope"])
+def test__own_agent_scope_declines_a_scope_made_for_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker: str | None
+) -> None:
+    proc_root = tmp_path / "proc"
+    _scope_dir, cgroup_root = _make_scope(tmp_path, [], proc_root=proc_root)
+    monkeypatch.delenv("SASE_DETACH_SCOPE_DISABLE", raising=False)
+    monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr("sase.agent._scope_sweep_own.sys.platform", "linux")
+    if marker is None:
+        monkeypatch.delenv(AGENT_SCOPE_UNIT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, marker)
+
+    assert (
+        _own_agent_scope(proc_root=proc_root, cgroup_root=cgroup_root, enabled=True)
+        is None
+    )
+
+
+def test_nested_runner_leaves_the_outer_agent_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc_root = tmp_path / "proc"
+    _scope_dir, cgroup_root = _make_scope(
+        tmp_path, [800, os.getpid()], proc_root=proc_root
+    )
+    outer_argv = ["python", "/opt/sase/src/sase/axe/" + RUNNER_SCRIPT_NAME]
+    write_proc(proc_root, 800, outer_argv, ppid=1)
+    monkeypatch.delenv("SASE_DETACH_SCOPE_DISABLE", raising=False)
+    monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.delenv(AGENT_SCOPE_UNIT_ENV, raising=False)
+    monkeypatch.setattr("sase.agent._scope_sweep_own.sys.platform", "linux")
+    # The process table is fake, so no real PID may ever be signalled.
+    signalled: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: signalled.append((pid, sig)))
+
+    result = sweep_own_agent_scope(
+        context="exit",
+        proc_root=proc_root,
+        cgroup_root=cgroup_root,
+        enabled=True,
+        grace_seconds=0,
+        spare_patterns=(),
+    )
+
+    assert result is None
+    assert signalled == []
 
 
 def test_sweep_never_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,6 +204,7 @@ def test_sweep_prints_summary_line(
     write_proc(proc_root, 800, ["while", "loop"], ppid=1)
     monkeypatch.delenv("SASE_DETACH_SCOPE_DISABLE", raising=False)
     monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, SCOPE_UNIT)
     monkeypatch.setattr("sase.agent._scope_sweep_own.sys.platform", "linux")
 
     def fake_kill(pid: int, sig: int) -> None:

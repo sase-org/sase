@@ -20,6 +20,7 @@ from sase.agent._scope_sweep_core import (
     read_scope_members,
 )
 from sase.agent._scope_sweep_types import (
+    AGENT_SCOPE_UNIT_ENV,
     AGENT_SCOPE_UNIT_PREFIX,
     RUNNER_SCRIPT_NAMES,
     ScopeSweepResult,
@@ -53,7 +54,9 @@ def _own_agent_scope(
 
     Every in-runner safety rail applies: Linux only, unified cgroup v2, own
     unit matches ``sase-agent-*.scope``, detach not disabled, config enabled,
-    and the current process is the runner.
+    the current process is the runner, and the scope was created for it:
+    ``SASE_AGENT_SCOPE_UNIT`` names the unit. A runner nested in another
+    agent's scope fails that last rail.
     """
     if sys.platform != "linux":
         return None
@@ -88,6 +91,10 @@ def _own_agent_scope(
         return None
     argv = [part.decode("utf-8", errors="replace") for part in raw.split(b"\0") if part]
     if not any(PurePosixPath(arg).name in RUNNER_SCRIPT_NAMES for arg in argv):
+        return None
+    # Being in an agent scope does not prove that the scope is ours.
+    if os.environ.get(AGENT_SCOPE_UNIT_ENV) != unit:
+        log.info("Not sweeping %s: it was not created for this runner", unit)
         return None
     relative = cgroup_path.lstrip("/")
     scope_dir = cgroup_root / relative

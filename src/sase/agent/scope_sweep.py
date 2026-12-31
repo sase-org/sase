@@ -22,6 +22,9 @@ from sase.agent._scope_sweep_reap import (
     reap_orphaned_agent_scopes as reap_orphaned_agent_scopes,
 )
 from sase.agent._scope_sweep_types import (
+    AGENT_SCOPE_UNIT_ENV as AGENT_SCOPE_UNIT_ENV,
+)
+from sase.agent._scope_sweep_types import (
     AGENT_SCOPE_UNIT_PREFIX as AGENT_SCOPE_UNIT_PREFIX,
 )
 from sase.agent._scope_sweep_types import (
@@ -32,6 +35,7 @@ from sase.agent._scope_sweep_types import (
 )
 
 __all__ = [
+    "AGENT_SCOPE_UNIT_ENV",
     "AGENT_SCOPE_UNIT_PREFIX",
     "DEFAULT_SPARE_PROCESS_PATTERNS",
     "RUNNER_SCRIPT_NAME",

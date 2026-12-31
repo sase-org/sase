@@ -266,10 +266,12 @@ scopes in the configured slice and scopes launched before it was set. Linux only
 Lifetime of processes an agent starts. An agent runner's `sase-agent-*` scope bounds
 every process the agent starts: leftovers are swept at runner exit and between
 in-process successor turns, and long-lived work must escape via `detach_scope` into its
-own scope. Members matching a spare pattern (plus their descendants) are never killed,
-so shared user daemons survive. The one exception is a tmux server started on a private
-socket (`tmux -L <name>` or `tmux -S <path>`, other than the default socket): only the
-agent can reach it, so it is swept like any other leftover.
+own scope. Only the runner a scope was created for sweeps it: a nested runner without
+its own scope (as when `systemd-run` is not on its launcher's `PATH`) leaves its
+leftovers to the outer agent. Members matching a spare pattern (plus their descendants)
+are never killed, so shared user daemons survive. The one exception is a tmux server
+started on a private socket (`tmux -L <name>` or `tmux -S <path>`, other than the
+default socket): only the agent can reach it, so it is swept like any other leftover.
 
 ```yaml
 agent_scope_teardown:

@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from sase.agent.launch_spawn import detached_runner
+from sase.agent.scope_sweep import AGENT_SCOPE_UNIT_ENV
+from sase.core.agent_launch_wire import AgentLaunchPreparedWire
 from sase.detach_scope import (
     DETACH_SCOPE_DISABLE_ENV,
     _DetachScopeCommand,
@@ -398,3 +401,74 @@ def test_detach_scope_uses_setsid_on_macos(
     assert launch.start_new_session is True
     assert launch.escaped is True
     assert launch.method == "setsid"
+
+
+def _wrappable(monkeypatch: pytest.MonkeyPatch, *, systemd_run: str | None) -> None:
+    """Make this process look like one inside ``sase.service``."""
+    monkeypatch.delenv(DETACH_SCOPE_DISABLE_ENV, raising=False)
+    monkeypatch.delenv("SASE_AXE_DISABLE_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr("sase.detach_scope.sys.platform", "linux")
+    monkeypatch.setattr("sase.detach_scope.os.getpid", lambda: 123)
+    monkeypatch.setattr("sase.detach_scope.time.time_ns", lambda: 456)
+    monkeypatch.setattr("sase.detach_scope.shutil.which", lambda _name: systemd_run)
+    monkeypatch.setattr("sase.detach_scope._systemd_run_version", lambda _path: None)
+    monkeypatch.setattr(
+        "sase.detach_scope._current_systemd_unit", lambda **_kwargs: "sase.service"
+    )
+    monkeypatch.setattr("sase.scope_slice.accepted_workload_slice", lambda *_args: None)
+
+
+@pytest.mark.parametrize("systemd_run", ["/usr/bin/systemd-run", None])
+def test_detach_scope_names_the_unit_only_to_a_wrapped_command(
+    monkeypatch: pytest.MonkeyPatch, systemd_run: str | None
+) -> None:
+    _wrappable(monkeypatch, systemd_run=systemd_run)
+
+    launch = detach_scope(
+        ["sase", "agent"],
+        description="SASE agent runner",
+        unit_prefix="sase-agent",
+        unit_env="UNIT_HERE",
+    )
+
+    if systemd_run is None:
+        assert launch.argv == ["sase", "agent"]
+    else:
+        assert launch.argv[-4:] == [
+            "--setenv=UNIT_HERE=sase-agent-123-456.scope",
+            "--",
+            "sase",
+            "agent",
+        ]
+
+
+def _prepared() -> AgentLaunchPreparedWire:
+    return AgentLaunchPreparedWire(
+        schema_version=1,
+        prompt_file="prompt.md",
+        output_path="out.txt",
+        safe_name="agent",
+        argv=["python", "run_agent_runner.py"],
+        cwd="/tmp",
+    )
+
+
+def test_detached_runner_tells_the_runner_which_scope_is_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wrappable(monkeypatch, systemd_run="/usr/bin/systemd-run")
+
+    argv = detached_runner(_prepared()).argv
+
+    assert "--unit=sase-agent-123-456" in argv
+    marker = f"--setenv={AGENT_SCOPE_UNIT_ENV}=sase-agent-123-456.scope"
+    assert argv.index(marker) < argv.index("--")
+
+
+def test_detached_runner_adds_nothing_without_a_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wrappable(monkeypatch, systemd_run=None)
+    prepared = _prepared()
+
+    assert detached_runner(prepared) is prepared

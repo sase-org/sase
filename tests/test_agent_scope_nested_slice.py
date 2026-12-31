@@ -16,6 +16,7 @@ import pytest
 from sase.agent._scope_sweep_own import _own_agent_scope
 from sase.agent._scope_sweep_reap import _discover_agent_scopes, _discovery_depth
 from sase.agent.scope_sweep import (
+    AGENT_SCOPE_UNIT_ENV,
     RUNNER_SCRIPT_NAME,
     reap_orphaned_agent_scopes,
     sweep_own_agent_scope,
@@ -153,6 +154,7 @@ def test_own_sweep_resolves_nested_scope(
     proc_root = tmp_path / "proc"
     cgroup_root = tmp_path / "cgroup"
     unit = "sase-agent-999-1234567890.scope"
+    monkeypatch.setenv(AGENT_SCOPE_UNIT_ENV, unit)
     scope_dir = _make_scope(cgroup_root, (*_MANAGER, *_NESTED), unit, [os.getpid()])
     cgroup_path = "/" + "/".join((*_MANAGER, *_NESTED, unit))
     _write_self(proc_root, cgroup_path, runner=True)
