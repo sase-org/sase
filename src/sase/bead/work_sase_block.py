@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from jinja2 import TemplateError
@@ -57,6 +58,10 @@ from sase.macro.sase_block import (
     analyze_sase_block,
 )
 from sase.macro.source_render import render_source_template
+
+
+_ALTERNATION_BEFORE_TAG_RE = re.compile(r"%\{(?=[%#])")
+_NOT_JINJA = "\ue0f0"
 
 
 @dataclass(frozen=True)
@@ -145,7 +150,7 @@ def compile_sase_block_task_prompt(
     else:
         reject_multi_worker_or_unresolved(authored_analysis, task_id=issue.id)
 
-    stripped_block = _strip_spans(
+    stripped_block = strip_spans(
         raw_block,
         [(ref.start, ref.end) for ref in authored_analysis.leading_project_refs],
     )
@@ -153,7 +158,7 @@ def compile_sase_block_task_prompt(
     provenance = resolve_provenance(None)
     read_only_ctx = read_only_expansion() if dry_run else nullcontext()
     with read_only_ctx:
-        rendered_block = _render_authored_block(
+        rendered_block = render_authored_block(
             stripped_block,
             bead_id=issue.id,
             provenance=provenance,
@@ -308,7 +313,7 @@ def _choose_model(
                 else format_model_directive(display_model, short=True)
             ),
             display=display_model or raw_directive,
-            body=_strip_spans(rendered_block, [(directive.start, directive.end)]),
+            body=strip_spans(rendered_block, [(directive.start, directive.end)]),
         )
     if probe.expanded.model:
         display = _display_model_token(probe.expanded.model)
@@ -359,15 +364,19 @@ def _raise_on_error_diagnostics(
         )
 
 
-def _render_authored_block(
+def render_authored_block(
     template: str,
     *,
     bead_id: str,
     provenance: Any,
 ) -> str:
+    """Fill in *template*'s Jinja, leaving values that only a run has as written."""
     from sase.macro._jinja import get_global_template_vars
 
     guard = GeneratedTextGuard()
+    # Jinja would read the brace of `%{%m:opus | ...}` or `%{#plan | ...}` as its
+    # own tag, but it opens an alternation.
+    template = _ALTERNATION_BEFORE_TAG_RE.sub(f"%{{{_NOT_JINJA}", template)
     with bind_runtime_template_vars({"bead_id": bead_id}):
         globals_now = get_global_template_vars()
         deferred_vars = set(DEFERRED_RUNTIME_VARS)
@@ -400,7 +409,7 @@ def _render_authored_block(
             raise SaseBlockCompileError(
                 f"Failed to render SASE block for task {bead_id}: {exc}"
             ) from exc
-    return unwrapped
+    return unwrapped.replace(_NOT_JINJA, "")
 
 
 def _display_model_token(model: str) -> str:
@@ -411,7 +420,7 @@ def _display_model_token(model: str) -> str:
     return model
 
 
-def _strip_spans(text: str, spans: Sequence[tuple[int, int]]) -> str:
+def strip_spans(text: str, spans: Sequence[tuple[int, int]]) -> str:
     """Remove exact ``(start, end)`` spans and clean resulting whitespace."""
     if not spans:
         return text
@@ -508,4 +517,6 @@ __all__ = [
     "SaseBlockCompileError",
     "compile_sase_block_task_prompt",
     "has_sase_block",
+    "render_authored_block",
+    "strip_spans",
 ]

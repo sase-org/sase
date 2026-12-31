@@ -52,12 +52,16 @@ def analyze_sase_block(
         | None
     ) = None,
     include_aliases: bool = True,
+    allow_swarms: bool = False,
 ) -> SaseBlockAnalysis:
     """Analyze a SASE block interior using the Rust core analyzer.
 
     Pass ``include_macros=False`` for a discovery pass that resolves project
     references and syntax diagnostics before choosing the effective project's
     macro catalog.
+
+    Pass ``allow_swarms=True`` only from a caller that can plan a block with
+    several agents. Otherwise ``---``, ``%{ | }`` and ``%id`` are errors.
     """
     target_wires = resolve_project_target_wires(project_targets)
     if not include_macros:
@@ -77,6 +81,7 @@ def analyze_sase_block(
             "project_targets": target_wires,
             "macros": macro_wires.entries,
             "macro_bodies": macro_wires.bodies,
+            "allow_swarms": allow_swarms,
         }
     )
     return analysis_from_wire(text, payload)

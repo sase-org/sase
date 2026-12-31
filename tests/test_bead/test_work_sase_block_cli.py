@@ -27,9 +27,9 @@ def _pinned_compiler_catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("#bd/work_task: other-99", "conflicts with task"),
         ("#note:: Review this\n%wait:other", "move it before the call"),
-        ("{% set v = '%dispatch:mac' %}\n{{ v }}\nWork", "added or removed"),
+        ("{% set v = '%tab:review' %}\n{{ v }}\nWork", "added or removed"),
         ("Work\n{{ '%wait:other' }}", "added or removed"),
-        ("$(printf '%%dispatch:mac\\n')\nWork", "added or removed"),
+        ("$(printf '%%tab:review\\n')\nWork", "added or removed"),
         ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
         ("#three_phase(login)", "task_dispatch"),
         ("#fork_macro", "task_dispatch"),
@@ -122,6 +122,69 @@ def test_cli_allows_static_if_should_run_in_sase_block(
         launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
     assert len(captured) == 1
     assert "%if(should_run=true)\nFix it." in captured[0]
+
+
+@pytest.mark.parametrize(
+    ("block", "refusal", "shown"),
+    [
+        (
+            "%{%m:opus | %m:sonnet} Fix it.\n---\n%wait\nPick one.",
+            None,
+            "waits for opus and sonnet, commits, returns the task",
+        ),
+        ("%id:1 Fix it.\n---\nReview.", "a number as its name", "✗ refused"),
+    ],
+)
+def test_dry_run_shows_the_agents_of_a_swarm_block_and_changes_nothing(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+    refusal: str | None,
+    shown: str,
+) -> None:
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        lambda: _vcs("sase"),
+    )
+    called: list[str] = []
+    for name in (
+        "confirm_cleanup",
+        "checkpoint_task_work_launch",
+        "launch_bead_work_agents",
+    ):
+        monkeypatch.setattr(
+            f"sase.bead.cli_work_task.{name}",
+            lambda *_a, _name=name, **_k: called.append(_name),
+        )
+    with BeadProject(project_dir) as proj:
+        task_id = proj.create(
+            "Bob task",
+            IssueType.TASK,
+            task_type="bob",
+            size=PhaseSize.SMALL,
+            task_type_fields={"sase_block": block},
+        ).id
+        proj.update(task_id, status=Status.READY.value)
+        if refusal is None:
+            result = launch_task_bead_work(
+                proj, task_id, dry_run=True, yes=True, no_push=True
+            )
+            assert result.launch_state == "dry_run"
+        else:
+            with pytest.raises(TaskBeadWorkError) as exc:
+                launch_task_bead_work(
+                    proj, task_id, dry_run=True, yes=True, no_push=True
+                )
+            assert exc.value.refusal is not None
+            assert exc.value.refusal.kind == "recipe"
+            assert refusal in exc.value.refusal.reason
+        assert shown in capsys.readouterr().out
+        assert proj.show(task_id).status is Status.READY
+
+        with pytest.raises(TaskBeadWorkError):
+            launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
+    assert called == []
 
 
 def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(

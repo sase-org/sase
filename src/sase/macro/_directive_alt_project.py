@@ -106,6 +106,28 @@ def leading_vcs_tag(prompt: str) -> str | None:
     return normalized[span[0] : span[1]]
 
 
+def launch_target(prompt: str) -> tuple[str | None, ProjectTagTarget | None]:
+    """Return the workspace ref *prompt* names and that ref's project.
+
+    A swarm body keeps its plain ``+<project>`` tags until it starts, so both
+    spellings are read. The project is ``None`` for a Patch or an unknown ref.
+    """
+    from sase.project_tags import (
+        ensure_project_tag_catalog,
+        expand_project_tags_with_catalog,
+    )
+
+    tag = leading_vcs_tag(prompt)
+    if tag is None and "+" not in prompt:
+        return None, None
+    catalog = ensure_project_tag_catalog()
+    if catalog is None:
+        return tag, None
+    if tag is None:
+        tag = leading_vcs_tag(expand_project_tags_with_catalog(prompt, catalog))
+    return tag, project_for_vcs_tag(tag, catalog)
+
+
 def project_for_vcs_tag(
     tag: str | None,
     catalog: ProjectTagCatalog,
@@ -146,6 +168,7 @@ def _target_claims_ref(target: ProjectTagTarget, ref: str) -> bool:
 
 
 __all__ = [
+    "launch_target",
     "leading_vcs_tag",
     "locate_fanout_children",
     "project_fanout_suffixes",

@@ -304,20 +304,7 @@ def apply_fanout_naming_with_metadata(
     """
     slots = list(plan.slots)
     sub_prompts = [slot.prompt for slot in slots]
-    models_per_sub = [fanout_slot_model(slot) for slot in slots]
-    label_models_per_sub = [
-        _model_value_for_naming(model, extra_macros=extra_macros)
-        if model is not None
-        else None
-        for model in models_per_sub
-    ]
-    distinct_label_models = [m for m in dict.fromkeys(label_models_per_sub) if m]
-    suffixes = _fanout_suffixes(
-        slots,
-        models_per_sub=models_per_sub,
-        label_models_per_sub=label_models_per_sub,
-        distinct_label_models=distinct_label_models,
-    )
+    suffixes = fanout_slot_suffixes(slots, extra_macros=extra_macros)
     if all(suffix is None for suffix in suffixes):
         return [
             _NamedFanoutPrompt(prompt=sub, name_generated=False) for sub in sub_prompts
@@ -387,6 +374,27 @@ def apply_fanout_naming_with_metadata(
             )
         )
     return out
+
+
+def fanout_slot_suffixes(
+    slots: list[LaunchFanoutSlotWire],
+    *,
+    extra_macros: dict[str, Macro] | None = None,
+) -> list[str | None]:
+    """Return the name suffix a launch gives each of one fan-out's *slots*."""
+    models_per_sub = [fanout_slot_model(slot) for slot in slots]
+    label_models_per_sub = [
+        _model_value_for_naming(model, extra_macros=extra_macros)
+        if model is not None
+        else None
+        for model in models_per_sub
+    ]
+    return _fanout_suffixes(
+        slots,
+        models_per_sub=models_per_sub,
+        label_models_per_sub=label_models_per_sub,
+        distinct_label_models=[m for m in dict.fromkeys(label_models_per_sub) if m],
+    )
 
 
 def fanout_slot_model(slot: LaunchFanoutSlotWire) -> str | None:

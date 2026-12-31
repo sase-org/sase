@@ -182,6 +182,35 @@ def test_typed_prompts_count_agents_and_procs_apart() -> None:
     assert "test -f x" in plan.slots[1].prompt
 
 
+# --- Project macros -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("prompt", "project", "count"),
+    [
+        ("+sase #team do x", None, 2),
+        ("+bob-cli #team do x", None, 3),
+        ("#team do x", None, 1),
+        ("#team do x", "sase", 2),
+        ("+bob-cli #team do x", "sase", 3),
+        ("+sase #team do x\n---\n+bob-cli #team do y", None, 5),
+    ],
+)
+def test_a_segment_calls_the_macros_of_its_own_project(
+    prompt: str, project: str | None, count: int
+) -> None:
+    teams = {
+        "sase": xp("team", "one\n---\ntwo"),
+        "gh_bobs-org__bob-cli": xp("team", "one\n---\ntwo\n---\nthree"),
+    }
+
+    def macros(project: str | None = None) -> dict[str, Macro]:
+        return {"team": teams[project]} if project in teams else {}
+
+    with patch("sase.agent.macro_swarm.get_all_macros", macros):
+        assert plan_launch_slots(prompt, project=project).agent_count == count
+
+
 # --- Side effects --------------------------------------------------------------
 
 

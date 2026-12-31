@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from sase.bead.cli_work_cleanup import BeadWorkSlot
     from sase.bead.cli_work_cleanup import CleanupPreview
     from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection, NotStarted
+    from sase.bead.task_swarm_types import TaskSwarmPlan
     from sase.bead.work import EpicWorkPlan
 
 
@@ -100,6 +101,15 @@ def print_task_swarm_work_summary(
         f"Task {task_id} — {title}: {len(agent_names)} agent(s) in clan "
         f"{clan} ({members}); each agent keeps the model its swarm segment declares."
     )
+
+
+def print_planned_task_swarm(task_id: str, title: str, plan: TaskSwarmPlan) -> None:
+    """Print the agents that a task's block with several steps or forks starts."""
+    from sase.bead.task_swarm_types import task_swarm_lines
+
+    print(f"Task {task_id} — {title}")
+    for line in task_swarm_lines(plan):
+        print(f"  {line}")
 
 
 def render_cleanup_preview(epic_id: str, preview: CleanupPreview) -> None:

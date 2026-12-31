@@ -126,11 +126,16 @@ class LaunchSlotPlan:
         )
 
 
-def plan_launch_slots(prompt: str, *, approval: bool = False) -> LaunchSlotPlan:
+def plan_launch_slots(
+    prompt: str, *, approval: bool = False, project: str | None = None
+) -> LaunchSlotPlan:
     """Return what launching *prompt* will start.
 
     *approval* plans a LaunchApproval request. Those also use typed admission
     when only a macro brings in the ``%if`` or ``%proc``.
+
+    *project* supplies the macros of segments that name no project; it defaults
+    to the current directory's project, as in a launch.
 
     Raises the error the launch itself would stop on, such as an unknown
     project tag, a repeated directive, or a macro called with bad arguments.
@@ -146,7 +151,7 @@ def plan_launch_slots(prompt: str, *, approval: bool = False) -> LaunchSlotPlan:
         )
         units: tuple[LaunchUnitInput, ...] = ()
         if typed is None:
-            expanded = _expand_units(prompt)
+            expanded = _expand_units(prompt, project=project)
             kind, slots = _agent_slots(expanded)
             if not expanded.binds_plan:
                 units = expanded.units
@@ -208,7 +213,7 @@ class _ExpandedUnits:
     binds_plan: bool
 
 
-def _expand_units(prompt: str) -> _ExpandedUnits:
+def _expand_units(prompt: str, *, project: str | None = None) -> _ExpandedUnits:
     from sase.agent.launch_guard import LaunchUnitInput
     from sase.agent.macro_swarm import expand_macro_swarms_with_metadata
     from sase.agent.multi_prompt import parse_multi_prompt
@@ -218,7 +223,9 @@ def _expand_units(prompt: str) -> _ExpandedUnits:
     from sase.agent.plan_coder_bind import bind_plan_coders
 
     multi = parse_multi_prompt(canonicalize_project_aliases_in_prompt(prompt))
-    records = expand_macro_swarms_with_metadata(multi.segments, multi.local_macros)
+    records = expand_macro_swarms_with_metadata(
+        multi.segments, multi.local_macros, project=project
+    )
     coders = bind_plan_coders(
         [record.prompt for record in records], multi.local_macros, submitted=prompt
     )

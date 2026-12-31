@@ -13,7 +13,7 @@ references fan out independently in document order.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import count
 
 from sase.agent._macro_swarm_parsing import (
@@ -31,6 +31,7 @@ from sase.agent.project_axis import (
     split_segment_by_project,
 )
 from sase.macro._parsing import MacroReference, MacroReferenceMarker
+from sase.macro._processor_lexical import registered_project_namespaces
 from sase.macro.loader import get_all_macros
 from sase.macro.models import Macro
 from sase.macro.segment_separators import macro_has_segment_separators
@@ -58,11 +59,56 @@ class _ExpandedMacroSwarmSegment:
     project_split_path: tuple[tuple[str, int], ...] = ()
 
 
+@dataclass(frozen=True)
+class _SegmentMacros:
+    """The macros one segment can call."""
+
+    catalog: dict[str, Macro]
+    swarm_names: set[str]
+
+
+@dataclass
+class _MacroCatalogs:
+    """Find the macros each segment can call, loading each project's once.
+
+    A segment starts in the project it names, so it calls that project's macros
+    wherever it is launched from.
+    """
+
+    local_macros: dict[str, Macro]
+    default_project: str | None = None
+    _loaded: dict[tuple[str | None, ...], _SegmentMacros] = field(default_factory=dict)
+
+    def for_segment(self, segment: str) -> _SegmentMacros:
+        from sase.macro._directive_alt_project import launch_target
+
+        _ref, target = launch_target(segment)
+        project = target.key if target is not None else self.default_project
+        projects = (project, *registered_project_namespaces(segment))
+        if projects not in self._loaded:
+            catalog: dict[str, Macro] = {}
+            for name in dict.fromkeys(projects):
+                macros = (
+                    get_all_macros() if name is None else get_all_macros(project=name)
+                )
+                catalog = {**macros, **catalog}
+            catalog.update(self.local_macros)
+            self._loaded[projects] = _SegmentMacros(
+                catalog,
+                {
+                    name
+                    for name, xp in catalog.items()
+                    if macro_has_segment_separators(xp)
+                },
+            )
+        return self._loaded[projects]
+
+
 def _expand_embedded_macro_swarm_reference(
     segment: str,
     ref: MacroReference,
     catalog: dict[str, Macro],
-    local_macros: dict[str, Macro] | None,
+    catalogs: _MacroCatalogs,
     max_depth: int,
     template_group: str | None,
     swarm_macros: tuple[str, ...],
@@ -104,7 +150,7 @@ def _expand_embedded_macro_swarm_reference(
     )
     return _expand_macro_swarms_with_metadata(
         [first, *follow_ups],
-        local_macros=local_macros,
+        catalogs=catalogs,
         max_depth=max_depth - 1,
         template_group=group,
         swarm_macros=current_swarm_macros,
@@ -119,7 +165,7 @@ def _expand_multiple_embedded_macro_swarm_references(
     segment: str,
     refs: list[MacroReference],
     catalog: dict[str, Macro],
-    local_macros: dict[str, Macro] | None,
+    catalogs: _MacroCatalogs,
     max_depth: int,
     strict_segment_check: bool,
     swarm_macros: tuple[str, ...],
@@ -166,7 +212,7 @@ def _expand_multiple_embedded_macro_swarm_references(
         expanded.extend(
             _expand_macro_swarms_with_metadata(
                 sub_segments,
-                local_macros=local_macros,
+                catalogs=catalogs,
                 max_depth=max_depth - 1,
                 strict_segment_check=strict_segment_check,
                 template_group=group,
@@ -184,6 +230,7 @@ def expand_macro_swarms_with_metadata(
     segments: list[str],
     local_macros: dict[str, Macro] | None = None,
     *,
+    project: str | None = None,
     max_depth: int = 8,
     _strict_segment_check: bool = True,
     group_counter: Iterator[int] | None = None,
@@ -213,6 +260,9 @@ def expand_macro_swarms_with_metadata(
     When *max_depth* is exhausted on a still-qualifying reference,
     :class:`ValueError` is raised.
 
+    A segment calls the macros of the project it names. *project* is the one for
+    segments that name none; it defaults to the current directory's project.
+
     Raises:
         _MacroSwarmUsageError: A segment uses the standalone marker for
             an ordinary embeddable macro.
@@ -228,7 +278,7 @@ def expand_macro_swarms_with_metadata(
     """
     return _expand_macro_swarms_with_metadata(
         segments,
-        local_macros=local_macros,
+        catalogs=_MacroCatalogs(dict(local_macros or {}), project),
         max_depth=max_depth,
         strict_segment_check=_strict_segment_check,
         swarm_macros=(),
@@ -246,7 +296,7 @@ def expand_macro_swarms_with_metadata(
 def _expand_macro_swarms_with_metadata(
     segments: list[str],
     *,
-    local_macros: dict[str, Macro] | None,
+    catalogs: _MacroCatalogs,
     max_depth: int,
     strict_segment_check: bool = True,
     template_group: str | None = None,
@@ -271,17 +321,17 @@ def _expand_macro_swarms_with_metadata(
             for seg in segments
         ]
 
-    catalog: dict[str, Macro] = dict(get_all_macros())
-    if local_macros:
-        catalog.update(local_macros)
-    available = set(catalog.keys())
-
-    swarm_names = {
-        name for name, xp in catalog.items() if macro_has_segment_separators(xp)
-    }
-
     expanded: list[_ExpandedMacroSwarmSegment] = []
     for segment in segments:
+        if "#" not in segment:
+            expanded.append(
+                _ExpandedMacroSwarmSegment(
+                    segment, template_group, swarm_macros, project_split_path
+                )
+            )
+            continue
+        macros = catalogs.for_segment(segment)
+        catalog, swarm_names = macros.catalog, macros.swarm_names
         project_copies = (
             split_segment_by_project(segment)
             if macro_swarm_references(segment, swarm_names)
@@ -294,7 +344,7 @@ def _expand_macro_swarms_with_metadata(
                 # own names, and therefore its own clan.
                 records = _expand_macro_swarms_with_metadata(
                     [copy],
-                    local_macros=local_macros,
+                    catalogs=catalogs,
                     max_depth=max_depth,
                     strict_segment_check=strict_segment_check,
                     swarm_macros=swarm_macros,
@@ -310,7 +360,7 @@ def _expand_macro_swarms_with_metadata(
                     reject_previous_agent_reference(records[0].prompt)
                 expanded.extend(records)
             continue
-        call = _extract_top_level_macro_reference(segment, available)
+        call = _extract_top_level_macro_reference(segment, set(catalog))
         if call is not None and call.name in swarm_names:
             if max_depth <= 0:
                 raise _MacroSwarmDepthError(
@@ -337,7 +387,7 @@ def _expand_macro_swarms_with_metadata(
                 sub_segments[0] = f"{call.leading_directive_prefix}{sub_segments[0]}"
             recursively_expanded = _expand_macro_swarms_with_metadata(
                 sub_segments,
-                local_macros=local_macros,
+                catalogs=catalogs,
                 max_depth=max_depth - 1,
                 strict_segment_check=strict_segment_check,
                 template_group=group,
@@ -377,7 +427,7 @@ def _expand_macro_swarms_with_metadata(
                             segment,
                             macro_swarm_refs[0],
                             catalog,
-                            local_macros,
+                            catalogs,
                             max_depth,
                             template_group,
                             swarm_macros,
@@ -394,7 +444,7 @@ def _expand_macro_swarms_with_metadata(
                             segment,
                             macro_swarm_refs,
                             catalog,
-                            local_macros,
+                            catalogs,
                             max_depth,
                             strict_segment_check,
                             swarm_macros,

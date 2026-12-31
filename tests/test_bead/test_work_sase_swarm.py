@@ -253,9 +253,9 @@ def test_action_line_after_a_payload_is_a_surrounding_control(
     [
         ("#deep_dive:: Frame text\n#plan", "plan=true"),
         ("#deep_dive: Frame text\n#plan", "plan=true"),
-        ("#deep_dive:: Frame text\n%dispatch:mac", "%dispatch cannot be combined"),
+        ("#deep_dive:: Frame text\n%dispatch:mac", "Remove `%dispatch`"),
         ("#deep_dive:: Frame text\n%q:1", "Duplicate %queue capacity"),
-        ("#deep_dive:: Frame text\n%id(!mine)", "reserved"),
+        ("#deep_dive:: Frame text\n%id(!mine)", "SASE manages agent identities"),
     ],
 )
 def test_action_line_after_a_payload_follows_the_existing_conflict_rules(
@@ -346,13 +346,13 @@ def test_surrounding_controls_join_the_first_segment_without_duplicate_prefix(
     [
         ("#deep_dive\n#plan", "plan=true"),
         ("#deep_dive\n#bd/work_task:{{ bead_id }}", "worker"),
-        ("%id(!mine)\n#deep_dive", "reserved"),
+        ("%id(!mine)\n#deep_dive", "SASE manages agent identities"),
         ("#deep_dive\n---\nother", "fan-out"),
         ("%alt(%m:@small | %m:@large)\n#deep_dive", "alternation|fan-out"),
         ("#deep_dive(plan={{ maybe }})", "unresolvable"),
-        ("#deep_dive\n#deep_dive", "declared swarms"),
+        ("#deep_dive\n#deep_dive", "already has an owner"),
         ("%m:@large\n#deep_dive", "no longer supported"),
-        ("%dispatch:mac\n#deep_dive", "%dispatch cannot be combined"),
+        ("%dispatch:mac\n#deep_dive", "Remove `%dispatch`"),
         ("+other\n#deep_dive", "project"),
     ],
 )

@@ -160,6 +160,10 @@ class SaseBlockAnalysis:
     has_command_substitution: bool
     diagnostics: tuple[SaseBlockDiagnostic, ...]
     sets_model: bool
+    step_count: int = 0
+    """Steps in the text and the macros it calls, before any template runs."""
+    fork_count: int = 0
+    """``%{ | }`` groups in the text and the macros it calls."""
 
     @property
     def errors(self) -> tuple[SaseBlockDiagnostic, ...]:

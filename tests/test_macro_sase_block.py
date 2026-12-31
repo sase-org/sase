@@ -383,6 +383,17 @@ def test_diagnostic_error_codes(text: str, expected_code: str) -> None:
     assert analysis.has_errors is True
 
 
+def test_swarm_syntax_is_allowed_only_on_request() -> None:
+    text = "%id:impl %{%m:@small | %m:@large} Fix\n---\n%wait\nReview"
+    refused = analyze_sase_block(text, project_targets=_targets(), macros=[])
+    assert refused.has_errors is True
+    allowed = analyze_sase_block(
+        text, project_targets=_targets(), macros=[], allow_swarms=True
+    )
+    assert allowed.has_errors is False
+    assert (allowed.step_count, allowed.fork_count) == (2, 1)
+
+
 def test_unknown_macro_is_warning_and_cmdsub_does_not_execute(
     tmp_path: Path,
 ) -> None:

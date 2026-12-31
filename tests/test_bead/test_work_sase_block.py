@@ -436,22 +436,12 @@ def test_launch_controls_and_trailing_prose_survive_unchanged_and_in_order() -> 
         "wait",
     ]
 
-    dispatched = compile_sase_block_task_prompt(
-        _bob_task(
-            issue_id="sase-8",
-            sase_block="%dispatch:mac %effort:high\nWork on it\n#rollover_step",
-        ),
-        vcs_context=_vcs("sase"),
-    )
-    assert dispatched.query == (
-        "#git:sase\n"
-        "%id(!sase-8, bead=sase-8)\n"
-        "%m:@small\n"
-        "#bd/work_task:sase-8\n"
-        "%dispatch:mac %effort:high\n"
-        "Work on it\n"
-        "#rollover_step"
-    )
+    with pytest.raises(SaseBlockCompileError, match="Remove `%dispatch`") as exc:
+        compile_sase_block_task_prompt(
+            _bob_task(issue_id="sase-8", sase_block="%dispatch:mac\nWork on it"),
+            vcs_context=_vcs("sase"),
+        )
+    assert exc.value.safe_reason == "the block uses %dispatch"
 
 
 def test_multiline_prose_framing_trailing_whitespace_and_multibyte_text() -> None:
@@ -513,10 +503,10 @@ def test_action_line_before_the_payload_call_is_preserved() -> None:
 
 
 _INJECTED_CONTROLS = [
-    ("{% set v = '%dispatch:mac' %}\n{{ v }}\nWork", "%dispatch"),
+    ("{% set v = '%tab:review' %}\n{{ v }}\nWork", "%tab"),
     ("Work\n{{ '%wait:other' }}", "%wait"),
     ("%q:1\n{{ '%wait:other' }}", "%wait"),
-    ("$(printf '%%dispatch:mac\\n')\nWork", "%dispatch"),
+    ("$(printf '%%tab:review\\n')\nWork", "%tab"),
     ("$(printf '%%wait:other\\n')\nWork", "%wait"),
     ("Work $(printf '\\n%%effort:max\\n')", "%effort"),
     ("%effort:high\n{% if bead_id != 'sase-7' %}\n%queue:1\n{% endif %}", "%queue"),
@@ -554,7 +544,7 @@ def test_rendering_may_fill_only_directives_that_author_wrote_jinja_in(
 
     # A directive without Jinja cannot change, even if rendering is bypassed.
     monkeypatch.setattr(
-        "sase.bead.work_sase_block._render_authored_block",
+        "sase.bead.work_sase_block.render_authored_block",
         lambda template, **_kwargs: template.replace("%wait:builder", "%wait:other"),
     )
     with pytest.raises(SaseBlockCompileError, match="changed the authored directive"):

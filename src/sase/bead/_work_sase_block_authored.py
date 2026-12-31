@@ -47,7 +47,7 @@ def verify_project_override_agreement(
             f"Invalid SASE block project override for task {issue_id}"
         )
 
-    expected_identity = _canonical_project_identity(vcs_context.project_name)
+    expected_identity = canonical_project_identity(vcs_context.project_name)
     if explicit_identity != expected_identity:
         first_display = _format_project_ref(top_refs[0])
         raise SaseBlockCompileError(
@@ -57,7 +57,8 @@ def verify_project_override_agreement(
         )
 
 
-def _canonical_project_identity(project_name: str) -> str:
+def canonical_project_identity(project_name: str) -> str:
+    """Return the directory key of the project that *project_name* names."""
     from sase.project_tags.catalog import load_project_tag_catalog
 
     catalog = load_project_tag_catalog()

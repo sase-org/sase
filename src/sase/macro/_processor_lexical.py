@@ -116,15 +116,25 @@ def resolve_macro_aliases(prompt: str) -> str:
 
 def registered_project_namespace_from_prompt(prompt: str) -> str | None:
     """Return the first registered namespace referenced by *prompt*."""
-    known_projects = known_project_namespaces()
-    if not known_projects:
-        return None
+    return next(iter(registered_project_namespaces(prompt)), None)
 
-    for reference in iter_macro_references(prompt):
-        namespace, separator, _name = reference.name.partition("/")
-        if not separator:
-            continue
-        canonical = canonical_macro_project(namespace)
-        if canonical in known_projects:
-            return canonical
-    return None
+
+def registered_project_namespaces(prompt: str) -> tuple[str, ...]:
+    """Return each registered project namespace *prompt* references, in order."""
+    namespaces = [
+        namespace
+        for reference in iter_macro_references(prompt)
+        for namespace, separator, _name in (reference.name.partition("/"),)
+        if separator
+    ]
+    if not namespaces:
+        return ()
+    known_projects = known_project_namespaces()
+    return tuple(
+        dict.fromkeys(
+            canonical
+            for namespace in namespaces
+            if (canonical := canonical_macro_project(namespace)) in known_projects
+            and canonical is not None
+        )
+    )

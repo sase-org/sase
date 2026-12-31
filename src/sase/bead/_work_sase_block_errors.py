@@ -27,6 +27,8 @@ _RECIPE_REASONS: dict[str, str] = {
     "missing_task_dispatch": UNDECLARED_SWARM,
     "unsupported_if_directive": UNSUPPORTED_IF,
     "unsupported_proc_directive": UNSUPPORTED_PROC,
+    "unsupported_dispatch_directive": "the block uses %dispatch",
+    "unsupported_repeat_directive": "the block uses %repeat",
     "user_identity_directive": "the block names its own agent",
     "competing_workers": _COMPETING_WORKERS,
     "planner_with_dispatch_macro": "the block adds a planner to a swarm",

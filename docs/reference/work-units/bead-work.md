@@ -122,9 +122,11 @@ The first matching rule determines the prompt.
 **Block validation.** SASE checks the block against the project's macros, substitutes
 the task ID for `{{ bead_id }}`, then checks the rendered block again. Rendering cannot
 add or remove directives or change a directive that contained no Jinja. A literal `---`
-inside a code fence stays text. Top-level separators, `%repeat`, macros whose body
-expands to more than one agent without `task_dispatch`, script guards (`%if::`), and
-`%proc` are refused; static `%if(should_run=...)` stays legal.
+inside a code fence stays text. Top-level separators, forks (`%{ | }`), `%repeat`,
+`%dispatch`, macros whose body expands to more than one agent without `task_dispatch`,
+script guards (`%if::`), and `%proc` are refused; static `%if(should_run=...)` stays
+legal. `--dry-run` already plans a block with several steps or forks, as
+[Planning a block with several agents](#planning-a-block-with-several-agents) describes.
 
 **Swarm from a block.** A single complete top-level call to a macro declaring
 [`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.
@@ -177,13 +179,15 @@ with `--yes-to-all`, before anything is stopped, removed, or reassigned:
 macro. Missing choices use the standard task defaults. With or without a block, `large`
 and `xlarge` single-worker tasks add `#plan` unless planning is already requested.
 
-`--dry-run` previews cleanup and prints the prompt for agents that would launch. A real
-launch checks which agents it can preserve and which names need cleanup. Destructive
-cleanup needs confirmation unless `--yes-to-all` is in effect. Before starting those
-agents, SASE saves `status=in_progress` and assigns the task to the worker or swarm
-owner. It publishes that checkpoint before dispatch. `--no-push` skips publication for a
-local store. A detached bead store with a remote requires publication, so `--no-push`
-stops the launch before any agent starts.
+`--dry-run` previews cleanup and prints the prompt for agents that would launch. For a
+block with several agents and no declared swarm, it prints
+[their plan](#planning-a-block-with-several-agents) instead. A real launch checks which
+agents it can preserve and which names need cleanup. Destructive cleanup needs
+confirmation unless `--yes-to-all` is in effect. Before starting those agents, SASE
+saves `status=in_progress` and assigns the task to the worker or swarm owner. It
+publishes that checkpoint before dispatch. `--no-push` skips publication for a local
+store. A detached bead store with a remote requires publication, so `--no-push` stops
+the launch before any agent starts.
 
 If dispatch fails before any agent starts, SASE tries to restore the previous status and
 assignee. After a partial launch it stops the agents it started and keeps the assignment
@@ -198,6 +202,50 @@ The `TaskTriage` gate's default Launch branch submits this command as an unattri
 process with `--yes-to-all`. Feedback follows a single worker's prompt or goes into the
 swarm's task brief. A human can invoke `#bd/work_task(<id>)` directly when a launch
 surface refuses a blocked task.
+
+#### Planning a block with several agents
+
+`sase bead work <task-id> --dry-run` shows the agents that a block with `---`, a fork
+(`%{ | }`), or a macro swarm without `task_dispatch` would start. It runs no command,
+reserves no name, and starts nothing. A real launch still refuses these blocks.
+
+```text
+sase block · swarm · 3 agents · ✓ allowed
+  1  opus    saves a diff
+     sonnet  saves a diff
+  2  land ◆  waits for opus and sonnet, commits, returns the task
+◆ added by SASE, because 2 agents finish last
+```
+
+**Owner.** One agent returns the task. When a single agent finishes last, it is the
+owner. When several do, SASE adds an agent named `land` that waits for them. Agents that
+a step waits for outside the block do not count.
+
+**Names.** Every name starts with the task ID:
+
+| Step                             | Agents                                                         |
+| -------------------------------- | -------------------------------------------------------------- |
+| `%id:impl`                       | `<task-id>.impl`                                               |
+| No `%id`, second step            | `<task-id>.s2`                                                 |
+| Fork over models                 | `<task-id>.opus`, `<task-id>.sonnet`                           |
+| Fork over models with `%id:impl` | `<task-id>.impl.opus`, `<task-id>.impl.sonnet`                 |
+| Any other fork, or a name clash  | A longer name, such as `<task-id>.s2.1` or `<task-id>.s2.opus` |
+
+A step can't have a number as its name, because child epics use those names.
+
+**Waits.** `%wait:<name>` and `#fork:<name>` accept a step's name. The name of a forked
+step means every variant of it. A bare `%wait` means every agent of the previous step,
+and a bare `#fork` continues the last one. A step can only wait for earlier steps.
+
+**Code changes.** The variants of a fork save their changes as diffs for the owner,
+unless they call `#commit` or `#pr`. A step that calls `#propose` also saves a diff.
+
+**Project.** Every step runs in the task's project and calls its macros. The block can
+name that project once, at its start.
+
+A plan is refused, with a message that says what to write instead, when the block uses
+`%repeat`, `%dispatch`, `%if::`, `%proc`, `%clan`, `%id(..., session=...)`, a standalone
+`#!workflow` or another project, or when it mixes a declared swarm with other agents.
 
 ### Earlier agents in the way {#earlier-agents}
 

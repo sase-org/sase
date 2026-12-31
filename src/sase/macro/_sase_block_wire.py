@@ -239,4 +239,6 @@ def analysis_from_wire(text: str, payload: Mapping[str, Any]) -> SaseBlockAnalys
             _diagnostic_from_wire(item) for item in payload.get("diagnostics", ())
         ),
         sets_model=bool(payload.get("sets_model", False)),
+        step_count=int(payload.get("step_count", 0)),
+        fork_count=int(payload.get("fork_count", 0)),
     )

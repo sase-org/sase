@@ -64,6 +64,11 @@ projects are not loaded through this registry fallback. When one inline prompt m
 registered project namespaces, the first such namespace selects the checkout-backed
 project catalog for that prompt.
 
+A segment that names a project, as in `+myapp #release`, finds its
+[macro swarms](multi-agent-prompts.md) in that project's catalog, from whichever
+directory you launch it. The catalogs of the namespaces the segment mentions are added.
+A segment without a project uses the current directory's project.
+
 ## Config-defined macros and trust
 
 Config entries under `macros:` can be prompt-only strings or structured prompt

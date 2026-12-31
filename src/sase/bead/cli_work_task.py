@@ -48,6 +48,7 @@ from sase.bead.cli_work_plan import (
     confirm_cleanup,
     confirm_launch,
     nothing_to_launch_message,
+    print_planned_task_swarm,
     print_task_swarm_work_summary,
     print_task_work_summary,
     render_blocked_launch_warning,
@@ -70,6 +71,7 @@ if TYPE_CHECKING:
     from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import BeadProject
+    from sase.bead.task_swarm_types import TaskSwarmPlan
     from sase.bead.work_types import ResearchPromptPlan
 
 
@@ -175,6 +177,22 @@ def _already_running_result(
     )
 
 
+def _preview_task_swarm(issue: Any, swarm: TaskSwarmPlan) -> TaskWorkResult:
+    """Show who a swarm block would start, or fail with what to write instead."""
+    print_planned_task_swarm(issue.id, _task_output_title(issue), swarm)
+    if swarm.refusal is not None:
+        raise TaskBeadWorkError(
+            swarm.refusal.detail or swarm.refusal.message,
+            refusal=LaunchRefusal("recipe", swarm.refusal.message),
+        )
+    print("\nA real launch still refuses this block: swarm blocks are not on yet.")
+    return TaskWorkResult(
+        task_id=issue.id,
+        agent_name=swarm.owner or issue.id,
+        launch_state="dry_run",
+    )
+
+
 def _is_legacy_research_task(issue: Any) -> bool:
     """Return whether *issue* is a stored research bead without a usable recipe."""
     return (
@@ -273,6 +291,7 @@ def launch_task_bead_work(
         BeadMacroNotFoundError,
         resolve_work_task_macro,
     )
+    from sase.bead.task_swarm_plan import plan_task_swarm
     from sase.bead.work_sase_block import (
         CompiledSaseBlock,
         compile_sase_block_task_prompt,
@@ -316,6 +335,16 @@ def launch_task_bead_work(
             raise TaskBeadWorkError(
                 str(exc), refusal=_not_started("could not resolve the project checkout")
             ) from exc
+
+    if dry_run and sase_block_mode:
+        with timer.stage("swarm_plan"):
+            swarm = plan_task_swarm(
+                str(issue.task_type_fields["sase_block"]),
+                bead_id=task_id,
+                project=macro_project or vcs_context.project_name,
+            )
+        if swarm is not None:
+            return _preview_task_swarm(issue, swarm)
 
     research_plan: ResearchPromptPlan | None = None
     compiled_block: CompiledSaseBlock | None = None
