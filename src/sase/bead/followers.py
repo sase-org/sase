@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from sase.bead.changes.followers import BeadFollowers, bead_readers
+from sase.bead.changes.followers import BeadFollowers, bead_readers, first_try
 from sase.bead.changes.session import (
     OTHER_AGENTS_MUST_READ,
     BeadChangeSession,
@@ -135,6 +135,18 @@ class BeadFollowerView:
     change_labels: Mapping[str, str] = field(default_factory=dict)
     """What to call each change, such as ``note 2``, by change ID."""
 
+    def includes(self, agent_name: str) -> bool:
+        """Return whether *agent_name* is the owner or a follower of the bead.
+
+        Any turn or retry of one counts.
+        """
+        try:
+            name = change_session_name(change_session_id(agent_name))
+        except Exception:  # noqa: BLE001 - an unusual name belongs to nobody.
+            return False
+        members = [self.owner, *(follower.name for follower in self.followers)]
+        return _original(name) in {_original(member) for member in members if member}
+
     def to_wire(self) -> list[dict[str, Any]]:
         return [follower.to_wire() for follower in self.followers]
 
@@ -184,6 +196,15 @@ def load_followers(
         return BeadFollowerView(issue.id, owner=owner, viewer_follows=follows)
 
 
+def _original(name: str) -> str:
+    """Return the agent that *name* retries, however long ago that was."""
+    from sase.agent.names import retry_source_name
+
+    while (previous := retry_source_name(name)) is not None:
+        name = previous
+    return name
+
+
 def _owner_name(issue: Issue, readers: BeadFollowers) -> str:
     assignee = issue.assignee.strip()
     if assignee and "@" not in assignee:
@@ -228,7 +249,7 @@ def _followers(
     records = dict(readers.records)
     # The reader's own record can be missing; what it waits for still counts.
     names = {*records, *([reader] if reader else [])}
-    roots = {name: _first_try(name, names) for name in names}
+    roots = {name: first_try(name, names) for name in names}
     members = _members(issue, readers, roots)
     owners = {roots[name] for name, record in records.items() if record.role == "owner"}
     waits = _waits(members, roots)
@@ -280,18 +301,6 @@ def _followers(
             )
         )
     return tuple(followers)
-
-
-def _first_try(name: str, names: Iterable[str]) -> str:
-    """Return the agent that *name* retries, or *name* when it is no retry."""
-    from sase.agent.names import retry_source_name
-
-    first = source = name
-    while (previous := retry_source_name(source)) is not None:
-        source = previous
-        if source in names:
-            first = source
-    return first
 
 
 def _members(

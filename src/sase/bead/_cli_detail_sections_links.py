@@ -5,6 +5,7 @@ from __future__ import annotations
 from sase.bead._cli_detail_sections_prose import prose_lines
 from sase.bead.cli_detail_links import BeadLinkView, uses_label
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
+from sase.bead.followers import BeadFollowerView
 
 
 def render_artifact_link_section_lines(
@@ -13,11 +14,21 @@ def render_artifact_link_section_lines(
     palette: DetailPalette,
     style: DetailStyle,
     wrap: int | None,
+    followers: BeadFollowerView | None = None,
 ) -> list[str]:
-    """Render LINKS and REFERENCED BY from one projected neighborhood."""
+    """Render LINKS and REFERENCED BY from one projected neighborhood.
+
+    On a bead with *followers*, the reads by its own agents are only counted:
+    FOLLOWERS already says what each of them did.
+    """
 
     links = tuple(view for view in views if view.section == "links")
     referenced = tuple(view for view in views if view.section == "referenced_by")
+    shown = referenced
+    if followers is not None and followers.followers:
+        shown = tuple(
+            view for view in referenced if not _is_member_read(view, followers)
+        )
     lines: list[str] = []
     if links:
         lines.extend(["", palette.section(f"LINKS ({len(links)})")])
@@ -28,14 +39,23 @@ def render_artifact_link_section_lines(
                 )
             )
     if referenced:
-        lines.extend(["", palette.section(f"REFERENCED BY ({len(referenced)})")])
-        for view in referenced:
+        heading = palette.section(f"REFERENCED BY ({len(shown)})")
+        if left_out := len(referenced) - len(shown):
+            noun = "read" if left_out == 1 else "reads"
+            heading += f"   {left_out} {noun} by the owner and followers left out"
+        lines.extend(["", heading])
+        for view in shown:
             lines.extend(
                 _render_artifact_link_entry(
                     view, palette=palette, style=style, wrap=wrap
                 )
             )
     return lines
+
+
+def _is_member_read(view: BeadLinkView, followers: BeadFollowerView) -> bool:
+    kind, _, name = view.counterpart_ref.partition(":")
+    return view.origin == "read" and kind == "agent" and followers.includes(name)
 
 
 def _render_artifact_link_entry(

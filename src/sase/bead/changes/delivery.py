@@ -3,6 +3,9 @@
 :mod:`~sase.bead.changes.followers` decides the steps and says what each means.
 Its records are local, so a bead worked on another machine only ever shows
 *Saved*.
+
+On a bead with followers, each change gets one label: the owner's step, then
+how many followers have read it.
 """
 
 from __future__ import annotations
@@ -17,9 +20,14 @@ from sase.bead.changes.followers import (
     ChangeDelivery,
     DeliveryStep,
     bead_readers,
+    first_try,
 )
 from sase.bead.changes.render import change_time_label, render_change_lines
-from sase.bead.changes.session import OTHER_AGENTS_MUST_READ
+from sase.bead.changes.session import (
+    OTHER_AGENTS_MUST_READ,
+    change_session_id,
+    change_session_name,
+)
 from sase.bead.model import BeadNote, Issue, Status
 from sase.core.bead_changes_facade import BeadChange, query_bead_changes
 
@@ -37,12 +45,12 @@ _STEP_LABELS: dict[DeliveryStep, str] = {
 
 @dataclass(frozen=True)
 class DeliverySteps:
-    """The furthest step of one change, for each agent that has to read it."""
+    """The furthest step of one change, for the agents that have to read it."""
 
     labels: tuple[str, ...] = ()
 
     named: bool = False
-    """Whether each label names its agent, because several follow the bead."""
+    """Whether each label names its agent, because several of them own the bead."""
 
     @property
     def suffix(self) -> str:
@@ -95,7 +103,10 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
         found = query_bead_changes(
             beads_dir, issue.id, other_agents=OTHER_AGENTS_MUST_READ
         )
-        delivered = ((change, _steps(change, readers)) for change in found.changes)
+        swarm = _swarm(issue, readers)
+        delivered = (
+            (change, _steps(change, readers, swarm)) for change in found.changes
+        )
         return BeadDelivery(tuple(item for item in delivered if item[1].labels))
     except Exception as exc:  # noqa: BLE001 - the bead itself still shows.
         _logger.warning(
@@ -104,18 +115,74 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
         return BeadDelivery()
 
 
-def _steps(change: BeadChange, readers: BeadFollowers) -> DeliverySteps:
+@dataclass(frozen=True)
+class _Swarm:
+    """Who owns and who follows a bead that has followers."""
+
+    assignee: str
+    """The assigned agent, or an empty string when this machine has no record."""
+
+    followers: tuple[tuple[str, ...], ...]
+    """The tries of each follower, the latest last."""
+
+
+def _swarm(issue: Issue, readers: BeadFollowers) -> _Swarm | None:
+    """Return the owner and followers, or ``None`` when nobody follows the bead."""
+    records = dict(readers.records)
+    if all(record.role == "owner" for record in records.values()):
+        return None
+    roots = {name: first_try(name, records) for name in records}
+    owners = {roots[name] for name, record in records.items() if record.role == "owner"}
+    tries: dict[str, list[str]] = {}
+    # A retry's name is longer than the name it was made from.
+    for name in sorted(records, key=lambda item: (len(item), item)):
+        if roots[name] not in owners:
+            tries.setdefault(roots[name], []).append(name)
+    assignee = issue.assignee.strip()
+    if assignee and "@" not in assignee:
+        assignee = change_session_name(change_session_id(assignee))
+    return _Swarm(
+        assignee if assignee in records else "",
+        tuple(tuple(names) for names in tries.values()),
+    )
+
+
+def _steps(
+    change: BeadChange, readers: BeadFollowers, swarm: _Swarm | None
+) -> DeliverySteps:
     if not readers.records:
         # The agent's own notes look the same from here, so leave out agents.
         return DeliverySteps(("Saved",) if change.origin != "agent" else ())
+    delivery = readers.delivery_of(change)
+    if swarm is not None:
+        return _swarm_steps(delivery, swarm)
     named = len(readers.records) > 1
-    return DeliverySteps(_labels(readers.delivery_of(change), named), named)
+    return DeliverySteps(_labels(delivery.agents, named), named)
 
 
-def _labels(delivery: ChangeDelivery, named: bool) -> tuple[str, ...]:
+def _swarm_steps(delivery: ChangeDelivery, swarm: _Swarm) -> DeliverySteps:
+    """Return the owner's step and one count for all followers, as one label."""
+    owners = tuple(
+        agent
+        for agent in delivery.agents
+        if agent.role == "owner" and swarm.assignee in {"", agent.agent}
+    )
+    named = len(owners) > 1
+    found = {agent.agent: agent.step for agent in delivery.agents}
+    steps = [found[tries[-1]] for tries in swarm.followers if tries[-1] in found]
+    if not steps:
+        return DeliverySteps(_labels(owners, named), named)
+    noun = "follower" if len(steps) == 1 else "followers"
+    counts = [f"Read by {steps.count('read')} of {len(steps)} {noun}"]
+    if late := steps.count("too_late"):
+        counts.append(f"{late} finished before it")
+    return DeliverySteps((" · ".join((*_labels(owners, named), *counts)),))
+
+
+def _labels(agents: tuple[AgentDelivery, ...], named: bool) -> tuple[str, ...]:
     return tuple(
         f"{agent.agent}: {_label(agent)}" if named else _label(agent)
-        for agent in delivery.agents
+        for agent in agents
     )
 
 

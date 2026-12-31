@@ -119,6 +119,92 @@ def test_several_agents_get_a_line_each(world: BeadChangesWorld) -> None:
     assert lines[heading + 2].startswith(f"     {AGENT}: Read ")
 
 
+def _follower_reads(world: BeadChangesWorld, name: str) -> None:
+    world.as_follower(name)
+    world.read()
+
+
+def test_followers_are_counted_on_the_notes_own_line(
+    world: BeadChangesWorld,
+) -> None:
+    for name in ("cdx", "cld", "gem"):
+        world.start_following(name)
+    world.as_follower("gem")
+    session = current_change_session()
+    assert session is not None
+    start_finishing(session)
+    world.person_notes("For everyone.")
+    world.as_agent()
+    world.read()
+    _follower_reads(world, "cld")
+
+    lines = _show(world).splitlines()
+
+    heading = next(i for i, line in enumerate(lines) if line.startswith("  #2 · "))
+    step, *counts = lines[heading].split(" · ")[-3:]
+    assert step.startswith("Read ")
+    assert counts == ["Read by 1 of 3 followers", "1 finished before it"]
+    assert lines[heading + 1] == "     For everyone."
+
+
+def test_edits_without_a_note_count_followers_too(world: BeadChangesWorld) -> None:
+    world.start_following("cdx")
+    world.as_person()
+    world.run("update", world.bead_id, "--title", "New title")
+
+    section = _show(world).split("CHANGES\n")[1].split("\n\n")[0].splitlines()
+
+    assert len(section) == 1
+    assert section[0].endswith(" · Saved · Read by 0 of 1 follower")
+
+
+def test_a_retried_follower_counts_once(world: BeadChangesWorld) -> None:
+    world.start_following("cdx")
+    world.start_following("cdx.r0")
+    world.person_notes("For everyone.")
+    _follower_reads(world, "cdx.r0")
+
+    assert _note_line(world, 2).endswith(" · Saved · Read by 1 of 1 follower")
+
+
+def test_a_follower_that_started_with_a_note_is_not_counted(
+    world: BeadChangesWorld,
+) -> None:
+    world.person_notes("Before the follower.")
+    # A read brings the note into the agents' clone, so "late" starts with it.
+    world.as_agent()
+    world.read()
+    world.start_following("late")
+
+    assert _note_line(world, 2).split(" · ")[-1].startswith("Read ")
+    assert "follower" not in _note_line(world, 2)
+
+
+def test_only_the_assigned_owner_is_named_next_to_followers(
+    world: BeadChangesWorld,
+) -> None:
+    # An earlier agent of the bead keeps its record.
+    world.start_turn("earlier")
+    world.as_person()
+    world.run("update", world.bead_id, "--status", "in_progress", "--assignee", AGENT)
+    world.start_following("cdx")
+    world.person_notes("For everyone.")
+
+    assert _note_line(world, 2).endswith(" · Saved · Read by 0 of 1 follower")
+    assert "earlier" not in _show(world).partition("NOTES")[2]
+
+
+def test_an_agents_note_is_not_counted_for_followers(
+    world: BeadChangesWorld,
+) -> None:
+    world.start_following("cdx")
+    world.as_agent("other")
+    world.run("note", world.bead_id, "My finding.")
+    world.person_store = world.agent_store
+
+    assert _note_line(world, 2).endswith(" · Saved")
+
+
 def test_an_agents_own_note_needs_no_delivery(world: BeadChangesWorld) -> None:
     world.as_agent()
     world.run("note", world.bead_id, "Progress.")

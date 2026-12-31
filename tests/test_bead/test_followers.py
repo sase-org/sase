@@ -418,6 +418,82 @@ def test_a_bead_without_followers_prints_no_section(swarm: Swarm) -> None:
     assert "followers" not in json.loads(swarm.show("--format", "json"))
 
 
+class _ReadLinks:
+    """A link store that holds one audited read of the bead by each agent."""
+
+    def __init__(self, bead_id: str, names: Sequence[str]) -> None:
+        self.rows = [
+            {
+                "source_ref": f"agent:{name}",
+                "target_ref": f"bead:{bead_id}",
+                "relation": "read",
+                "description": "Read the task",
+                "origin": "read",
+                "created_by": name,
+                "created_at": "2026-12-23T12:00:00Z",
+                "uses": 1,
+            }
+            for name in names
+        ]
+
+    def load_artifact_rows(self, _ref: str, **_kwargs: object) -> list[dict[str, Any]]:
+        return self.rows
+
+
+def _show_with_links(swarm: Swarm) -> str:
+    _index()
+    swarm.world.as_person()
+    out, _ = swarm.world.run("show", swarm.world.bead_id, "-p", "never")
+    return swarm._demo(out)
+
+
+def test_a_finished_eight_agent_bead_prints_no_more_than_before(
+    swarm: Swarm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recorded example: an owner and seven followers that all finished.
+
+    Without the followers' records the same bead prints as it did before agents
+    could follow one, so that is what the new view has to fit into.
+    """
+    names = ("cdx", "cld", "grk", "gem", "final", "image", "linker")
+    runs = {
+        name: swarm.member(name, minutes=20, report=f"research:demo__{name}.md")
+        for name in names
+    }
+    for name in ("cdx", "cld", "grk"):
+        swarm.follower_reads(name)
+        swarm.finish(name, runs[name], minutes_ago=14)
+    swarm.world.person_notes("Sort by date.")
+    for name in ("gem", "final", "image"):
+        swarm.follower_reads(name)
+        swarm.finish(name, runs[name], minutes_ago=2)
+    swarm.finish("linker", runs["linker"], minutes_ago=1)
+    swarm.world.as_agent(swarm.full("plan"))
+    swarm.world.read()
+    # A turn of the owner and a retry of a follower count too.
+    readers = [swarm.full(name) for name in ("plan", *names)]
+    readers += [swarm.full("plan--1"), swarm.full("cdx.r0"), "someone-else"]
+    store = _ReadLinks(swarm.world.bead_id, readers)
+    monkeypatch.setattr(
+        "sase.bead.cli_detail_links._optional_artifact_link_store", lambda: store
+    )
+
+    after = _show_with_links(swarm)
+    for path in swarm.world.ledger_files():
+        if json.loads(path.read_text(encoding="utf-8")).get("role") == "follower":
+            path.unlink()
+    before = _show_with_links(swarm)
+
+    assert "FOLLOWERS" not in before
+    assert "REFERENCED BY (11)\n" in before
+    assert "REFERENCED BY (1)   10 reads by the owner and followers left out\n" in after
+    assert "read-by · agent:someone-else" in after
+    assert "read-by · agent:demo-7." not in after
+    (note,) = [line for line in after.splitlines() if line.startswith("  #2 · ")]
+    assert " · Read by 3 of 7 followers · 3 finished before it" in note
+    assert len(after.splitlines()) <= len(before.splitlines())
+
+
 def test_the_bead_still_shows_when_its_followers_cannot_be_read(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

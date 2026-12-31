@@ -126,6 +126,18 @@ class BeadFollowers:
         }
 
 
+def first_try(name: str, names: Iterable[str]) -> str:
+    """Return the agent in *names* that *name* retries, or *name* itself."""
+    from sase.agent.names import retry_source_name
+
+    first = source = name
+    while (previous := retry_source_name(source)) is not None:
+        source = previous
+        if source in names:
+            first = source
+    return first
+
+
 def bead_readers(bead_id: str) -> BeadFollowers:
     """Return all owners and followers tracking *bead_id* on this machine.
 
@@ -182,4 +194,5 @@ __all__ = [
     "DeliveryStep",
     "bead_followers",
     "bead_readers",
+    "first_try",
 ]

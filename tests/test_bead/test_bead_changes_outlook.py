@@ -267,6 +267,74 @@ def test_a_missing_index_or_ledger_leaves_the_note_alone(
     assert _note(world) == []
 
 
+def _follow(world: BeadChangesWorld, name: str, hour: int, **meta: object) -> Path:
+    """Record one live turn of an agent that follows the bead."""
+    world.start_following(name)
+    return _run(world, name, hour=hour, bead_id=None, **meta)
+
+
+def test_one_or_two_agents_keep_a_sentence_each(world: BeadChangesWorld) -> None:
+    _run(world)
+    _follow(world, "cdx", 13)
+
+    assert sorted(_note(world)) == [
+        "Agent cdx will see this after its next sase command.",
+        f"Agent {AGENT} will see this after its next sase command.",
+    ]
+
+
+def test_a_crowd_with_followers_gets_one_sentence(world: BeadChangesWorld) -> None:
+    _run(world)
+    for hour, name in enumerate(("cdx", "cld", "gem"), start=13):
+        run = _follow(world, name, hour, run_started_at=None)
+        (run / "waiting.json").write_text(
+            json.dumps({"waiting_for": []}), encoding="utf-8"
+        )
+    _index()
+
+    assert _note(world) == ["1 agent will see this now, 3 when they start."]
+
+
+def test_a_summary_counts_each_way_of_seeing_a_change() -> None:
+    agents = (
+        _AgentOutlook("working", "a"),
+        _AgentOutlook("working", "b", follows=True),
+        _AgentOutlook("monitoring", "c", follows=True),
+        _AgentOutlook("asking", "d", follows=True),
+        _AgentOutlook("asking", "e", follows=True),
+        _AgentOutlook("elsewhere", "f", follows=True),
+        _AgentOutlook("working", "g", tracked=False, follows=True),
+    )
+
+    assert _render_outlooks({"x-1": agents}) == [
+        "2 agents will see this now, 1 when its monitor finishes, "
+        "2 when you answer them, 1 after its machine syncs. "
+        "1 more may not see this: SASE is not tracking it."
+    ]
+    untracked = tuple(
+        _AgentOutlook("working", name, tracked=False, follows=True) for name in "abc"
+    )
+    assert _render_outlooks({"x-1": untracked}) == [
+        "3 agents may not see this: SASE is not tracking them."
+    ]
+
+
+def test_each_bead_with_a_crowd_gets_its_own_summary() -> None:
+    crowd = tuple(_AgentOutlook("starting", name, follows=True) for name in "abc")
+    owner = (_AgentOutlook("working", "d"),)
+
+    assert _render_outlooks({"x-1": crowd, "x-2": owner}) == [
+        "On x-1, 3 agents will see this when they start.",
+        "The agent on x-2 will see this after its next sase command.",
+    ]
+
+
+def test_a_crowd_without_followers_keeps_a_sentence_each() -> None:
+    agents = tuple(_AgentOutlook("working", name) for name in "abc")
+
+    assert len(_render_outlooks({"x-1": agents})) == 3
+
+
 def test_several_beads_name_only_the_ones_with_an_agent() -> None:
     working = _AgentOutlook("working", "a")
     ended = _AgentOutlook("finished", "b")

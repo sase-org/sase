@@ -149,6 +149,8 @@ A few guides worth bookmarking:
   restart, resume, or revive a broken run
 
 - [Blog](https://sase.sh/blog/) — announcements and deep dives
+- [Design research](https://github.com/bugyi-life/dev--research/blob/main/202612/public_repositories.md#sase-orgsase)
+  — background studies of the choices and alternatives behind SASE features
 - [The SASE Handbook (PDF)](https://sase.sh/downloads/sase-handbook.pdf) — the
   Guide-tier handbook in one document
 - [Support](https://github.com/sase-org/sase/issues/new/choose) — report bugs, request

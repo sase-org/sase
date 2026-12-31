@@ -55,7 +55,13 @@ async def test_artifacts_beads_delivery_detail_png_snapshot(
                 _change("edit-1", "fields_edited", "description"),
                 DeliverySteps(("Shown",)),
             ),
-            (_change("note-1", "note_added"), DeliverySteps(("Read 18:26",))),
+            (
+                _change("note-1", "note_added"),
+                # A bead with followers: the owner's step and one count.
+                DeliverySteps(
+                    ("Read 18:26 · Read by 2 of 6 followers · 1 finished before it",)
+                ),
+            ),
             (
                 _change("note-2", "note_added"),
                 DeliverySteps(("alpha-open: Too late", "helper: Saved"), named=True),
@@ -94,7 +100,7 @@ async def test_artifacts_beads_delivery_detail_png_snapshot(
         await wait_for_svg_contains(page, "helper: Saved")
         await wait_for_visual_idle(page)
 
-        for token in ("Shown", "Read 18:26", "Too late"):
+        for token in ("Shown", "Read 18:26", "followers", "Too late"):
             assert_page_svg_contains(page, token)
 
         ace_png_visual.assert_page_png(

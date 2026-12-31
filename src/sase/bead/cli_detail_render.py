@@ -366,6 +366,7 @@ def render_issue_detail(
                 palette=palette,
                 style=style,
                 wrap=wrap,
+                followers=followers,
             )
         )
 

@@ -8,8 +8,9 @@ agent has to read gets one.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -35,6 +36,7 @@ _logger = logging.getLogger(__name__)
 
 _WORKED_STATUSES = frozenset({Status.CLAIMED, Status.IN_PROGRESS})
 _ENDED_STATES = frozenset({"finished", "none"})
+_MOST_SENTENCES = 2
 
 AgentState = Literal[
     "working",
@@ -45,6 +47,15 @@ AgentState = Literal[
     "elsewhere",  # On another machine.
     "none",
 ]
+
+#: How one agent and several see a change, in the order a summary counts them.
+_WHEN: dict[AgentState, tuple[str, str]] = {
+    "working": ("now", "now"),
+    "monitoring": ("when its monitor finishes", "when their monitors finish"),
+    "asking": ("when you answer it", "when you answer them"),
+    "starting": ("when it starts", "when they start"),
+    "elsewhere": ("after its machine syncs", "after their machines sync"),
+}
 
 
 @dataclass(frozen=True)
@@ -61,6 +72,9 @@ class _AgentOutlook:
 
     machine: str = ""
     """Where an ``elsewhere`` agent runs, when that is known."""
+
+    follows: bool = False
+    """Whether the agent follows the bead rather than owns it."""
 
 
 @dataclass(frozen=True)
@@ -92,7 +106,10 @@ class PersonChangeWatch:
         return show(self.beads_dir, bead_id)
 
     def replies(self, bead_ids: Iterable[str]) -> list[str]:
-        """Return what happens next, one line per agent.
+        """Return what happens next.
+
+        One line per agent, or one line per bead when the bead has followers and
+        more than two agents to name.
 
         *bead_ids* are the beads the command wrote. One the watch did not start
         with was closed or reopened along with a bead the person named.
@@ -180,21 +197,52 @@ def print_replies(watch: PersonChangeWatch | None, bead_ids: Iterable[str]) -> N
 
 
 def _render_outlooks(outlooks: Mapping[str, Sequence[_AgentOutlook]]) -> list[str]:
-    """Return one sentence per agent, for one bead or several."""
+    """Return one sentence per agent, or one per bead for a crowd with followers."""
     if len(outlooks) == 1:
         (agents,) = outlooks.values()
+        if _is_crowd(agents):
+            return [f"{_summary(agents)}."]
         several = len(agents) > 1
         return [
             _sentence(f"Agent {item.agent}" if several else "Its agent", item)
             for item in agents
         ]
-    lines = [
-        _sentence(f"The agent on {bead_id}", item)
-        for bead_id, agents in outlooks.items()
-        for item in agents
-        if item.state not in _ENDED_STATES
-    ]
+    lines = []
+    for bead_id, agents in outlooks.items():
+        active = [item for item in agents if item.state not in _ENDED_STATES]
+        if _is_crowd(active):
+            lines.append(f"On {bead_id}, {_summary(active)}.")
+        else:
+            lines.extend(_sentence(f"The agent on {bead_id}", item) for item in active)
     return lines or ["No agent is running on these beads."]
+
+
+def _is_crowd(agents: Sequence[_AgentOutlook]) -> bool:
+    return len(agents) > _MOST_SENTENCES and any(item.follows for item in agents)
+
+
+def _summary(agents: Sequence[_AgentOutlook]) -> str:
+    """Count the agents by when each will see a change, without a final period."""
+    unsure = [
+        item
+        for item in agents
+        if item.state in {"working", "monitoring"} and not item.tracked
+    ]
+    counts = Counter(item.state for item in agents if item not in unsure)
+    clauses: list[str] = []
+    for state, (one, many) in _WHEN.items():
+        if count := counts[state]:
+            noun = "agent" if count == 1 else "agents"
+            subject = str(count) if clauses else f"{count} {noun} will see this"
+            clauses.append(f"{subject} {one if count == 1 else many}")
+    sentences = [", ".join(clauses)] if clauses else []
+    if unsure:
+        them = "it" if len(unsure) == 1 else "them"
+        noun = "more" if clauses else ("agent" if len(unsure) == 1 else "agents")
+        sentences.append(
+            f"{len(unsure)} {noun} may not see this: SASE is not tracking {them}"
+        )
+    return ". ".join(sentences)
 
 
 def _sentence(subject: str, outlook: _AgentOutlook) -> str:
@@ -301,10 +349,12 @@ def _bead_agent_outlooks(
         return None
     outlooks = {}
     for issue in issues:
-        found = [
-            agent_outlook(issue, name, members[name], records[issue.id].get(name))
-            for name in names[issue.id]
-        ]
+        found = []
+        for name in names[issue.id]:
+            record = records[issue.id].get(name)
+            outlook = agent_outlook(issue, name, members[name], record)
+            follows = record is not None and record.role == "follower"
+            found.append(replace(outlook, follows=follows))
         active = [item for item in found if item.state not in _ENDED_STATES]
         ended = [item for item in found if item.state == "finished"]
         outlooks[issue.id] = tuple(active or ended[:1] or [_AgentOutlook("none")])

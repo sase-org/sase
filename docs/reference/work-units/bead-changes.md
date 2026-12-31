@@ -6,8 +6,10 @@ description:
 
 # Bead changes
 
-This page describes what happens when a bead changes while an agent works on it: who is
-told, what the agent has to do before it can finish, and how to interrupt a monitor.
+This page describes what happens when a bead changes while agents work on it: who is
+told, what each has to do before it can finish, and how to interrupt a monitor. For
+design background, see the
+[study of bead followers](https://github.com/bugyi-life/dev--research/blob/main/202612/bead_followers/bead_followers__final.md).
 
 ```text
 $ sase bead note <id> "Keep the existing JSON shape."
@@ -16,41 +18,28 @@ Its agent is waiting on a monitor (just check, 8m so far) and will see this when
 To stop the monitor now, add -i to a note.
 ```
 
-## What the agent has to read
+## Owners and followers
 
-An agent hears about the bead assigned to it, which it owns. In a
-[task swarm](bead-work.md#task-launches), every other member follows the task's bead and
-hears about it too. Changes made by the agent's own session never count, and neither
-does anything SASE writes for its own bookkeeping.
+A bead has one **owner**, the agent assigned to it, and any number of **followers**.
+Both are told when it changes, and only the owner answers for it.
 
-| The agent has to read                                  | The agent is not told about                         |
-| ------------------------------------------------------ | --------------------------------------------------- |
-| A note added, edited, or removed                       | Links, references, and dependencies                 |
-| An edited title, description, design, or task field    | Assignee, claim, size, model, tier, and ready marks |
-| The bead closed, canceled, or reopened by someone else | `+1` reports, snoozes, and returns                  |
-
-For an owner, notes from other agents count the same as notes from people. A note on an
-epic reaches the agent assigned to the epic, usually its land agent. Phase agents own
-their phase beads, and do not follow the task that the epic came from.
+|                                            | Owner             | Follower |
+| ------------------------------------------ | ----------------- | -------- |
+| Told about changes made by                 | People and agents | People   |
+| Has to read them before it finishes        | Yes               | Yes      |
+| A change it still ignores can fail the run | With `enforce`    | Never    |
+| May return, answer, keep, or close it      | Yes               | No       |
+| `sase bead note -i` can stop its monitor   | Yes               | No       |
 
 ### Followers {#followers}
 
-A follower gets the same notices and refusals as the owner, and the same extra turn. Its
-notices say `the bead you follow`. Three things differ:
-
-- Only changes made by people count, including those an integration carries in. Members
-  of a swarm do not wake each other with their notes.
-- A follower never fails over a change it missed, whatever
-  [`bead.changes.enforcement`](#enforcement) says. One failed member would stop the
-  whole swarm.
-- Following grants no right to return, answer, keep, or close the bead.
+In a [task swarm](bead-work.md#task-launches), every member except the owner follows the
+task's bead. Phase agents own their phase beads, and do not follow the task that the
+epic came from.
 
 An agent has one bead to read at a time: the one assigned to it, or else the first one
 it follows. A follower that takes the bead over with `sase bob claim` becomes its owner.
 Later turns, retries, and restarts of a follower keep following.
-
-`sase bead show` lists
-[each follower's state and results](bead-cli-inspection.md#followers).
 
 ### From launch
 
@@ -59,6 +48,32 @@ before reading the text that goes into the prompt, so an edit made after launch 
 reaches a single-agent worker, or a swarm member that is waiting to start. Epic phase
 and land agents read their bead when they start, so their tracking begins on their first
 turn.
+
+## What each one hears
+
+Changes made by the agent's own session never count, and neither does anything SASE
+writes for its own bookkeeping.
+
+| The agent has to read                                  | The agent is not told about                         |
+| ------------------------------------------------------ | --------------------------------------------------- |
+| A note added, edited, or removed                       | Links, references, and dependencies                 |
+| An edited title, description, design, or task field    | Assignee, claim, size, model, tier, and ready marks |
+| The bead closed, canceled, or reopened by someone else | `+1` reports, snoozes, and returns                  |
+
+For an owner, notes from other agents count the same as notes from people. A note on an
+epic reaches the agent assigned to the epic, usually its land agent.
+
+A follower hears only the changes that people make, including those an integration
+carries in, so members of a swarm do not wake each other with their notes. Its notices
+say `the bead you follow`.
+
+### Independent results {#independence}
+
+The members of a swarm are meant to reach their findings on their own. While a follower
+works, [`sase bead show` and `read`](bead-cli-inspection.md#followers) give it every
+member's name and state, but only the results of the agents it waits for, directly or
+not. The other rows say `(hidden while you work)`. The owner, later agents, and people
+see everything.
 
 ## How the agent is told
 
@@ -90,7 +105,7 @@ during rendering stays unread, even if it appears in the text.
 ## Delivery steps
 
 `sase bead show` and the TUI's bead detail show the furthest step each note or edit
-reached. When several agents have to read it, each one gets its own line.
+reached.
 
 | Step           | Meaning                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -99,11 +114,37 @@ reached. When several agents have to read it, each one gets its own line.
 | **Read 18:26** | SASE displayed the change to the agent at that time. It does not mean that the agent agreed.                |
 | **Too late**   | The change came after the agent started to finish. The agent will not see it, and its run is not held back. |
 
+On a bead with followers, each change has one label: the owner's step, then a count for
+the followers.
+
+```text
+#2 · … · Read 18:26 · Read by 2 of 6 followers · 1 finished before it
+```
+
+The count covers the followers that have to read the change. One that started after the
+change is not counted, and all tries of a retried follower count once.
+`finished before it` counts those that had started to finish when the change came. The
+[FOLLOWERS section](bead-cli-inspection.md#followers) says which agents they are.
+
+On a bead without followers that several agents have to read, each one gets its own
+line.
+
 The records are local, so a bead worked on another machine only ever shows **Saved**.
 Integrations get each reader's role and delivery step from
 [`bead_readers`](../../contribute/integration-apis.md#bead-changes). The older
 `bead_followers` API reports only the owner, so a follower's read or delay cannot change
 the owner's read status.
+
+### The reply to a change {#replies}
+
+A person who changes a bead is told what happens next, one sentence for each agent. On a
+bead with followers, three or more agents get one sentence together:
+
+```text
+$ sase bead note <id> "Sort by date."
+Noted: <id> — Return JSON from the exporter
+1 agent will see this now, 3 when they start.
+```
 
 ## Before the agent can finish
 
@@ -123,7 +164,8 @@ back; the next turn in the session inherits the change as unread.
 ### Enforcement {#enforcement}
 
 `bead.changes.enforcement` decides what happens to a run that ignores a change even in
-its extra turn. A [follower](#followers) is always treated as under `observe`.
+its extra turn. A [follower](#followers) is always treated as under `observe`, because
+one failed member would stop the whole swarm.
 
 | Value               | Result                                                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
