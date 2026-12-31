@@ -44,10 +44,49 @@ def fold_queue_lanes(
     )
 
 
+def _header_explicit_lane(lane: CapacityQueueLane) -> CapacityQueueLane:
+    """Convert a resolved multiplier lane to its whole-unit header budget."""
+    if (
+        lane.units is None
+        or lane.limit is None
+        or not math.isfinite(lane.units)
+        or not math.isfinite(lane.limit)
+        or lane.limit <= 0.0
+    ):
+        return lane
+    whole = max(1, math.floor(lane.units))
+    return CapacityQueueLane(str(whole), lane.count, whole > lane.limit)
+
+
+def _merge_explicit_lanes(
+    lanes: Iterable[CapacityQueueLane],
+) -> list[CapacityQueueLane]:
+    """Merge explicit lanes that draw the same label, keeping first position."""
+    merged: list[CapacityQueueLane] = []
+    positions: dict[str, int] = {}
+    for raw in lanes:
+        lane = _header_explicit_lane(raw)
+        label = lane.label
+        if label is None:
+            continue
+        index = positions.get(label)
+        if index is None:
+            positions[label] = len(merged)
+            merged.append(lane)
+        else:
+            existing = merged[index]
+            merged[index] = CapacityQueueLane(
+                label,
+                existing.count + lane.count,
+                existing.over_limit or lane.over_limit,
+            )
+    return merged
+
+
 def _header_queue_lanes(
     lanes: Iterable[CapacityQueueLane], *, named: int
 ) -> tuple[CapacityQueueLane, ...]:
-    """Return header lanes, leading with the machine limit when known."""
+    """Return header lanes, converting multipliers and leading with the limit."""
     default_count = 0
     default_limit: float | None = None
     explicit: list[CapacityQueueLane] = []
@@ -58,17 +97,18 @@ def _header_queue_lanes(
                 default_limit = lane.limit
         else:
             explicit.append(lane)
+    merged = _merge_explicit_lanes(explicit)
     if (
         default_count == 0
         or default_limit is None
         or not math.isfinite(default_limit)
         or default_limit <= 0.0
     ):
-        return fold_queue_lanes(explicit, named=named)
+        return fold_queue_lanes(merged, named=named)
     machine_label = format_capacity_value(default_limit, minimum_decimal=False)
     machine_count = default_count
     remaining: list[CapacityQueueLane] = []
-    for lane in explicit:
+    for lane in merged:
         if lane.label == machine_label:
             machine_count += lane.count
         else:

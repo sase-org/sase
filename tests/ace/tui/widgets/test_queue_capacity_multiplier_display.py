@@ -598,6 +598,6 @@ def test_ladder_and_header_agree_on_a_restored_integer_beside_a_multiplier() -> 
     (entry,) = capacity.queue
     assert entry.wait_runners_explicit is False
     assert (entry.threshold, entry.capacity_multiplier) == (None, 1.5)
-    assert queue_breakdown_text(capacity.queue_lanes, named=3).plain == " (1 c1.5x=12)"
+    assert queue_breakdown_text(capacity.queue_lanes, named=3).plain == " (1 c12)"
     header, _ = build_header_text(agent, cheap=True, runner_capacity=capacity)
     assert "c1.5x=12" in header.plain

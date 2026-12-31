@@ -16,9 +16,9 @@ class CapacityQueueLane:
 
     ``label`` matches the agent-row badge without its ``c`` prefix. ``over_limit``
     marks a budget the row badge draws in gold. ``limit`` carries the positive
-    effective machine limit on the default lane and is ``None`` on explicit lanes.
-    ``units`` is what a multiplier lane comes to at that limit, before admission
-    raises it to a waiter's weight.
+    effective machine limit on the default and multiplier lanes and is ``None`` on
+    integer lanes. ``units`` is what a multiplier lane comes to at that limit,
+    before admission raises it to a waiter's weight.
     """
 
     label: str | None
@@ -62,13 +62,13 @@ def capacity_queue_lanes(
         ),
     )
     resolved_limit = _finite(effective_limit)
-    default_limit = resolved_limit if resolved_limit > 0.0 else None
+    lane_limit = resolved_limit if resolved_limit > 0.0 else None
     return tuple(
         CapacityQueueLane(
             label,
             counts[label],
             over_limits[label],
-            default_limit if label is None else None,
+            lane_limit if label is None or lane_units[label] is not None else None,
             lane_units[label],
         )
         for label in labels

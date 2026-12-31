@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +25,7 @@ from sase.core.runner_slots import (
     CapacityQueueLane,
     capacity_queue_lanes,
     capacity_view,
+    runner_capacity_snapshot_from_capacity_records,
 )
 from tests._runner_slots_helpers import _record
 from tests.ace.tui.widgets._agent_info_panel_helpers import (
@@ -34,7 +36,7 @@ from tests.ace.tui.widgets._agent_info_panel_helpers import (
 from tests.test_machine_capacity_report import _report_from_records
 
 _DEFAULT = CapacityQueueLane(None, 1, limit=8.0)
-_MULTIPLIER = CapacityQueueLane("1.5x", 1, True)
+_MULTIPLIER = CapacityQueueLane("1.5x", 1, True, limit=8.0, units=12.0)
 _NINE = CapacityQueueLane("9", 4, True)
 _EIGHT = CapacityQueueLane("8", 1)
 _SEVEN = CapacityQueueLane("7", 1)
@@ -71,10 +73,10 @@ def _pair_sum(rendered: str) -> int:
     [
         (0, "", ""),
         (1, "4 c9", "4 c9"),
-        (2, "4 c9, 1 c1.5x", "5 c*"),
-        (3, "4 c9, 1 c1.5x, 3 c6", "8 c*"),
-        (4, "4 c9, 1 c1.5x, 3 c6, 2 c5", "10 c*"),
-        (5, "4 c9, 1 c1.5x, 3 c6, 3 c*", "11 c*"),
+        (2, "4 c9, 1 c1.5x=12", "5 c*"),
+        (3, "4 c9, 1 c1.5x=12, 3 c6", "8 c*"),
+        (4, "4 c9, 1 c1.5x=12, 3 c6, 2 c5", "10 c*"),
+        (5, "4 c9, 1 c1.5x=12, 3 c6, 3 c*", "11 c*"),
     ],
 )
 def test_folding_pools_two_or_more_authored_budgets(
@@ -112,7 +114,7 @@ def test_a_pool_is_gold_when_any_pooled_budget_is() -> None:
         (
             9,
             (_DEFAULT, _MULTIPLIER, _SIX, _FIVE, _FOUR, CapacityQueueLane("0", 1)),
-            "9 queued (1 c8, 1 c1.5x, 3 c6, 2 c5, 2 c*)",
+            "9 queued (1 c8, 1 c12, 3 c6, 2 c5, 2 c*)",
             "9 queued (1 c8, 8 c*)",
         ),
         (
@@ -123,9 +125,12 @@ def test_a_pool_is_gold_when_any_pooled_budget_is() -> None:
         ),
         (
             3,
-            (CapacityQueueLane(None, 2, limit=8.0), CapacityQueueLane("1x", 1)),
-            "3 queued (2 c8, 1 c1x)",
-            "3 queued (2 c8, 1 c1x)",
+            (
+                CapacityQueueLane(None, 2, limit=8.0),
+                CapacityQueueLane("1x", 1, limit=8.0, units=8.0),
+            ),
+            "3 queued (3 c8)",
+            "3 queued (3 c8)",
         ),
     ],
 )
@@ -178,16 +183,22 @@ def test_header_styles_match_the_total_and_row_badges() -> None:
         return style_at_plain_index(text, text.plain.index(segment, start) + offset)
 
     assert (
-        style("(") == style(", ") == style(")") == style("c8") == style("c6") == "dim"
+        style("(")
+        == style(", ")
+        == style(")")
+        == style("c8")
+        == style("c12")
+        == style("c6")
+        == "dim"
     )
     assert (
         style("1 c8")
         == style("3 c6")
-        == style("1 c1.5x")
+        == style("1 c12")
         == AGENT_COUNT_CHIP_QUEUED_STYLE
     )
     assert style("c8", 1) == style("c6", 1) == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
-    assert style("c1.5x", 1) == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    assert style("c12", 1) == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
     # At most one span per cell: an enclosing dim span would wash the colors out.
     for index in range(start, text.plain.index(")") + 1):
         assert sum(span.start <= index < span.end for span in text.spans) <= 1
@@ -200,7 +211,7 @@ def test_header_styles_match_the_total_and_row_badges() -> None:
 def test_lane_labels_match_row_badges(
     capacity: int | None, multiplier: float | None, limit: float
 ) -> None:
-    """The header and a row must agree on label and gold as the limit moves."""
+    """Tooltip/inspector lanes (``append_queue_lanes``) match row badges as the limit moves."""
     lanes = capacity_queue_lanes(
         [
             {
@@ -227,17 +238,213 @@ def test_lane_labels_match_row_badges(
 
 
 def test_multiplier_units_redraw_when_only_the_machine_limit_changes() -> None:
-    panel = _panel(3, CapacityQueueLane("0.6x", 2, units=12.0), _FOUR)
-    assert "3 queued (2 c0.6x=12, 1 c4)" in collect_rich_text(panel).plain
+    panel = _panel(3, CapacityQueueLane("0.6x", 2, limit=20.0, units=12.0), _FOUR)
+    assert "3 queued (2 c12, 1 c4)" in collect_rich_text(panel).plain
     kwargs = stable_state_kwargs(
         runner_queue_count=3,
-        queue_lanes=(CapacityQueueLane("0.6x", 2, units=6.0), _FOUR),
+        queue_lanes=(CapacityQueueLane("0.6x", 2, limit=10.0, units=6.0), _FOUR),
     )
     with patch.object(panel, "update") as update:
         panel.update_state(**kwargs)  # type: ignore[arg-type]
         panel.update_state(**kwargs)  # type: ignore[arg-type]
     update.assert_called_once()
-    assert "3 queued (2 c0.6x=6, 1 c4)" in update.call_args.args[0].plain
+    assert "3 queued (2 c6, 1 c4)" in update.call_args.args[0].plain
+
+
+def _snapshot_waiters(*specs: dict[str, Any], limit: float) -> list[dict[str, Any]]:
+    records = [
+        {
+            "artifact_dir": f"/w{index}",
+            "project_name": "proj",
+            "workflow_dir_name": "ace-run",
+            "timestamp": f"w{index}",
+            "has_agent_meta": True,
+            "has_done_marker": False,
+            "appears_as_agent": True,
+            "live": True,
+            "pending_question": False,
+            "pid": 1,
+            "slot_requested_at": "2026-07-12T12:00:00Z",
+            **spec,
+        }
+        for index, spec in enumerate(specs)
+    ]
+    snapshot = runner_capacity_snapshot_from_capacity_records(
+        records, effective_limit=limit
+    )
+    return snapshot["waiters"]
+
+
+def _int_waiter(capacity: int, **extra: Any) -> dict[str, Any]:
+    return {"queue_capacity": capacity, "queue_capacity_explicit": True, **extra}
+
+
+def _mul_waiter(multiplier: float, **extra: Any) -> dict[str, Any]:
+    return {
+        "queue_capacity_multiplier": multiplier,
+        "queue_capacity_explicit": True,
+        **extra,
+    }
+
+
+def _header_pair_style(text: Text, token: str) -> str:
+    start = text.plain.index("(")
+    return style_at_plain_index(text, text.plain.index(token, start) + 1)
+
+
+@pytest.mark.parametrize(
+    ("limit", "specs", "full", "folded"),
+    [
+        (32.0, ({}, {}, _mul_waiter(1.0)), "3 queued (3 c32)", "3 queued (3 c32)"),
+        (
+            32.0,
+            (_mul_waiter(0.5), _int_waiter(16)),
+            "2 queued (2 c16)",
+            "2 queued (2 c16)",
+        ),
+        (
+            32.0,
+            (_int_waiter(20), _mul_waiter(0.6), _int_waiter(19)),
+            "3 queued (1 c20, 2 c19)",
+            "3 queued (3 c*)",
+        ),
+        (
+            20.0,
+            (_mul_waiter(0.6), _mul_waiter(0.6), _int_waiter(3)),
+            "3 queued (2 c12, 1 c3)",
+            "3 queued (3 c*)",
+        ),
+        (
+            8.0,
+            ({}, _mul_waiter(1.5), _int_waiter(12)),
+            "3 queued (1 c8, 2 c12)",
+            "3 queued (1 c8, 2 c12)",
+        ),
+        (8.0, (_mul_waiter(0.1), _int_waiter(1)), "2 queued (2 c1)", "2 queued (2 c1)"),
+        (
+            8.0,
+            (
+                _int_waiter(6),
+                _int_waiter(5),
+                _mul_waiter(0.6),
+                _mul_waiter(0.5),
+                _int_waiter(3),
+            ),
+            "5 queued (1 c6, 1 c5, 2 c4, 1 c3)",
+            "5 queued (5 c*)",
+        ),
+        (
+            0.0,
+            (_mul_waiter(0.6), _int_waiter(3)),
+            "2 queued (1 c3, 1 c0.6x)",
+            "2 queued (2 c*)",
+        ),
+        (
+            32.0,
+            (
+                {},
+                {},
+                _mul_waiter(1.0),
+                _mul_waiter(0.6),
+                _mul_waiter(0.5),
+                _int_waiter(16),
+            ),
+            "6 queued (3 c32, 1 c19, 2 c16)",
+            "6 queued (3 c32, 3 c*)",
+        ),
+    ],
+)
+def test_header_converts_and_joins_multiplier_waiters(
+    limit: float,
+    specs: tuple[dict[str, Any], ...],
+    full: str,
+    folded: str,
+) -> None:
+    waiters = _snapshot_waiters(*specs, limit=limit)
+    lanes = capacity_queue_lanes(waiters, effective_limit=limit)
+    panel = _panel(len(waiters), *lanes)
+    full_text = collect_rich_text(panel)
+    assert full_text.plain.startswith(f"5 [2 running · {full}]")
+    assert _pair_sum(full) == len(waiters)
+    if full == "3 queued (1 c8, 2 c12)":
+        assert _header_pair_style(full_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+        assert (
+            _header_pair_style(full_text, "c12")
+            == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+        )
+    with patch.object(panel, "update"):
+        panel.set_queue_breakdown_mode("folded")
+    folded_text = collect_rich_text(panel)
+    assert folded_text.plain.startswith(f"5 [2 running · {folded}]")
+    assert _pair_sum(folded) == len(waiters)
+
+
+def test_header_joins_separated_multiplier_using_pre_weight_units() -> None:
+    waiters = _snapshot_waiters(
+        _mul_waiter(0.25, queue_weight=7.0, queue_weight_explicit=True),
+        _int_waiter(6),
+        _int_waiter(2),
+        limit=8.0,
+    )
+    lanes = capacity_queue_lanes(waiters, effective_limit=8.0)
+    assert [lane.label for lane in lanes] == ["0.25x", "6", "2"]
+    panel = _panel(len(waiters), *lanes)
+    assert collect_rich_text(panel).plain.startswith(
+        "5 [2 running · 3 queued (2 c2, 1 c6)]"
+    )
+    with patch.object(panel, "update"):
+        panel.set_queue_breakdown_mode("folded")
+    assert collect_rich_text(panel).plain.startswith("5 [2 running · 3 queued (3 c*)]")
+
+
+@pytest.mark.parametrize("with_default", [False, True])
+def test_header_gold_follows_displayed_whole_units(with_default: bool) -> None:
+    base = ({},) if with_default else ()
+    over_waiters = _snapshot_waiters(*base, _mul_waiter(1.5), limit=8.0)
+    over_lanes = capacity_queue_lanes(over_waiters, effective_limit=8.0)
+    over_text = collect_rich_text(_panel(len(over_waiters), *over_lanes))
+    assert _header_pair_style(over_text, "c12") == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    if with_default:
+        assert _header_pair_style(over_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+
+    floored_waiters = _snapshot_waiters(*base, _mul_waiter(1.05), limit=8.0)
+    floored_lanes = capacity_queue_lanes(floored_waiters, effective_limit=8.0)
+    floored_text = collect_rich_text(_panel(len(floored_waiters), *floored_lanes))
+    expected_count = 2 if with_default else 1
+    assert floored_text.plain.startswith(
+        f"5 [2 running · {expected_count} queued ({expected_count} c8)]"
+    )
+    assert _header_pair_style(floored_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+
+
+def test_folded_star_turns_blue_when_floored_multiplier_no_longer_exceeds_limit() -> (
+    None
+):
+    waiters = _snapshot_waiters(_mul_waiter(1.05), _int_waiter(7), limit=8.0)
+    lanes = capacity_queue_lanes(waiters, effective_limit=8.0)
+    assert lanes[0].over_limit is True
+    panel = _panel(len(waiters), *lanes)
+    full_text = collect_rich_text(panel)
+    assert full_text.plain.startswith("5 [2 running · 2 queued (1 c8, 1 c7)]")
+    assert _header_pair_style(full_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    assert _header_pair_style(full_text, "c7") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    with patch.object(panel, "update"):
+        panel.set_queue_breakdown_mode("folded")
+    folded_text = collect_rich_text(panel)
+    assert folded_text.plain.startswith("5 [2 running · 2 queued (2 c*)]")
+    assert _header_pair_style(folded_text, "c*") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+
+
+def test_small_multiplier_stays_c1_beside_legacy_zero() -> None:
+    waiters = _snapshot_waiters(_mul_waiter(0.1), _int_waiter(0), limit=8.0)
+    lanes = capacity_queue_lanes(waiters, effective_limit=8.0)
+    panel = _panel(len(waiters), *lanes)
+    assert collect_rich_text(panel).plain.startswith(
+        "5 [2 running · 2 queued (1 c1, 1 c0)]"
+    )
+    with patch.object(panel, "update"):
+        panel.set_queue_breakdown_mode("folded")
+    assert collect_rich_text(panel).plain.startswith("5 [2 running · 2 queued (2 c*)]")
 
 
 def test_tooltip_and_inspector_heading_name_multiplier_units() -> None:

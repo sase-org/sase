@@ -587,7 +587,7 @@ async def test_multiplier_capacity_units_png_snapshot(
 
         assert_page_svg_styled_text_contains(page, "c0.6x=12 (QUEUED")
         info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
-        assert "3 queued (2 c0.6x=12, 1 c3)" in info.render_line(0).text
+        assert "3 queued (2 c12, 1 c3)" in info.render_line(0).text
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
         assert (

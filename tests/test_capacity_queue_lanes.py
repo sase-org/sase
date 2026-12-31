@@ -73,7 +73,7 @@ def test_restored_integer_beside_a_multiplier_does_not_rename_the_budget() -> No
     assert waiter["queue_capacity"] == 0
     assert waiter["queue_capacity_explicit"] is True
     assert capacity_queue_lanes([waiter], effective_limit=8) == (
-        CapacityQueueLane("1.5x", 1, True, units=12.0),
+        CapacityQueueLane("1.5x", 1, True, limit=8.0, units=12.0),
     )
 
 
@@ -127,19 +127,20 @@ def test_lanes_order_by_resolved_budget_with_default_first_and_zero_last() -> No
         limit=6.0,
     )
     lanes = capacity_queue_lanes(waiters, effective_limit=6)
-    # ``c1x`` and ``c6`` resolve to the same six units but keep separate labels.
-    # The weight-9 ``c0`` waiter exceeds the machine limit and still stays blue.
+    # ``c1x`` and ``c6`` resolve to the same six units and keep separate labels
+    # here; the header joins them. The weight-9 ``c0`` waiter exceeds the
+    # machine limit and still stays blue.
     assert lanes == (
         CapacityQueueLane(None, 1, limit=6.0),
         CapacityQueueLane("10", 1, True),
-        CapacityQueueLane("1.5x", 1, True, units=9.0),
-        CapacityQueueLane("1x", 1, units=6.0),
+        CapacityQueueLane("1.5x", 1, True, limit=6.0, units=9.0),
+        CapacityQueueLane("1x", 1, limit=6.0, units=6.0),
         CapacityQueueLane("6", 1),
         CapacityQueueLane("5", 2),
         CapacityQueueLane("0", 2),
     )
     assert lanes[0].limit == 6.0
-    assert all(lane.limit is None for lane in lanes[1:])
+    assert [lane.limit for lane in lanes] == [6.0, None, 6.0, 6.0, None, None, None]
     assert sum(lane.count for lane in lanes) == len(waiters)
 
 
@@ -164,7 +165,7 @@ def test_empty_queue_and_unflagged_waiters() -> None:
 def test_multiplier_lane_has_no_units_without_a_limit() -> None:
     waiter = {"queue_capacity_explicit": True, "queue_capacity_multiplier": 0.6}
     assert capacity_queue_lanes([waiter], effective_limit=20) == (
-        CapacityQueueLane("0.6x", 1, units=12.0),
+        CapacityQueueLane("0.6x", 1, limit=20.0, units=12.0),
     )
     assert capacity_queue_lanes([waiter], effective_limit=0) == (
         CapacityQueueLane("0.6x", 1),

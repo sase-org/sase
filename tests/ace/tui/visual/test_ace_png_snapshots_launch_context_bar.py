@@ -412,7 +412,7 @@ async def test_launch_context_bar_agents_full_png_snapshot(
     [
         (
             180,
-            "(1 c8, 1 c1.5x=12, 3 c6, 2 c5, 2 c*)",
+            "(1 c8, 1 c12, 3 c6, 2 c5, 2 c*)",
             "launch_context_bar_queue_lanes_180x40",
         ),
         (120, "(1 c8, 8 c*)", "launch_context_bar_queue_lanes_folded_120x40"),
@@ -444,7 +444,7 @@ async def test_launch_context_bar_queue_lanes_png_snapshot(
             source="authoritative",
             queue_lanes=(
                 CapacityQueueLane(None, 1, limit=8.0),
-                CapacityQueueLane("1.5x", 1, True, units=12.0),
+                CapacityQueueLane("1.5x", 1, True, limit=8.0, units=12.0),
                 CapacityQueueLane("6", 3),
                 CapacityQueueLane("5", 2),
                 CapacityQueueLane("4", 1),
