@@ -134,6 +134,10 @@ class LumberjackTickMixin(LumberjackBase):
         max_workers = max(1, self.config.max_concurrent_jobs)
         if len(eligible_chops) > max_workers:
             eligible_chops = self._dispatch_order(eligible_chops)
+        from .standing_preload import preload_standing_modules
+
+        # On this thread, because the jobs would deadlock on each other's imports.
+        preload_standing_modules()
         with ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix=f"routine-{self.name}",

@@ -241,7 +241,9 @@ sase bead show sase-s1
 sase bead list -T run -s closed
 ```
 
-An active run makes the standing task read as `running`. The task can have at most one
+An active run makes the standing task read as `running`. `sase standing` and the TUI
+details say `waiting` instead while none of the run's agents has started, and what they
+wait for. Only the machine that runs the job can tell. The task can have at most one
 active run. Each run has its own bead and links back through `works_on` with
 `close: never`. Its temporary dependency goes away when it ends. The **RUNS** section
 shows the total and up to 20 runs, newest first, including completed work. Open an
@@ -251,13 +253,14 @@ individual run to see the item, evidence, verdict and return.
 
 The Beads pane marks a standing task with `⟳` and a state:
 
-| Mark | State   | Meaning                                                    |
-| ---- | ------- | ---------------------------------------------------------- |
-| `●`  | running | A run is open                                              |
-| `‖`  | paused  | No new run starts until you resume it                      |
-| `○`  | open    | Nothing is running                                         |
-| `✓`  | true    | Details only: the last check on this machine found nothing |
-| `!`  | error   | Details only: the last check on this machine failed        |
+| Mark | State   | Meaning                                                     |
+| ---- | ------- | ----------------------------------------------------------- |
+| `●`  | running | A run is open                                               |
+| `◌`  | waiting | Details only: a run is open, but no agent of it has started |
+| `‖`  | paused  | No new run starts until you resume it                       |
+| `○`  | open    | Nothing is running                                          |
+| `✓`  | true    | Details only: the last check on this machine found nothing  |
+| `!`  | error   | Details only: the last check on this machine failed         |
 
 Runs are folded under their task and don't count as tasks of their own. Press `l` to
 show the newest 20 and a count of the rest, or `h` to fold them. The history unfolds

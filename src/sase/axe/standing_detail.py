@@ -12,11 +12,12 @@ from sase.axe.standing_inventory import (
     check_label,
     checked_state,
     last_scheduled_check,
+    waiting_reason,
 )
 from sase.axe.standing_store import HISTORY_RUNS, decide_start
 from sase.bead.cross_project import AmbiguousBeadProjectError, origin_for_project_ref
 from sase.bead.model import Issue
-from sase.bead.standing import SHOWN_RUNS, standing_state
+from sase.bead.standing import SHOWN_RUNS, run_is_active, standing_state
 from sase.core.bead_read_facade import run_page
 
 
@@ -28,7 +29,8 @@ class StandingDetail:
     total: int
     runs: tuple[Issue, ...]
     facts: tuple[tuple[str, str], ...]
-    """Labeled lines: the last check, today's count, and the set-aside items."""
+    """Labeled lines: what a run waits for, the last check, today's count, and
+    the set-aside items."""
 
 
 def load_standing_detail(project: str, beads_dir: Path, task: Issue) -> StandingDetail:
@@ -36,6 +38,8 @@ def load_standing_detail(project: str, beads_dir: Path, task: Issue) -> Standing
     total, runs = run_page(beads_dir, task.id, HISTORY_RUNS)
     check: LastCheck | None = None
     limit: int | None = None
+    state = standing_state(task, runs)
+    waits = ""
     try:
         found = _job(project, task.external_ref.removeprefix("standing:"))
         if found is None:
@@ -45,9 +49,15 @@ def load_standing_detail(project: str, beads_dir: Path, task: Issue) -> Standing
             limit = job.runs.per_day
             check = last_scheduled_check(routine, job.name)
             checked = check_label(check)
+            if state == "running":
+                active = next(filter(run_is_active, runs), None)
+                waits = waiting_reason(active, routine, job.name)
     except (OSError, RuntimeError, ValueError) as exc:
         checked = f"Unavailable: {str(exc).splitlines()[0]}"
     facts = [("Last check", checked)]
+    if waits:
+        state = "waiting"
+        facts.insert(0, ("Waiting", waits))
     try:
         decision = decide_start(
             task, runs, project=project, policy=StandingRunsConfig(), findings=None
@@ -64,7 +74,7 @@ def load_standing_detail(project: str, beads_dir: Path, task: Issue) -> Standing
         if set_aside:
             facts.append(("Set aside", "\n".join(set_aside)))
     return StandingDetail(
-        checked_state(standing_state(task, runs), check),
+        checked_state(state, check),
         total,
         tuple(runs[:SHOWN_RUNS]),
         tuple(facts),

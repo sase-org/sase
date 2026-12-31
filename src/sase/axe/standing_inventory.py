@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from sase.axe.config import load_axe_config
+from sase.axe.standing_open_run import open_runs
 from sase.axe.state import read_chop_run, read_chop_run_index
 from sase.bead.cross_project import BeadStoreSnapshot, enabled_project_store_snapshots
 from sase.bead.model import Issue
@@ -105,6 +108,9 @@ def last_scheduled_check(routine: str, instance: str) -> LastCheck | None:
         summary = (
             run.error or run.reason or result.get("reason") or result.get("summary")
         )
+        if run.status == "check_error":
+            # The reason is a bare code, and the job's headline says what is wrong.
+            summary = _headline(result) or summary
         findings = result.get("findings")
         if isinstance(findings, list) and findings and not run.error:
             summary = (
@@ -124,6 +130,16 @@ def last_scheduled_check(routine: str, instance: str) -> LastCheck | None:
     return None
 
 
+def _headline(result: Mapping[str, Any]) -> str:
+    """Return the first headline of a job's report, or an empty string."""
+    report = result.get("report")
+    blocks = report.get("blocks") if isinstance(report, dict) else None
+    for block in blocks if isinstance(blocks, list) else ():
+        if isinstance(block, dict) and block.get("kind") == "headline":
+            return str(block.get("text") or "")
+    return ""
+
+
 def checked_state(state: str, check: LastCheck | None) -> str:
     """Say what the last check found about a task that nothing works on."""
     if state != "open" or check is None:
@@ -139,6 +155,39 @@ def checked_state(state: str, check: LastCheck | None) -> str:
     if check.findings_count == 0 and check.status in {"success", "no_op"}:
         return "true"
     return state
+
+
+def waiting_reason(run: Issue | None, routine: str, instance: str) -> str:
+    """Say what *run* waits for if none of its agents has started, else nothing.
+
+    *run* is the active run of a task that the job *instance* keeps true. When
+    this machine can't tell, the run counts as started.
+    """
+    if run is None:
+        return ""
+    from sase.axe.standing_agents import look_at_agents, queued_launches
+
+    try:
+        opened = next(
+            (
+                opened
+                for opened in open_runs(routine, instance)
+                if opened.external_ref == run.external_ref
+            ),
+            None,
+        )
+        # Once the agents have ended, the run waits for its check instead.
+        if opened is None or opened.review or opened.seen_started or opened.ended_at:
+            return ""
+        agents = look_at_agents(opened.project, opened.run_id, opened.started_at)
+        if agents.gap or agents.started:
+            return ""
+        waits = agents.waits or queued_launches(opened.project, run.id)
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return ""
+    age = bead_age_label(opened.started_at)
+    waited = f"for {age}" if age and age != "now" else ""
+    return " · ".join(filter(None, (run.id, waited, *waits)))
 
 
 def _project_rows(
@@ -163,6 +212,7 @@ def _project_rows(
     for key, job in entries:
         task = tasks.get(key)
         reason = ""
+        active: Issue | None = None
         if unavailable or path is None:
             state, reason = "unavailable", unavailable or "No local bead store"
         elif task is None:
@@ -173,12 +223,15 @@ def _project_rows(
                 state = activity.state
                 if state == "paused":
                     reason = task.task_type_fields.get("paused_reason", "")
-                elif state == "running":
-                    reason = activity.active_id
+                elif state == "running" and activity.active is not None:
+                    active = activity.active
+                    reason = active.id
             except (ValueError, OSError, RuntimeError) as exc:
                 state, reason = "unavailable", str(exc)
         check = last_check(job) if job else None
         state = checked_state(state, check)
+        if job and (waits := waiting_reason(active, job.routine, job.instance)):
+            state, reason = "waiting", waits
         rows.append(
             _StandingRow(
                 project,
@@ -213,9 +266,10 @@ def standing_rows() -> list[_StandingRow]:
         "error": 1,
         "unavailable": 2,
         "missing": 3,
-        "running": 4,
-        "open": 5,
-        "true": 6,
-        "closed": 7,
+        "waiting": 4,
+        "running": 5,
+        "open": 6,
+        "true": 7,
+        "closed": 8,
     }
     return sorted(rows, key=lambda row: (priority[row.state], row.project, row.key))

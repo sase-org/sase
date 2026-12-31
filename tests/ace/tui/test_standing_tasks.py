@@ -169,6 +169,24 @@ def test_detail_and_preview_show_the_same_facts(tmp_path: Path) -> None:
     assert "## Runs\n\n23 total, newest 20 shown\n\n- ● alpha-s1r22" in markdown
 
 
+def test_the_detail_says_when_the_live_run_still_waits(tmp_path: Path) -> None:
+    value = standing_snapshot(tmp_path)
+    issue = next(item.issue for item in value.tasks if item.issue.id == "alpha-s1")
+    waits = "alpha-s1r22 · for 2h · split waits for a free runner slot"
+    detail = StandingDetail("waiting", 23, (), (("Waiting", waits),))
+    shown = _render(
+        bead_properties_header(
+            issue, value, project="alpha", project_name="Alpha", standing=detail
+        )
+    )
+    assert "State ◌ waiting · alpha-s1r22" in shown
+    assert f"Waiting {waits}" in shown
+    markdown = bead_preview_markdown(issue, value, project="alpha", standing=detail)
+    assert "**State:** ◌ waiting · alpha-s1r22" in markdown
+    # The list has no scheduler facts.
+    assert "  running  23 runs" in _lines_with(_rows(value), "alpha-s1")[0]
+
+
 def _paused(value: BeadsSnapshot, bead_id: str) -> str:
     issue = next(item.issue for item in value.tasks if item.issue.id == bead_id)
     return _render(

@@ -217,7 +217,7 @@ def code_swap_explanation(exc: BaseException) -> str | None:
     return explanation
 
 
-def _import_best_effort(module_name: str) -> bool:
+def import_best_effort(module_name: str) -> bool:
     """Import *module_name*, swallowing any failure. Returns success."""
     try:
         importlib.import_module(module_name)
@@ -229,7 +229,7 @@ def _import_best_effort(module_name: str) -> bool:
 
 def _walk_package(package_name: str) -> list[str]:
     """Return every importable module name under *package_name*."""
-    if not _import_best_effort(package_name):
+    if not import_best_effort(package_name):
         return []
     package = importlib.import_module(package_name)
     package_path = getattr(package, "__path__", None)
@@ -250,7 +250,7 @@ def _walk_package(package_name: str) -> list[str]:
 
 def _modules_with_prefix(package_name: str, prefix: str) -> list[str]:
     """Return the direct children of *package_name* whose name has *prefix*."""
-    if not _import_best_effort(package_name):
+    if not import_best_effort(package_name):
         return []
     package_path = getattr(importlib.import_module(package_name), "__path__", None)
     if package_path is None:
@@ -333,7 +333,7 @@ def _preload(
     names.extend(modules)
     names = [name for name in names if name not in _NEVER_PRELOAD_MODULES]
 
-    loaded = sum(1 for name in names if _import_best_effort(name))
+    loaded = sum(1 for name in names if import_best_effort(name))
     if entry_point_groups:
         loaded += _preload_entry_point_groups(entry_point_groups)
 

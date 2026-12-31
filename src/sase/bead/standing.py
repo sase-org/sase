@@ -14,6 +14,7 @@ _ACTIVE = (Status.OPEN, Status.CLAIMED, Status.IN_PROGRESS, Status.SNOOZED)
 #: Glyph and Rich style of every state a standing task can be shown in.
 STANDING_STATE_STYLES = {
     "paused": ("‖", "bold yellow"),
+    "waiting": ("◌", "yellow"),
     "running": ("●", "green"),
     "open": ("○", "cyan"),
     "true": ("✓", "green"),
@@ -108,7 +109,8 @@ class StandingActivity:
     total: int
     runs: tuple[Issue, ...]
     state: str
-    active_id: str
+    active: Issue | None
+    """The run that has started and not ended."""
 
 
 def standing_activity(beads_dir: Path, task: Issue) -> StandingActivity:
@@ -122,8 +124,8 @@ def standing_activity(beads_dir: Path, task: Issue) -> StandingActivity:
         # Newer ready requests can push a live run off the first page. Look
         # only at live run beads, never fetch the rest of the closed history.
         _, live = list_issue_page(beads_dir, statuses=_ACTIVE, task_types=["run"])
-        active_id = next((r.id for r in live if is_run_on(r, task.id)), "")
-        if active_id:
-            return StandingActivity(total, tuple(runs), "running", active_id)
-    active_id = next((r.id for r in runs if run_is_active(r)), "")
-    return StandingActivity(total, tuple(runs), state, active_id)
+        active = next((r for r in live if is_run_on(r, task.id)), None)
+        if active is not None:
+            return StandingActivity(total, tuple(runs), "running", active)
+    active = next(filter(run_is_active, runs), None)
+    return StandingActivity(total, tuple(runs), state, active)

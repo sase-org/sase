@@ -136,7 +136,7 @@ def test_preload_never_imports_the_supervisor_entry_files(
 ) -> None:
     attempted: list[str] = []
     monkeypatch.setattr(
-        source_skew, "_import_best_effort", lambda name: attempted.append(name) or True
+        source_skew, "import_best_effort", lambda name: attempted.append(name) or True
     )
 
     assert preload_post_gate_modules() > 0
@@ -149,13 +149,13 @@ def test_host_completion_preload_covers_finalizers_and_the_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     imported: list[str] = []
-    real_import = source_skew._import_best_effort
+    real_import = source_skew.import_best_effort
 
     def record(name: str) -> bool:
         imported.append(name)
         return real_import(name)
 
-    monkeypatch.setattr(source_skew, "_import_best_effort", record)
+    monkeypatch.setattr(source_skew, "import_best_effort", record)
 
     assert preload_host_completion_modules() > 0
     assert "sase_core_rs" in imported
@@ -172,7 +172,7 @@ def test_host_completion_preload_honours_the_kill_switch(
     monkeypatch.setenv(DISABLE_IMPORT_PRELOAD_ENV, "1")
     monkeypatch.setattr(
         source_skew,
-        "_import_best_effort",
+        "import_best_effort",
         lambda name: pytest.fail(f"imported {name} despite the kill switch"),
     )
 
@@ -200,7 +200,7 @@ def test_preload_kill_switch_skips_every_import(
     calls: list[str] = []
     monkeypatch.setattr(
         source_skew,
-        "_import_best_effort",
+        "import_best_effort",
         lambda name: calls.append(name) or True,
     )
 

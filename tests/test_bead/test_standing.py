@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from sase.axe import config, standing_inventory, standing_start, state
+from sase.axe import (
+    config,
+    standing_agents,
+    standing_detail,
+    standing_inventory,
+    standing_start,
+    state,
+)
 from sase.bead import cli as bead_cli
 from sase.bead.changes.origin import bead_event_origin
 from sase.bead.cli_detail import (
@@ -23,8 +32,23 @@ from sase.bead.project import BeadProject
 from sase.core.rust import require_rust_binding
 from sase.main import standing_handler
 from sase.scripts._bead_task_triage_state import gateable_beads
+from tests._bead_cancel_helpers import (
+    PROJECT,
+    cancel_world,  # noqa: F401 (registers the world fixture)
+)
+from tests._standing_agents_helpers import (
+    AgentWorld,
+    agent_world,  # noqa: F401 (registers the agents fixture)
+)
+from tests._standing_launch_helpers import (
+    ROUTINE,
+    proposal,
+    standing_world,  # noqa: F401 (registers the standing fixture)
+)
 from tests.main.parser_cli_helpers import parse_sase_args
 from tests.test_bead.resolution_test_helpers import bead_store_snapshot
+
+pytest_plugins = ["tests.axe_chop_runner_fixtures"]
 
 
 def _command(*args: str) -> int:
@@ -286,8 +310,6 @@ def test_open_run_is_folded_and_is_activity_not_a_blocker(
 def test_scheduler_beads_do_not_enter_ordinary_sweeps(
     project: BeadProject, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from dataclasses import replace
-    from datetime import UTC, datetime
     from unittest.mock import Mock
 
     from sase.bead._stranded_facts_beads import payload_for_snapshot
@@ -357,3 +379,168 @@ def test_scheduled_facts_are_local_and_ignore_manual_checks(
     assert by_id[task.id].state == "true"
     check = by_id[task.id].last_check
     assert check is not None and check.summary == "scheduled"
+
+
+@pytest.mark.parametrize(
+    ("result", "summary"),
+    [
+        (
+            {
+                "report": {
+                    "blocks": [
+                        {"kind": "text", "text": "Looked at the last release"},
+                        {"kind": "headline", "text": "Cannot tell yet"},
+                        {"kind": "headline", "text": "Something else"},
+                    ]
+                }
+            },
+            "Cannot tell yet",
+        ),
+        ({"report": {"blocks": []}}, "check_failed"),
+        ({}, "check_failed"),
+    ],
+)
+def test_a_failed_check_says_what_its_headline_says(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    result: dict[str, object],
+    summary: str,
+) -> None:
+    _configure(monkeypatch, project_dir)
+    with BeadProject(project_dir) as project:
+        _task(project)
+    [job] = standing_inventory.configured_jobs(
+        standing_inventory.enabled_project_store_snapshots()
+    )
+    state.write_chop_run(
+        state.ChopRunEntry(
+            run_id="check2",
+            lumberjack_name=job.routine,
+            chop_name=job.instance,
+            started_at="2026-07-02T11:59:00Z",
+            finished_at="2026-07-02T12:00:00Z",
+            duration_ms=1,
+            status="check_error",
+            error="check_failed",
+            source="scheduled",
+            result=result,
+        )
+    )
+    [row] = standing_inventory.standing_rows()
+    assert row.state == "error"
+    assert row.last_check is not None and row.last_check.summary == summary
+
+
+# --- Runs that wait for their first agent ----------------------------------------
+
+
+def _shown(agents: AgentWorld, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """Return the state and reason of the list, which the details must share."""
+    world = agents.standing
+    chop = replace(world.chop, target={"project": PROJECT})
+    routines = {ROUTINE: SimpleNamespace(name=ROUTINE, chops=[chop])}
+    store = bead_store_snapshot(
+        PROJECT,
+        world.tmp_path,
+        beads_dir=world.beads_dir,
+        project_label=PROJECT,
+        project_refs=frozenset({PROJECT}),
+    )
+    monkeypatch.setattr(
+        standing_inventory, "enabled_project_store_snapshots", lambda: (store,)
+    )
+    for module in (standing_inventory, standing_detail):
+        monkeypatch.setattr(
+            module, "load_axe_config", lambda: SimpleNamespace(lumberjacks=routines)
+        )
+    [row] = standing_inventory.standing_rows()
+    assert row.id is not None
+    detail = standing_detail.load_standing_detail(
+        PROJECT, world.beads_dir, world.bead(row.id)
+    )
+    assert detail.state == row.state
+    assert dict(detail.facts).get("Waiting", "") == (
+        row.reason if row.state == "waiting" else ""
+    )
+    return row.state, row.reason
+
+
+def test_a_run_waits_until_one_of_its_agents_starts(
+    agents: AgentWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents.standing.task()
+    agents.standing.reports(proposal("split"), proposal("review"))
+    run = agents.launch()
+    assert _shown(agents, monkeypatch) == ("running", run.id)
+
+    agents.queue("split", waiting_for=["other-agent"])
+    assert _shown(agents, monkeypatch) == ("running", run.id)
+
+    agents.queue("review", waiting_for=["split"])
+    agents.make_older(hours=2)
+    # The pinned clock of these tests is behind the scheduler's.
+    monkeypatch.setattr("sase.core.time.local_now", lambda: datetime.now())
+    state_shown, reason = _shown(agents, monkeypatch)
+    assert state_shown == "waiting"
+    assert reason.startswith(f"{run.id} · for 2h · ")
+    assert "split waits for other-agent" in reason
+    assert "review waits for split" in reason
+
+
+def test_launches_without_a_turn_say_what_they_wait_for(
+    agents: AgentWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents.standing.task()
+    run = agents.launch()
+    monkeypatch.setattr(
+        standing_agents,
+        "look_at_agents",
+        lambda *_args: standing_agents.RunAgents(working=True),
+    )
+    monkeypatch.setattr(
+        standing_agents, "queued_launches", lambda *_args: ("split: queued",)
+    )
+    assert _shown(agents, monkeypatch) == ("waiting", f"{run.id} · split: queued")
+
+
+@pytest.mark.parametrize("problem", ["gap", "error", "reviewed", "started", "ended"])
+def test_a_run_reads_as_running_unless_it_surely_waits(
+    agents: AgentWorld, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    agents.standing.task()
+    run = agents.launch()
+    agents.queue("split")
+    looks: list[str] = []
+
+    def look(*_args: object) -> standing_agents.RunAgents:
+        looks.append(problem)
+        if problem == "error":
+            raise OSError("no such directory")
+        return standing_agents.RunAgents(gap="a turn cannot be read")
+
+    monkeypatch.setattr(standing_agents, "look_at_agents", look)
+    [opened] = agents.open
+    if problem == "reviewed":
+        replace(opened, review=True).save()
+    elif problem == "started":
+        replace(opened, seen_started=True).save()
+    elif problem == "ended":
+        replace(opened, ended_at=opened.started_at).save()
+    assert _shown(agents, monkeypatch) == ("running", run.id)
+    # Only a run that may still wait is worth the slow look.
+    assert bool(looks) == (problem in {"gap", "error"})
+
+
+def test_waiting_sorts_right_before_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    states = ["running", "open", "waiting", "missing"]
+    rows = [
+        standing_inventory._StandingRow("demo", key, None, None, None, key, "", None)
+        for key in states
+    ]
+    monkeypatch.setattr(
+        standing_inventory, "enabled_project_store_snapshots", lambda: ("demo",)
+    )
+    monkeypatch.setattr(standing_inventory, "configured_jobs", lambda _stores: [])
+    monkeypatch.setattr(standing_inventory, "_project_rows", lambda *_args: rows)
+    shown = [row.state for row in standing_inventory.standing_rows()]
+    assert shown == ["missing", "waiting", "running", "open"]

@@ -156,6 +156,8 @@ _DEFERRED_MODULES = (
     "sase.axe.standing_launch",
     "sase.axe.standing_observe",
     "sase.axe.standing_open_run",
+    "sase.axe.standing_preload",
+    "sase.axe.standing_refusal",
     "sase.axe.standing_settle",
     "sase.axe.standing_start",
     "sase.axe.standing_store",

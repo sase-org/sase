@@ -93,8 +93,9 @@ def standing_state_property(
 ) -> Text:
     """Render the state with what explains it: the pause reason or the live run."""
     state = group.state
-    if state == "open" and detail is not None:
-        # Only the last check on this machine can tell true from unknown.
+    if state in {"open", "running"} and detail is not None:
+        # Only this machine can tell true from unknown, and a run whose agents
+        # work from one that waits for them.
         state = detail.state
     glyph, style = STANDING_STATE_STYLES[state]
     text = Text(f"{glyph} {state}", style=style)
@@ -102,7 +103,7 @@ def standing_state_property(
         why = task.task_type_fields.get("paused_reason", "").strip()
     else:
         why = next((run.id for run in group.runs if run_is_active(run)), "")
-    if why and state in {"paused", "running"}:
+    if why and state in {"paused", "running", "waiting"}:
         text.append(f" · {why}", style="white")
     return text
 
