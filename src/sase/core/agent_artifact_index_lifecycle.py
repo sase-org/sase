@@ -210,6 +210,27 @@ def update_dismissed_agent_artifact_index(
         return _heal_corrupt_index_and_resync(index)
 
 
+def maintain_agent_artifact_index_active_tier(
+    *,
+    index_path: Path | str | None = None,
+) -> DismissedProjectionSyncReport:
+    """Retire stale active rows without syncing the dismissed projection.
+
+    Can take several seconds on a large archive, so run it in the background.
+    It reads no dismissed identities. Only corruption leads to a full sync,
+    after the index was quarantined and rebuilt.
+    """
+    index = _resolve_index_path(index_path)
+    if not index.is_file():
+        return DismissedProjectionSyncReport(synced=False)
+    try:
+        return _run_active_tier_maintenance(
+            index, DismissedProjectionSyncReport(synced=True)
+        )
+    except _CorruptArtifactIndexError:
+        return _heal_corrupt_index_and_resync(index)
+
+
 def _resolve_index_path(index_path: Path | str | None) -> Path:
     if index_path is None:
         return default_agent_artifact_index_path()
@@ -542,6 +563,7 @@ __all__ = [
     "build_dismissed_agent_projection_inputs",
     "delete_agent_artifact_index_artifacts",
     "delete_agent_artifact_index_artifacts_bounded",
+    "maintain_agent_artifact_index_active_tier",
     "read_agent_artifact_index_schema_status",
     "refresh_agent_artifact_index_if_schema_stale",
     "sync_dismissed_agent_artifact_index",

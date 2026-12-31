@@ -32,6 +32,10 @@ DEFAULT_STORE_WRITE_LOCK_TIMEOUT_SECONDS = 10.0
 # rebase, which is what produced the discarded bead claims this bound guards.
 DEFAULT_WORKTREE_MUTATION_LOCK_TIMEOUT_SECONDS = 180.0
 DEFAULT_STORE_WRITE_LOCK_SLOW_WAIT_SECONDS = 30.0
+# Stores take this lock thousands of times an hour, almost always uncontended.
+# Recording those waits would rotate every launch record out of the shared
+# timing log within about an hour.
+STORE_WRITE_LOCK_TIMING_MIN_WAIT_SECONDS = 0.1
 STORE_WRITE_LOCK_FILENAME = "sase-store-write.lock"
 _STORE_WRITE_LOCK_POLL_SECONDS = 0.05
 
@@ -364,7 +368,6 @@ def _make_store_write_lock_timer(repo_root: Path, *, op: str | None) -> Any:
                 "op": op or "an unnamed store write",
                 "repo_root": str(repo_root.expanduser().resolve(strict=False)),
             },
-            durable=True,
         )
     except Exception:
         _logger.debug("Store write lock timing setup failed", exc_info=True)
@@ -392,6 +395,9 @@ def _record_store_write_lock_wait(
         if holder is not None:
             fields["holder"] = holder
         timer.fields.update(fields)
+        timer.durable = (
+            not acquired or waited_seconds >= STORE_WRITE_LOCK_TIMING_MIN_WAIT_SECONDS
+        )
         timer.mark("store_write_lock_wait", elapsed_ms=waited_ms, **fields)
         timer.finish(outcome=outcome)
     except Exception:

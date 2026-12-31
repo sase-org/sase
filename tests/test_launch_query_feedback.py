@@ -126,6 +126,21 @@ def test_launch_query_plain_prompt_records_no_vcs_mru(
     record.assert_not_called()
 
 
+def test_launch_query_records_its_stages_and_a_clean_exit_as_ok(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
+
+    _run_successful_launch_query(monkeypatch, "do work")
+
+    summary = records[-1]
+    assert summary["event"] == "launch_timing"
+    assert summary["operation"] == "run_launch"
+    assert summary["outcome"] == "ok"
+    assert [row["stage"] for row in summary["stages"]] == ["launch"]
+
+
 def test_launch_query_forwards_pinned_workspace_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

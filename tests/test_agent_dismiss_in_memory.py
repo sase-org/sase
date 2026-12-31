@@ -10,6 +10,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from sase.ace.tui.models.agent import AgentType
+from sase.core.agent_artifact_index_lifecycle import DismissedProjectionSyncReport
 from sase.core.notification_store_wire import NotificationUpdateOutcomeWire
 
 from tests._agent_dismiss_helpers import (
@@ -389,8 +390,8 @@ def test_bulk_dismiss_transaction_uses_one_notification_update() -> None:
         ) as mock_update,
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index",
-            return_value=True,
+            "update_dismissed_agent_artifact_index",
+            return_value=DismissedProjectionSyncReport(synced=True),
         ),
     ):
         _persist_bulk_dismiss_transaction(

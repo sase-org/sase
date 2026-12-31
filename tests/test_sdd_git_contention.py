@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from contextvars import Context
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -272,13 +273,58 @@ def test_fail_open_warning_names_the_operation_that_proceeded_unlocked(
     assert str(lock_path) in caplog.text
 
 
+def _record_lock_wait(
+    monkeypatch: pytest.MonkeyPatch, *, waited_seconds: float, acquired: bool = True
+) -> list[dict[str, Any]]:
+    """Make the next lock wait take exactly *waited_seconds*; return its records."""
+    records: list[dict[str, Any]] = []
+    now = [1000.0]
+
+    def acquire(_fd: int, *, timeout: float) -> bool:
+        del timeout
+        now[0] += waited_seconds
+        return acquired
+
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
+    monkeypatch.setattr("sase.sdd._git_contention._acquire_store_write_lock", acquire)
+    monkeypatch.setattr(
+        "sase.sdd._git_contention.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    return records
+
+
+def test_store_git_write_lock_skips_the_record_of_a_short_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    records = _record_lock_wait(monkeypatch, waited_seconds=0.0625)
+
+    with store_git_write_lock(tmp_path, op="bead.plan_link") as acquired:
+        assert acquired is True
+
+    assert records == []
+
+
+def test_store_git_write_lock_records_a_failed_acquisition_of_any_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    records = _record_lock_wait(monkeypatch, waited_seconds=0.0, acquired=False)
+
+    with store_git_write_lock(tmp_path, op="bead.plan_link") as acquired:
+        assert acquired is False
+
+    assert [row["event"] for row in records] == ["launch_timing_stage", "launch_timing"]
+    assert records[-1]["failed_open"] is True
+    assert records[-1]["outcome"] == "failed_open"
+
+
 def test_store_git_write_lock_records_durable_wait_with_operation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    records: list[dict[str, Any]] = []
-    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
+    records = _record_lock_wait(monkeypatch, waited_seconds=0.125)
 
     with store_git_write_lock(tmp_path, op="bead.plan_link") as acquired:
         assert acquired is True
@@ -290,7 +336,7 @@ def test_store_git_write_lock_records_durable_wait_with_operation(
     assert record["acquired"] is True
     assert record["failed_open"] is False
     assert record["outcome"] == "acquired"
-    assert record["waited_ms"] >= 0
+    assert record["waited_ms"] == 125.0
     assert record["stages"][0]["stage"] == "store_write_lock_wait"
 
 

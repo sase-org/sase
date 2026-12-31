@@ -168,6 +168,7 @@ class _FakeApplyApp(AgentLoadingMixin):
         self._artifact_index_maintenance_pending = False
         self._artifact_index_maintenance_pending_request = None
         self._artifact_index_maintenance_last_mono = 0.0
+        self._artifact_index_tier_maintenance_requested = False
         self.call_later_calls: list[object] = []
         self.finalize_calls: int = 0
 

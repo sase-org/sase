@@ -55,6 +55,7 @@ class _CleanupProcApp(AgentsMixin):
         self._dismissed_agents = set()
         self._dismissed_agent_objects = []
         self._marked_agents = set()
+        self.maintenance_requests = 0
         self._scheduled: list[tuple[object, tuple[object, ...]]] = []
         self.notifications: list[tuple[str, str]] = []
         self.refresh_sources: list[str] = []
@@ -89,6 +90,9 @@ class _CleanupProcApp(AgentsMixin):
 
     def _schedule_agents_async_refresh(self, *, source: str = "unknown") -> None:
         self.refresh_sources.append(source)
+
+    def _schedule_active_tier_maintenance(self) -> None:
+        self.maintenance_requests += 1
 
     def _reload_and_reposition(self) -> None:
         self.reloads += 1
@@ -252,7 +256,7 @@ class _CleanupProcApp(AgentsMixin):
 _KILL_PATCHES = (
     "sase.ace.tui.actions.agents._killing.persist_kill_side_effects",
     "sase.ace.dismissed_agents.add_dismissed_agents",
-    "sase.ace.tui.actions.agents._killing.sync_dismissed_agent_artifact_index",
+    "sase.ace.tui.actions.agents._killing.update_dismissed_agent_artifact_index",
     "sase.ace.tui.actions.agents._killing.dismiss_notifications_for_agents",
 )
 
@@ -290,6 +294,8 @@ def test_kill_agent_submits_tracked_proc_counted_by_quit_flow() -> None:
     assert app.refresh_sources == []
     assert (app._refresh_notification_count_async, ()) in app._scheduled
     assert app._kill_persistence_inflight == set()
+    # The proc skips stale-row maintenance, so its completion asks for it.
+    assert app.maintenance_requests == 1
 
 
 def test_bulk_kill_mixed_cleanup_uses_combined_label() -> None:

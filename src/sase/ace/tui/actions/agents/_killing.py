@@ -58,7 +58,7 @@ from sase.agent.user_kill import (
 )
 from sase.agent.user_kill import request_user_kill as request_user_kill
 from sase.core.agent_artifact_index_lifecycle import (
-    sync_dismissed_agent_artifact_index as sync_dismissed_agent_artifact_index,
+    update_dismissed_agent_artifact_index as update_dismissed_agent_artifact_index,
 )
 
 

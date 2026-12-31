@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Mapping
 from typing import Any
 
+from sase.agent.launch_timing import LaunchTimingRecorder, active_launch_stage
 from sase.ops.cli import load_request
 from sase.ops.names import AGENT_CLEANUP
 
@@ -91,16 +92,30 @@ def apply_cleanup_payload_for_result(
 def run_persist_cleanup(
     args: argparse.Namespace,
 ) -> tuple[bool, str, Mapping[str, Any]]:
-    request = load_request(AGENT_CLEANUP, args, required=True)
-    return apply_cleanup_payload_for_result(dict(request.payload))
+    """Apply the requested cleanup and record how long each stage took."""
+    with LaunchTimingRecorder("agent_cleanup", durable=True) as timer:
+        with timer.stage("load"):
+            request = load_request(AGENT_CLEANUP, args, required=True)
+        payload = dict(request.payload)
+        timer.add_fields(
+            transaction=payload.get("transaction"), target=payload.get("identity")
+        )
+        result = apply_cleanup_payload_for_result(payload)
+        # A failed cleanup is reported in the result, not raised.
+        timer.finish(outcome="ok" if result[0] else "error")
+        return result
 
 
 def _apply_cleanup_payload(payload: Mapping[str, Any]) -> set[tuple[Any, ...]]:
-    from sase.ace.tui.actions.cleanup_payload import (
-        agent_from_json,
-        agents_from_json,
-        identities_from_json,
-    )
+    with active_launch_stage("load"):
+        from sase.ace.tui.actions.cleanup_payload import (
+            agent_from_json,
+            agents_from_json,
+            identities_from_json,
+        )
+
+        agents_with_children = agents_from_json(payload.get("agents_with_children"))
+        cleanup_plan = _cleanup_plan_from_payload(payload.get("cleanup_plan"))
 
     transaction = str(payload.get("transaction") or "")
     # Every writer merges only its own batch into the dismissed index, so two
@@ -110,12 +125,11 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> set[tuple[Any, ...]]:
     added = identities_from_json(
         payload.get("added_identities", payload.get("dismissed_identities"))
     )
-    agents_with_children = agents_from_json(payload.get("agents_with_children"))
-    cleanup_plan = _cleanup_plan_from_payload(payload.get("cleanup_plan"))
     if cleanup_plan is not None:
         from sase.monitor.cleanup import execute_monitor_stop_intents
 
-        execute_monitor_stop_intents(cleanup_plan)
+        with active_launch_stage("terminate"):
+            execute_monitor_stop_intents(cleanup_plan)
     recent_group = _recent_group_from_payload(payload.get("recent_group"))
     if transaction == "single_kill":
         from sase.ace.tui.actions.agents._kill_transactions import (

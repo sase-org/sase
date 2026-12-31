@@ -18,6 +18,7 @@ from sase.agent.launch_swap_retry import (
     retry_launch_after_code_swap,
     sase_cli_argv,
 )
+from sase.agent.launch_timing import LaunchTimingRecorder, active_launch_stage
 from sase.agent.launcher import launch_agents_from_cwd
 from sase.agent.start_refusal import StartRefusedError
 from sase.core.code_swap_epoch import code_swap_lock_handed_off, code_swap_since_boot
@@ -100,6 +101,17 @@ def _launch_query_with_handed_off_lock(query: str) -> None:
 
 @launch_project_scope()
 def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
+    """Launch *query* and record how long each stage took."""
+    with LaunchTimingRecorder("run_launch", durable=True) as timer:
+        try:
+            _run_launch(query, release_swap_lock=release_swap_lock)
+        except SystemExit as exc:
+            # Every path ends in ``sys.exit``, a successful launch included.
+            timer.finish(outcome="error" if exc.code else "ok")
+            raise
+
+
+def _run_launch(query: str, *, release_swap_lock: Callable[[], None]) -> None:
     """Launch *query*; the caller already ruled out an overlapping code swap.
 
     *release_swap_lock* drops the caller's code-swap lock, if it holds one. It
@@ -282,7 +294,8 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
         from sase.ops.commands.run import emit_run_launch_result
 
         try:
-            force_reuse_plan = plan_force_reuse_launch(query)
+            with active_launch_stage("force_reuse_plan"):
+                force_reuse_plan = plan_force_reuse_launch(query)
         except Exception as exc:
             message = str(exc)
             record_failed_launch_prompt(
@@ -299,7 +312,8 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
                 query, force_reuse_plan.segment_envs
             )
             try:
-                apply_force_reuse_launch(force_reuse_plan)
+                with active_launch_stage("wipe"):
+                    apply_force_reuse_launch(force_reuse_plan)
             except Exception as exc:
                 message = f"Agent name reuse failed: {exc}"
                 record_failed_launch_prompt(
@@ -313,15 +327,18 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
             force_reuse_applied = True
 
     if "%if" in query or "%proc" in query:
-        dispatch_direct_typed_launch_if_active(
-            query,
-            payload=payload,
-            allow_force_reuse=allow_force_reuse,
-            unresolved_names=tuple(unresolved_names),
-            history_query=(history_text if history_text is not None else history_query),
-            history_origin=resolved_origin,
-            provenance_surface=provenance_surface,
-        )
+        with active_launch_stage("typed_launch"):
+            dispatch_direct_typed_launch_if_active(
+                query,
+                payload=payload,
+                allow_force_reuse=allow_force_reuse,
+                unresolved_names=tuple(unresolved_names),
+                history_query=(
+                    history_text if history_text is not None else history_query
+                ),
+                history_origin=resolved_origin,
+                provenance_surface=provenance_surface,
+            )
 
     launch_units = None
     if not force_reuse_applied and payload.get("launch_units") is not None:
@@ -368,33 +385,34 @@ def _launch_query(query: str, *, release_swap_lock: Callable[[], None]) -> None:
             PINNED_WORKSPACE_FALLBACK_POOL
         )
     try:
-        if launch_units is not None:
-            results = launch_agents_from_cwd(
-                query,
-                extra_env=handed_over_env or None,
-                segment_extra_env=segment_extra_env,
-                launch_units=launch_units,
-                origin=resolved_origin,
-                history_text=launch_history_text,
-                source_surface=provenance_surface,
-            )
-        elif segment_extra_env is not None:
-            results = launch_agents_from_cwd(
-                query,
-                extra_env=handed_over_env or None,
-                segment_extra_env=segment_extra_env,
-                origin=resolved_origin,
-                history_text=launch_history_text,
-                source_surface=provenance_surface,
-            )
-        else:
-            results = launch_agents_from_cwd(
-                query,
-                extra_env=handed_over_env or None,
-                origin=resolved_origin,
-                history_text=launch_history_text,
-                source_surface=provenance_surface,
-            )
+        with active_launch_stage("launch"):
+            if launch_units is not None:
+                results = launch_agents_from_cwd(
+                    query,
+                    extra_env=handed_over_env or None,
+                    segment_extra_env=segment_extra_env,
+                    launch_units=launch_units,
+                    origin=resolved_origin,
+                    history_text=launch_history_text,
+                    source_surface=provenance_surface,
+                )
+            elif segment_extra_env is not None:
+                results = launch_agents_from_cwd(
+                    query,
+                    extra_env=handed_over_env or None,
+                    segment_extra_env=segment_extra_env,
+                    origin=resolved_origin,
+                    history_text=launch_history_text,
+                    source_surface=provenance_surface,
+                )
+            else:
+                results = launch_agents_from_cwd(
+                    query,
+                    extra_env=handed_over_env or None,
+                    origin=resolved_origin,
+                    history_text=launch_history_text,
+                    source_surface=provenance_surface,
+                )
     except RuntimeError as e:
         from sase.agent.multi_prompt_launcher import MultiPromptPartialLaunchError
 

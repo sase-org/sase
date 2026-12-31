@@ -31,6 +31,8 @@ class TrackedProcRecorderMixin:
     """Records durable-proc submissions for later synchronous replay."""
 
     tracked_procs: list[dict[str, Any]]
+    # No startup sync ran, so a completed cleanup requests no maintenance.
+    _artifact_index_maintenance_last_mono = 0.0
 
     def _init_tracked_task_recorder(self) -> None:
         self.tracked_procs = []

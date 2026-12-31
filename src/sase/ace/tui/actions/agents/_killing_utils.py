@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sase.agent.launch_timing import active_launch_stage
 from sase.bead.store_locator import closed_bead_ids_for_project
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.agent_artifact_index_lifecycle import (
@@ -494,9 +495,13 @@ def dismiss_notifications_for_agents(agents: Iterable[Agent]) -> int:
     """
     from sase.notifications import dismiss_notifications_matching_agents
 
-    return dismiss_notifications_matching_agents(
-        [{"cl_name": agent.cl_name, "raw_suffix": agent.raw_suffix} for agent in agents]
-    )
+    with active_launch_stage("notifications"):
+        return dismiss_notifications_matching_agents(
+            [
+                {"cl_name": agent.cl_name, "raw_suffix": agent.raw_suffix}
+                for agent in agents
+            ]
+        )
 
 
 def find_workflow_workspace_from_running_field(

@@ -314,7 +314,7 @@ def _dismiss_through_cleanup_subprocess(agent: Agent, tmp_path: Path) -> Agent:
         ),
         patch("sase.ace.dismissed_agents._OLD_BUNDLES_FILE", tmp_path / "old.json"),
         patch(
-            "sase.ace.tui.actions.agents._dismissing.sync_dismissed_agent_artifact_index"
+            "sase.ace.tui.actions.agents._dismissing.update_dismissed_agent_artifact_index"
         ),
         patch(
             "sase.ace.tui.actions.agents._dismiss_persistence.delete_agent_artifacts"

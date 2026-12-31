@@ -26,6 +26,7 @@ class _FakeApp(AgentIndexMaintenanceMixin):
         self._artifact_index_maintenance_pending = False
         self._artifact_index_maintenance_pending_request = None
         self._artifact_index_maintenance_last_mono = 0.0
+        self._artifact_index_tier_maintenance_requested = False
         self._artifact_index_schema_bypass = False
         self._nav_gate = NavigationGate(window_s=0.25)
         self._scheduled: list[Callable[[], Any]] = []
@@ -206,3 +207,147 @@ async def test_terminalize_runs_only_after_throttle_interval_and_stamps(
 
     assert kwargs_seen[-1]["run_active_tier_maintenance"] is True
     assert app._artifact_index_maintenance_last_mono == 5000.0
+
+
+def _record_worker_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, tuple[object, ...], dict[str, object]]]:
+    """Replace the worker thread with a recorder of what it would run."""
+    calls: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
+
+    async def fake_to_thread(
+        func: Callable[..., object], /, *args: object, **kwargs: object
+    ) -> DismissedProjectionSyncReport:
+        calls.append((func.__name__, args, kwargs))
+        return DismissedProjectionSyncReport(synced=True)
+
+    monkeypatch.setattr(maintenance_mod.asyncio, "to_thread", fake_to_thread)
+    monkeypatch.setattr(maintenance_mod.time, "monotonic", lambda: 5000.0)
+    return calls
+
+
+_MAINTAIN = "maintain_agent_artifact_index_active_tier"
+_SYNC = "sync_dismissed_agent_artifact_index_report"
+
+
+@pytest.mark.parametrize("last_mono", [0.0, 4999.0])
+def test_cleanup_maintenance_is_skipped_until_the_interval_passed(
+    monkeypatch: pytest.MonkeyPatch, last_mono: float
+) -> None:
+    """Before the startup sync (0.0) or within the hour, nothing is queued."""
+    app = _FakeApp()
+    _record_worker_calls(monkeypatch)
+    app._artifact_index_maintenance_last_mono = last_mono
+
+    app._schedule_active_tier_maintenance()
+
+    assert app._scheduled == []
+    assert app._artifact_index_tier_maintenance_requested is False
+
+
+@pytest.mark.asyncio
+async def test_cleanup_maintenance_runs_alone_and_once_for_a_burst(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _FakeApp()
+    calls = _record_worker_calls(monkeypatch)
+    app._artifact_index_maintenance_last_mono = 1000.0
+
+    for _ in range(3):
+        app._schedule_active_tier_maintenance()
+    assert len(app._scheduled) == 1
+    await app._scheduled.pop(0)()
+
+    assert calls == [(_MAINTAIN, (), {})]
+    assert app._artifact_index_maintenance_last_mono == 5000.0
+    assert app._artifact_index_maintenance_running is False
+    app._schedule_active_tier_maintenance()
+    assert app._scheduled == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync_first", [True, False])
+async def test_cleanup_maintenance_keeps_a_pending_forced_sync(
+    monkeypatch: pytest.MonkeyPatch, sync_first: bool
+) -> None:
+    """The queued sync keeps its own request and does the maintenance itself."""
+    app = _FakeApp()
+    calls = _record_worker_calls(monkeypatch)
+    app._artifact_index_maintenance_last_mono = 1000.0
+    if not sync_first:
+        app._schedule_active_tier_maintenance()
+    app._schedule_artifact_index_maintenance(
+        dismissed={_ID1}, force=True, source="loader_cleanup"
+    )
+    if sync_first:
+        app._schedule_active_tier_maintenance()
+    assert app._artifact_index_maintenance_pending_request == (
+        {_ID1},
+        None,
+        True,
+        "loader_cleanup",
+    )
+
+    await app._scheduled.pop(0)()
+
+    assert calls == [
+        (
+            _SYNC,
+            ({_ID1},),
+            {"added": None, "force": True, "run_active_tier_maintenance": True},
+        )
+    ]
+    assert app._scheduled == []
+    assert app._artifact_index_maintenance_running is False
+
+
+@pytest.mark.asyncio
+async def test_cleanup_maintenance_waits_for_navigation_and_the_schema_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _FakeApp()
+    calls = _record_worker_calls(monkeypatch)
+    app._artifact_index_maintenance_last_mono = 1000.0
+    app._artifact_index_schema_bypass = True
+
+    app._schedule_active_tier_maintenance()
+    assert app._scheduled == []
+
+    app._artifact_index_schema_bypass = False
+    app._resume_artifact_index_maintenance_after_schema_rebuild()
+    navigating = [True]
+    monkeypatch.setattr(app._nav_gate, "is_navigating", lambda: navigating[0])
+    await app._scheduled.pop(0)()
+    assert calls == []
+    assert len(app._timer_calls) == 1
+
+    navigating[0] = False
+    app._timer_calls.pop()[1]()
+    await app._scheduled.pop(0)()
+    assert [name for name, _args, _kwargs in calls] == [_MAINTAIN]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_during_a_running_sync_does_not_repeat_the_maintenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _FakeApp()
+    calls = _record_worker_calls(monkeypatch)
+    app._artifact_index_maintenance_last_mono = 1000.0
+    worker = maintenance_mod.asyncio.to_thread
+
+    async def cleanup_finishes_meanwhile(
+        func: Callable[..., object], /, *args: object, **kwargs: object
+    ) -> object:
+        app._schedule_active_tier_maintenance()
+        return await worker(func, *args, **kwargs)
+
+    monkeypatch.setattr(
+        maintenance_mod.asyncio, "to_thread", cleanup_finishes_meanwhile
+    )
+    app._schedule_artifact_index_maintenance(dismissed={_ID1}, source="apply")
+    while app._scheduled:
+        await app._scheduled.pop(0)()
+
+    assert [name for name, _args, _kwargs in calls] == [_SYNC]
+    assert app._artifact_index_maintenance_running is False

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, cast
 
+from sase.agent.launch_timing import active_launch_stage
+
 from ._clan_cleanup import clan_members_for_container
 from ._dismiss_cleanup import agent_identity_from_wire
 from ._dismiss_persistence import add_dismissed_batch
@@ -119,9 +121,9 @@ def persist_single_kill_transaction(
     }
     survivor_rows = survivor_agents(survivors)
     added = set(added) - skipped
-    dismissed = add_dismissed_batch(added)
-    if dismissed is not None:
-        killing_compat.sync_dismissed_agent_artifact_index(dismissed)
+    if add_dismissed_batch(added) is not None:
+        with active_launch_stage("artifact_index"):
+            killing_compat.update_dismissed_agent_artifact_index(added=added)
     killing_compat.dismiss_notifications_for_agents(
         [row for row in related_agents if row.identity not in skipped]
     )
@@ -133,12 +135,13 @@ def persist_single_kill_transaction(
         args: list[object] = [agent, kind, agents_with_children_snapshot]
         if effects_plan is not None:
             args.append(effects_plan)
-        if register_expected_deletion is None:
-            killing_compat.persist_kill_side_effects(*args)
-        else:
-            killing_compat.persist_kill_side_effects(
-                *args, register_expected_deletion=register_expected_deletion
-            )
+        with active_launch_stage("side_effects"):
+            if register_expected_deletion is None:
+                killing_compat.persist_kill_side_effects(*args)
+            else:
+                killing_compat.persist_kill_side_effects(
+                    *args, register_expected_deletion=register_expected_deletion
+                )
     elif skipped:
         successful_items = [
             BulkKillItem(target, target_kind, {target.identity})
@@ -146,14 +149,15 @@ def persist_single_kill_transaction(
             if target.identity not in survivor_identities and target_kind != "monitor"
         ]
         if successful_items:
-            killing_compat.persist_bulk_kill_side_effects(
-                successful_items,
-                [],
-                added,
-                agents_with_children_snapshot,
-                effects_plan,
-                publish_dismissal=False,
-            )
+            with active_launch_stage("side_effects"):
+                killing_compat.persist_bulk_kill_side_effects(
+                    successful_items,
+                    [],
+                    added,
+                    agents_with_children_snapshot,
+                    effects_plan,
+                    publish_dismissal=False,
+                )
     failures = [s for s in survivors if s.result.status != "gate_protected"]
     if failures:
         error: AgentSurvivorsError = survivors_error(failures)
@@ -183,7 +187,8 @@ def persist_bulk_kill_transaction(
     *added* is this operation's identities, merged into the dismissed index.
     """
     killing_compat = _killing_compat_module()
-    _execute_member_stop_intents(proc_stops, gate_cancels)
+    with active_launch_stage("terminate"):
+        _execute_member_stop_intents(proc_stops, gate_cancels)
 
     kill_agents = [item.agent for item in kill_items if item.kind != "monitor"]
     survivors: list[Survivor] = terminate_agents(
@@ -216,10 +221,10 @@ def persist_bulk_kill_transaction(
         )
 
     added = set(added) - skipped_ids
-    dismissed = add_dismissed_batch(added)
-    if dismissed is not None:
+    if add_dismissed_batch(added) is not None:
         try:
-            killing_compat.sync_dismissed_agent_artifact_index(dismissed)
+            with active_launch_stage("artifact_index"):
+                killing_compat.update_dismissed_agent_artifact_index(added=added)
         except Exception:
             pass
     dismissed_rows = [item.agent for item in kill_items] + list(dismissable)
@@ -238,7 +243,8 @@ def persist_bulk_kill_transaction(
     kwargs: dict[str, object] = {"publish_dismissal": False}
     if register_expected_deletion is not None:
         kwargs["register_expected_deletion"] = register_expected_deletion
-    killing_compat.persist_bulk_kill_side_effects(*args, **kwargs)
+    with active_launch_stage("side_effects"):
+        killing_compat.persist_bulk_kill_side_effects(*args, **kwargs)
     failures = [s for s in survivors if s.result.status != "gate_protected"]
     if failures:
         error: AgentSurvivorsError = survivors_error(failures)

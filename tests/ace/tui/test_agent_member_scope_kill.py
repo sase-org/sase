@@ -130,6 +130,7 @@ class _App(AgentsMixin):  # type: ignore[misc]
         self._explicit_removal_suffixes: set[str] = set()
         self._explicit_removal_cl_suffixes: set[tuple[str, str]] = set()
         self._agents_removal_generation = 0
+        self._artifact_index_maintenance_last_mono = 0.0
         self._current_group_key = None
         self.notifications: list[tuple[str, str]] = []
         self.pushed: list[tuple[Any, Any]] = []

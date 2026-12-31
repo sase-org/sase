@@ -9,22 +9,21 @@ from collections.abc import Iterable
 from typing import Any
 
 from sase.core.agent_artifact_index_lifecycle import (
+    maintain_agent_artifact_index_active_tier,
     sync_dismissed_agent_artifact_index_report,
 )
 
 from ...util.pump_tasks import spawn_pump_free_task
 from ...util.trace import tui_trace
-from ._loading_state import AgentIdentity, AgentLoadingStateMixin
+from ._loading_state import (
+    AgentIdentity,
+    AgentLoadingStateMixin,
+    ArtifactIndexMaintenanceRequest,
+)
 
 log = logging.getLogger(__name__)
 
 _ACTIVE_TIER_MAINTENANCE_MIN_INTERVAL_S = 3600.0
-_ArtifactIndexMaintenanceRequest = tuple[
-    set[AgentIdentity],
-    set[AgentIdentity] | None,
-    bool,
-    str,
-]
 
 
 def _identity_snapshot(
@@ -62,6 +61,23 @@ class AgentIndexMaintenanceMixin(AgentLoadingStateMixin):
             force,
             source,
         )
+        self._start_or_defer_artifact_index_maintenance()
+
+    def _schedule_active_tier_maintenance(self) -> None:
+        """Queue stale-row maintenance alone, at most once per interval.
+
+        A finished cleanup asks for this instead of doing the work itself. The
+        request carries no dismissed snapshot, so it can neither replace a
+        queued sync nor replay old identities. A queued sync does the
+        maintenance along the way.
+        """
+        if not self._should_run_active_tier_terminalize():
+            return
+        self._artifact_index_tier_maintenance_requested = True
+        self._start_or_defer_artifact_index_maintenance()
+
+    def _start_or_defer_artifact_index_maintenance(self) -> None:
+        """Start the worker unless it is running or the schema gate is closed."""
         if getattr(self, "_artifact_index_schema_bypass", False):
             self._artifact_index_maintenance_pending = True
             return
@@ -86,7 +102,7 @@ class AgentIndexMaintenanceMixin(AgentLoadingStateMixin):
         """Run the latest request deferred while the schema rebuild held the lock."""
         if self._artifact_index_maintenance_running:
             return
-        if self._artifact_index_maintenance_pending_request is None:
+        if not self._has_artifact_index_maintenance_request():
             self._artifact_index_maintenance_pending = False
             return
         self._artifact_index_maintenance_pending = False
@@ -104,44 +120,66 @@ class AgentIndexMaintenanceMixin(AgentLoadingStateMixin):
             return
 
         request = self._artifact_index_maintenance_pending_request
+        tier_requested = self._artifact_index_tier_maintenance_requested
         self._artifact_index_maintenance_pending_request = None
+        self._artifact_index_tier_maintenance_requested = False
         self._artifact_index_maintenance_pending = False
-        if request is None:
+        run_terminalize = self._should_run_active_tier_terminalize()
+        if request is None and not (tier_requested and run_terminalize):
             self._artifact_index_maintenance_running = False
             return
 
-        dismissed_snapshot, added_snapshot, force, source = request
-        run_terminalize = self._should_run_active_tier_terminalize()
         try:
-            with tui_trace(
-                "agents.artifact_index_maintenance",
-                dismissed=len(dismissed_snapshot),
-                added=0 if added_snapshot is None else len(added_snapshot),
-                force=force,
-                source=source,
-                terminalize=run_terminalize,
-            ):
-                await asyncio.to_thread(
-                    sync_dismissed_agent_artifact_index_report,
-                    dismissed_snapshot,
-                    added=added_snapshot,
-                    force=force,
-                    run_active_tier_maintenance=run_terminalize,
+            if request is None:
+                with tui_trace("agents.artifact_index_tier_maintenance"):
+                    await asyncio.to_thread(maintain_agent_artifact_index_active_tier)
+            else:
+                await self._run_dismissed_projection_sync(
+                    request, run_terminalize=run_terminalize
                 )
             if run_terminalize:
                 self._artifact_index_maintenance_last_mono = time.monotonic()
         except Exception:
             log.exception("Artifact index maintenance failed")
         finally:
-            has_followup = self._artifact_index_maintenance_pending_request is not None
             self._artifact_index_maintenance_running = False
-            if has_followup:
+            if self._has_artifact_index_maintenance_request():
                 self._artifact_index_maintenance_pending = False
                 self._artifact_index_maintenance_running = True
                 self._spawn_artifact_index_maintenance_task()
 
+    async def _run_dismissed_projection_sync(
+        self,
+        request: ArtifactIndexMaintenanceRequest,
+        *,
+        run_terminalize: bool,
+    ) -> None:
+        """Sync the dismissed projection for one queued request."""
+        dismissed_snapshot, added_snapshot, force, source = request
+        with tui_trace(
+            "agents.artifact_index_maintenance",
+            dismissed=len(dismissed_snapshot),
+            added=0 if added_snapshot is None else len(added_snapshot),
+            force=force,
+            source=source,
+            terminalize=run_terminalize,
+        ):
+            await asyncio.to_thread(
+                sync_dismissed_agent_artifact_index_report,
+                dismissed_snapshot,
+                added=added_snapshot,
+                force=force,
+                run_active_tier_maintenance=run_terminalize,
+            )
+
+    def _has_artifact_index_maintenance_request(self) -> bool:
+        return (
+            self._artifact_index_maintenance_pending_request is not None
+            or self._artifact_index_tier_maintenance_requested
+        )
+
     def _should_run_active_tier_terminalize(self) -> bool:
-        """Return whether apply-triggered maintenance may terminalize now."""
+        """Return whether deferred maintenance may terminalize stale rows now."""
         last = self._artifact_index_maintenance_last_mono
         if last <= 0.0:
             return False

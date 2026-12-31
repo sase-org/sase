@@ -72,6 +72,9 @@ class CleanupProcMixin:
     ) -> None:
         """Apply cleanup-specific completion effects on the UI thread."""
         self._resurface_failed_cleanup_members(completion)
+        schedule_maintenance = getattr(self, "_schedule_active_tier_maintenance", None)
+        if callable(schedule_maintenance):
+            schedule_maintenance()
         outcome = _cleanup_outcome_from_completion(completion)
         if outcome is None:
             if not completion.success:

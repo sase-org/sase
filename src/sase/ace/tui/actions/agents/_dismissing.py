@@ -54,8 +54,9 @@ from ._killing_utils import (
     dismiss_notifications_for_agents,
     find_workflow_workspace_from_running_field,
 )
+from sase.agent.launch_timing import active_launch_stage
 from sase.core.agent_artifact_index_lifecycle import (
-    sync_dismissed_agent_artifact_index,
+    update_dismissed_agent_artifact_index,
 )
 
 _agent_identity_from_wire = agent_identity_from_wire
@@ -64,9 +65,21 @@ _agents_related_to_dismissal = agents_related_to_dismissal
 log = logging.getLogger(__name__)
 
 
-def _raise_on_dismissed_agent_artifact_index_sync_failure(synced: bool) -> None:
-    """Fail the cleanup proc visibly when the projection did not sync."""
-    if not synced:
+def _publish_dismissed_batch(added: set[AgentIdentity]) -> None:
+    """Record one batch as dismissed, on disk and then in the artifact index.
+
+    Raises when the artifact index did not take the change, so the cleanup
+    proc fails visibly.
+    """
+    if add_dismissed_batch(added) is None:
+        return
+    try:
+        with active_launch_stage("artifact_index"):
+            report = update_dismissed_agent_artifact_index(added=added)
+    except Exception:
+        log.exception("Failed to sync dismissed-agent artifact index")
+        raise
+    if not report.synced:
         raise RuntimeError("dismissed-agent artifact index sync failed")
 
 
@@ -493,37 +506,28 @@ def _persist_single_dismiss_transaction(
         cleanup_plan, survivor_rows, agents_with_children_snapshot
     )
 
-    if not persist_cleanup_side_effect_intents(
-        cleanup_plan,
-        agents_with_children_snapshot,
-        register_expected_deletion=register_expected_deletion,
-    ):
-        if any(row.identity == agent.identity for row in survivor_rows):
-            pass  # the survivor keeps its workspace claim and artifacts
-        elif register_expected_deletion is None:
-            persist_dismiss_side_effects(agent, agents_with_children_snapshot)
-        else:
-            persist_dismiss_side_effects(
-                agent,
-                agents_with_children_snapshot,
-                register_expected_deletion=register_expected_deletion,
+    with active_launch_stage("side_effects"):
+        if not persist_cleanup_side_effect_intents(
+            cleanup_plan,
+            agents_with_children_snapshot,
+            register_expected_deletion=register_expected_deletion,
+        ):
+            if any(row.identity == agent.identity for row in survivor_rows):
+                pass  # the survivor keeps its workspace claim and artifacts
+            elif register_expected_deletion is None:
+                persist_dismiss_side_effects(agent, agents_with_children_snapshot)
+            else:
+                persist_dismiss_side_effects(
+                    agent,
+                    agents_with_children_snapshot,
+                    register_expected_deletion=register_expected_deletion,
+                )
+            dismiss_notifications_for_agents(
+                agents_related_to_dismissal(agent, agents_with_children_snapshot)
             )
-        dismiss_notifications_for_agents(
-            agents_related_to_dismissal(agent, agents_with_children_snapshot)
-        )
     if recent_group is not None:
         record_recent_dismissed_agent_group(recent_group)
-    dismissed = add_dismissed_batch(added or ())
-    if dismissed is not None:
-        try:
-            synced = sync_dismissed_agent_artifact_index(
-                dismissed,
-                added=added or (),
-            )
-        except Exception:
-            log.exception("Failed to sync dismissed-agent artifact index")
-            raise
-        _raise_on_dismissed_agent_artifact_index_sync_failure(synced)
+    _publish_dismissed_batch(added or set())
     if survivors:
         error: AgentSurvivorsError = survivors_error(survivors)
         raise error
@@ -571,44 +575,35 @@ def _persist_bulk_dismiss_transaction(
             cleanup_plan, survivor_rows, agents_with_children_snapshot
         )
 
-    if not persist_cleanup_side_effect_intents(
-        cleanup_plan,
-        agents_with_children_snapshot,
-        register_expected_deletion=register_expected_deletion,
-    ):
-        if register_expected_deletion is None:
-            persist_bulk_dismiss_side_effects(agents, agents_with_children_snapshot)
-        else:
-            persist_bulk_dismiss_side_effects(
-                agents,
-                agents_with_children_snapshot,
-                register_expected_deletion=register_expected_deletion,
-            )
-        related: list[Agent] = []
-        seen: set[AgentIdentity] = set()
-        for agent in agents:
-            for rel in agents_related_to_dismissal(
-                agent, agents_with_children_snapshot
-            ):
-                if rel.identity in seen:
-                    continue
-                seen.add(rel.identity)
-                related.append(rel)
-        if related:
-            dismiss_notifications_for_agents(related)
+    with active_launch_stage("side_effects"):
+        if not persist_cleanup_side_effect_intents(
+            cleanup_plan,
+            agents_with_children_snapshot,
+            register_expected_deletion=register_expected_deletion,
+        ):
+            if register_expected_deletion is None:
+                persist_bulk_dismiss_side_effects(agents, agents_with_children_snapshot)
+            else:
+                persist_bulk_dismiss_side_effects(
+                    agents,
+                    agents_with_children_snapshot,
+                    register_expected_deletion=register_expected_deletion,
+                )
+            related: list[Agent] = []
+            seen: set[AgentIdentity] = set()
+            for agent in agents:
+                for rel in agents_related_to_dismissal(
+                    agent, agents_with_children_snapshot
+                ):
+                    if rel.identity in seen:
+                        continue
+                    seen.add(rel.identity)
+                    related.append(rel)
+            if related:
+                dismiss_notifications_for_agents(related)
     if recent_group is not None:
         record_recent_dismissed_agent_group(recent_group)
-    dismissed = add_dismissed_batch(added or ())
-    if dismissed is not None:
-        try:
-            synced = sync_dismissed_agent_artifact_index(
-                dismissed,
-                added=added or (),
-            )
-        except Exception:
-            log.exception("Failed to sync dismissed-agent artifact index")
-            raise
-        _raise_on_dismissed_agent_artifact_index_sync_failure(synced)
+    _publish_dismissed_batch(added or set())
     if survivors:
         error: AgentSurvivorsError = survivors_error(survivors)
         raise error

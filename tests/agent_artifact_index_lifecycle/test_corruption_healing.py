@@ -20,6 +20,12 @@ _ENTRY_POINTS: dict[str, Callable[[DismissalStores], DismissedProjectionSyncRepo
     "full": lambda stores: stores.full_sync(),
     "small": lambda stores: stores.cleanup(identity("a", A)),
 }
+_ALL_ENTRY_POINTS = {
+    **_ENTRY_POINTS,
+    "maintenance": lambda stores: lifecycle.maintain_agent_artifact_index_active_tier(
+        index_path=stores.index
+    ),
+}
 
 
 def _seed(stores: DismissalStores) -> None:
@@ -29,7 +35,7 @@ def _seed(stores: DismissalStores) -> None:
     stores.build_index()
 
 
-@pytest.mark.parametrize("entry_point", _ENTRY_POINTS)
+@pytest.mark.parametrize("entry_point", _ALL_ENTRY_POINTS)
 def test_corrupt_index_quarantined_rebuilt_and_resynced(
     stores: DismissalStores, monkeypatch: pytest.MonkeyPatch, entry_point: str
 ) -> None:
@@ -41,7 +47,7 @@ def test_corrupt_index_quarantined_rebuilt_and_resynced(
     stale = stores.root / "agent_artifact_index.sqlite.corrupt-20200101T000000Z"
     stale.write_bytes(b"older corrupt copy")
 
-    report = _ENTRY_POINTS[entry_point](stores)
+    report = _ALL_ENTRY_POINTS[entry_point](stores)
 
     assert report.synced and report.changed and report.healed
     assert report.quarantined_path is not None

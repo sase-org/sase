@@ -6,6 +6,8 @@ re-exports these tests so its import path keeps working.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from sase.agent.force_reuse_bead import SASE_AGENT_FORCE_REUSE_BEAD_ENV
@@ -52,6 +54,28 @@ def test_launch_query_consumes_authorized_payload_and_wipes_reserved_name(
         '{"bead_id":"sase-op.2","owner_name":"sase-op.2"}'
     )
     assert segment_envs[0][SASE_BEAD_ID_ENV] == "sase-op.2"
+
+
+def test_launch_query_times_the_forced_reuse_plan_wipe_and_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
+
+    *_mocks, exit_error = run_authorized_launch_query(
+        clan_kill_and_edit_prompt(), monkeypatch
+    )
+
+    # The stubbed launcher starts nothing, so the launch ends as a failure.
+    assert exit_error.code == 1
+    summary = records[-1]
+    assert summary["operation"] == "run_launch"
+    assert summary["outcome"] == "error"
+    assert [row["stage"] for row in summary["stages"]] == [
+        "force_reuse_plan",
+        "wipe",
+        "launch",
+    ]
 
 
 def test_launch_query_consumes_authorized_agent_session_form(

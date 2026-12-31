@@ -43,6 +43,7 @@ _LIFECYCLE_CALL_NAMES = {
     "delete_agent_artifact_index_artifacts",
     "delete_agent_artifact_index_artifacts_bounded",
     "sync_dismissed_agent_artifact_index",
+    "update_dismissed_agent_artifact_index",
 }
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 _NESTED_SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -52,6 +53,7 @@ _UPSERT_INDEX = "upsert_agent_artifact_index_artifacts"
 _DELETE_INDEX = "delete_agent_artifact_index_artifacts"
 _DELETE_INDEX_BOUNDED = "delete_agent_artifact_index_artifacts_bounded"
 _SYNC_DISMISSED_INDEX = "sync_dismissed_agent_artifact_index"
+_UPDATE_DISMISSED_INDEX = "update_dismissed_agent_artifact_index"
 # Calls that write the on-disk dismissed index: the additive core API plus the
 # thin helpers that wrap it for the cleanup and revive transactions.
 _DISMISSED_INDEX_WRITER_NAMES = (

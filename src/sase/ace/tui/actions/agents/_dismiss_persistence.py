@@ -13,6 +13,7 @@ from ._killing_utils import (
     dismiss_notifications_for_agents,
     find_workflow_workspace_from_running_field,
 )
+from sase.agent.launch_timing import active_launch_stage
 from sase.core.agent_artifact_index_lifecycle import (
     delete_agent_artifact_index_artifacts,
 )
@@ -31,13 +32,14 @@ def add_dismissed_batch(
 
     The write merges under a file lock, so concurrent procs, runners, and
     TUIs never lose each other's dismissals. Returns the resulting on-disk
-    set for the artifact-index sync, or None when the write failed: a failed
-    publish must not stop the rest of the cleanup transaction.
+    set, or None when the write failed: a failed publish must not stop the
+    rest of the cleanup transaction.
     """
     from ....dismissed_agents import add_dismissed_agents
 
     try:
-        return add_dismissed_agents(added)
+        with active_launch_stage("dismissed_index"):
+            return add_dismissed_agents(added)
     except Exception:
         log.exception("Failed to add identities to the dismissed-agents index")
         return None

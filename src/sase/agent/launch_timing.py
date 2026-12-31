@@ -243,3 +243,14 @@ class LaunchTimingRecorder:
 def active_launch_timing_recorder() -> LaunchTimingRecorder | None:
     """Return the recorder bound to the current launch operation, if any."""
     return _ACTIVE_LAUNCH_TIMER.get()
+
+
+@contextmanager
+def active_launch_stage(name: str, **fields: Any) -> Iterator[None]:
+    """Time one stage of the current operation; do nothing outside of one."""
+    timer = active_launch_timing_recorder()
+    if timer is None:
+        yield
+        return
+    with timer.stage(name, **fields):
+        yield

@@ -19,6 +19,7 @@ from sase.ace.tui.actions.agents._kill_transactions import (
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.agent.process_tree import process_is_running
 from sase.agent.user_kill import AgentTerminationResult
+from sase.core.agent_artifact_index_lifecycle import DismissedProjectionSyncReport
 from sase.core.agent_cleanup_wire import (
     AGENT_CLEANUP_WIRE_SCHEMA_VERSION,
     AgentCleanupArtifactDeleteIntentWire,
@@ -82,11 +83,12 @@ class _Events:
         self.dead: set[int] = set()
         self.survivors: set[int] = set()
         self.live_verified: set[int] = set()
+        self.synced: set[Any] = set()
         monkeypatch.setattr(
             "sase.ace.dismissed_agents.add_dismissed_agents", self._save
         )
         monkeypatch.setattr(
-            f"{_KILLING}.sync_dismissed_agent_artifact_index", self._sync
+            f"{_KILLING}.update_dismissed_agent_artifact_index", self._sync
         )
         monkeypatch.setattr(
             f"{_KILLING}.dismiss_notifications_for_agents", self._notify
@@ -108,8 +110,9 @@ class _Events:
         self.events.append("save")
         return set(added)
 
-    def _sync(self, snapshot: object) -> None:
+    def _sync(self, *, added: Any) -> None:
         self.events.append("sync")
+        self.synced = set(added)
 
     def _notify(self, agents: list[Agent]) -> None:
         self.events.append(("notify", sorted(a.pid or 0 for a in agents)))
@@ -149,6 +152,7 @@ def test_single_kill_publishes_then_terminates_then_persists(
 
     assert recorder.names() == ["terminate", "save", "sync", "notify", "effects"]
     assert recorder.events[0] == ("terminate", 111)
+    assert recorder.synced == {agent.identity}
 
 
 def test_single_kill_terminates_every_planned_target_but_not_monitors(
@@ -546,7 +550,9 @@ def _dismiss_patches(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         _dismissing, "dismiss_notifications_for_agents", lambda _a: None
     )
     monkeypatch.setattr(
-        _dismissing, "sync_dismissed_agent_artifact_index", lambda *a, **k: True
+        _dismissing,
+        "update_dismissed_agent_artifact_index",
+        lambda **_k: DismissedProjectionSyncReport(synced=True),
     )
     return effects
 

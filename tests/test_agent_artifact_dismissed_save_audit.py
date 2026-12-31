@@ -7,6 +7,7 @@ import pytest
 from tests._agent_artifact_marker_audit_helpers import (
     _SCHEDULE_DISMISSED_INDEX,
     _SYNC_DISMISSED_INDEX,
+    _UPDATE_DISMISSED_INDEX,
     _dismissed_save_contexts,
 )
 
@@ -24,17 +25,15 @@ _REVIEWED_DISMISSED_SAVE_CONTEXTS: dict[str, tuple[str, ...]] = {
     "src/sase/ace/tui/actions/agents/_dismiss_memory.py:_persist_dismissed_agent": (
         _SYNC_DISMISSED_INDEX,
     ),
-    "src/sase/ace/tui/actions/agents/_dismissing.py:_persist_bulk_dismiss_transaction": (
-        _SYNC_DISMISSED_INDEX,
-    ),
-    "src/sase/ace/tui/actions/agents/_dismissing.py:_persist_single_dismiss_transaction": (
-        _SYNC_DISMISSED_INDEX,
+    # Kills and dismisses apply only their own batch, never a whole-set sync.
+    "src/sase/ace/tui/actions/agents/_dismissing.py:_publish_dismissed_batch": (
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_kill_transactions.py:persist_single_kill_transaction": (
-        _SYNC_DISMISSED_INDEX,
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_kill_transactions.py:persist_bulk_kill_transaction": (
-        _SYNC_DISMISSED_INDEX,
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_kill_persistence.py:persist_bulk_kill_side_effects": (
         _SYNC_DISMISSED_INDEX,
@@ -94,3 +93,11 @@ def test_reviewed_dismissed_agent_save_sites_sync_projection(
     for context, expected_lifecycle_calls in _REVIEWED_DISMISSED_SAVE_CONTEXTS.items():
         missing = set(expected_lifecycle_calls) - set(dismissed_contexts[context])
         assert not missing, f"{context} is missing lifecycle calls: {missing}"
+
+
+def test_small_updates_never_pair_with_a_whole_set_sync(
+    dismissed_contexts: dict[str, tuple[str, ...]],
+) -> None:
+    for context, expected in _REVIEWED_DISMISSED_SAVE_CONTEXTS.items():
+        if _UPDATE_DISMISSED_INDEX in expected:
+            assert _SYNC_DISMISSED_INDEX not in dismissed_contexts[context], context

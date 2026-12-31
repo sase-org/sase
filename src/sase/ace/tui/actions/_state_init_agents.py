@@ -182,6 +182,7 @@ def init_agent_state(self: Any) -> None:
     self._artifact_index_maintenance_pending = False
     self._artifact_index_maintenance_pending_request = None
     self._artifact_index_maintenance_last_mono = 0.0
+    self._artifact_index_tier_maintenance_requested = False
     self._artifact_index_schema_rebuild_in_flight = False
     self._artifact_index_schema_bypass = False
     self._dismissed_index_sync_pending_after_schema_rebuild = False

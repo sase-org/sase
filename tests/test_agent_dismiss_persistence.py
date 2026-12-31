@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import call, patch
 
 from sase.ace.tui.models.agent import AgentType
+from sase.core.agent_artifact_index_lifecycle import DismissedProjectionSyncReport
 from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.running_field import ClaimResult, WorkspaceClaim
 
@@ -210,7 +211,7 @@ def test_dismiss_persistence_callback_runs_deferred_work(tmp_path) -> None:  # t
         ) as mock_save,
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index"
+            "update_dismissed_agent_artifact_index"
         ) as mock_sync_index,
         patch(
             "sase.ace.dismissed_agents.record_recent_dismissed_agent_group"
@@ -224,7 +225,7 @@ def test_dismiss_persistence_callback_runs_deferred_work(tmp_path) -> None:  # t
     mock_record_recent.assert_called_once()
     assert mock_record_recent.call_args.args[0].source == "recent_dismissal"
     mock_save.assert_called_once_with({agent.identity})
-    mock_sync_index.assert_called_once_with({agent.identity}, added={agent.identity})
+    mock_sync_index.assert_called_once_with(added={agent.identity})
     assert app.notification_refreshes_async == 1
     assert app.notification_refreshes == 0
     assert app.async_refreshes == 0
@@ -279,8 +280,8 @@ def test_dismiss_persistence_false_index_sync_notifies_and_refreshes(tmp_path) -
         ) as mock_save,
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index",
-            return_value=False,
+            "update_dismissed_agent_artifact_index",
+            return_value=DismissedProjectionSyncReport(synced=False),
         ),
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
     ):
@@ -422,8 +423,8 @@ def test_dismiss_workflow_parent_persistence_uses_pre_removal_snapshot(
         ) as mock_save,
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index",
-            return_value=True,
+            "update_dismissed_agent_artifact_index",
+            return_value=DismissedProjectionSyncReport(synced=True),
         ),
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
     ):
@@ -472,8 +473,8 @@ def test_do_dismiss_all_persistence_callback_runs_deferred_work() -> None:
         ) as mock_save,
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index",
-            return_value=True,
+            "update_dismissed_agent_artifact_index",
+            return_value=DismissedProjectionSyncReport(synced=True),
         ),
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
     ):
@@ -529,15 +530,13 @@ def test_bulk_dismiss_passes_added_to_artifact_index_sync() -> None:
         ),
         patch(
             "sase.ace.tui.actions.agents._dismissing."
-            "sync_dismissed_agent_artifact_index"
+            "update_dismissed_agent_artifact_index"
         ) as mock_sync_index,
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
     ):
         run_tracked_proc(app, _find_bulk_persistence_task(app))
 
-    mock_sync_index.assert_called_once()
-    kwargs = mock_sync_index.call_args.kwargs
-    assert kwargs["added"] == {a1.identity, a2.identity}
+    mock_sync_index.assert_called_once_with(added={a1.identity, a2.identity})
 
 
 def test_do_dismiss_all_emits_toast_via_call_after_refresh() -> None:

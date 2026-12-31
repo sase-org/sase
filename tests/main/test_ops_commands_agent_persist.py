@@ -155,8 +155,14 @@ def test_agent_persist_cleanup_applies_json_identities(
         ]
     )
     monkeypatch.setenv("SASE_PROC_ID", "proc-cleanup")
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
     assert handle_agent_operation(args) == 0
     assert saved
+    assert records[-1]["event"] == "launch_timing"
+    assert records[-1]["operation"] == "agent_cleanup"
+    assert records[-1]["outcome"] == "ok"
+    assert {row["stage"] for row in records[-1]["stages"]} == {"load"}
     identity = next(iter(saved[0]))
     assert identity[0].value == "run"
     assert identity[1] == "feature"
@@ -168,6 +174,36 @@ def test_agent_persist_cleanup_applies_json_identities(
     assert loaded.success is True
     assert loaded.payload is not None
     assert loaded.payload["action"] == "dismiss"
+
+
+def test_agent_persist_cleanup_records_a_reported_failure_as_an_error(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    request_path = tmp_path / "cleanup-req.json"
+    write_operation_request(
+        request_path,
+        DurableOperationRequest(
+            operation="agent.cleanup",
+            payload={
+                "action": "dismiss",
+                "added_identities": [["run", "feature", "20240101120000"]],
+            },
+        ),
+    )
+
+    def fail(_identities: Any) -> set[Any]:
+        raise OSError("disk full")
+
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr("sase.ace.dismissed_agents.add_dismissed_agents", fail)
+    monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
+    args = create_parser().parse_args(
+        ["agent", "persist-cleanup", "-Q", str(request_path)]
+    )
+
+    assert handle_agent_operation(args) != 0
+    assert records[-1]["operation"] == "agent_cleanup"
+    assert records[-1]["outcome"] == "error"
 
 
 def test_agent_persist_recover_uses_pinned_request_sidecar(

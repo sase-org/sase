@@ -497,7 +497,7 @@ def test_single_kill_transaction_skips_artifact_index_when_save_fails() -> None:
             side_effect=OSError("disk full"),
         ) as mock_save,
         patch(
-            "sase.ace.tui.actions.agents._killing.sync_dismissed_agent_artifact_index"
+            "sase.ace.tui.actions.agents._killing.update_dismissed_agent_artifact_index"
         ) as mock_sync_index,
         patch(
             "sase.ace.tui.actions.agents._killing.dismiss_notifications_for_agents"

@@ -220,6 +220,7 @@ class AgentLoadingStateMixin:
     _artifact_index_maintenance_pending: bool
     _artifact_index_maintenance_pending_request: ArtifactIndexMaintenanceRequest | None
     _artifact_index_maintenance_last_mono: float
+    _artifact_index_tier_maintenance_requested: bool
     _artifact_index_schema_rebuild_in_flight: bool
     _artifact_index_schema_bypass: bool
     _dismissed_index_sync_pending_after_schema_rebuild: bool

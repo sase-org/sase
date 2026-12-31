@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sase.agent import user_kill
+from sase.agent.launch_timing import active_launch_stage
 from sase.agent.user_kill import (
     AgentTerminationResult,
     ensure_user_kill_intent,
@@ -83,9 +84,12 @@ def terminate_agents(agents: Iterable[Agent]) -> list[Survivor]:
     if not unique:
         return []
     ordered = list(unique.values())
-    with ThreadPoolExecutor(
-        max_workers=min(_MAX_PARALLEL_TERMINATIONS, len(ordered))
-    ) as pool:
+    with (
+        active_launch_stage("terminate", agents=len(ordered)),
+        ThreadPoolExecutor(
+            max_workers=min(_MAX_PARALLEL_TERMINATIONS, len(ordered))
+        ) as pool,
+    ):
         results = list(pool.map(_terminate_one, ordered))
     return [
         Survivor(agent, result)
