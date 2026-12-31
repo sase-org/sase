@@ -276,7 +276,7 @@ def test_legend_finds_hidden_reports_and_keeps_its_strict_codes(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "sase.sdd.plan_research_host._is_registered_kind", lambda _kind, _root: True
+        "sase.sdd._plan_research_legend._is_registered_kind", lambda _kind, _root: True
     )
 
     def codes(ref: str) -> list[str]:

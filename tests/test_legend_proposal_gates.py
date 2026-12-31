@@ -74,10 +74,11 @@ def test_research_host_skips_non_legend_tiers() -> None:
 def test_research_host_accepts_committed_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
     validation = _legend_validation()
     assert validation.plan is not None
     assert host.validate_plan_research(LEGEND_PLAN, validation, "") == []
@@ -86,10 +87,11 @@ def test_research_host_accepts_committed_path(
 def test_research_host_missing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
     validation = _legend_validation("docs/gone.md")
     assert validation.plan is not None
     diagnostics = host.validate_plan_research(
@@ -103,10 +105,11 @@ def test_research_host_missing_file(
 def test_research_host_unknown_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
     text = LEGEND_PLAN.replace("docs/r.md", "bogus:foo.md")
     validation = _legend_validation("bogus:foo.md")
     assert validation.plan is not None
@@ -117,10 +120,11 @@ def test_research_host_unknown_kind(
 def test_research_host_self_created_dirty_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     _git_repo(tmp_path, dirty=("docs/r.md",))
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
     validation = _legend_validation()
     assert validation.plan is not None
     diagnostics = host.validate_plan_research(LEGEND_PLAN, validation, "")
@@ -133,18 +137,21 @@ def test_research_host_unread_ref_in_agent_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, foreign_read: bool
 ) -> None:
     import sase.artifact_cli.references as references
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     target = tmp_path / "docs" / "r.md"
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
-    monkeypatch.setattr(host, "_is_registered_kind", lambda _k, _r: True)
-    monkeypatch.setattr(host, "_agent_turn_context", lambda _a: (True, "tester"))
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "_is_registered_kind", lambda _k, _r: True)
+    monkeypatch.setattr(
+        legend_checks, "agent_turn_context", lambda _a: (True, "tester")
+    )
     other = SimpleNamespace(
         ref="research:202612/r/r.md", agent_name="tester", target_project="atlas"
     )
     monkeypatch.setattr(
-        host, "_chain_read_events", lambda _a: (other,) if foreign_read else ()
+        legend_checks, "chain_read_events", lambda _a: (other,) if foreign_read else ()
     )
     monkeypatch.setattr(
         references,
@@ -166,19 +173,22 @@ def test_research_host_read_ref_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import sase.artifact_cli.references as references
+    import sase.sdd._plan_research_legend as legend_checks
     import sase.sdd.plan_research_host as host
 
     target = tmp_path / "docs" / "r.md"
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
-    monkeypatch.setattr(host, "_is_registered_kind", lambda _k, _r: True)
-    monkeypatch.setattr(host, "_agent_turn_context", lambda _a: (True, "tester"))
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "_is_registered_kind", lambda _k, _r: True)
+    monkeypatch.setattr(
+        legend_checks, "agent_turn_context", lambda _a: (True, "tester")
+    )
     event = SimpleNamespace(
         ref="research:202612/r/r.md",
         artifacts_dir="/tmp/artifacts",
         agent_name="tester",
     )
-    monkeypatch.setattr(host, "_chain_read_events", lambda _a: (event,))
+    monkeypatch.setattr(legend_checks, "chain_read_events", lambda _a: (event,))
     monkeypatch.setattr(
         references,
         "resolve_cli_reference",

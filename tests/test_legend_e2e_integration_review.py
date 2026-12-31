@@ -99,7 +99,7 @@ def test_propose_guardrails_reject_invalid_legend_and_park_human_review(
     from sase.main import _plan_propose_nesting as nesting
     from sase.main._plan_propose_validation import validate_plan_text
     from sase.plan_gate import plan_auto_covers_tier, recorded_auto_covers_plan
-    from sase.sdd import plan_research_host as host
+    from sase.sdd import _plan_research_legend as legend_checks
     from tests._escalation_helpers import write_stage_meta
     from tests._plan_escalation_helpers import ESCALATE_DECISION, patch_plan_stage_core
     from tests.plan_command_handler_helpers import clear_bead_work_association_env
@@ -121,7 +121,7 @@ def test_propose_guardrails_reject_invalid_legend_and_park_human_review(
     research_file = research_dir / "sase_1yx.md"
     research_file.write_text("pre-existing research\n", encoding="utf-8")
     _git_repo(tmp_path)
-    monkeypatch.setattr(host, "_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(legend_checks, "research_workspace_root", lambda: tmp_path)
     path_plan = _legend_with_research("docs/research/sase_1yx.md")
     (tmp_path / "legend.md").write_text(path_plan, encoding="utf-8")
     research_file.write_text("modified in this turn\n", encoding="utf-8")
