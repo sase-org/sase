@@ -179,6 +179,12 @@ def dispatch_remaining_commands(args: Any) -> None:
 
         handle_revert_command(args)
 
+    # --- role ---
+    if args.command == "role":
+        from .role_handler import handle_role_command
+
+        sys.exit(handle_role_command(args))
+
     # --- run ---
     if args.command == "run":
         from .query_handler.special_cases import run_parsed_prompt

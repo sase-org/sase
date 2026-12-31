@@ -261,6 +261,25 @@ joiners inherit the root/generation tab; an explicit `%tab` that differs from th
 inherited tab fails and names `sase agent tab set`. The directive is stripped from the
 model prompt; the raw prompt keeps it.
 
+## Role Directive
+
+`%role:<name>` or `%role(<name>)` names the agent's
+[role](../config/agents-and-runners.md#roles), which sets its default queue weight and
+capacity. The directive takes one name and has no alias. The built-in names are
+`default`, `planner`, `researcher` and `worker`; a project or user config can define
+others. An explicit `%queue` field still wins over the role.
+
+- The same name twice is fine, because macros nest. Two different names stop the launch.
+- A name that the target project's `roles` don't define stops the launch, and the error
+  lists the valid ones. [`sase role list`](../cli/role.md) shows them.
+- The host makes every coder, direct phase and lander a `worker`, whatever the prompt
+  says.
+- `%role` cannot be used on a stand-alone `%proc` unit.
+
+The built-in `#plan` macro includes `%role:planner`, so an agent that plans first is a
+planner and the coder after it is a worker. The directive is stripped from the model
+prompt.
+
 ## Completion
 
 The TUI and macro language server share the directive contract used by the parser. The

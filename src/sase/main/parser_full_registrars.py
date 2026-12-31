@@ -57,6 +57,7 @@ from sase.main.parser_reboot import register_reboot_parser
 from sase.main.parser_repo import register_repo_parser
 from sase.main.parser_repro import register_repro_parser
 from sase.main.parser_screenshot import register_screenshot_parser
+from sase.main.parser_role import register_role_parser
 from sase.main.parser_scheduler import register_scheduler_parser
 from sase.main.parser_service import register_service_parser
 from sase.main.parser_skills import register_skills_parser
@@ -130,6 +131,7 @@ COMMAND_REGISTRARS_BY_NAME: dict[str, Any] = {
         register_reboot_parser,
         register_repo_parser,
         register_repro_parser,
+        register_role_parser,
         register_restore_parser,
         register_revert_parser,
         register_revive_log_parser,

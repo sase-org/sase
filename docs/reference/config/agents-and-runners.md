@@ -153,8 +153,10 @@ Source: `src/sase/default_config.yml`, `src/sase/config/core.py`,
 
 Coders, epic phases that implement directly, and landers use `worker`. A `large` or
 `xlarge` phase plans first and takes the worker weight when its coder starts. The other
-built-in names are `default`, `planner` and `researcher`. Custom names start with a
-lowercase letter and contain only lowercase letters, digits and underscores.
+built-in names are `default`, `planner` and `researcher`, which a prompt or macro names
+with [`%role`](../macros/directive-syntax.md#role-directive). The built-in `#plan` macro
+makes its agent a `planner`. Custom names start with a lowercase letter and contain only
+lowercase letters, digits and underscores.
 
 ```yaml
 roles:
@@ -174,6 +176,12 @@ With [the machine limit](#maxrunningagents) at 20, these workers can start when 
 four units fit within 15 units of total load. At a limit of 4 a worker runs alone. At 2
 it waits. An explicit `%q:20` instead uses a budget of 20. See
 [Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims).
+
+[`sase role list`](../cli/role.md) shows a project's values, the file that sets each
+one, and the units a capacity comes to on this machine. The target project is read from
+its primary checkout, so a role that was just pushed counts once that checkout is
+updated. `sase doctor` reports a leftover `queue.role_weights`, the setting that `roles`
+replaced.
 
 [Generated reference for `roles`](agents.md#roles)
 

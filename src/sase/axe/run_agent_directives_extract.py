@@ -45,6 +45,8 @@ from sase.axe.run_agent_directives_validation import (
 )
 from sase.axe.run_agent_markers import write_agent_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
+from sase.core.runner_slots import AGENT_ROLE_KEY
+from sase.macro.role_directive import require_project_role
 
 
 def extract_directives_and_write_meta(
@@ -115,6 +117,11 @@ def extract_directives_and_write_meta(
     agent_session_attach_plan = prepared.agent_session_attach_plan
     clan_membership_plan = prepared.clan_membership_plan
     batch_predecessor_binding = prepared.batch_predecessor_binding
+
+    project_name = project_name_from_artifacts_dir(artifacts_dir)
+    if directives.agent_role != preserved_metadata.get(AGENT_ROLE_KEY):
+        # A re-exec keeps the role it was launched with, whatever changed since.
+        require_project_role(directives.agent_role, project_name)
 
     directives = validate_agent_tab_directives(
         directives,
@@ -234,7 +241,7 @@ def extract_directives_and_write_meta(
         bare_wait=bare_wait_for_meta,
         commit_expectation_request=commit_expectation_request,
         agent_role=requested_queue_weight_role,
-        project_name=project_name_from_artifacts_dir(artifacts_dir),
+        project_name=project_name,
         artifacts_timestamp=os.path.basename(artifacts_dir.rstrip("/")) or None,
     )
     identity = resolve_agent_identity(

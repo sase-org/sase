@@ -288,21 +288,14 @@ def launch_proposal(
     return proposal
 
 
-def with_coder_weight(prompt: str, *, project: str | None = None) -> str:
-    """Prefix the configured worker weight for jobs that opt in."""
+def with_worker_role(prompt: str) -> str:
+    """Make the agent that *prompt* launches a worker.
 
-    from sase.core.runner_slots import WORKER_ROLE, resolve_turn_queue_weight
-    from sase.macro.queue_directive import format_queue_directive
+    The launch looks up what that weighs in its own project, so a job that serves
+    several projects needs no number.
+    """
 
-    worker = resolve_turn_queue_weight(
-        predecessor=None, turn_role=WORKER_ROLE, project=project
-    )
-    if worker.source != "role":
-        return prompt
-    directive = format_queue_directive(weight=worker.weight)
-    if directive is None:
-        return prompt
-    return f"{directive}\n{prompt}"
+    return f"%role:worker\n{prompt}"
 
 
 @dataclass
@@ -545,6 +538,6 @@ __all__ = [
     "parse_summary",
     "resolve_chop_result_file",
     "validate_chop_report",
-    "with_coder_weight",
+    "with_worker_role",
     "write_chop_result",
 ]

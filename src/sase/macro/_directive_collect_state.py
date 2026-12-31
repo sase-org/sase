@@ -24,6 +24,7 @@ class CollectedDirectives:
     wait_time_args: list[str] = field(default_factory=list)
     wait_occurrences: list[dict[str, Any]] = field(default_factory=list)
     queue_occurrences: list[dict[str, Any]] = field(default_factory=list)
+    agent_role: str | None = None
     hold_occurrences: list[dict[str, Any]] = field(default_factory=list)
     model_alias_overrides: dict[str, str] = field(default_factory=dict)
     clan_tribe_arg: str | None = None

@@ -18,6 +18,7 @@ from sase.axe.commit_expectation_stamp import (
     recorded_commit_expectation_request,
 )
 from sase.axe.queue_weight_stamp import (
+    choose_turn_role,
     current_turn_record,
     session_weight_role,
     stamp_turn_queue_weight,
@@ -252,6 +253,7 @@ def create_followup_artifacts(
     prev_artifacts_dir: str | None = None,
     timestamp: str | None = None,
     prompt_queue_weight: float | None = None,
+    prompt_role: str | None = None,
 ) -> str:
     """Create a new timestamped artifacts directory for a follow-up agent.
 
@@ -262,7 +264,8 @@ def create_followup_artifacts(
     ``agent_meta.json`` and ``workflow_state.json``. Agent-session-turn
     members (gates, monitors) pass ``False``: they are not this process.
 
-    ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt.
+    ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt,
+    and ``prompt_role`` its ``%role``.
     A follow-up in this process that weighs more than the turn before it gets no
     ``run_started_at``: the execution loop admits it first.
     """
@@ -361,7 +364,7 @@ def create_followup_artifacts(
     weight_predecessor: Mapping[str, Any] = base_meta
     if stamp_creating_process and prev_artifacts_dir:
         weight_predecessor = current_turn_record(prev_artifacts_dir, base_meta)
-    turn_role = session_weight_role(resolved_role)
+    turn_role = choose_turn_role(session_weight_role(resolved_role), prompt_role)
     queue_weight = resolve_turn_queue_weight(
         predecessor=weight_predecessor,
         turn_role=turn_role,

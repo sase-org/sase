@@ -2,7 +2,7 @@
 """Builtin documentation-refresh proposal chop."""
 
 from sase.chops.builtin import BuiltinChopRuntime, builtin_chop, run_builtin_chop
-from sase.chops.sdk import ChopResultBuilder, with_coder_weight
+from sase.chops.sdk import ChopResultBuilder, with_worker_role
 
 
 CONTRACT_CONSTRAINTS = """\
@@ -77,7 +77,7 @@ def _prompt_var(runtime: BuiltinChopRuntime, name: str, default: str) -> str:
     value = (runtime.context.vars or {}).get(name)
     if value is None:
         target = _target_label(runtime)
-        return with_coder_weight(default.format(project=target).strip(), project=target)
+        return with_worker_role(default.format(project=target).strip())
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"vars.{name} must be a non-blank string")
     return value.strip()

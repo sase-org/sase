@@ -161,14 +161,7 @@ def test_prepared_chop_runs_use_non_colliding_agent_names() -> None:
     ]
 
 
-def test_refresh_docs_accepts_prompt_overrides(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config",
-        lambda project: {"worker": {"weight": 4}},
-    )
+def test_refresh_docs_accepts_prompt_overrides(tmp_path: Path) -> None:
     result = _run_refresh_docs(
         tmp_path,
         target={"name": "sase", "workspace": "gh:sase-org/sase"},
@@ -186,14 +179,7 @@ def test_refresh_docs_accepts_prompt_overrides(
     ]
 
 
-def test_refresh_docs_weighs_default_prompts_like_coders(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config",
-        lambda project: {"worker": {"weight": 4}},
-    )
+def test_refresh_docs_default_prompts_launch_workers(tmp_path: Path) -> None:
     result = _run_refresh_docs(
         tmp_path,
         target={"name": "sase", "workspace": "gh:sase-org/sase"},
@@ -202,8 +188,8 @@ def test_refresh_docs_weighs_default_prompts_like_coders(
     proposals = result["proposed_launches"]
     assert isinstance(proposals, list)
     assert [proposal["prompt"] for proposal in proposals] == [
-        f"%queue(weight=4)\n{DEFAULT_UPDATE_PROMPT.format(project='sase').strip()}",
-        f"%queue(weight=4)\n{DEFAULT_POLISH_PROMPT.format(project='sase').strip()}",
+        f"%role:worker\n{DEFAULT_UPDATE_PROMPT.format(project='sase').strip()}",
+        f"%role:worker\n{DEFAULT_POLISH_PROMPT.format(project='sase').strip()}",
     ]
 
     prepared = prepare_chop_proposals(
@@ -217,39 +203,11 @@ def test_refresh_docs_weighs_default_prompts_like_coders(
     for preview in previews:
         prompt = preview["prompt"]
         assert "%queue(capacity=20)" in prompt
-        assert "%queue(weight=4)" in prompt
         _, directives = extract_prompt_directives(prompt)
         assert directives.queue_capacity == 20
         assert directives.wait_runners == 20
-        assert directives.queue_weight == 4.0
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"worker": {"weight": None}, "planner": {"weight": 4}},
-    ],
-)
-def test_refresh_docs_without_role_weights_keeps_default_prompts(
-    tmp_path: Path,
-    config: dict[str, object],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config", lambda project: config
-    )
-    result = _run_refresh_docs(
-        tmp_path,
-        target={"name": "sase", "workspace": "gh:sase-org/sase"},
-    )
-
-    proposals = result["proposed_launches"]
-    assert isinstance(proposals, list)
-    assert [proposal["prompt"] for proposal in proposals] == [
-        DEFAULT_UPDATE_PROMPT.format(project="sase").strip(),
-        DEFAULT_POLISH_PROMPT.format(project="sase").strip(),
-    ]
+        assert directives.agent_role == "worker"
+        assert directives.queue_weight is None
 
 
 def test_refresh_docs_fails_closed_without_target_workspace(tmp_path: Path) -> None:

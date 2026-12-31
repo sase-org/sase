@@ -42,6 +42,14 @@ def collect_prompt_directive_matches(prompt: str) -> CollectedDirectives:
             collected.queue_occurrences.append(occurrence)
             collected.regions_to_remove.append((match.start(), match_end))
             continue
+        if name == "role":
+            from .role_directive import collect_role_occurrence
+
+            collected.agent_role, match_end = collect_role_occurrence(
+                prompt, match, collected.agent_role
+            )
+            collected.regions_to_remove.append((match.start(), match_end))
+            continue
         if name == "hold":
             occurrence, match_end = collect_hold_occurrence(prompt, match)
             collected.hold_occurrences.append(occurrence)

@@ -17,8 +17,11 @@ def test_the_default_setting_has_no_role_weight() -> None:
 
     from sase.config.loading import load_default_config
 
-    shipped = load_default_config(files)["roles"]
-    assert shipped == {
+    settings = {
+        name: dict(role) for name, role in load_default_config(files)["roles"].items()
+    }
+    assert all(role.pop("description") for role in settings.values())
+    assert settings == {
         "worker": {},
         "planner": {},
         "researcher": {},

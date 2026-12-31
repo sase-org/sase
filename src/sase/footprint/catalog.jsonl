@@ -1,4 +1,4 @@
-{"count": 3918, "rev": "35b6d7f455c0", "schema": "sase.footprint.catalog/1"}
+{"count": 3926, "rev": "887229589a3f", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1781,6 +1781,10 @@
 {"area": "cli.revive-log", "id": "cli:revive-log#limit", "kind": "option", "label": "Option --limit of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
 {"area": "cli.revive-log", "id": "cli:revive-log#outcome", "kind": "option", "label": "Option --outcome of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
 {"area": "cli.revive-log", "id": "cli:revive-log#since", "kind": "option", "label": "Option --since of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
+{"area": "cli.role", "id": "cli:role", "kind": "command", "label": "Show the agent roles of a project", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role.list", "kind": "command", "label": "List each role's weight and capacity, and where they are set", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role.list#json", "kind": "option", "label": "Option --json of cli:role.list", "ns": "cli", "parent": "cli:role.list", "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role.list#project", "kind": "option", "label": "Option --project of cli:role.list", "ns": "cli", "parent": "cli:role.list", "src": "sase/main/parser_role.py:register_role_parser"}
 {"area": "cli.run", "id": "cli:run", "kind": "command", "label": "Launch a detached background agent from a prompt or workflow", "ns": "cli", "parent": null, "src": "sase/main/parser_commands.py:register_run_parser"}
 {"area": "cli.run", "id": "cli:run#operation_request_path", "kind": "option", "label": "Option --operation_request_path of cli:run", "ns": "cli", "parent": "cli:run", "src": "sase/main/parser_commands.py:register_run_parser"}
 {"area": "cli.run", "id": "cli:run#operation_result_path", "kind": "option", "label": "Option --operation_result_path of cli:run", "ns": "cli", "parent": "cli:run", "src": "sase/main/parser_commands.py:register_run_parser"}
@@ -3082,7 +3086,11 @@
 {"area": "config.reboot", "id": "config:reboot.recover_agents", "kind": "config", "label": "Recover agents", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.repos", "id": "config:repos.linked", "kind": "config", "label": "Linked", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.roles", "id": "config:roles.default.capacity", "kind": "config", "label": "Capacity", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.roles", "id": "config:roles.default.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.roles", "id": "config:roles.default.weight", "kind": "config", "label": "Weight", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.roles", "id": "config:roles.planner.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.roles", "id": "config:roles.researcher.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.roles", "id": "config:roles.worker.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_max_seconds", "kind": "config", "label": "Deference max seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_seconds_per_step", "kind": "config", "label": "Deference seconds per step", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.sdd", "id": "config:sdd.bead_push_log_retention.keep_count", "kind": "config", "label": "Keep count", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

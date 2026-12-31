@@ -74,6 +74,7 @@ _COMMAND_REGISTRARS: dict[str, _RegistrarSpec] = {
     "restore": ("sase.main.parser_commit", "register_restore_parser"),
     "revert": ("sase.main.parser_commit", "register_revert_parser"),
     "revive-log": ("sase.main.parser_commands", "register_revive_log_parser"),
+    "role": ("sase.main.parser_role", "register_role_parser"),
     "run": ("sase.main.parser_commands", "register_run_parser"),
     "screenshot": ("sase.main.parser_screenshot", "register_screenshot_parser"),
     "scheduler": ("sase.main.parser_scheduler", "register_scheduler_parser"),

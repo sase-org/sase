@@ -51,6 +51,7 @@ _KNOWN_DIRECTIVES = frozenset(
         "if",
         "proc",
         "tab",
+        "role",
     }
 )
 
@@ -196,6 +197,8 @@ class PromptDirectives:
         agent_tab: Canonical stored tab name from ``%tab``, or None for the
             default tab (absent or explicit ``%tab:main``).
         agent_tab_explicit_default: True only for an explicit ``%tab:main``.
+        agent_role: Role name from ``%role``, or None. The launch checks it
+            against the project's roles, and a role that the host sets wins.
     """
 
     auto_mode: str | None = None
@@ -247,6 +250,7 @@ class PromptDirectives:
     dispatch: str | None = None
     agent_tab: str | None = None
     agent_tab_explicit_default: bool = False
+    agent_role: str | None = None
     final: list[str] = field(default_factory=list)
     if_code: CodeValue | None = None
     proc_code: CodeValue | None = None

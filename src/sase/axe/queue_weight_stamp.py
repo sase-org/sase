@@ -66,6 +66,16 @@ def session_weight_role(agent_session_role: object) -> str | None:
     return None
 
 
+def choose_turn_role(host_role: str | None, prompt_role: str | None) -> str | None:
+    """Return the role of a turn that both the host and ``%role`` can name.
+
+    The host only ever assigns ``worker``, and that wins: a coder stays a worker
+    whatever its prompt says. Any other role it passes on is one that an earlier
+    prompt named, or ``default``, so this turn's own prompt replaces it.
+    """
+    return host_role if host_role == WORKER_ROLE else prompt_role or host_role
+
+
 def epic_weight_role(meta: Mapping[str, Any]) -> str | None:
     """Return the weight role of the epic worker that *meta* describes.
 
@@ -119,6 +129,7 @@ def stamp_turn_queue_weight(
 __all__ = [
     "RUNNER_CLAIM_OWNER_KEY",
     "SASE_QUEUE_WEIGHT_ROLE_ENV",
+    "choose_turn_role",
     "consume_queue_weight_role_env",
     "current_turn_record",
     "epic_weight_role",

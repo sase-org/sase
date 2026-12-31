@@ -28,6 +28,8 @@ MONITOR_INHERITED_QUEUE_WEIGHT_KEY = "monitor_inherited_queue_weight"
 MONITOR_INHERITED_QUEUE_WEIGHT_EXPLICIT_KEY = "monitor_inherited_queue_weight_explicit"
 
 WORKER_ROLE = "worker"
+PLANNER_ROLE = "planner"
+BUILT_IN_ROLES = ("default", PLANNER_ROLE, "researcher", WORKER_ROLE)
 AGENT_ROLE_KEY = "agent_role"
 
 
@@ -103,10 +105,9 @@ def _inheritable_from_stored(
     return weight, False
 
 
-def _role_config(project: str | None) -> object:
-    """Read the target project's primary checkout even in a multi-project host."""
+def project_role_config_path(project: str | None) -> Path | None:
+    """Return the config file in *project*'s primary checkout, if it has one."""
     from sase.bead.workspace import resolve_primary_workspace_for_project
-    from sase.config.core import config_source_identity, stat_token
     from sase.content_layout import resolve_project_config_read_path
     from sase.project_aliases import resolve_project_alias_ref
 
@@ -115,7 +116,14 @@ def _role_config(project: str | None) -> object:
         primary = resolve_primary_workspace_for_project(
             resolve_project_alias_ref(project)
         )
-    local = resolve_project_config_read_path(primary) if primary else None
+    return resolve_project_config_read_path(primary) if primary else None
+
+
+def _role_config(project: str | None) -> object:
+    """Read the target project's settings even in a multi-project host."""
+    from sase.config.core import config_source_identity, stat_token
+
+    local = project_role_config_path(project)
     local_token = stat_token(local) if local else None
     return _roles_for_sources(local, config_source_identity(), local_token)
 
@@ -137,9 +145,7 @@ def project_roles(project: str | None) -> dict[str, dict[str, Any]]:
         validate_queue_capacity_or_multiplier,
     )
 
-    roles: dict[str, dict[str, Any]] = {
-        name: {} for name in ("default", WORKER_ROLE, "planner", "researcher")
-    }
+    roles: dict[str, dict[str, Any]] = {name: {} for name in BUILT_IN_ROLES}
     try:
         configured = _role_config(project)
     except (OSError, ValueError) as exc:

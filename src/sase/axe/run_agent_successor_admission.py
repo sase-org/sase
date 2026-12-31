@@ -181,4 +181,15 @@ def prompt_queue_weight(prompt: str) -> float | None:
     return directives.queue_weight
 
 
-__all__ = ["admit_inprocess_successor", "prompt_queue_weight"]
+def prompt_role(prompt: str, project: str | None) -> str | None:
+    """Return the role that a successor's own prompt names, if any."""
+    from sase.macro.role_directive import require_project_role
+
+    directives = _prompt_directives(prompt)
+    if directives is None:
+        return None
+    require_project_role(directives.agent_role, project)
+    return directives.agent_role
+
+
+__all__ = ["admit_inprocess_successor", "prompt_queue_weight", "prompt_role"]

@@ -59,8 +59,9 @@ epic or legend plan file. Use a finite non-negative number, including a fraction
 for no load. It includes `large` and `xlarge` phases, which plan first, but not the
 coders of their plans. Omitting it preserves the macro weight or
 [the role weight](../config/agents-and-runners.md#roles). Phases that plan first start
-with the default weight. For example, `sase bead work sase-64 -c 1 -W 4` waits for zero
-occupied load before each agent starts. Standalone task targets reject both options.
+as planners, and their coders become workers. For example,
+`sase bead work sase-64 -c 1 -W 4` waits for zero occupied load before each agent
+starts. Standalone task targets reject both options.
 
 Before marking the epic ready, reserving beads, or launching agents, SASE checks the
 phase and land macros. A macro that sets its own capacity conflicts with `--capacity`. A

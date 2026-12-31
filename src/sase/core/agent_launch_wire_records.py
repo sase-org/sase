@@ -182,6 +182,7 @@ class AgentUnitWire:
     agent_session_attach_suffix: str | None = None
     tribe: str | None = None
     agent_tab: str | None = None
+    agent_role: str | None = None
     model: str | None = None
     reasoning_effort: str | None = None
     bead_id: str | None = None

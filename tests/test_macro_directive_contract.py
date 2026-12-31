@@ -6,6 +6,7 @@ from typing import Any
 
 import sase_core_rs
 
+from sase.core.runner_slots import BUILT_IN_ROLES
 from sase.macro._directive_types import (
     _DIRECTIVE_ALIASES,
     _KNOWN_DIRECTIVES,
@@ -37,7 +38,13 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
     expected_id_keywords = ("bead", "clan", "session", "family", "tribe")
     assert {
         name for name, row in contract.items() if bool(row["allows_multiple"])
-    } == set(_MULTI_VALUE_DIRECTIVES) | {"alt", "hold", "xprompts_enabled", "queue"}
+    } == set(_MULTI_VALUE_DIRECTIVES) | {
+        "alt",
+        "hold",
+        "role",
+        "xprompts_enabled",
+        "queue",
+    }
     assert _contract_keywords(contract) == {
         "alt": (),
         "auto": (),
@@ -50,6 +57,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "id": expected_id_keywords,
         "model": (),
         "repeat": (),
+        "role": (),
         "tab": (),
         "wait": (
             "agent",
@@ -93,6 +101,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "id": ("colon", "parenthesized", "bare"),
         "model": ("colon", "parenthesized"),
         "repeat": ("colon",),
+        "role": ("colon", "parenthesized"),
         "tab": ("colon", "parenthesized"),
         "wait": ("colon", "parenthesized", "bare"),
         "queue": ("colon", "parenthesized"),
@@ -121,6 +130,8 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
     assert contract["dispatch"].get("feature_flag") is None
     assert contract["tab"].get("feature_flag") is None
     assert contract["tab"].get("alias") is None
+    assert contract["role"].get("alias") is None
+    assert _suggested_values(contract["role"]) == BUILT_IN_ROLES
     assert _keyword_suggested_values(contract["if"], "should_run") == ("true", "false")
     assert contract["if"]["body_kind"] == "optional_fenced_code"
     assert contract["proc"]["body_kind"] == "optional_fenced_code"

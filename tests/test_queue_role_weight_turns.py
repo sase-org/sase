@@ -295,7 +295,9 @@ def _successor(root: Path, *, prompt: str = "Implement", suffix: str = "--code")
 
 
 def _loop(root: Path, successor: str, prompt: str = "Implement") -> tuple[Any, Any]:
-    ctx = SimpleNamespace(artifacts_dir=str(root), cl_name="cl", agent_meta={})
+    ctx = SimpleNamespace(
+        artifacts_dir=str(root), cl_name="cl", agent_meta={}, project_name="proj"
+    )
     return ctx, SimpleNamespace(current_artifacts_dir=successor, current_prompt=prompt)
 
 

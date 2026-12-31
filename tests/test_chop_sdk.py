@@ -13,7 +13,7 @@ import pytest
 import sase.chops.builtin as builtin_registry
 from sase.axe.chop_script_context import ChopScriptContext, write_chop_context
 from sase.chops import ChopReport, Tone
-from sase.chops import with_coder_weight as chops_with_coder_weight
+from sase.chops import with_worker_role as chops_with_worker_role
 from sase.chops.builtin import (
     BuiltinChopRuntime,
     builtin_chop,
@@ -27,7 +27,7 @@ from sase.chops.sdk import (
     parse_chop_arguments,
     parse_summary,
     resolve_chop_result_file,
-    with_coder_weight,
+    with_worker_role,
 )
 from sase.jobs import (
     JOB_RESULT_SCHEMA_VERSION,
@@ -38,8 +38,8 @@ from sase.jobs import (
     resolve_job_result_file,
     write_job_result,
 )
-from sase.jobs import with_coder_weight as jobs_with_coder_weight
-from sase.jobs.sdk import with_coder_weight as jobs_sdk_with_coder_weight
+from sase.jobs import with_worker_role as jobs_with_worker_role
+from sase.jobs.sdk import with_worker_role as jobs_sdk_with_worker_role
 
 
 @pytest.fixture(autouse=True)
@@ -346,9 +346,9 @@ def test_jobs_facade_reexports_existing_sdk_with_job_env_names(
     assert JobLogger is ChopLogger
     assert JobReport is ChopReport
     assert JobResultBuilder is ChopResultBuilder
-    assert chops_with_coder_weight is with_coder_weight
-    assert jobs_sdk_with_coder_weight is with_coder_weight
-    assert jobs_with_coder_weight is with_coder_weight
+    assert chops_with_worker_role is with_worker_role
+    assert jobs_sdk_with_worker_role is with_worker_role
+    assert jobs_with_worker_role is with_worker_role
 
     monkeypatch.setenv("SASE_JOB_VERBOSE", "1")
     args = parse_job_arguments(["--context", "context.json"])
@@ -363,41 +363,8 @@ def test_jobs_facade_reexports_existing_sdk_with_job_env_names(
     assert json.loads(result_path.read_text(encoding="utf-8")) == document
 
 
-def test_with_coder_weight_prepends_configured_weight(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config",
-        lambda project: {"worker": {"weight": 4}},
-    )
-    assert with_coder_weight("Do work.") == "%queue(weight=4)\nDo work."
-
-
-def test_with_coder_weight_formats_fractional_weight(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config",
-        lambda project: {"worker": {"weight": 2.5}},
-    )
-    assert with_coder_weight("Do work.") == "%queue(weight=2.5)\nDo work."
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"worker": {"weight": None}, "planner": {"weight": 4}},
-    ],
-)
-def test_with_coder_weight_leaves_prompt_unchanged_without_coder_weight(
-    config: dict[str, object],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight._role_config", lambda project: config
-    )
-    assert with_coder_weight("Do work.") == "Do work."
+def test_with_worker_role_leaves_the_weight_to_the_launch() -> None:
+    assert with_worker_role("Do work.") == "%role:worker\nDo work."
 
 
 def test_result_file_env_alias_conflict_is_rejected(

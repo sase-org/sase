@@ -242,7 +242,7 @@ launched; if no ancestor launched, it dispatches without a named wait. A batch w
 active `%if`/`%proc` directive keeps using the plain launch path unchanged.
 
 Python job packages should use `sase.jobs` (`load_job_invocation`, `JobLogger`,
-`JobReport`, `JobResultBuilder`, `launch_proposal`, `with_coder_weight`) for argument
+`JobReport`, `JobResultBuilder`, `launch_proposal`, `with_worker_role`) for argument
 parsing, summaries, reports, prompt weights, validation, and atomic writes. Jobs with a
 standing task also [report findings](../work-units/standing-tasks.md#report-findings).
 
@@ -503,11 +503,11 @@ axe:
 
 The builtin's update and polish prompts are strictly docs-only: agents document current
 behavior and report suspected code bugs instead of editing code, tests, or build files.
-When [`roles.worker.weight`](../config/agents-and-runners.md#roles) is set, both default
-prompts prepend it via `with_coder_weight`. Non-blank `vars.prompt` and
-`vars.polish_prompt` override the defaults; replacements must supply their own scope
-rules and `%q(w=...)` weight. The script only proposes work; it never calls `sase run`
-or updates marker files.
+Both default prompts start with `%role:worker`, added by `with_worker_role`, so each
+launch uses the [worker settings](../config/agents-and-runners.md#roles) of its target
+project. Non-blank `vars.prompt` and `vars.polish_prompt` override the defaults;
+replacements must supply their own scope rules and `%role:worker`. The script only
+proposes work; it never calls `sase run` or updates marker files.
 
 ## Manual Job Runs
 

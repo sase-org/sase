@@ -272,7 +272,7 @@ def test_directive_completion_matches_aliases_to_canonical_insertions() -> None:
         if not directive_metadata(candidate).is_snippet and candidate.insertion == "%id"
     )
     model, _ = single_directive_candidate("%m")
-    repeat, _ = single_directive_candidate("%r")
+    repeat, _ = single_directive_candidate("%re")
     wait, _ = single_directive_candidate("%w")
 
     assert canonical_insertions(id_candidates) == ["%id", "%if"]

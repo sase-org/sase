@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from textual import events
 from textual.app import ComposeResult
@@ -127,11 +127,20 @@ def _canonical_capacity(capacity: QueueCapacity | str | None) -> QueueCapacity |
 
 
 def _format_capacity_display(
-    capacity: QueueCapacity | None, min_weight: float, machine_limit: int | None
+    capacity: QueueCapacity | None, preview: WeightPreview, machine_limit: int | None
 ) -> str:
     """Render the compact Capacity row for the custom approval modal."""
     if capacity is None:
-        return "Default"
+        if preview.capacity is None:
+            return "Default"
+        limit = _format_capacity(preview.capacity, preview.minimum, machine_limit)
+        return f"Default · {limit} ({preview.capacity_source})"
+    return _format_capacity(capacity, preview.minimum, machine_limit)
+
+
+def _format_capacity(
+    capacity: QueueCapacity, min_weight: float, machine_limit: int | None
+) -> str:
     if isinstance(capacity, QueueCapacityMultiplier):
         from sase.macro.queue_units import queue_multiplier_units
 
@@ -437,7 +446,7 @@ class ApproveOptionsModal(
             )
             yield Static(
                 _format_capacity_display(
-                    self._capacity, self._weight_preview().minimum, self._machine_limit
+                    self._capacity, self._weight_preview(), self._machine_limit
                 ),
                 id="approval-capacity-display",
             )
@@ -489,7 +498,10 @@ class ApproveOptionsModal(
                 if self._weight == 0
                 else display_weight(self._weight)
             )
-            return WeightPreview(label, self._weight)
+            return replace(self._default_preview(), label=label, minimum=self._weight)
+        return self._default_preview()
+
+    def _default_preview(self) -> WeightPreview:
         if self._defaults is None:
             return WeightPreview("Default …", 0)
         return self._defaults[1 if self._choice in {"epic", "legend"} else 0]
@@ -498,9 +510,7 @@ class ApproveOptionsModal(
         preview = self._weight_preview()
         self.query_one("#approval-weight-display", Static).update(preview.label)
         self.query_one("#approval-capacity-display", Static).update(
-            _format_capacity_display(
-                self._capacity, preview.minimum, self._machine_limit
-            )
+            _format_capacity_display(self._capacity, preview, self._machine_limit)
         )
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:

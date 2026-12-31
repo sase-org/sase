@@ -24,6 +24,7 @@ from sase.doctor.checks_config_repos import check_config_repos
 from sase.doctor.checks_config_skills import check_config_skills_applied
 from sase.doctor.checks_config_sdd import check_config_sdd
 from sase.doctor.checks_config_timezone import check_config_timezone
+from sase.doctor.checks_config_roles import check_config_role_weights
 from sase.doctor.checks_config_tribes import check_config_tribes
 from sase.doctor.checks_config_macros import (
     check_config_model_macros,
@@ -162,6 +163,12 @@ def config_check_specs(context: DoctorContext) -> tuple[CheckSpec, ...]:
             group="config",
             title="Retired ace.snippets config",
             runner=lambda: check_config_retired_ace_snippets(context),
+        ),
+        CheckSpec(
+            id="config.role_weights",
+            group="config",
+            title="Retired queue.role_weights config",
+            runner=check_config_role_weights,
         ),
         CheckSpec(
             id="config.retired_xprompt_names",

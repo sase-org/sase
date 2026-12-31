@@ -232,7 +232,8 @@ A new role takes its [configured weight](config/agents-and-runners.md#roles). Fo
 example, a phase that plans first switches to `worker` when its coder starts. A heavier
 coder in the same process releases the planner's capacity before queuing for its own.
 Each turn records `agent_role` in `agent_meta.json`. Restarts, retries and edited
-relaunches keep the role.
+relaunches keep the role, except that a new `%role` in the prompt replaces any role but
+`worker`. The host sets `worker`, so a prompt cannot make a coder lighter with `%role`.
 
 The queue keeps the requested weight and checks the role's capacity on each poll. A role
 budget rises to the worker's weight when needed, up to the machine limit. An explicit

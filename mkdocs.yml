@@ -190,6 +190,7 @@ nav:
               - sase restore: reference/cli/restore.md
               - sase revert: reference/cli/revert.md
               - sase revive-log: reference/cli/revive-log.md
+              - sase role: reference/cli/role.md
               - sase run: reference/cli/run.md
               - sase scheduler: reference/cli/scheduler.md
               - sase screenshot: reference/cli/screenshot.md

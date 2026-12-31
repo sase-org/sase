@@ -93,6 +93,7 @@ class EpicQueueCapacityConflictError(ValueError):
 class _AuthoredQueueFields:
     weight: float | None
     capacity: QueueCapacity | None
+    role: str | None
 
 
 def _queue_probe_text(
@@ -242,6 +243,8 @@ def resolve_epic_queue_capacities(
         rendered = capacity
         effective_weight = weight if weight is not None else authored.weight
         if effective_weight is None:
+            # A phase that plans first gets its role from ``#plan``.
+            role = role or authored.role
             if role not in role_weights:
                 role_weights[role] = resolve_turn_queue_weight(
                     predecessor=None, turn_role=role, project=project
@@ -293,8 +296,8 @@ def _segment_specs(
 ) -> tuple[tuple[str, str, tuple[str, ...], str | None], ...]:
     """Return each segment's agent, macro, probe references, and weight role.
 
-    A phase that plans first has no role; ``epic_weight_role`` decides the same
-    for the launched agent.
+    A phase that plans first has no role from the host; ``epic_weight_role``
+    decides the same for the launched agent. Its prompt names one instead.
     """
     specs: list[tuple[str, str, tuple[str, ...], str | None]] = []
     for wave in plan.waves:
@@ -344,6 +347,7 @@ def _authored_fields(
     return _AuthoredQueueFields(
         weight=directives.queue_weight if directives.queue_weight_explicit else None,
         capacity=capacity,
+        role=directives.agent_role,
     )
 
 

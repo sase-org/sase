@@ -349,6 +349,8 @@ def extract_prompt_directives(
     agent_tab, agent_tab_explicit_default = resolve_agent_tab(expanded_args)
     if (agent_tab is not None or agent_tab_explicit_default) and proc_code is not None:
         raise DirectiveError("%tab cannot be used on a stand-alone %proc unit")
+    if collected.agent_role is not None and proc_code is not None:
+        raise DirectiveError("%role cannot be used on a stand-alone %proc unit")
 
     directives = PromptDirectives(
         auto_mode=auto_mode,
@@ -406,6 +408,7 @@ def extract_prompt_directives(
         dispatch=resolve_dispatch_target(expanded_args),
         agent_tab=agent_tab,
         agent_tab_explicit_default=agent_tab_explicit_default,
+        agent_role=collected.agent_role,
         final=expanded_multi.get("final", []),
         if_code=if_code,
         proc_code=proc_code,

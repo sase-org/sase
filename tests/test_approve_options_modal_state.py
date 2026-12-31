@@ -629,6 +629,40 @@ async def test_blank_epic_weight_names_the_phases_that_plan_first(
             assert ("alone" in str(capacity.render())) is alone
 
 
+@pytest.mark.parametrize(
+    ("prompt", "tale"),
+    [
+        ("", "Default · 0.75x (24 units now) (worker)"),
+        ("%q:20", "Default · 20 (Additional prompt)"),
+    ],
+)
+async def test_blank_capacity_shows_the_plans_own_project(
+    monkeypatch: pytest.MonkeyPatch, prompt: str, tale: str
+) -> None:
+    """The plan's project decides, not the one this screen was opened from."""
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 32)
+    monkeypatch.setattr(
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: (
+            {"worker": {"weight": 4, "capacity": "0.75x"}} if project == "heavy" else {}
+        ),
+    )
+    async with ApproveOptionsApp().run_test() as pilot:
+        modal = ApproveOptionsModal(
+            coder_prompt=prompt,
+            planner_action_data={"agent_project_file": "/projects/heavy/heavy.sase"},
+        )
+        await pilot.app.push_screen(modal)
+        await pilot.app.workers.wait_for_complete()
+        capacity = modal.query_one("#approval-capacity-display", Static)
+        weight = modal.query_one("#approval-weight-display", Static)
+        assert str(capacity.render()) == tale
+        assert str(weight.render()) == "Default · 4 (worker)"
+        # The additional prompt goes to the coder only.
+        await pilot.press("e")
+        assert str(capacity.render()) == "Default · 0.75x (24 units now) (worker)"
+
+
 @pytest.mark.parametrize("content", [None, "not a plan", "---\ntier: epic\n---\n"])
 async def test_an_unreadable_plan_keeps_the_plain_epic_weight(
     tmp_path: Path, content: str | None

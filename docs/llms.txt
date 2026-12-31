@@ -139,6 +139,7 @@
 - [sase restore](https://sase.sh/reference/cli/restore/) — Restore a reverted Patch by re-applying its diff and creating a new PR
 - [sase revert](https://sase.sh/reference/cli/revert/) — Revert a Patch by pruning its PR and archiving the diff
 - [sase revive-log](https://sase.sh/reference/cli/revive-log/) — Show recent agent revive attempts from the audit log
+- [sase role](https://sase.sh/reference/cli/role/) — Show the roles that agents of a project can have.
 - [sase run](https://sase.sh/reference/cli/run/) — Launch a detached background coding-agent run from a prompt, macro, or workflow.
 - [sase scheduler](https://sase.sh/reference/cli/scheduler/) — Control the SASE scheduler.
 - [sase screenshot](https://sase.sh/reference/cli/screenshot/) — Launch or reuse a real `sase tui` in tmux, drive it with keypresses and typed text, ask the live app to export SVG, and rasterize that SVG to PNG.

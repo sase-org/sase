@@ -10,6 +10,7 @@ from sase.axe._run_agent_directive_metadata_shared import (
     invalid_queue_weight_message,
 )
 from sase.axe.queue_weight_stamp import (
+    choose_turn_role,
     epic_weight_role,
     session_weight_role,
     stamp_turn_queue_weight,
@@ -239,6 +240,7 @@ def build_agent_meta(
         prompt_weight=(
             authored_queue_weight if authored_queue_weight_explicit else None
         ),
+        prompt_role=directives.agent_role,
         agent_session_attach_plan=agent_session_attach_plan,
     )
     return agent_meta
@@ -405,6 +407,7 @@ def _apply_queue_weight(
     inputs: AgentMetadataInputs,
     *,
     prompt_weight: float | None,
+    prompt_role: str | None,
     agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
 ) -> None:
     """Stamp the turn's weight, weight role, and claim after role selection."""
@@ -436,6 +439,7 @@ def _apply_queue_weight(
         # Only a new epic worker starts its role here. The bead ids that a
         # continuation carries say what the work is for, not who does it.
         turn_role = epic_weight_role(agent_meta)
+    turn_role = choose_turn_role(turn_role, prompt_role)
 
     predecessor = (
         _queue_weight_predecessor(
@@ -456,7 +460,8 @@ def _apply_queue_weight(
         return
     # A person who attaches to a running session with another weight still gets
     # the conflict from admission. The host has no one to show it to.
-    may_own_claim = host_composed or resolved.source == "role"
+    # Taking another role is not such a weight, even at the default one.
+    may_own_claim = host_composed or resolved.source in ("role", "default")
     stamp_turn_queue_weight(
         agent_meta,
         resolved,

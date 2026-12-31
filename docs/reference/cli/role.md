@@ -1,0 +1,50 @@
+---
+title: "sase role"
+description: "Show the roles that agents of a project can have."
+---
+
+<!-- generated, do not edit; source: argparse tree (tools/render_cli; run just fix to regenerate) -->
+
+# sase role
+
+Show the agent roles of a project
+
+Reference for `sase role`. Run `sase role --help` for the exact output on this checkout.
+
+```text
+usage: sase role [-h] {list} ...
+```
+
+Show the roles that agents of a project can have. A role sets how many capacity units an agent holds (its weight) and the limit it must fit under to start (its capacity). With no subcommand, `sase role` defaults to `sase role list`.
+
+Bare `sase role` defaults to `sase role list`.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+
+Subcommands:
+
+| Subcommand       | Summary                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| `sase role list` | List each role's weight and capacity, and where they are set |
+
+## `sase role list`
+
+```text
+usage: sase role list [-h] [-j] [-p PROJECT]
+```
+
+List each role's description, weight and capacity, with the file that sets each value. Capacity also shows the units it comes to on this machine. Each value comes from your config, then the project's, then the built-in role. A value set nowhere comes from the `default` role.
+
+Options:
+
+| Option                            | Description                                                    | Default |
+| --------------------------------- | -------------------------------------------------------------- | ------- |
+| `-h`, `--help`                    | show this help message and exit                                | —       |
+| `-j`, `--json`                    | Emit machine-readable JSON                                     | `false` |
+| `-p PROJECT`, `--project PROJECT` | Project name or alias (default: the project of this directory) | —       |
+
+Related: [CLI command groups](index.md).

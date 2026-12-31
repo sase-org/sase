@@ -105,6 +105,11 @@ def execute_launch_plan(
             ),
         )
 
+    from sase.macro.role_directive import require_known_prompt_role
+
+    for slot in plan.slots:
+        require_known_prompt_role(slot.prompt, context.project_name)
+
     allocator = timestamp_allocator or LaunchTimestampBatchAllocator()
     missing_timestamp_count = sum(1 for slot in plan.slots if slot.timestamp is None)
     if base_timestamp is not None and missing_timestamp_count == 1:

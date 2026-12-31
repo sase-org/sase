@@ -131,9 +131,14 @@ def continue_as_inprocess_successor(
     }
     if request.agent_session_role is not None:
         create_kwargs["agent_session_role"] = request.agent_session_role
-    from sase.axe.run_agent_successor_admission import prompt_queue_weight
+    from sase.axe.run_agent_successor_admission import (
+        prompt_queue_weight,
+        prompt_role,
+    )
 
     prompt_weight = prompt_queue_weight(request.prompt)
+    if (role := prompt_role(request.prompt, ctx.project_name)) is not None:
+        create_kwargs["prompt_role"] = role
     if prompt_weight is not None:
         create_kwargs["prompt_queue_weight"] = prompt_weight
     if request.reserved_timestamp is not None:
