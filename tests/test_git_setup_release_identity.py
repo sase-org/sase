@@ -45,6 +45,7 @@ def _run_setup(
     capsys: pytest.CaptureFixture[str],
     *,
     n: int | None = None,
+    git_ref: str = "proj",
 ) -> dict[str, str]:
     workspace_dir = str(tmp_path / "proj_10")
     with (
@@ -59,7 +60,7 @@ def _run_setup(
             return_value=workspace_dir,
         ),
     ):
-        git_setup.main(git_ref="proj", n=n, release=True)
+        git_setup.main(git_ref=git_ref, n=n, release=True)
     return _setup_output(capsys.readouterr().out)
 
 
@@ -130,3 +131,16 @@ def test_pinned_claim_is_also_releasable(
 
     assert "released=true" in capsys.readouterr().out
     assert get_claimed_workspaces(project_file) == []
+
+
+def test_a_project_name_with_spaces_gives_a_claim_name_without_any(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ``#git`` macro declares its ``workflow_name`` output as one word."""
+    project_file = create_project_file_with_running(tmp_path)
+
+    output = _run_setup(tmp_path, project_file, capsys, git_ref="Sase Lab")
+
+    assert output["workflow_name"] == "git-Sase-Lab"
+    (claim,) = get_claimed_workspaces(project_file)
+    assert (claim.workflow, claim.cl_name) == ("git-Sase-Lab", "Sase Lab")

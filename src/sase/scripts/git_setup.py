@@ -43,7 +43,8 @@ def main(
     # identity-checked release step would refuse a row whose pid no longer
     # matches the runner.  ``#gh:`` setup claims the same way.
     pid = os.getppid()
-    workflow_name = workflow_label or f"git-{git_ref}"
+    # A project's display name may hold spaces, and a claim's name may not.
+    workflow_name = workflow_label or "-".join(["git", *git_ref.split()])
     cl_name = None if "/" in git_ref else git_ref
     runner_bound_workspace = False
 

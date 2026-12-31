@@ -15,8 +15,9 @@ def landed_commits(
     """Return the commits that the host confirmed for one turn.
 
     The core's commit rule leaves out failed and superseded attempts and SASE's
-    own bookkeeping. A row that names no repository is a commit to *project*
-    itself. Raises ``ValueError`` when the evidence cannot be read.
+    own bookkeeping. A saved diff counts for that rule, but it landed nowhere, so it
+    is left out here. A row that names no repository is a commit to *project* itself.
+    Raises ``ValueError`` when the evidence cannot be read.
     """
     from sase.finalizers.commit_expectation_core import (
         COMMIT_EXPECTATION_WIRE_SCHEMA_VERSION,
@@ -29,6 +30,8 @@ def landed_commits(
         raise ValueError(error)
     landed = []
     for row, fact in rows:
+        if fact["method"] == "create_proposal":
+            continue
         status = project_session_commit_status(
             {
                 "schema_version": COMMIT_EXPECTATION_WIRE_SCHEMA_VERSION,

@@ -299,6 +299,8 @@ def test_a_commit_that_landed_first_is_reported_once(world: CancelWorld) -> None
         {**landed, "commit_sha": "ddd", "superseded_by": "aaa", "settled": True},
         {**landed, "commit_sha": "eee", "repo_name": "beads"},
         {**landed, "commit_sha": "fff", "method": "sdd_commit"},
+        # A swarm member's saved diff, which nobody has applied.
+        {"method": "create_proposal", "cwd": "/w", "result": "/diffs/fix.diff"},
     ]
     root, member = finish(world.turn(task)), finish(world.turn(task))
     write_marker(root, "commit_results.json", [landed])
