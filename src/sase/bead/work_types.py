@@ -50,7 +50,7 @@ class EpicPlanError(ValueError):
 
 @dataclass(frozen=True)
 class ResearchPromptPlan:
-    """Expanded multi-segment declared-swarm prompt plan for one ``bob`` task.
+    """Expanded multi-segment swarm prompt plan for one ``bob`` task.
 
     ``lead_name`` is the bead-bound member: the one that owns the task bead,
     becomes its assignee, and declares the clan. That is the planner when the
@@ -65,6 +65,8 @@ class ResearchPromptPlan:
     segment_names: tuple[str, ...]
     #: The tribe that the recipe declares for the clan.
     tribe: str | None = None
+    #: A task_dispatch macro supplies its own delivery and relaunch rules.
+    declared: bool = True
 
     @property
     def former_lead_name(self) -> str | None:
@@ -75,7 +77,11 @@ class ResearchPromptPlan:
         bead and both members are declared.
         """
         lead = f"{self.clan}.final"
-        if self.lead_name != f"{self.clan}.plan" or lead not in self.segment_names:
+        if (
+            not self.declared
+            or self.lead_name != f"{self.clan}.plan"
+            or lead not in self.segment_names
+        ):
             return None
         return lead
 

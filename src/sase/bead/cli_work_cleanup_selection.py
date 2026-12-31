@@ -312,6 +312,8 @@ def select_bead_work_launch(
             )
         if classified is None:
             continue
+        if task is not None and task.swarm_owner and not slot.task_role:
+            classified = _resume_swarm_member(classified)
         classified = tuple(mark_other_form(slot, target, task) for target in classified)
         owner_present_by_slot[slot.slot_id] = (
             owner_present_by_slot.get(slot.slot_id, 0) + 1
@@ -390,6 +392,22 @@ def select_bead_work_launch(
         ),
         ownership=ownership,
     )
+
+
+def _resume_swarm_member(
+    targets: tuple[CleanupTarget, ...],
+) -> tuple[CleanupTarget, ...]:
+    """Leave a waiting or successful member in place, including its earlier turns."""
+    from sase.agent.names._lookup_artifacts import is_success_outcome
+
+    if not targets or any(target.blocked or target.preserved for target in targets):
+        return targets
+    latest = max(targets, key=lambda target: target.generation)
+    if latest.current_state == "WAITING" or is_success_outcome(
+        latest.current_state.lower()
+    ):
+        return (replace(latest, action="PRESERVE"),)
+    return targets
 
 
 def _is_clan_owner(owner: dict[str, object] | None) -> bool:

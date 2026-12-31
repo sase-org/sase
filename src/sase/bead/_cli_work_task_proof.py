@@ -97,7 +97,7 @@ def unproven_slot_owner(
 def running_retry_target(
     slot: BeadWorkSlot, *, task: TaskLaunch, view: AgentOwnerView
 ) -> CleanupTarget | None:
-    """Return the running retry that does a swarm member's work, if there is one.
+    """Keep a running retry, or a task swarm member's successful retry.
 
     The bead's assignee leads only to a retry of its owner, so this looks at the
     agents that were launched for the task. A retry of a researcher keeps just
@@ -106,19 +106,36 @@ def running_retry_target(
     """
     if not task.clan or slot.task_role or slot.launch_name is None:
         return None
+    from sase.agent.names._lookup_artifacts import is_success_outcome
+
+    retries = []
     for record in task_records(view, task.task_id):
         name = member_name(record)
         if name is None or not retries_agent(view, name, slot.owner_name):
             continue
+        retries.append(record)
         for target in running_only(name, (record,), "clan", task, view):
-            if leads_clan(slot.owner_name, task.clan):
+            if task.swarm_owner is None and leads_clan(slot.owner_name, task.clan):
                 return replace(target, name=name, slot_id=slot.slot_id)
             return replace(
                 target,
-                name=slot.owner_name,
+                name=name if task.swarm_owner else slot.owner_name,
                 slot_id=slot.slot_id,
                 detail=f"running retry {name} is working bead {task.task_id}",
                 other_form=False,
+            )
+    if task.swarm_owner and retries:
+        latest = max(retries, key=lambda record: record.timestamp)
+        if latest.done and is_success_outcome(latest.done.outcome):
+            return CleanupTarget(
+                name=member_name(latest) or slot.owner_name,
+                action="PRESERVE",
+                current_state="COMPLETED",
+                detail=f"retry {member_name(latest)} completed this step",
+                expected_bead_id=task.task_id,
+                slot_id=slot.slot_id,
+                artifacts_dir=str(latest.artifact_dir),
+                generation=latest.timestamp,
             )
     return None
 

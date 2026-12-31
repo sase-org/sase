@@ -128,11 +128,12 @@ def research_task_work_segment_env(
     segment_names: Sequence[str],
     *,
     lead_name: str,
+    declared: bool = True,
     launch_names: Collection[str] | None = None,
     close_events: Mapping[str, str] | None = None,
     extra_env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, str], ...]:
-    """Return launch environments for a multi-segment research-swarm task.
+    """Return launch environments for a multi-segment swarm task.
 
     Only the bead-bound member *lead_name* gets ``SASE_BEAD_ID``: the planner
     when the swarm plans, otherwise the ``.final`` lead. Every other segment
@@ -149,7 +150,11 @@ def research_task_work_segment_env(
             continue
         env: dict[str, str] = {
             INTERNAL_AGENT_NAME_BYPASS_ENV: "1",
-            **launch_bead_env(bead_id, (close_events or {}).get(bead_id)),
+            **launch_bead_env(
+                bead_id,
+                (close_events or {}).get(bead_id),
+                swarm_owner=None if declared else lead_name,
+            ),
             **(extra_env or {}),
         }
         if name == lead_name:

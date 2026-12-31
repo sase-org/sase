@@ -139,7 +139,17 @@ def test_a_wait_on_a_forks_name_means_every_variant() -> None:
 def test_waits_and_forks_name_the_agents_they_follow(
     second: str, waits: tuple[str, ...]
 ) -> None:
-    assert _waits(_swarm(f"%id:impl {FORK}\n---\n{second}"))["s2"] == waits
+    plan = _swarm(f"%id:impl {FORK}\n---\n{second}")
+    assert _waits(plan)["s2"] == waits
+    assert all(f"sase-7.{name}" in plan.agents[2].prompt for name in waits)
+
+
+def test_local_references_keep_their_options_and_skip_omitted_steps() -> None:
+    plan = _swarm(
+        "%id:a Draft.\n---\n%id:b %if(should_run=false) Skip.\n---\n"
+        "%wait(a, b, outside, target=turn) Review."
+    )
+    assert plan.agents[-1].prompt == "%wait(sase-7.a, outside, target=turn) Review."
 
 
 def test_a_wait_on_an_outside_agent_never_makes_an_owner() -> None:
@@ -254,6 +264,16 @@ def test_a_refusal_says_what_to_write_and_never_quotes_the_block(
     assert task_swarm_lines(plan) == [
         f"sase block · ✗ refused · {plan.refusal.message}"
     ]
+
+
+@pytest.mark.parametrize("worker", ["#bob", "#bd/work_task"])
+def test_a_macro_cannot_sneak_a_worker_into_a_step(
+    add_macros: Callable[..., None], worker: str
+) -> None:
+    add_macros(wrapped=worker)
+    refusal = _plan("#wrapped\n---\n%wait Review.").refusal
+    assert refusal is not None and refusal.code == "worker"
+    assert _swarm(f"Show this:\n```\n{worker}\n```\n---\n%wait Review.").owner
 
 
 def test_an_untrusted_local_macro_is_refused(

@@ -17,6 +17,8 @@ class TaskLaunch:
 
     task_id: str
     clan: str = ""
+    #: Planned task swarms resume failed or missing members independently.
+    swarm_owner: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,17 @@ class BeadWorkLaunchSelection:
     @property
     def preserved_names(self) -> tuple[str, ...]:
         return tuple(target.name for target in self.targets if target.preserved)
+
+    @property
+    def swarm_retries(self) -> dict[str, str]:
+        """Names that now do the work of a planned swarm member."""
+        if not self.task or not self.task.swarm_owner:
+            return {}
+        return {
+            target.slot_id: target.name
+            for target in self.targets
+            if target.preserved and target.slot_id and target.slot_id != target.name
+        }
 
     @property
     def held_targets(self) -> tuple[CleanupTarget, ...]:

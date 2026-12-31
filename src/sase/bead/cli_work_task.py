@@ -145,7 +145,7 @@ def _active_task_agent_name(
         return assignee or selection.running_elsewhere[0].name
     preserved_names = selection.preserved_names
     if is_research:
-        return claim_assignee
+        return selection.swarm_retries.get(claim_assignee, claim_assignee)
     return preserved_names[0] if preserved_names else claim_assignee
 
 
@@ -182,10 +182,11 @@ def _preview_task_swarm(issue: Any, swarm: TaskSwarmPlan) -> TaskWorkResult:
     print_planned_task_swarm(issue.id, _task_output_title(issue), swarm)
     if swarm.refusal is not None:
         raise TaskBeadWorkError(
-            swarm.refusal.detail or swarm.refusal.message,
+            swarm.refusal.message,
             refusal=LaunchRefusal("recipe", swarm.refusal.message),
         )
-    print("\nA real launch still refuses this block: swarm blocks are not on yet.")
+    if swarm.owner_added:
+        print("\nTo launch this block, add a last step with %wait.")
     return TaskWorkResult(
         task_id=issue.id,
         agent_name=swarm.owner or issue.id,
@@ -215,7 +216,7 @@ def launch_task_bead_work(
     timer: LaunchTimingRecorder | None = None,
     bead_context: BeadOperationContext | None = None,
 ) -> TaskWorkResult:
-    """Validate, checkpoint, and launch one deterministic task worker."""
+    """Validate, checkpoint, and launch a task's worker or swarm."""
     if timer is None:
         from sase.agent.launch_timing import LaunchTimingRecorder
 
@@ -292,6 +293,7 @@ def launch_task_bead_work(
         resolve_work_task_macro,
     )
     from sase.bead.task_swarm_plan import plan_task_swarm
+    from sase.bead.work_task_swarm import check_swarm_fingerprint, compile_task_swarm
     from sase.bead.work_sase_block import (
         CompiledSaseBlock,
         compile_sase_block_task_prompt,
@@ -336,21 +338,36 @@ def launch_task_bead_work(
                 str(exc), refusal=_not_started("could not resolve the project checkout")
             ) from exc
 
-    if dry_run and sase_block_mode:
+    swarm = None
+    project = macro_project or vcs_context.project_name
+    if sase_block_mode:
         with timer.stage("swarm_plan"):
             swarm = plan_task_swarm(
-                str(issue.task_type_fields["sase_block"]),
+                issue.task_type_fields["sase_block"],
                 bead_id=task_id,
-                project=macro_project or vcs_context.project_name,
+                project=project,
             )
-        if swarm is not None:
-            return _preview_task_swarm(issue, swarm)
+    try:
+        check_swarm_fingerprint(issue, swarm)
+    except SaseBlockCompileError as exc:
+        raise TaskBeadWorkError(str(exc), refusal=_render_refusal(exc)) from exc
+    if dry_run and swarm is not None:
+        return _preview_task_swarm(issue, swarm)
 
     research_plan: ResearchPromptPlan | None = None
     compiled_block: CompiledSaseBlock | None = None
     with timer.stage("prompt_render"):
         try:
-            if sase_block_mode:
+            if swarm is not None:
+                research_plan = compile_task_swarm(
+                    issue,
+                    swarm,
+                    project=project,
+                    vcs_context=vcs_context,
+                    feedback=feedback,
+                )
+                query = research_plan.query
+            elif sase_block_mode:
                 compiled_block = compile_sase_block_task_prompt(
                     issue,
                     vcs_context=vcs_context,
@@ -379,7 +396,9 @@ def launch_task_bead_work(
         else task_model_directive_value(issue.model, size=issue.size)
     )
     display_title = _task_output_title(issue)
-    if research_plan is not None and compiled_block is not None:
+    if swarm is not None:
+        print_planned_task_swarm(task_id, display_title, swarm)
+    elif research_plan is not None:
         print_task_swarm_work_summary(
             task_id,
             display_title,
@@ -524,18 +543,22 @@ def launch_task_bead_work(
         # A parked member can start between the preview and a later scan.
         return bool(live_former_delivery(issue.assignee, research_plan, current))
 
+    def _render_selection(current: BeadWorkLaunchSelection) -> str:
+        if research_plan is None:
+            return query
+        from sase.bead._task_swarm_references import bind_retry_references
+
+        prompt = research_plan.prompt_for_launch_names(
+            current.launch_names, joins_clan=current.joins_clan
+        )
+        return bind_retry_references(prompt, current.swarm_retries)
+
     run = CleanupRun()
     steps = CleanupSteps(
         revalidate=revalidate_bead_work_launch_selection,
         prepare=prepare_selected_bead_work_force_reuse,
         read_assignees=_read_assignees,
-        render=lambda current: (
-            research_plan.prompt_for_launch_names(
-                current.launch_names, joins_clan=current.joins_clan
-            )
-            if research_plan is not None
-            else query
-        ),
+        render=_render_selection,
         confirm=_confirm_grown_cleanup,
         is_done=lambda current: _former_still_runs(current) or not current.has_launches,
     )
@@ -590,6 +613,7 @@ def launch_task_bead_work(
 
         prior_status = issue.status
         prior_assignee = issue.assignee
+        claim_assignee = selection.swarm_retries.get(claim_assignee, claim_assignee)
         try:
             # A contended preclaim never reaches the store, so an exhausted retry
             # budget leaves the task exactly as it was found — nothing to roll back.
@@ -692,6 +716,7 @@ def launch_task_bead_work(
                 task_id,
                 research_plan.segment_names,
                 lead_name=research_plan.lead_name,
+                declared=research_plan.declared,
                 launch_names=selection.launch_names,
                 close_events=close_events,
                 extra_env=research_plan.tribe_handoff_env(
@@ -768,8 +793,9 @@ def launch_task_bead_work(
         )
         workspace_num = lead_result.workspace_num
         if research_plan is not None:
+            kind = "research swarm" if research_plan.declared else "swarm"
             print(
-                f"✓ Launched research swarm {claim_assignee} "
+                f"✓ Launched {kind} {claim_assignee} "
                 f"({len(results)} agent(s)) for task {task_id} — {display_title} "
                 f"(workspace {workspace_num})"
             )

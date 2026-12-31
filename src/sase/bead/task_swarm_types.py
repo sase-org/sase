@@ -28,6 +28,8 @@ class PlannedSwarmAgent:
     saves_diff: bool = False
     prompt: str = field(default="", repr=False)
     """Its own text, as the launch planner split it. Empty for an added agent."""
+    effort_only: bool = False
+    """A standalone effort still needs the task's model."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +69,7 @@ def swarm_fingerprint(plan: TaskSwarmPlan, *, project_key: str) -> str:
             {
                 "name": agent.full_name,
                 "model": agent.model,
+                **({"effort_only": True} if agent.effort_only else {}),
                 "waits": sorted({*agent.waits_for, *agent.external_waits}),
             }
             for agent in plan.agents

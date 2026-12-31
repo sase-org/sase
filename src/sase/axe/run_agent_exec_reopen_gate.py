@@ -141,7 +141,11 @@ def reopen_gate(
                     "gate_strict_workspace": ctx.workspace_num > 0,
                     **{
                         k: meta[k]
-                        for k in ("launch_bead_id", "launch_bead_close_event")
+                        for k in (
+                            "launch_bead_id",
+                            "launch_bead_close_event",
+                            "swarm_owner",
+                        )
                         if k in meta
                     },
                 },

@@ -28,6 +28,7 @@ def verify_rendered_block(
     authored_block: str,
     rendered_block: str,
     task_id: str,
+    allow_swarms: bool = False,
 ) -> None:
     """Refuse a rendered block that drifts from its approved authored form."""
     _verify_rendered_invariants(
@@ -36,12 +37,26 @@ def verify_rendered_block(
         authored_block=authored_block,
         rendered_block=rendered_block,
         task_id=task_id,
+        allow_swarms=allow_swarms,
     )
     reject_unsupported_typed_directives(
         rendered_block,
         rendered,
         task_id=task_id,
     )
+    if allow_swarms:
+        # The launcher parses each step separately. A line payload cannot
+        # absorb the next step across a segment boundary.
+        if any(call.framing for call in rendered.macros):
+            from sase.agent.multi_prompt import split_segments_protecting_fences
+            from sase.macro.sase_block import analyze_sase_block
+
+            for step in split_segments_protecting_fences(rendered_block):
+                syntax = analyze_sase_block(
+                    step, include_macros=False, allow_swarms=True
+                )
+                _verify_call_extents(step, syntax, task_id=task_id)
+        return
     _verify_call_extents(rendered_block, rendered, task_id=task_id)
     _validate_explicit_worker(rendered, issue_id=task_id)
 
@@ -53,6 +68,7 @@ def _verify_rendered_invariants(
     authored_block: str,
     rendered_block: str,
     task_id: str,
+    allow_swarms: bool,
 ) -> None:
     from sase.macro.directives import plan_prompt_fanout_variants
 
@@ -61,7 +77,7 @@ def _verify_rendered_invariants(
             f"Rendering SASE block for task {task_id} altered project routing"
         )
     directives: tuple[SaseBlockResolvedDirective, ...] = rendered.directives
-    if any(directive.is_identity for directive in directives):
+    if not allow_swarms and any(directive.is_identity for directive in directives):
         raise SaseBlockCompileError(
             f"Rendering SASE block for task {task_id} introduced a reserved "
             "identity directive"
@@ -88,6 +104,9 @@ def _verify_rendered_invariants(
         rendered_block=rendered_block,
         task_id=task_id,
     )
+    if allow_swarms:
+        # The caller compares the complete launch graph with the preview.
+        return
     try:
         fanout = plan_prompt_fanout_variants(rendered_block)
     except DirectiveError as exc:

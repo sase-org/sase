@@ -127,7 +127,7 @@ def compile_sase_block_swarm(
         positional_args,
         named_args,
         task_id=issue.id,
-        brief=_build_swarm_task_brief(issue, feedback=feedback),
+        brief=build_swarm_task_brief(issue, feedback=feedback),
     )
     expanded = _expand_swarm(
         macro,
@@ -141,13 +141,13 @@ def compile_sase_block_swarm(
         after=rendered_block[call.end :],
         task_id=issue.id,
     )
-    segments = _point_clan_summary_at_task(segments, issue)
+    segments = point_clan_summary_at_task(segments, issue)
     prefix = vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name)
     prefixed = [_prefix_segment(segment, prefix, issue.id) for segment in segments]
     return _validated_plan(prefixed, rendered_analysis, issue.id)
 
 
-def _point_clan_summary_at_task(segments: list[str], issue: Issue) -> list[str]:
+def point_clan_summary_at_task(segments: list[str], issue: Issue) -> list[str]:
     """Let the clan declarer's summary come from the task bead at launch.
 
     Only the bead ID enters the directive. The script reads the rest, so text
@@ -170,7 +170,7 @@ def _point_clan_summary_at_task(segments: list[str], issue: Issue) -> list[str]:
     return rewritten
 
 
-def _build_swarm_task_brief(issue: Issue, *, feedback: str | None = None) -> str:
+def build_swarm_task_brief(issue: Issue, *, feedback: str | None = None) -> str:
     """Return the fenced task brief for the prompt slot.
 
     Title, description, sections, and launch feedback never become template
@@ -542,6 +542,8 @@ def _expect_member(
 
 
 __all__ = [
+    "build_swarm_task_brief",
     "check_swarm_composition",
     "compile_sase_block_swarm",
+    "point_clan_summary_at_task",
 ]

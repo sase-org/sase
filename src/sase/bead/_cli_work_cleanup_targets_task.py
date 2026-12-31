@@ -193,6 +193,15 @@ def classify_former_assignee(
         for record in records
         if record.agent_meta is not None and record.agent_meta.agent_clan
     }
+    # A user-authored last step can have any name. Its task binding and
+    # recorded clan prove that replacing the clan already covers this slot.
+    if not leads_swarm:
+        leads_swarm = any(
+            record.agent_meta is not None
+            and record.agent_meta.bead_id == task.task_id
+            and record.agent_meta.agent_clan == task.task_id
+            for record in records
+        )
     if not leads_swarm or not clans:
         return None
     if task.clan and any(same_agent_name(view, clan, task.clan) for clan in clans):

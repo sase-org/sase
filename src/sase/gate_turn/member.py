@@ -17,6 +17,7 @@ _GATE_INHERITED_METADATA_FIELDS = (
     "runner_claim_owner_key",
     "launch_bead_id",
     "launch_bead_close_event",
+    "swarm_owner",
 )
 
 

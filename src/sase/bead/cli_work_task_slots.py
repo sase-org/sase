@@ -16,7 +16,13 @@ if TYPE_CHECKING:
 
 def task_launch(task_id: str, research_plan: ResearchPromptPlan | None) -> TaskLaunch:
     """Return the shape that *task_id* launches in."""
-    return TaskLaunch(task_id, "" if research_plan is None else research_plan.clan)
+    if research_plan is None:
+        return TaskLaunch(task_id)
+    return TaskLaunch(
+        task_id,
+        research_plan.clan,
+        swarm_owner=None if research_plan.declared else research_plan.lead_name,
+    )
 
 
 def task_work_slots(task_id: str, assignee: str) -> tuple[BeadWorkSlot, ...]:
@@ -89,6 +95,10 @@ def research_task_work_slots(
         if assignee == task_id:
             return tuple(slots)
     if assignee and assignee not in research_plan.segment_names:
+        if not research_plan.declared and _retries_a_member(assignee, research_plan):
+            # The retry belongs to the original member's slot. Counting it
+            # again would give the task two competing owners on recovery.
+            return tuple(slots)
         replaced = (
             research_plan.former_lead_name
             if _is_former_owner(assignee, research_plan)

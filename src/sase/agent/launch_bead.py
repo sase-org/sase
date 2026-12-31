@@ -9,6 +9,9 @@ bead's cancel stops (``bead/cancel`` in ``sase-core``):
 - ``launch_bead_close_event``: the close already in force on that bead when it
   was launched, so launching on a canceled bead on purpose is not undone.
 
+For a planned task swarm, ``swarm_owner`` travels with those fields. It names
+the member that can return the launch bead, even on retries and later turns.
+
 ``sase bead work``, launch admission and strand recovery settle both when the
 launch begins and pass them to the runner in the environment. The runner takes
 them out again at boot, so an agent it launches for other work never inherits
@@ -29,13 +32,16 @@ LAUNCH_BEAD_ID_FIELD = "launch_bead_id"
 LAUNCH_BEAD_CLOSE_EVENT_FIELD = "launch_bead_close_event"
 SASE_LAUNCH_BEAD_ID_ENV = "SASE_LAUNCH_BEAD_ID"
 SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV = "SASE_LAUNCH_BEAD_CLOSE_EVENT"
+_SWARM_OWNER_ENV = "SASE_SWARM_OWNER"
 
 _logger = logging.getLogger(__name__)
 
 
-def launch_bead_env(bead_id: str, close_event: str | None = None) -> dict[str, str]:
+def launch_bead_env(
+    bead_id: str, close_event: str | None = None, *, swarm_owner: str | None = None
+) -> dict[str, str]:
     """Return the environment that tells a runner which bead it was launched for."""
-    return _env(_fields(bead_id, close_event))
+    return _env(_fields(bead_id, close_event, swarm_owner))
 
 
 def continued_launch_bead_env(meta: Mapping[str, Any]) -> dict[str, str]:
@@ -54,9 +60,11 @@ def relaunched_launch_bead_env(meta: Mapping[str, Any], project: str) -> dict[st
 
     fields = _recorded_fields(meta)
     if fields and resolve_bead_event_origin() == "human":
-        fields = assigned_launch_bead_fields(
+        refreshed = assigned_launch_bead_fields(
             fields[LAUNCH_BEAD_ID_FIELD], project, deliberate=True
         )
+        fields.pop(LAUNCH_BEAD_CLOSE_EVENT_FIELD, None)
+        fields.update(refreshed)
     return _env(fields)
 
 
@@ -131,7 +139,9 @@ def launch_close_events(
 def launch_bead_fields_from_env(env: Mapping[str, str]) -> dict[str, str]:
     """Return the launch-bead fields a runner booted with *env* would record."""
     return _fields(
-        env.get(SASE_LAUNCH_BEAD_ID_ENV), env.get(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV)
+        env.get(SASE_LAUNCH_BEAD_ID_ENV),
+        env.get(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV),
+        env.get(_SWARM_OWNER_ENV),
     )
 
 
@@ -148,6 +158,7 @@ def consume_launch_bead_env() -> dict[str, str]:
     return _fields(
         os.environ.pop(SASE_LAUNCH_BEAD_ID_ENV, None),
         os.environ.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None),
+        os.environ.pop(_SWARM_OWNER_ENV, None),
     )
 
 
@@ -155,23 +166,30 @@ def scrub_launch_bead_env(env: MutableMapping[str, str]) -> None:
     """Remove an ambient launch bead from *env*."""
     env.pop(SASE_LAUNCH_BEAD_ID_ENV, None)
     env.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None)
+    env.pop(_SWARM_OWNER_ENV, None)
 
 
 def _recorded_fields(meta: Mapping[str, Any]) -> dict[str, str]:
     """Return the launch-bead fields *meta* has, or nothing without a bead."""
     return _fields(
-        meta.get(LAUNCH_BEAD_ID_FIELD), meta.get(LAUNCH_BEAD_CLOSE_EVENT_FIELD)
+        meta.get(LAUNCH_BEAD_ID_FIELD),
+        meta.get(LAUNCH_BEAD_CLOSE_EVENT_FIELD),
+        meta.get("swarm_owner"),
     )
 
 
-def _fields(bead_id: object, close_event: object) -> dict[str, str]:
+def _fields(
+    bead_id: object, close_event: object, swarm_owner: object = None
+) -> dict[str, str]:
     bead = _clean(bead_id)
     if bead is None:
         return {}
     event = _clean(close_event)
+    owner = _clean(swarm_owner)
     return {
         LAUNCH_BEAD_ID_FIELD: bead,
         **({LAUNCH_BEAD_CLOSE_EVENT_FIELD: event} if event else {}),
+        **({"swarm_owner": owner} if owner else {}),
     }
 
 
@@ -179,6 +197,7 @@ def _env(fields: Mapping[str, str]) -> dict[str, str]:
     names = {
         LAUNCH_BEAD_ID_FIELD: SASE_LAUNCH_BEAD_ID_ENV,
         LAUNCH_BEAD_CLOSE_EVENT_FIELD: SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV,
+        "swarm_owner": _SWARM_OWNER_ENV,
     }
     return {names[field]: value for field, value in fields.items()}
 

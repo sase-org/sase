@@ -31,8 +31,12 @@ def _pinned_compiler_catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
         ("Work\n{{ '%wait:other' }}", "added or removed"),
         ("$(printf '%%tab:review\\n')\nWork", "added or removed"),
         ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
-        ("#three_phase(login)", "task_dispatch"),
-        ("#fork_macro", "task_dispatch"),
+        ("#three_phase", "missing macro input `target`"),
+        ("#fork_macro", "add a last step with %wait"),
+        ("#bd/work_task:other-99\n---\n%wait Review.", "Remove `#bd/work_task`"),
+        ("Review.\n---\n%wait #bob", "Remove `#bd/work_task`"),
+        ("Draft.\n---\n#note:: Review\n%wait", "would join it"),
+        ("$(printf 'Start\\n---\\nextra')\n---\n%wait B", "changed the swarm"),
         ("%if::\n```bash\nexit 1\n```\nFix it.", "%if::"),
         ('%proc(bash="echo hi")', "%proc"),
         ("%proc::\n```bash\necho hi\n```", "%proc"),
@@ -182,8 +186,11 @@ def test_dry_run_shows_the_agents_of_a_swarm_block_and_changes_nothing(
         assert shown in capsys.readouterr().out
         assert proj.show(task_id).status is Status.READY
 
-        with pytest.raises(TaskBeadWorkError):
-            launch_task_bead_work(proj, task_id, dry_run=False, yes=True, no_push=True)
+        if refusal is not None:
+            with pytest.raises(TaskBeadWorkError, match=refusal):
+                launch_task_bead_work(
+                    proj, task_id, dry_run=False, yes=True, no_push=True
+                )
     assert called == []
 
 

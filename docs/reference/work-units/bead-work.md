@@ -122,13 +122,12 @@ The first matching rule determines the prompt.
 **Block validation.** SASE checks the block against the project's macros, substitutes
 the task ID for `{{ bead_id }}`, then checks the rendered block again. Rendering cannot
 add or remove directives or change a directive that contained no Jinja. A literal `---`
-inside a code fence stays text. Top-level separators, forks (`%{ | }`), `%repeat`,
-`%dispatch`, macros whose body expands to more than one agent without `task_dispatch`,
-script guards (`%if::`), and `%proc` are refused; static `%if(should_run=...)` stays
-legal. `--dry-run` already plans a block with several steps or forks, as
-[Planning a block with several agents](#planning-a-block-with-several-agents) describes.
+inside a code fence stays text. Static `%if(should_run=...)` can omit a step. A command
+substitution can supply text only if the checked swarm stays the same. If a task has a
+saved `swarm_fingerprint`, a change to the agents, models, waits, owner, project or
+output stores stops the launch before cleanup.
 
-**Swarm from a block.** A single complete top-level call to a macro declaring
+**Declared swarm.** A single complete top-level call to a macro declaring
 [`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.
 SASE passes the task ID and a fenced brief to the macro. The macro defines the agent
 names and clan. A separate worker, `#plan`, or agent identity in the block is invalid.
@@ -174,7 +173,7 @@ with `--yes-to-all`, before anything is stopped, removed, or reassigned:
   Finished retries of a replaced agent are listed and go with it.
 - Any change to these facts between the preview and the cleanup.
 
-**Single worker.** A block without a dispatch macro launches one worker named
+**Single worker.** A block with one agent and no dispatch macro launches a worker named
 `<task-id>`. The block can supply a worker macro and select a model with `%model` or a
 macro. Missing choices use the standard task defaults. With or without a block, `large`
 and `xlarge` single-worker tasks add `#plan` unless planning is already requested.
@@ -207,7 +206,7 @@ surface refuses a blocked task.
 
 `sase bead work <task-id> --dry-run` shows the agents that a block with `---`, a fork
 (`%{ | }`), or a macro swarm without `task_dispatch` would start. It runs no command,
-reserves no name, and starts nothing. A real launch still refuses these blocks.
+reserves no name, and starts nothing.
 
 ```text
 sase block · swarm · 3 agents · ✓ allowed
@@ -217,9 +216,25 @@ sase block · swarm · 3 agents · ✓ allowed
 ◆ added by SASE, because 2 agents finish last
 ```
 
-**Owner.** One agent returns the task. When a single agent finishes last, it is the
-owner. When several do, SASE adds an agent named `land` that waits for them. Agents that
-a step waits for outside the block do not count.
+**Owner.** If exactly one agent has nobody waiting for it, that agent owns the task.
+When several do, the preview shows an added `land` agent. For now, supply a last step
+with `%wait` before launching. Name every loose end if they span several steps.
+
+```text
+%{%m:opus | %m:sonnet} Compare the options.
+---
+%wait
+Recommend one option and explain why.
+```
+
+Each agent gets its own step, the quoted task brief and its model or the task default.
+Omit `#bd/work_task` and `#bob`. Supply required macro inputs explicitly. Members report
+to the owner. Only the owner gets the bead binding, return instructions and the
+[results of its dependencies](../macros/templating.md#wait-results).
+
+**Retry.** Run `sase bead work <task-id>` again after a partial launch or failed step.
+Only missing and failed agents start. A successful member, a running retry and an owner
+still waiting for results keep their places in the clan.
 
 **Names.** Every name starts with the task ID:
 
