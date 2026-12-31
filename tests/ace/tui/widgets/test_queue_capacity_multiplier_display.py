@@ -435,6 +435,8 @@ def test_a_lifted_integer_shows_requested_and_effective_units(
     ("multiplier", "limit", "plain", "number_style"),
     [
         (0.6, 20.0, "c0.6x=12", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.625, 32.0, "c5/8=20", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (33 / 32, 32.0, "c33/32=33", _OVER_LIMIT),
         (1.15, 3.0, "c1.15x=3.45", _OVER_LIMIT),
         (1.5, 20.0, "c1.5x=30", _OVER_LIMIT),
     ],
@@ -487,7 +489,12 @@ def test_a_known_admission_limit_stands_in_for_an_unknown_machine_limit() -> Non
     assert "own limit 7.5 = 1.5x of the machine limit\n" in header.plain
 
 
-def test_remote_row_keeps_the_bare_multiplier() -> None:
+@pytest.mark.parametrize(
+    ("value", "label", "units"), [(1.5, "1.5x", 48), (0.625, "5/8", 20)]
+)
+def test_remote_row_keeps_the_bare_multiplier(
+    value: float, label: str, units: int
+) -> None:
     """A remote machine does not report its limit, so nothing is guessed."""
     from sase.ace.tui.models._agent_tree import project_mixed_agent_tree
     from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
@@ -497,20 +504,24 @@ def test_remote_row_keeps_the_bare_multiplier() -> None:
         raw_suffix="local",
         artifacts_dir="/tmp/local",
         runner_effective_limit=None,
+        queue_capacity_multiplier=value,
     )
     remote = _multiplier_agent(
         cl_name="remote",
         raw_suffix="remote",
         fleet_origin_alias="apollo",
         runner_effective_limit=None,
+        queue_capacity_multiplier=value,
     )
-    refresh_runner_slot_context([local], effective_limit=20)
+    refresh_runner_slot_context([local], effective_limit=32)
     badges = {
         row.cl_name: badge.plain
         for row in project_mixed_agent_tree([local], [remote])
         if (badge := agent_queue_budget_badge(row)) is not None
     }
-    assert badges == {"local": "c1.5x=30", "remote": "c1.5x"}
+    assert badges == {"local": f"c{label}={units}", "remote": f"c{label}"}
+    header, _ = build_header_text(local, cheap=True)
+    assert f"own limit {units} = {label} of 32" in header.plain
 
 
 def test_a_limit_change_reaches_the_render_key_and_the_text() -> None:

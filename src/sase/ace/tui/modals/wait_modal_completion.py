@@ -66,6 +66,7 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
         bead_catalog_loader: Callable[..., WaitBeadCatalog] = load_wait_bead_catalog,
         current_wait_for_epics_of: list[str] | None = None,
         current_turn_target_agents: list[str] | None = None,
+        runner_effective_limit: float | None = None,
     ) -> None:
         """Initialize wait fields and completion state."""
         super().__init__()
@@ -86,6 +87,7 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
             current_wait_duration,
             current_wait_until,
         )
+        self._runner_effective_limit = runner_effective_limit
         self._capacity_prefill = prefill_capacity_token(
             current_wait_runners,
             current_wait_capacity_multiplier,

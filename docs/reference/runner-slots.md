@@ -12,12 +12,12 @@ global `max_running_agents` value is an integer capacity budget (configured defa
 10). A normal launch claims `1.0` unit, while `%queue(weight=...)` / `%q(w=...)` can
 request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
 turn, waiting only while the fleet is exactly full or over-committed). An authored
-`%queue(capacity=N)` or `<M>x` multiplier replaces the global budget for that launch's
-own admission decision: if the authored budget is below the launch's own weight, its
-effective admission limit is lifted to that weight (`max(budget, weight)`), and occupied
-weighted load plus the candidate's own weight must fit within that limit. Without an
-authored budget, the machine's `max_running_agents` limit is left alone, so a launch
-heavier than `max_running_agents` stays blocked (`weight-exceeds-limit`).
+budget in units (`%q:3`), as a multiplier (`%q:1.5x`), or as a fraction (`%q:3/4`)
+replaces the global budget for this launch. If the budget is below the launch's weight,
+its effective admission limit is lifted to that weight (`max(budget, weight)`), and
+occupied weighted load plus the candidate's own weight must fit within that limit.
+Without an authored budget, the machine's `max_running_agents` limit is left alone, so a
+launch heavier than `max_running_agents` stays blocked (`weight-exceeds-limit`).
 
 sase's TUI Agents header splits two different counts. On the left,
 `6 running · 3 monitoring` counts visible agents: those doing work now, then those only
@@ -46,8 +46,8 @@ that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the ro
 weight for a lander or a phase that implements directly. A project, user, config, or
 plugin override of any bundled macro supplies its own body and may author a different
 priority or weight. A `sase bead work --capacity N` below an agent's weight is lifted to
-exactly that weight. The option also takes `<M>x`, a multiple of the machine limit, with
-the same lift.
+exactly that weight. The same rule applies to multipliers and fractions of the machine
+limit.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
 capacity-aware order. Its heading, such as
@@ -99,20 +99,21 @@ To diagnose a wait, follow [Unstick a queued agent](../guides/unstick-queued-age
 The launch's `waiting.json` carries the full admission state behind those steps.
 `queue_capacity` is the persisted spelling of an authored integer per-launch capacity
 budget, and `queue_capacity_explicit` says whether it was authored;
-`queue_capacity_multiplier` instead records an authored `<M>x` multiplier of the
-effective `max_running_agents` value. Older `wait_runners` records still read as the
-legacy spelling. A `1.5x` multiplier resolves to `7.5` against an effective limit of `5`
-(lifted to the launch's own weight when the resolved budget is smaller) and is
-recalculated on each queue poll. The TUI badge shows the product, `c1.5x=7.5`, and
-leaves any lift to weight to the detail pane. A waiter without an authored budget
-records `queue_capacity: 0` with `queue_capacity_explicit: false`, and
-`runner_admission_limit` in `sase agent list -j` shows the admission limit that applies
-to that waiter. `slot_requested_at` is the FIFO request time, and
-`runner_slot_queue_position` in `sase agent list -j` is its current capacity-aware
-display rank among all live capacity waiters. `queue_weight` is the requested capacity
-units, and `wait_priority` is the value used inside each eligible or parked ordering
-group. `wait_priority_explicit` distinguishes a deliberate `priority=N` from the
-implicit `10` default.
+`queue_capacity_multiplier` stores a multiplier or fraction of the effective
+`max_running_agents` value as a number (`20/32` is stored as `0.625`). Older
+`wait_runners` records still read as the legacy spelling. A `1.5x` multiplier resolves
+to `7.5` against an effective limit of `5` (lifted to the launch's own weight when the
+resolved budget is smaller) and is recalculated on each queue poll. The TUI badge shows
+the product, `c1.5x=7.5`, and leaves any lift to weight to the detail pane. After
+upgrading, restart the TUI and service host. Older readers can treat fractions such as
+`5/8` as an omitted budget. A waiter without an authored budget records
+`queue_capacity: 0` with `queue_capacity_explicit: false`, and `runner_admission_limit`
+in `sase agent list -j` shows the admission limit that applies to that waiter.
+`slot_requested_at` is the FIFO request time, and `runner_slot_queue_position` in
+`sase agent list -j` is its current capacity-aware display rank among all live capacity
+waiters. `queue_weight` is the requested capacity units, and `wait_priority` is the
+value used inside each eligible or parked ordering group. `wait_priority_explicit`
+distinguishes a deliberate `priority=N` from the implicit `10` default.
 
 The slot gate runs in each agent process under a global file lock. It does not depend on
 the scheduler, so restarting the scheduler does not release or repair a slot wait.

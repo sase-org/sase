@@ -1,4 +1,4 @@
-"""Resolve an authored ``<M>x`` capacity to units at a machine limit.
+"""Resolve a multiplier or fraction to units at a machine limit.
 
 Import this at the point of use: only a multiplier needs it, and the TUI's startup
 imports :mod:`sase.macro.queue_directive`.
@@ -10,7 +10,7 @@ import math
 
 from sase.core.rust import require_rust_binding
 
-from .queue_directive import format_queue_capacity_multiplier
+from .queue_directive import QueueCapacityMultiplier, format_queue_capacity_multiplier
 
 
 def queue_multiplier_units(multiplier: object, effective_limit: object) -> float | None:
@@ -33,3 +33,15 @@ def queue_multiplier_units(multiplier: object, effective_limit: object) -> float
         float(str(multiplier)), limit
     )
     return float(units) if isinstance(units, (int, float)) else None
+
+
+def multiplier_capacity_preview(
+    capacity: QueueCapacityMultiplier, machine_limit: float | None
+) -> str | None:
+    """Describe the scaled budget when this machine's limit is known."""
+    units = queue_multiplier_units(capacity.value, machine_limit)
+    if units is None or machine_limit is None:
+        return None
+    return (
+        f"{capacity} of this machine's limit ({machine_limit:g}) = {units:g} units now"
+    )

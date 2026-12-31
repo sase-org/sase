@@ -62,6 +62,19 @@ async def test_directive_arg_refresh_narrows_widens_and_dismisses() -> None:
         assert ta._file_completion_active is False
 
 
+async def test_queue_fraction_slash_keeps_directive_completion() -> None:
+    app = CompletionTestApp()
+    async with app.run_test() as pilot:
+        ta = app.query_one(PromptTextArea)
+        for char in "%q:3/":
+            await pilot.press(char)
+        assert ta._completion_kind == "directive_arg"
+        assert [c.insertion for c in ta._file_completion_candidates] == ["3/4"]
+        await pilot.press("ctrl+l")
+        assert ta.text == "%q:3/4"
+        assert not ta._file_completion_active
+
+
 async def test_directive_arg_completion_accepts_selection() -> None:
     app = CompletionTestApp()
     async with app.run_test() as pilot:

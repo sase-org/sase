@@ -322,22 +322,30 @@ only while the fleet is exactly full or over-committed. An explicitly authored `
 overrides a role weight and is preserved when prompts are reconstructed. `w`
 and `weight` are one field, so using both is a duplicate even when the values match.
 
-Admission requires occupied weighted load plus the requested weight to fit within the
-launch's admission limit. Without an authored capacity, that limit is the global
-`max_running_agents` budget, so weights above it stay `QUEUED`. `%queue:N`, `%q:N`,
-`%queue(N)`, and `%queue(capacity=N)` replace that limit for this launch only; `%q:1.5x`,
-`%q(1.5x, w=0.25)`, and `%q(capacity=.5x)` instead scale the effective
-`max_running_agents` budget. Multipliers allow up to two decimal places (`2x`, `1.5x`,
-`1.25x`) and re-resolve on every queue poll (`1.5x` of `5` is `7.5`, then `15` if the
-limit rises to `10`). Any authored integer or `<M>x` budget below the launch's weight
-lifts its admission limit to `max(budget, weight)` while keeping the authored spelling.
-Thus `%q:100` admits above a global limit of `1`, and `%q:1` waits for zero occupied
-load for weights of at least `1` while smaller weights (such as four `0.25` claims)
-share budget `1`; authoring a weight above an integer capacity (e.g. `%q(1, w=4)`) is
-valid. `capacity=0` is rejected with a migration message recommending `%q:1`. Authored
-`runners=` on `%queue` is rejected
-with a migration message naming `capacity=`. `%wait(runners=...)` also recommends
-`%queue(capacity=...)`. Stored `wait_runners` integer values load as `queue_capacity`.
+Occupied load plus requested weight must fit within `max_running_agents`. Heavier
+launches stay `QUEUED` unless you override that limit for one launch with `%queue:N`,
+`%q:N`, `%queue(N)`, or `%queue(capacity=N)`.
+
+- Fixed units as a positive integer (`%q:20`).
+- A multiplier with up to two decimal places (`%q:1.5x`, `%q(capacity=.5x)`).
+- A fraction of the limit (`%q(3/4)`, `%q:1/3`, `%q(20/32, w=2)`). Use two whole
+  numbers from 1 to 1000 without spaces. Shares above one (`3/2`) work too.
+
+Each poll multiplies the current limit by the exact share, then rounds to hundredths
+(ties up, minimum 0.01 for positive limits). `20/32` gives 20 units at limit 32 and
+12.5 at limit 20, enough for twelve one-unit agents.
+
+Badges and generated prompts use exact multipliers (`3/4` becomes `0.75x`) or reduced
+fractions when two decimals won't suffice (`20/32` becomes `5/8`). Use `5/8` instead
+of `0.625x`. The original prompt stays unchanged.
+
+Admission raises an explicit budget to at least the launch's weight. Thus
+`%q(1, w=4)` waits for zero load, four `0.25` claims can share `%q:1`, and `%q:100`
+can exceed a global limit of `1`.
+
+Replace invalid `capacity=0` with `%q:1` and obsolete `runners=` on `%queue` or
+`%wait` with `%queue(capacity=...)`. Stored `wait_runners` integers load as
+`queue_capacity`.
 
 Among waiters that currently fit their own admission limit, the lowest numeric
 `%queue(priority=N)` / `%q(p=N)` starts first, with FIFO ordering among equal

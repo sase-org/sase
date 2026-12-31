@@ -10,6 +10,7 @@ import pytest
 from sase.bead import cli as bead_cli
 from sase.bead.model import IssueType, PhaseSize, Status
 from sase.bead.project import BeadProject
+from sase.main.parser import create_parser
 
 from .cli_work_helpers import (
     FakeLaunchResult,
@@ -159,6 +160,35 @@ def test_work_dry_run_summarizes_a_multiplier_capacity(
     assert units < summary.index("  Capacity: requested 0.1x · ")
     assert summary.count("raised to 4 (queue weight 4.0)") == len(phase_ids) + 1
     assert dry_query.count("%queue(capacity=0.1x, weight=4)") == len(phase_ids) + 1
+
+
+def test_work_dry_run_resolves_fraction_capacity(
+    project_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    epic_id, phase_ids = seed_diamond(project_dir)
+    monkeypatch.setattr(
+        "sase.bead.work_queue_capacity.get_max_running_agents", lambda: 32
+    )
+    parser = create_parser()
+
+    def preview(raw: str) -> tuple[str, list[str]]:
+        args = parser.parse_args(["bead", "work", epic_id, "-c", raw, "--dry-run"])
+        bead_cli.handle_bead_work(args)
+        summary, query = capsys.readouterr().out.split(
+            "--- Multi-prompt (dry run) ---\n", 1
+        )
+        line = next(
+            line.strip() for line in summary.splitlines() if "Capacity:" in line
+        )
+        return line, [line for line in query.splitlines() if "%queue(" in line]
+
+    line, directives = preview("20/32")
+    assert line == "Capacity: 5/8 of this machine's limit (32) = 20 units now"
+    assert len(directives) == len(phase_ids) + 1
+    assert all("%queue(capacity=5/8)" in directive for directive in directives)
+    assert preview("3/4") == preview("0.75x")
 
 
 def test_work_dry_run_renders_model_directives(

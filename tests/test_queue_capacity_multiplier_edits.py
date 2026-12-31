@@ -1,9 +1,11 @@
-"""Focused edit-capacity tests for the queue multiplier (<M>x)."""
+"""Focused edit-capacity tests for the queue multipliers and fractions."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+
+import pytest
 
 from sase.ace.tui.actions.agents._directive_persistence import (
     persist_agent_directive_update,
@@ -46,6 +48,62 @@ def test_modal_accepts_multiplier_and_prefills_authored_form() -> None:
     assert prefill_capacity_token(None, None) == ""
     # Integer still explicit-clears the multiplier form.
     assert prefill_capacity_token(None, 2.0) == "2x"
+
+
+def test_modal_fraction_prefill_and_live_limit_preview() -> None:
+    assert prefill_capacity_token(None, 0.625) == "5/8"
+    assert prefill_capacity_token(None, 1 / 3) == "1/3"
+    result = validate_capacity_token("20/32", 32.0)
+    assert result.valid and result.value is None and result.multiplier == 0.625
+    assert result.message == "5/8 of this machine's limit (32) = 20 units now"
+    assert (
+        validate_capacity_token("20/32").message
+        == "uses a per-launch capacity budget of 5/8"
+    )
+    assert validate_capacity_token("3/4", 20) == validate_capacity_token("0.75x", 20)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "capacity",
+        "queue_capacity",
+        "runners",
+        "wait_runners",
+        "multiplier",
+        "capacity_multiplier",
+        "queue_capacity_multiplier",
+    ],
+)
+def test_capacity_edits_preserve_authored_fraction_rules(key: str) -> None:
+    for raw in ("5/8", "20/32"):
+        assert _capacity_pair_from_payload({key: raw}) == (None, 0.625)
+    assert _capacity_pair_from_payload({key: "2"}) == (
+        (None, 2.0) if "multiplier" in key else (2, None)
+    )
+    with pytest.raises(ValueError, match="two decimal places.*5/8"):
+        _capacity_pair_from_payload({key: "0.625x"})
+
+
+def test_multiplier_keys_also_accept_stored_values() -> None:
+    for value in ("0.625", 0.625):
+        assert _capacity_pair_from_payload({"capacity_multiplier": value}) == (
+            None,
+            0.625,
+        )
+    for invalid in (True, "1.0001", "many"):
+        with pytest.raises(ValueError, match="3/4"):
+            _capacity_pair_from_payload({"multiplier": invalid})
+
+
+def test_wait_edit_preserves_a_fraction_budget() -> None:
+    edited = set_prompt_wait_and_queue(
+        "%q(20/32, w=2)\n%wait:old\nDo work",
+        PromptWaitDirective(agents=("dep",)),
+    )
+    _, directives = extract_prompt_directives(edited)
+    assert directives.queue_capacity_multiplier == 0.625
+    assert directives.queue_weight == 2
 
 
 def test_modal_rejects_bad_multiplier_and_keeps_integer_rules() -> None:
@@ -190,7 +248,13 @@ def test_persist_directive_round_trips_multiplier_and_clears_integer(
     assert "queue_capacity" not in waiting
 
 
-def test_agent_directive_command_persists_multiplier(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("raw", "label", "value"),
+    [("1.5x", "1.5x", 1.5), ("20/32", "5/8", 0.625), ("1/3", "1/3", 1 / 3)],
+)
+def test_agent_directive_command_persists_multiplier(
+    tmp_path: Path, raw: str, label: str, value: float
+) -> None:
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     (artifacts / "raw_xprompt.md").write_text("Do work", encoding="utf-8")
@@ -200,21 +264,23 @@ def test_agent_directive_command_persists_multiplier(tmp_path: Path) -> None:
         {
             "prompt": {
                 "kind": "set_wait",
-                "wait": {"agents": ["dep"], "capacity": "1.5x"},
+                "wait": {"agents": ["dep"], "capacity": raw},
             },
             "wait": {
                 "names": ["dep"],
                 "update_wait_runners": True,
-                "queue_capacity": "1.5x",
+                "queue_capacity": raw,
             },
             "waiting": {
                 "names": ["dep"],
                 "update_wait_runners": True,
-                "queue_capacity": "1.5x",
+                "queue_capacity": raw,
             },
         },
         artifacts_dir=str(artifacts),
     )
-    assert "1.5x" in (artifacts / "raw_xprompt.md").read_text(encoding="utf-8")
+    assert label in (artifacts / "raw_xprompt.md").read_text(encoding="utf-8")
     meta = json.loads((artifacts / "agent_meta.json").read_text(encoding="utf-8"))
-    assert meta["queue_capacity_multiplier"] == 1.5
+    assert meta["queue_capacity_multiplier"] == value
+    waiting = json.loads((artifacts / "waiting.json").read_text(encoding="utf-8"))
+    assert waiting["queue_capacity_multiplier"] == value

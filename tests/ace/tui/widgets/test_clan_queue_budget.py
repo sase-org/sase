@@ -50,6 +50,7 @@ def _clan(*members: Agent) -> Agent:
             True,
         ),
         (None, 0.5, "0.5x", 4.0, "own limit 0.5x=4 per member", False),
+        (None, 0.625, "5/8", 5.0, "own limit 5/8=5 per member", False),
     ],
 )
 def test_uniform_clan_matches_member_rows_and_card(
@@ -239,3 +240,12 @@ def test_mixed_breakdown_names_units_while_the_badge_stays_pooled() -> None:
         "Queue: own limits vary: 0.6x=12 ×2 · 3 ×1\n"
         in build_clan_detail_text(clan).plain
     )
+
+
+def test_fraction_clan_with_different_limits_describes_a_share() -> None:
+    members = [_member("one", None), _member("two", None)]
+    for member, limit in zip(members, (20, 32), strict=True):
+        member.queue_capacity_multiplier = 0.625
+        member.runner_effective_limit = limit
+    card = build_clan_detail_text(_clan(*members)).plain
+    assert "Queue: own limit 5/8 of the machine limit per member" in card

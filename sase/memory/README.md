@@ -200,8 +200,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Parent: `AGENTS.md`
 - Description: Read before macros, prompt directives, or launching agents with git/gh
   VCS workflow blocks.
-- Lines: 178
-- Approx. tokens: 3843
+- Lines: 177
+- Approx. tokens: 3825
 
 ### `sase/memory/sase_artifacts.md`
 
@@ -293,8 +293,8 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Core notes: 3
 - Reference notes: 17
 - Web descriptor notes: 3
-- Total lines: 1804
-- Total approx. tokens: 25445
+- Total lines: 1803
+- Total approx. tokens: 25427
 
 ## Commands
 

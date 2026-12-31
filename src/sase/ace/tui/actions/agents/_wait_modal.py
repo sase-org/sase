@@ -107,6 +107,7 @@ class AgentWaitModalMixin:
                     )
                 ),
                 current_wait_capacity_multiplier=agent.queue_capacity_multiplier,
+                runner_effective_limit=agent.runner_effective_limit,
                 current_wait_priority=(
                     agent.wait_priority if agent.wait_priority_explicit else None
                 ),

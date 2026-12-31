@@ -24,7 +24,6 @@ from sase.macro.queue_directive import (
     collect_queue_fields,
     format_queue_capacity_multiplier,
     format_queue_directive,
-    parse_queue_capacity_value,
     validate_queue_capacity,
     validate_queue_capacity_or_multiplier,
 )
@@ -119,7 +118,7 @@ def test_queue_weight_extracts_unconditionally() -> None:
 
 
 def test_capacity_multiplier_extracts_formats_and_rebuilds() -> None:
-    parsed = parse_queue_capacity_value("1.50x")
+    parsed = validate_queue_capacity_or_multiplier("1.50x")
     cleaned, directives = extract_prompt_directives("%q(1.5x, w=0.25)\nDo work")
     plan = plan_typed_launch_units(
         "%q(1.5x, w=0.25)\nDo work",
@@ -129,7 +128,7 @@ def test_capacity_multiplier_extracts_formats_and_rebuilds() -> None:
     assert isinstance(agent, AgentUnitWire)
     rebuilt = agent_unit_dispatch_prompt(agent)
 
-    assert parsed == {"queue_capacity_multiplier": 1.5}
+    assert parsed == QueueCapacityMultiplier(1.5)
     assert format_queue_capacity_multiplier(1.5) == "1.5x"
     assert format_queue_directive(capacity_multiplier=1.5, weight=0.25) == (
         "%queue(capacity=1.5x, weight=0.25)"
@@ -140,6 +139,55 @@ def test_capacity_multiplier_extracts_formats_and_rebuilds() -> None:
     assert agent.queue_capacity is None
     assert agent.queue_capacity_multiplier == 1.5
     assert "%queue(capacity=1.5x, weight=0.25)" in rebuilt
+
+
+@pytest.mark.parametrize(
+    ("source", "value", "canonical"),
+    [
+        ("%q:3/4", 0.75, "%queue(capacity=0.75x)"),
+        ("%q(3/4)", 0.75, "%queue(capacity=0.75x)"),
+        ("%q(20/32, w=2)", 0.625, "%queue(capacity=5/8, weight=2)"),
+        ("%q(capacity=1/3)", 1 / 3, "%queue(capacity=1/3)"),
+    ],
+)
+def test_fraction_capacity_round_trip(
+    source: str, value: float, canonical: str
+) -> None:
+    cleaned, directives = extract_prompt_directives(f"{source}\nDo work")
+    assert cleaned == "Do work"
+    assert directives.queue_capacity is None
+    assert directives.queue_capacity_multiplier == value
+    rewritten = format_queue_directive(
+        capacity_multiplier=directives.queue_capacity_multiplier,
+        weight=directives.queue_weight if directives.queue_weight_explicit else None,
+    )
+    assert rewritten == canonical
+    _, reparsed = extract_prompt_directives(canonical)
+    assert reparsed.queue_capacity_multiplier == value
+    assert reparsed.queue_weight == directives.queue_weight
+
+
+def test_three_quarters_matches_the_decimal_multiplier() -> None:
+    fraction = validate_queue_capacity_or_multiplier("3/4")
+    assert fraction == validate_queue_capacity_or_multiplier("0.75x")
+
+
+@pytest.mark.parametrize(
+    ("raw", "hint"),
+    [
+        ("many", "20.*0.6x.*3/4"),
+        ("3/0", "1 to 1000.*3/4"),
+        ("3 / 4", "no spaces"),
+        ("3/4x", "Drop the x"),
+        ("1.125x", "two decimal places"),
+        ("0.625x", "two decimal places.*5/8"),
+    ],
+)
+def test_capacity_errors_suggest_a_correction(raw: str, hint: str) -> None:
+    with pytest.raises(ValueError, match=hint):
+        validate_queue_capacity_or_multiplier(raw)
+    with pytest.raises(DirectiveError, match=hint):
+        extract_prompt_directives(f"%q({raw})\nDo work")
 
 
 def test_queue_weight_alias_duplicate_errors() -> None:
@@ -320,6 +368,9 @@ def test_only_an_integer_weight_is_written_into_the_budget(
         (".6x", QueueCapacityMultiplier(0.6), "0.6x"),
         ("0.60x", QueueCapacityMultiplier(0.6), "0.6x"),
         ("2x", QueueCapacityMultiplier(2.0), "2x"),
+        ("3/4", QueueCapacityMultiplier(0.75), "0.75x"),
+        ("20/32", QueueCapacityMultiplier(0.625), "5/8"),
+        ("1/3", QueueCapacityMultiplier(1 / 3), "1/3"),
         ("3", 3, "3"),
         (3, 3, "3"),
     ],
@@ -339,19 +390,20 @@ def test_a_capacity_is_units_or_a_multiplier(
 
 
 @pytest.mark.parametrize(
-    "raw", ["0x", "1.125x", "1.5", "1.5X", "150%", "x", "0", "", True, 1.5, None]
+    "raw", ["0x", "1.5", "1.5X", "150%", "x", "0", "", True, 1.5, None]
 )
 def test_an_invalid_capacity_or_multiplier_is_rejected(raw: object) -> None:
     with pytest.raises(ValueError, match="capacity"):
         validate_queue_capacity_or_multiplier(raw)
 
 
-def test_the_integer_validator_still_rejects_a_multiplier() -> None:
+@pytest.mark.parametrize("raw", ["1.5x", "3/4"])
+def test_the_integer_validator_still_rejects_a_multiplier(raw: str) -> None:
     with pytest.raises(ValueError, match="positive integer"):
-        validate_queue_capacity("1.5x")
+        validate_queue_capacity(raw)
 
 
-@pytest.mark.parametrize("value", [0.0, -1.0, 1.125, math.nan, math.inf, True])
+@pytest.mark.parametrize("value", [0.0, -1.0, 1.0001, math.nan, math.inf, True])
 def test_a_multiplier_cannot_hold_an_invalid_value(value: float) -> None:
     with pytest.raises(ValueError, match="multiplier"):
         QueueCapacityMultiplier(value)
@@ -380,7 +432,10 @@ def test_capacity_json_fields_keep_the_integer_key_integer_only() -> None:
         (0.1, 32, 3.2),
         (1.15, 3.0, 3.45),
         (1.5, 5.0, 7.5),
-        (1.125, 32, None),
+        (1.0001, 32, None),
+        (1.125, 32, 36.0),
+        (1 / 3, 32, 10.67),
+        (41 / 800, 20, 1.03),
         (0.6, 0, None),
         (0.6, -4.0, None),
         (0.6, None, None),

@@ -106,8 +106,8 @@ def test_queue_capacity_completion_describes_limit() -> None:
 
     assert [candidate.insertion for candidate in candidates] == ["capacity="]
     assert directive_arg_metadata(candidates[0]).description == (
-        "This launch's capacity budget, replacing max_running_agents, "
-        "or <M>x multiplier of this machine's max_running_agents budget"
+        "Capacity in units, or a share of this machine's effective "
+        "max_running_agents as a <M>x multiplier or fraction such as 3/4"
     )
 
 

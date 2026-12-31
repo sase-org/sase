@@ -66,6 +66,18 @@ def test_waiter_flag_records_only_authored_capacity(
     assert (lanes[0].label is not None) is explicit
 
 
+def test_fraction_lanes_show_reduced_labels_and_live_units() -> None:
+    waiters = _waiters(
+        _capacity_record("a", queue_capacity_multiplier=0.625),
+        _capacity_record("b", queue_capacity_multiplier=33 / 32),
+        limit=32,
+    )
+    assert capacity_queue_lanes(waiters, effective_limit=32) == (
+        CapacityQueueLane("33/32", 1, True, limit=32, units=33),
+        CapacityQueueLane("5/8", 1, limit=32, units=20),
+    )
+
+
 def test_restored_integer_beside_a_multiplier_does_not_rename_the_budget() -> None:
     (waiter,) = _waiters(
         _capacity_record("a", queue_capacity=0, queue_capacity_multiplier=1.5)

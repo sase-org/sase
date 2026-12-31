@@ -136,7 +136,7 @@ def append_queue_capacity_badge(
     pad: bool = True,
     multiplier: object | None = None,
 ) -> bool:
-    """Append ``cN`` (or ``c<M>x=<U>``) for an authored queue-capacity budget."""
+    """Append ``cN`` or a scaled budget such as ``c5/8=20`` for an authored queue-capacity budget."""
     badge = queue_budget_badge(
         capacity,
         explicit=explicit,
@@ -298,7 +298,7 @@ def queue_capacity_badge_number_style(
 
 
 def _multiplier_over_limit(multiplier: object | None) -> bool:
-    """Return whether an authored ``<M>x`` multiplier exceeds unity."""
+    """Return whether an authored multiplier exceeds unity."""
     if multiplier is None or isinstance(multiplier, bool):
         return False
     try:

@@ -57,7 +57,7 @@ def register_bead_work_parser(
         epilog=(
             "Examples:\n"
             "  sase bead work sase-64\n"
-            "  sase bead work sase-64 --capacity 0.6x --yes\n"
+            "  sase bead work sase-64 --capacity 20/32 --yes\n"
             "  sase bead work sase-task --yes\n"
             "  sase bead work sase-64 sase-task --yes\n"
             "  sase bead work ./epic_plan.md --dry-run\n"
@@ -90,13 +90,14 @@ def register_bead_work_parser(
     parser.add_argument(
         "-c",
         "--capacity",
-        metavar="N|Mx",
+        metavar="N|Mx|A/B",
         type=_queue_capacity_arg,
         help=(
             "Epic targets only: per-launch weighted-load capacity budget. "
-            "N is a number of units and must be at least 1. Mx (for example "
-            "0.6x) scales this machine's max_running_agents limit and is "
-            "worked out again while an agent waits. A budget of 1 waits for "
+            "Use whole units N (at least 1), a multiplier Mx (0.6x), or a "
+            "fraction A/B (3/4, both parts 1 to 1000). Multipliers and fractions "
+            "scale with this machine's max_running_agents while an agent waits. "
+            "A budget of 1 waits for "
             "zero load when the agent weighs at least 1. Smaller agents can "
             "share the budget."
         ),

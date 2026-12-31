@@ -110,6 +110,7 @@ async def test_wait_modal_png_snapshot(
 
         page.app.push_screen(
             WaitModal(
+                runner_effective_limit=32,
                 current_wait_duration=300.0,
                 candidates=[
                     WaitAgentCandidate(
@@ -155,6 +156,21 @@ async def test_wait_modal_png_snapshot(
             "wait_modal_100x32",
             title="ACE wait modal",
         )
+
+        # Check the actual visible text at the modal's fixed width.
+        from textual.widgets import Input
+
+        capacity = page.app.screen.query_one("#capacity-input", Input)
+        capacity.focus()
+        for token, visible in [
+            ("20/32", "5/8 of this machine's limit (32) = 20 units now"),
+            ("3/0", "1 to 1000 with no spaces, as in 3/4."),
+            ("3/4x", "Drop the x, as in 3/4."),
+            ("0.625x", "two decimal places for <M>x or a fraction such as 5/8."),
+        ]:
+            capacity.value = token
+            await wait_for_visual_idle(page)
+            assert_page_svg_contains(page, visible)
 
 
 async def test_wait_modal_beads_focused_png_snapshot(

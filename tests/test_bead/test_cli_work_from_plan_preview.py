@@ -228,6 +228,7 @@ def test_plan_file_preview_matches_threshold_aware_land_model(
         ([], {}),
         (["-c", "3"], {"capacity": 3}),
         (["-c", "0.6x"], {"capacity_multiplier": 0.6}),
+        (["-c", "20/32"], {"capacity_multiplier": 0.625}),
     ],
 )
 def test_plan_file_json_output_is_one_stable_object(
@@ -337,7 +338,7 @@ def test_bead_work_help_describes_both_targets_and_options(
     assert "-a DIR" in help_text
     assert "--artifacts-dir DIR" in help_text
     assert "-c N" in help_text
-    assert "--capacity N" in help_text
+    assert "--capacity N|Mx|A/B" in help_text
     assert "-W W" in help_text and "--weight W" in help_text
     assert "-C NAME" in help_text
     assert "--cl-name NAME" in help_text

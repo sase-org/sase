@@ -115,7 +115,7 @@ class AgentStateQueueFields:
     # the display alias kept in sync by :meth:`set_queue_capacity`. Occupied
     # capacity units and per-waiter admission limits are projected separately
     # from the snapshot below. ``queue_capacity_multiplier`` is the mutually
-    # exclusive ``<M>x`` form; its presence means explicit.
+    # exclusive multiplier or fraction form. Its presence means explicit.
     queue_capacity: int | None = None
     queue_capacity_multiplier: float | None = None
     queue_capacity_explicit: bool = False

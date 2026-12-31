@@ -15572,7 +15572,7 @@
                 "dest": "capacity",
                 "hidden": false,
                 "kind": null,
-                "metavar": "N|Mx",
+                "metavar": "N|Mx|A/B",
                 "repeatable": false,
                 "required": false,
                 "strings": [

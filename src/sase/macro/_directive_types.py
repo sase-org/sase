@@ -160,8 +160,8 @@ class PromptDirectives:
         queue_capacity: Authored ``%queue(capacity=...)`` budget. Writers
             persist this as ``queue_capacity``; ``wait_runners`` remains the
             read alias at marker boundaries.
-        queue_capacity_multiplier: Authored ``%queue(capacity=<M>x)`` budget
-            multiplier, resolved against the effective machine limit at admission.
+        queue_capacity_multiplier: Authored multiplier or fraction of the
+            effective machine limit, resolved at admission.
         wait_runners: Legacy alias of ``queue_capacity`` kept for existing
             launch/wait metadata readers.
         wait_priority: Runner-slot queue priority from the

@@ -100,6 +100,29 @@ def test_multiplier_waiter_projects_resolved_admission_limit() -> None:
     assert waiter.admission_limit == 7.5
 
 
+def test_fraction_waiter_tracks_live_limit_without_rewriting_the_budget() -> None:
+    busy = _record(
+        "/busy", run_started=True, queue_weight=12.0, queue_weight_explicit=True
+    )
+    waiter = _record("/scaled", requested_at="2026-12-30T12:00:00Z")
+    assert waiter.waiting is not None
+    marker = replace(waiter.waiting, queue_capacity_multiplier=0.625)
+    records = [busy, replace(waiter, waiting=marker)]
+    for limit, budget, eligible in [(20, 12.5, False), (32, 20.0, True)]:
+        snapshot = runner_capacity_snapshot(
+            records, _always_live, effective_limit=limit
+        )
+        (scaled,) = snapshot["waiters"]
+        assert snapshot["occupied_capacity"] == 12.0
+        assert (
+            scaled["queue_capacity_multiplier"]
+            == marker.queue_capacity_multiplier
+            == 0.625
+        )
+        assert scaled["admission_limit"] == budget
+        assert scaled["eligible"] is eligible
+
+
 def _multiplier_queue_records() -> list[AgentArtifactRecordWire]:
     """16 of 20 units in use, then a ``0.6x`` waiter ahead of a default one."""
     scaled = _record("/scaled", requested_at="2026-12-30T12:00:00Z")

@@ -16,7 +16,11 @@ from sase.ace.tui.widgets.directive_completion import (
 from sase.feature_flags import override_flags
 from sase.macro.hold_directive import AGENT_HOLDS_FLAG
 from tests._macro_directive_completion_parity_helpers import _write_failing_helper
-from tests._macro_directive_completion_parity_lsp import LspSession, SurfaceRow
+from tests._macro_directive_completion_parity_lsp import (
+    LspSession,
+    SurfaceRow,
+    apply_lsp_completion_item_edits,
+)
 from tests._macro_directive_completion_parity_lsp_rows import _surface_rows
 from tests._macro_directive_completion_parity_surface import (
     MODEL_ALIAS_DESCRIPTION_PATCH,
@@ -192,18 +196,18 @@ def test_ace_and_lsp_directive_argument_rows_match(
     assert _surface_rows(lsp_rows) == _surface_rows(ace_rows)
 
 
+_CAPACITY_VALUES = ["1", "100", "1.5x", "3/4"]
+_QUEUE_ARGUMENTS = ["capacity=", "p=", "priority=", "w=", "weight=", *_CAPACITY_VALUES]
+
+
 @pytest.mark.parametrize(
     ("text", "expected_insertions"),
     [
-        (
-            "%queue(",
-            ["capacity=", "p=", "priority=", "w=", "weight=", "1", "100", "1.5x"],
-        ),
-        (
-            "%q(",
-            ["capacity=", "p=", "priority=", "w=", "weight=", "1", "100", "1.5x"],
-        ),
-        ("%q:", ["1", "100", "1.5x"]),
+        ("%queue(", _QUEUE_ARGUMENTS),
+        ("%q(", _QUEUE_ARGUMENTS),
+        ("%q:", _CAPACITY_VALUES),
+        ("%q(capacity=", _CAPACITY_VALUES),
+        ("%q:3/", ["3/4"]),
     ],
 )
 def test_ace_and_lsp_queue_argument_rows_match(
@@ -217,6 +221,10 @@ def test_ace_and_lsp_queue_argument_rows_match(
 
     assert _surface_rows(lsp_rows) == _surface_rows(ace_rows)
     assert [row.insertion for row in ace_rows] == expected_insertions
+    if text == "%q:3/":
+        item = lsp_rows[0].raw
+        assert item is not None
+        assert apply_lsp_completion_item_edits(text, item) == ("%q:3/4", 6)
 
 
 def test_ace_and_lsp_hold_scope_rows_match_when_enabled(

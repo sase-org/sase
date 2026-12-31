@@ -489,7 +489,7 @@ def _capacity_from_payload(payload: Mapping[str, Any]) -> int | None:
 
 
 def _capacity_multiplier_from_payload(payload: Mapping[str, Any]) -> float | None:
-    """Read the authored `<M>x` multiplier from a mutator spec."""
+    """Read the authored multiplier or fraction from a mutator spec."""
     _capacity, multiplier = _capacity_pair_from_payload(payload)
     return multiplier
 
@@ -499,63 +499,35 @@ def _capacity_pair_from_payload(
 ) -> tuple[int | None, float | None]:
     """Return the mutually exclusive integer/multiplier capacity in *payload*."""
     from sase.macro.queue_directive import (
+        CAPACITY_INPUT_HINT,
+        QueueCapacityMultiplier,
         format_queue_capacity_multiplier,
-        parse_queue_capacity_value,
-        validate_queue_capacity,
+        validate_queue_capacity_or_multiplier,
     )
 
+    multiplier_keys = ("queue_capacity_multiplier", "capacity_multiplier", "multiplier")
     for key in (
-        "queue_capacity_multiplier",
-        "capacity_multiplier",
-        "multiplier",
+        *multiplier_keys,
+        "capacity",
+        "runners",
+        "queue_capacity",
+        "wait_runners",
     ):
-        raw = payload.get(key)
-        if raw is not None:
-            if isinstance(raw, bool):
-                raise ValueError(
-                    "%queue(capacity=...) requires a positive integer or <M>x."
-                )
-            try:
-                numeric = float(
-                    str(raw).strip().rstrip("x").strip()
-                    if isinstance(raw, str) and raw.strip().endswith("x")
-                    else str(raw)
-                )
-            except (TypeError, ValueError):
-                raise ValueError(
-                    "%queue(capacity=...) requires a positive integer or <M>x."
-                ) from None
-            if format_queue_capacity_multiplier(numeric) is None:
-                try:
-                    parsed = parse_queue_capacity_value(str(raw))
-                except ValueError as exc:
-                    raise ValueError(str(exc)) from None
-                multiplier_value = parsed.get("queue_capacity_multiplier")
-                if multiplier_value is None:
-                    raise ValueError(
-                        "%queue(capacity=...) requires a positive integer or <M>x."
-                    )
-                numeric = float(str(multiplier_value))
-            return None, numeric
-    for key in ("capacity", "runners", "queue_capacity", "wait_runners"):
         raw = payload.get(key)
         if raw is None:
             continue
-        if isinstance(raw, str) and raw.strip().lower().endswith("x"):
-            try:
-                parsed = parse_queue_capacity_value(raw)
-            except ValueError as exc:
-                raise ValueError(str(exc)) from None
-            multiplier_value = parsed.get("queue_capacity_multiplier")
-            integer_value = parsed.get("queue_capacity", parsed.get("capacity"))
-            if multiplier_value is not None:
-                return None, float(str(multiplier_value))
-            if integer_value is not None:
-                return int(integer_value), None
-            raise ValueError(
-                "%queue(capacity=...) requires a positive integer or <M>x."
-            )
-        return validate_queue_capacity(raw), None
+        # Bare numbers under multiplier keys are stored ratios. Authored
+        # strings must retain their suffix so 0.625x still fails validation.
+        if key in multiplier_keys and not (
+            isinstance(raw, str) and ("/" in raw or raw.rstrip().endswith(("x", "X")))
+        ):
+            if format_queue_capacity_multiplier(raw) is None:
+                raise ValueError(CAPACITY_INPUT_HINT)
+            return None, float(str(raw))
+        capacity = validate_queue_capacity_or_multiplier(raw)
+        if isinstance(capacity, QueueCapacityMultiplier):
+            return None, capacity.value
+        return capacity, None
     return None, None
 
 

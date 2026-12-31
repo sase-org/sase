@@ -111,7 +111,13 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "project",
         "host",
     )
-    assert _suggested_values(contract["queue"]) == ("1", "100", "1.5x")
+    assert _suggested_values(contract["queue"]) == ("1", "100", "1.5x", "3/4")
+    assert _keyword_suggested_values(contract["queue"], "capacity") == (
+        "1",
+        "100",
+        "1.5x",
+        "3/4",
+    )
     assert contract["dispatch"].get("feature_flag") is None
     assert contract["tab"].get("feature_flag") is None
     assert contract["tab"].get("alias") is None

@@ -221,7 +221,9 @@ def prefill_capacity_token(
     return ""
 
 
-def validate_capacity_token(token: str) -> CapacityValidation:
+def validate_capacity_token(
+    token: str, runner_effective_limit: float | None = None
+) -> CapacityValidation:
     """Validate a runner-capacity budget for live preview."""
     token = token.strip()
     if not token:
@@ -231,83 +233,31 @@ def validate_capacity_token(token: str) -> CapacityValidation:
             message="uses the global max_running_agents budget",
             css_class="wait-time-neutral",
         )
-    from sase.macro.queue_directive import parse_queue_capacity_value
+    from sase.macro.queue_directive import (
+        CAPACITY_INPUT_HINT,
+        QueueCapacityMultiplier,
+        validate_queue_capacity_or_multiplier,
+    )
 
     try:
-        parsed = parse_queue_capacity_value(token)
+        capacity = validate_queue_capacity_or_multiplier(token)
     except ValueError as exc:
         return CapacityValidation(
             valid=False,
             value=None,
-            message=str(exc),
+            message=str(exc) or CAPACITY_INPUT_HINT,
             css_class="wait-time-error",
         )
-    if not isinstance(parsed, dict):
-        return CapacityValidation(
-            valid=False,
-            value=None,
-            message="capacity must be a positive integer or <M>x multiplier",
-            css_class="wait-time-error",
-        )
-    multiplier = parsed.get("queue_capacity_multiplier")
-    if multiplier is not None:
-        from sase.macro.queue_directive import format_queue_capacity_multiplier
+    if isinstance(capacity, QueueCapacityMultiplier):
+        from sase.macro.queue_units import multiplier_capacity_preview
 
-        try:
-            numeric = float(str(multiplier))
-        except (TypeError, ValueError):
-            return CapacityValidation(
-                valid=False,
-                value=None,
-                message="capacity must be a positive integer or <M>x multiplier",
-                css_class="wait-time-error",
-            )
-        formatted = format_queue_capacity_multiplier(numeric)
-        if formatted is None:
-            return CapacityValidation(
-                valid=False,
-                value=None,
-                message="capacity must be a positive integer or <M>x multiplier",
-                css_class="wait-time-error",
-            )
+        preview = multiplier_capacity_preview(capacity, runner_effective_limit)
         return CapacityValidation(
             valid=True,
             value=None,
-            message=f"uses a per-launch capacity budget of {formatted}",
+            message=preview or f"uses a per-launch capacity budget of {capacity}",
             css_class="wait-time-valid",
-            multiplier=numeric,
-        )
-    value = parsed.get("queue_capacity", parsed.get("capacity"))
-    if value is None:
-        return CapacityValidation(
-            valid=False,
-            value=None,
-            message="capacity must be a positive integer or <M>x multiplier",
-            css_class="wait-time-error",
-        )
-    try:
-        capacity = int(value)
-    except (TypeError, ValueError):
-        return CapacityValidation(
-            valid=False,
-            value=None,
-            message="capacity must be a positive integer or <M>x multiplier",
-            css_class="wait-time-error",
-        )
-    if capacity < 1:
-        from sase.macro.queue_directive import validate_queue_capacity
-
-        try:
-            validate_queue_capacity(token)
-        except ValueError as exc:
-            message = str(exc)
-        else:
-            message = "capacity must be at least 1"
-        return CapacityValidation(
-            valid=False,
-            value=None,
-            message=message,
-            css_class="wait-time-error",
+            multiplier=capacity.value,
         )
     message = f"uses a per-launch capacity budget of {capacity}"
     if capacity == 1:

@@ -4,10 +4,9 @@
 every phase and land segment. Admission lifts a budget below an agent's weight
 to exactly that weight, so a uniform ``N=1`` stays satisfiable for every agent.
 
-``--capacity <M>x`` is stamped as the multiplier itself, never as the units it
-comes to now. Admission works it out against the live machine limit on every
-poll, so a number written here would go stale. The current limit is read once,
-only to report the budget and the agents that are heavier than it.
+A multiplier or fraction stays in the segment. Admission scales it against the
+live machine limit on every poll. The current limit is read once to report
+the budget and the agents that are heavier than it.
 
 This module probes only the queue-relevant macro text (never ``%id``,
 ``%clan``, ``%w``, ``%model``, or VCS prefixes) to report which agents run on
@@ -45,7 +44,7 @@ from sase.macro.queue_directive import (
     format_queue_directive,
     raise_capacity_to_weight,
 )
-from sase.macro.queue_units import queue_multiplier_units
+from sase.macro.queue_units import multiplier_capacity_preview, queue_multiplier_units
 from sase.macro.workflow_models import Workflow
 
 if TYPE_CHECKING:
@@ -149,11 +148,10 @@ def format_multiplier_capacity_line(
     capacity: QueueCapacityMultiplier, machine_limit: int | None
 ) -> str:
     """Render the work-plan summary line for a multiplier budget."""
-    line = f"  Capacity: {capacity} of this machine's limit"
-    units = queue_multiplier_units(capacity.value, machine_limit)
-    if units is None:
-        return line
-    return f"{line} ({machine_limit}) = {units:g} units now"
+    preview = multiplier_capacity_preview(capacity, machine_limit)
+    if preview is None:
+        preview = f"{capacity} of this machine's limit"
+    return f"  Capacity: {preview}"
 
 
 def _read_machine_limit() -> int | None:

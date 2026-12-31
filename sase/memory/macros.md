@@ -44,7 +44,7 @@ description:
 | `%id:<n>`                           | `%i`   | Agent ID; bare auto-name; `%id(<suffix>, session=<parent>)` session child                                                                                                                                                                                                    |
 | `%clan:<name>`                      | `%c`   | Rootless parallel clan; member names must be inside `<clan>.` hood                                                                                                                                                                                                           |
 | `%wait:<n>`                         | `%w`   | Dependency; bare = last named; `%wait(time=5m)` / `#t:5m` time floor; `%wait(agent, target=session\|turn)` pins session or current turn                                                                                                                                      |
-| `%queue:<n>`                        | `%q`   | Runner-queue admission: positional `capacity` (`N` or `<M>x`); `(capacity=, priority=/p=, weight=/w=)`                                                                                                                                                                       |
+| `%queue:<n>`                        | `%q`   | Runner-queue admission: positional `capacity` (`N`, `<M>x`, or `A/B`); `(capacity=, priority=/p=, weight=/w=)`                                                                                                                                                               |
 | `%hold:<sel>` / `%hold()`           |        | Reverse-`%wait` admission hold on other queued agents and undispatched procs; running work immune                                                                                                                                                                            |
 | `%proc:<cmd>` / `%proc::`           |        | Beta stand-alone process unit; `%queue` fields gate dispatch only, never held after dispatch                                                                                                                                                                                 |
 | `%dispatch:<alias>`                 |        | Remote launch on an enrolled machine; exactly one selector, `local` reserved; details: [[dispatch.md]]                                                                                                                                                                       |
@@ -64,18 +64,17 @@ is created. `%wait` also covers time floors; `runners=`/`priority=` permanently 
 also a migration error naming `capacity=`. `%queue`/`%q` accept a positive `capacity`
 (positional, colon or parenthesized) plus parenthesized
 `capacity=`/`priority=`/`p=`/`weight=`/`w=`; `p` canonicalizes to `priority` and `w` to
-`weight`. Capacity is either a positive integer `N` or an `<M>x` multiplier of the live
-effective `max_running_agents` budget: `M` must be finite and greater than zero with at
-most two decimal places, formatting canonically with trailing zeros trimmed (`1.50x`
-reads as `1.5x`). The multiplier resolves at admission time against the current
-effective limit, rounded to two decimals, so `%q(1.5x, w=0.25)` with an effective limit
-of 5 admits against a 7.5 budget. A fixed `N` replaces the global limit for that launch
-only; a multiplier scales with it instead, and an authored budget below the launch's own
-weight is lifted to that weight: occupied load plus the candidate's weight must fit
-within that effective limit. `%q:1` waits for zero occupied load for weights of at least
-1 (smaller weights can share it); authored `capacity=0` is rejected. Each canonical
-field may occur once per launch unit across occurrences/aliases; disjoint fields
-compose, e.g. `%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires
+`weight`. Capacity accepts fixed positive units `N` (whole numbers), a positive `<M>x`
+multiplier with up to two decimal places, or a fraction `A/B` (both parts 1 to 1000, no
+spaces). Each poll applies the exact share to the live `max_running_agents` limit, then
+rounds to hundredths of a unit (minimum 0.01 for a positive limit). Shares read back as
+trimmed multipliers when exact (`3/4` becomes `0.75x`), otherwise as reduced fractions
+(`20/32` becomes `5/8`). A fixed `N` replaces the global limit for this launch.
+Admission raises a smaller budget to the launch's weight. Occupied load plus that weight
+must fit within that effective limit. `%q:1` waits for zero occupied load for weights of
+at least 1 (smaller weights can share it); authored `capacity=0` is rejected. Each
+canonical field may occur once per launch unit across occurrences/aliases; disjoint
+fields compose, e.g. `%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires
 `%wait`'s previous-agent meaning.
 
 `%hold` is the reverse of `%wait`: instead of making a new launch wait for other work,

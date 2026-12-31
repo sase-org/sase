@@ -1,4 +1,4 @@
-"""Format an authored ``<M>x`` budget with the units it comes to (``0.6x=12``).
+"""Format a multiplier or fraction with the units it comes to (``0.6x=12``).
 
 Import this at the point of use: only a multiplier needs it, not the first paint.
 """

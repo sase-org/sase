@@ -122,8 +122,8 @@ The `sase lsp` wrapper snapshots the launch-related
 [feature flags](../config/feature-flags.md#featureflags) when it starts the server and
 passes them to the Rust process, so completion matches what a launch from the same
 machine would accept. The `%queue` capacity budget needs no flag: capacity help always
-describes this launch's runner-capacity budget, and `%q:` suggests `1`, `100`, and
-`1.5x`.
+describes this launch's runner-capacity budget, and `%q:` suggests `1`, `100`, `1.5x`,
+and `3/4`.
 
 The server reads these values once, so restart the LSP session after changing a flag.
 

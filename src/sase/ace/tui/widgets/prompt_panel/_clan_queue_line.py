@@ -81,7 +81,7 @@ def _clan_limits(agent: Agent) -> Text | None:
         text.append(
             format_budget_units(badge.label, badge.units), style=badge.number_style
         )
-        if badge.label.endswith("x") and badge.units is None:
+        if not badge.label.isdecimal() and badge.units is None:
             text.append(" of the machine limit")
         text.append(" per member")
     if budget.unfinished_only:

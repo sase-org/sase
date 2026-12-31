@@ -17,7 +17,7 @@ The TUI, macro language server, and launch parser share this Rust-owned contract
 | `%id` | `%i` | :value, (...), bare | :agent-id or :name.{@key}; ([id], bead=, clan=/session=/tribe=) | Assign an agent ID with optional bead, clan, session, or user-managed tribe |
 | `%clan` | `%c` | :value, (...) | :name or :name.{@key}, (name, tribe=/summary=/summary_script=), or :name:: summary | Declare a new parallel agent clan |
 | `%wait` | `%w` | :value, (...), bare | :agent or (agent, bead=, hood=, time=, for_epic=, target=) | Wait for another agent/workflow and/or a time floor |
-| `%queue` | `%q` | :value, (...) | :N or <M>x or (N, <M>x, capacity=, priority=, p=, weight=, w=) | Set this launch's capacity budget, <M>x multiplier of this machine's max_running_agents budget, priority, and capacity weight |
+| `%queue` | `%q` | :value, (...) | :N or <M>x or A/B (3/4) or (N, <M>x, A/B, capacity=, priority=, p=, weight=, w=) | Set this launch's capacity budget (units, <M>x multiplier, or fraction such as 3/4 of max_running_agents), priority, and capacity weight |
 | `%hold` | — | :value, (...) | :agent or (agent, pending, future, hood=, tribe=, ttl=, scope=) | Hold selected pre-run agents until this launch settles |
 | `%dispatch` | — | :value, (...) | :machine or (machine) | Send this launch to an enrolled remote machine |
 | `%tab` | — | :value, (...) | :name or (name) | Place this launch's presentation root on a named agent tab |
@@ -86,13 +86,13 @@ Wait for another agent/workflow and/or a time floor
 
 ### `%queue`
 
-Set this launch's capacity budget, <M>x multiplier of this machine's max_running_agents budget, priority, and capacity weight
+Set this launch's capacity budget (units, <M>x multiplier, or fraction such as 3/4 of max_running_agents), priority, and capacity weight
 
-Suggested values: `1`, `100`, `1.5x`.
+Suggested values: `1`, `100`, `1.5x`, `3/4`.
 
 | Keyword | Meaning | Suggested values |
 | --- | --- | --- |
-| `capacity` | This launch's capacity budget, replacing max_running_agents, or <M>x multiplier of this machine's max_running_agents budget | `1`, `100`, `1.5x` |
+| `capacity` | Capacity in units, or a share of this machine's effective max_running_agents as a <M>x multiplier or fraction such as 3/4 | `1`, `100`, `1.5x`, `3/4` |
 | `p` | Alias for priority=; lower values start first | `10`, `1` |
 | `priority` | Lower values start first; the default is 10 | `10`, `1` |
 | `w` | Alias for weight=; non-negative capacity units claimed by this launch; 0 adds no load | `0`, `0.25`, `1.0`, `2.0` |

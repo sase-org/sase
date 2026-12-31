@@ -112,7 +112,7 @@ class WaitModal(WaitModalCompletionScreen):
             yield Label("Capacity", classes="wait-field-label")
             yield WaitInput(
                 value=self._capacity_prefill,
-                placeholder="capacity budget",
+                placeholder="20, 0.6x, or 3/4",
                 id="capacity-input",
             )
             yield Static("", id="capacity-preview")
@@ -189,6 +189,9 @@ class WaitModal(WaitModalCompletionScreen):
             self._set_active_completion("agents")
         elif widget_id == "beads-input":
             self._set_active_completion("beads")
+        elif widget_id == "capacity-input":
+            # A populated completion list can leave just the input visible.
+            self.query_one("#capacity-preview", Static).scroll_visible(animate=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         """Refresh completions and live validation as inputs change."""
@@ -356,7 +359,8 @@ class WaitModal(WaitModalCompletionScreen):
     def _update_capacity_preview(self) -> CapacityValidation:
         """Update runner-capacity budget preview and return validation state."""
         validation = _validate_capacity_token(
-            self.query_one("#capacity-input", WaitInput).value
+            self.query_one("#capacity-input", WaitInput).value,
+            self._runner_effective_limit,
         )
         self._apply_validation_preview(
             "#capacity-preview", validation.message, validation.css_class

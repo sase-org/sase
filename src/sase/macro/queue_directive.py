@@ -10,11 +10,16 @@ from typing import Any
 from sase.core.rust import require_rust_binding
 
 
+CAPACITY_INPUT_HINT = (
+    "Use capacity units (20), a multiplier (0.6x), or a fraction (3/4)."
+)
+
+
 @dataclass(frozen=True)
 class QueueCapacityMultiplier:
     """A capacity budget of ``value`` times the live machine limit.
 
-    ``str()`` gives the canonical ``<M>x`` spelling. Admission works the units
+    ``str()`` gives the canonical multiplier or fraction. Admission works the units
     out again on every poll, so the value is never resolved to an integer here.
     """
 
@@ -174,10 +179,10 @@ def format_queue_directive(
     return str(formatted) if formatted else None
 
 
-def parse_queue_capacity_value(value: object) -> dict[str, Any]:
-    """Parse an integer capacity or ``<M>x`` multiplier through Rust."""
+def _parse_queue_capacity_value(value: str) -> dict[str, Any]:
+    """Parse units, a multiplier or a fraction through Rust."""
     binding = require_rust_binding("parse_queue_capacity_value")
-    raw = str(value).strip()
+    raw = value.strip()
     try:
         parsed = binding(raw, launch_feature_flag_keys())
     except TypeError:
@@ -233,7 +238,7 @@ def validate_queue_capacity(value: object) -> int:
 
 
 def validate_queue_capacity_or_multiplier(value: object) -> QueueCapacity:
-    """Validate a capacity given as units (``3``) or a multiplier (``0.6x``).
+    """Validate a capacity given as units (``3``), a multiplier (``0.6x``) or a fraction (``3/4``).
 
     An already validated multiplier comes back unchanged, because launch code
     validates the same value more than once.
@@ -241,7 +246,7 @@ def validate_queue_capacity_or_multiplier(value: object) -> QueueCapacity:
     if isinstance(value, QueueCapacityMultiplier):
         return value
     if isinstance(value, str):
-        parsed = parse_queue_capacity_value(value)
+        parsed = _parse_queue_capacity_value(value)
         multiplier = parsed.get("queue_capacity_multiplier")
         if multiplier is not None:
             return QueueCapacityMultiplier(float(multiplier))

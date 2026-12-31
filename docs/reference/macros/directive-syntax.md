@@ -87,6 +87,7 @@ Directives use the same argument syntax as macro references:
 %q:3                         # Same, using alias
 %queue(capacity=3)           # Same, named form
 %q:1.5x                      # Use 1.5 × the effective capacity budget
+%q(3/4)                      # Use three quarters of the current limit (0.75x)
 %q(1.5x, w=0.25)             # Multiplier capacity with a quarter-unit claim
 %queue(capacity=1)           # Run-alone barrier for a default-weight launch
 %queue(priority=1)           # Join the runner queue ahead of larger priorities
