@@ -50,11 +50,11 @@ class EventAutoRefreshMixin(_CapacityReportFeedMixin, EventAutoRefreshSurfacesMi
             if prompt_active:
                 try:
                     from ..agents._loading_delta_scaled import (
-                        _SCALAR_ONLY_MAX_INCOMING,
+                        SCALAR_ONLY_MAX_INCOMING,
                     )
                 except Exception:
-                    _SCALAR_ONLY_MAX_INCOMING = 16
-                if len(queued) > _SCALAR_ONLY_MAX_INCOMING:
+                    SCALAR_ONLY_MAX_INCOMING = 16
+                if len(queued) > SCALAR_ONLY_MAX_INCOMING:
                     return False
             consume = getattr(self, "_consume_agent_artifact_delta_refresh", None)
             if not callable(consume):

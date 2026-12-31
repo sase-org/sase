@@ -14,8 +14,10 @@ from dataclasses import replace
 from sase.ace.tui.actions.agents._loading_compute import (
     prepare_loaded_agents_worker_boundary,
 )
+from sase.ace.tui.actions.agents._loading_delta_dismissed import (
+    dismissed_lookup_for_snapshot,
+)
 from sase.ace.tui.actions.agents._loading_delta_scaled import (
-    _dismissed_lookup_for_snapshot,
     try_scoped_worker_boundary,
 )
 from sase.ace.tui.models.agent import AgentType
@@ -168,8 +170,8 @@ def test_lookup_index_cached_per_snapshot() -> None:
     snapshot = _mixed_snapshot(live)
     dismissed = _large_dismissed_identities()
     bundle = _large_bundle_snapshot()
-    first = _dismissed_lookup_for_snapshot(snapshot, dismissed, bundle, set())
-    second = _dismissed_lookup_for_snapshot(snapshot, dismissed, bundle, set())
+    first = dismissed_lookup_for_snapshot(snapshot, dismissed, bundle, set())
+    second = dismissed_lookup_for_snapshot(snapshot, dismissed, bundle, set())
     # Steady-state rebuilds share the cached suffix sets, so building the
     # index stays O(1) no matter how large the dismissed snapshot is.
     assert first.suffixes is second.suffixes
