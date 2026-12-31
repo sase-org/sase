@@ -226,7 +226,7 @@ from, and can then ask how far a change got. What an agent has to read is descri
 
 ```python
 from sase.bead.changes import bead_event_origin
-from sase.bead.changes.followers import bead_followers
+from sase.bead.changes.followers import bead_readers
 from sase.bead.cli_common import bead_store_mutation
 
 with bead_store_mutation(cwd=checkout) as mutation:
@@ -239,7 +239,8 @@ with bead_store_mutation(cwd=checkout) as mutation:
     mutation.commit(f"chore(beads): update {bead_id}")
     beads_dir = project.beads_dir
 
-delivery = bead_followers(bead_id).deliveries(beads_dir, [note_id])[note_id]
+readers = bead_readers(bead_id)
+delivery = readers.deliveries(beads_dir, [note_id])[note_id]
 ```
 
 A `host` write never reminds an agent, and a `bridge` write reminds it once. The example
@@ -249,8 +250,12 @@ task type marks [`mutable`](plugin-api.md#task-type-plugins) can change. With
 `sase.bead.changes.signals.publish_changes(beads_dir, [bead_id])`, or a running agent
 may not notice the change.
 
-`deliveries()` takes the IDs of bead events; a new note's ID is one. It returns one
-`ChangeDelivery` per ID:
+`bead_readers(bead_id)` includes every tracked owner and follower on this machine. Its
+`records` are pairs of `(name, record)` sorted by name. Each `record.role` is `owner` or
+`follower`. Older records count as owners.
+
+`deliveries()` takes bead event IDs, such as a new note's ID, and returns one
+`ChangeDelivery` per ID.
 
 | Field          | Description                                                                       |
 | -------------- | --------------------------------------------------------------------------------- |
@@ -259,10 +264,14 @@ may not notice the change.
 | `agents`       | An `AgentDelivery` for each agent that has to read the change, sorted by name     |
 | `started_with` | Names of agents that started after the change, so their bead already contained it |
 
-Each `AgentDelivery` has the `agent` name, a `step`, and `read_at`, the time of the read
-when the step is `read`. The steps are `saved`, `shown`, `read`, and `too_late`, with
-the meanings listed under
+Each `AgentDelivery` has the `agent` name, its `role`, a `step`, and `read_at`, the time
+of the read when the step is `read`. The steps are `saved`, `shown`, `read`, and
+`too_late`, with the meanings listed under
 [Delivery steps](../reference/work-units/bead-changes.md#delivery-steps).
+
+When reporting whether the owner read a change, count only owners in both `agents` and
+`started_with`. Look up the names in `started_with` in `readers.records`. The older
+plugin API `bead_followers(bead_id)` limits both lists to owners for you.
 
 If `agents` and `started_with` are both empty, no agent on this machine has the change
 to read. The records are local, so ask on the machine that runs the agent. A finished

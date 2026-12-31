@@ -72,8 +72,10 @@ reached. When several agents follow the bead, each one gets its own line.
 | **Too late**   | The change came after the agent started to finish. The agent will not see it, and its run is not held back. |
 
 The records are local, so a bead worked on another machine only ever shows **Saved**.
-Integrations get the same steps as data from
-[`bead_followers`](../../contribute/integration-apis.md#bead-changes).
+Integrations get each reader's role and delivery step from
+[`bead_readers`](../../contribute/integration-apis.md#bead-changes). The older
+`bead_followers` API reports only the owner, so a follower's read or delay cannot change
+the owner's read status.
 
 ## Before the agent can finish
 

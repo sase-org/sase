@@ -1,4 +1,4 @@
-"""The agents on this machine that follow a bead, and how far a change got with each.
+"""The readers of a bead on this machine and how far a change got with each.
 
 A step says what SASE did. *Read* means SASE displayed the change to the agent,
 not that the agent agreed with it. The records are local, so an agent on another
@@ -7,7 +7,7 @@ machine is never listed.
 Integrations ask here instead of parsing the labels in
 :mod:`~sase.bead.changes.delivery`::
 
-    bead_followers(bead_id).deliveries(beads_dir, change_ids)
+    bead_readers(bead_id).deliveries(beads_dir, change_ids)
 
 A change ID is the ID of the bead event that made the change. For a new note
 that is the note's own ID.
@@ -28,6 +28,7 @@ from sase.bead.changes.session import (
 from sase.core.bead_changes_facade import (
     BeadChange,
     BeadSessionRecord,
+    BeadSessionRole,
     list_session_records,
     query_bead_changes,
 )
@@ -47,6 +48,9 @@ class AgentDelivery:
     read_at: str | None = None
     """When the agent read the change. Set only when *step* is ``read``."""
 
+    role: BeadSessionRole = "owner"
+    """The agent's role on this bead."""
+
 
 @dataclass(frozen=True)
 class ChangeDelivery:
@@ -60,7 +64,7 @@ class ChangeDelivery:
     agents: tuple[AgentDelivery, ...] = ()
     """One entry for each agent that has to read the change, by name.
 
-    Empty when nobody has to: no agent follows the bead yet, the change is one
+    Empty when nobody has to: no agent tracks the bead yet, the change is one
     agents are not told about, or every agent wrote it or started with it.
     """
 
@@ -70,12 +74,12 @@ class ChangeDelivery:
 
 @dataclass(frozen=True)
 class BeadFollowers:
-    """The agent sessions that follow one bead, as recorded at one moment."""
+    """A snapshot of the agent sessions tracking one bead."""
 
     bead_id: str
 
     records: tuple[tuple[str, BeadSessionRecord], ...] = ()
-    """Each agent's shown name and what it has seen, by name."""
+    """Each agent's shown name and record, including its role, sorted by name."""
 
     def delivery_of(self, change: BeadChange) -> ChangeDelivery:
         """Return how far a change that agents have to read got."""
@@ -120,11 +124,11 @@ class BeadFollowers:
         }
 
 
-def bead_followers(bead_id: str) -> BeadFollowers:
-    """Return the agents on this machine that follow *bead_id*.
+def bead_readers(bead_id: str) -> BeadFollowers:
+    """Return all owners and followers tracking *bead_id* on this machine.
 
-    An agent follows its bead from its first turn on, also after it finished.
-    Raises when the records cannot be read.
+    Includes finished sessions with a starting point. Raises when the records
+    cannot be read.
     """
     records = [
         (change_session_name(record.session_id), record)
@@ -132,6 +136,17 @@ def bead_followers(bead_id: str) -> BeadFollowers:
         if record.baseline is not None
     ]
     return BeadFollowers(bead_id, tuple(sorted(records, key=lambda item: item[0])))
+
+
+# symvision: https://github.com/bobs-org/sase-bob.git
+def bead_followers(bead_id: str) -> BeadFollowers:
+    """Return only owners for older plugins that check whether a bead was read.
+
+    Use :func:`bead_readers` for all tracked agents and their roles.
+    """
+    readers = bead_readers(bead_id)
+    owners = tuple(item for item in readers.records if item[1].role == "owner")
+    return BeadFollowers(bead_id, owners)
 
 
 def _author_session(change: BeadChange) -> str | None:
@@ -149,12 +164,13 @@ def _agent_delivery(
     """Return how far one event got, or ``None`` when the agent need not read it."""
     read_at = record.read_at.get(event_id)
     if read_at is not None:
-        return AgentDelivery(agent, "read", read_at)
+        return AgentDelivery(agent, "read", read_at, role=record.role)
     if event_id in record.seen:
         return None
     if record.cutoff is not None and event_id not in record.cutoff:
-        return AgentDelivery(agent, "too_late")
-    return AgentDelivery(agent, "shown" if event_id in record.shown else "saved")
+        return AgentDelivery(agent, "too_late", role=record.role)
+    step: DeliveryStep = "shown" if event_id in record.shown else "saved"
+    return AgentDelivery(agent, step, role=record.role)
 
 
 __all__ = [
@@ -163,4 +179,5 @@ __all__ = [
     "ChangeDelivery",
     "DeliveryStep",
     "bead_followers",
+    "bead_readers",
 ]

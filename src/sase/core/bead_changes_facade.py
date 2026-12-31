@@ -15,11 +15,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sase.core.paths import sase_subdir
 
 _LEDGER_DIRNAME = "bead_changes"
+
+BeadSessionRole = Literal["owner", "follower"]
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,9 @@ class BeadSessionRecord:
 
     cutoff: frozenset[str] | None
     """Events still unread when finishing started; ``None`` while working."""
+
+    role: BeadSessionRole = "owner"
+    """Records from before follower tracking belong to owners."""
 
     @property
     def has_cutoff(self) -> bool:
@@ -159,7 +164,11 @@ def list_session_records(bead_id: str) -> tuple[BeadSessionRecord, ...]:
 
 
 def update_session_record(session_id: str, bead_id: str, **steps: Any) -> None:
-    """Merge one ``BeadSessionRecordUpdateWire`` step into a session's record."""
+    """Merge one ``BeadSessionRecordUpdateWire`` step into a session's record.
+
+    Pass ``role="owner"`` or ``role="follower"`` to record a role. Omit it for
+    ordinary updates such as reads.
+    """
     from sase.agent.identity import current_instant
 
     binding = _binding("bead_change_session_update")
@@ -200,6 +209,7 @@ def _record_from_wire(payload: Mapping[str, Any]) -> BeadSessionRecord:
         written=frozenset(payload["written"]),
         shown=frozenset(payload["shown"]),
         cutoff=None if cutoff is None else frozenset(cutoff["event_ids"]),
+        role=payload.get("role", "owner"),
     )
 
 
@@ -207,6 +217,7 @@ __all__ = [
     "BeadChange",
     "BeadChanges",
     "BeadSessionRecord",
+    "BeadSessionRole",
     "list_session_records",
     "publish_change_signal",
     "query_bead_changes",

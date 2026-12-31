@@ -16,7 +16,7 @@ from sase.bead.changes.followers import (
     BeadFollowers,
     ChangeDelivery,
     DeliveryStep,
-    bead_followers,
+    bead_readers,
 )
 from sase.bead.changes.render import change_time_label, render_change_lines
 from sase.bead.changes.session import OTHER_AGENTS_MUST_READ
@@ -89,13 +89,13 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
     changes are *Saved*. An unreadable store or record shows nothing.
     """
     try:
-        followers = bead_followers(issue.id)
-        if not followers.records and issue.status not in _WORKED_STATUSES:
+        readers = bead_readers(issue.id)
+        if not readers.records and issue.status not in _WORKED_STATUSES:
             return BeadDelivery()
         found = query_bead_changes(
             beads_dir, issue.id, other_agents=OTHER_AGENTS_MUST_READ
         )
-        delivered = ((change, _steps(change, followers)) for change in found.changes)
+        delivered = ((change, _steps(change, readers)) for change in found.changes)
         return BeadDelivery(tuple(item for item in delivered if item[1].labels))
     except Exception as exc:  # noqa: BLE001 - the bead itself still shows.
         _logger.warning(
@@ -104,12 +104,12 @@ def load_bead_delivery(beads_dir: Path | str, issue: Issue) -> BeadDelivery:
         return BeadDelivery()
 
 
-def _steps(change: BeadChange, followers: BeadFollowers) -> DeliverySteps:
-    if not followers.records:
+def _steps(change: BeadChange, readers: BeadFollowers) -> DeliverySteps:
+    if not readers.records:
         # The agent's own notes look the same from here, so leave out agents.
         return DeliverySteps(("Saved",) if change.origin != "agent" else ())
-    named = len(followers.records) > 1
-    return DeliverySteps(_labels(followers.delivery_of(change), named), named)
+    named = len(readers.records) > 1
+    return DeliverySteps(_labels(readers.delivery_of(change), named), named)
 
 
 def _labels(delivery: ChangeDelivery, named: bool) -> tuple[str, ...]:
