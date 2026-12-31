@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from sase._plan_gate_shared import plan_gate_capacity_json
 from sase.ace.tui.actions._durable_ops import (
     durable_fingerprint,
     durable_request_payload,
@@ -318,7 +319,7 @@ def _plan_gate_submission_payload(
     if is_multi_phase_tier(tier) and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = "launch"
     if "approve" in selected_option_ids and result.capacity is not None:
-        input_data["capacity"] = result.capacity
+        input_data["capacity"] = plan_gate_capacity_json(result.capacity)
     if "approve" in selected_option_ids and result.weight is not None:
         input_data["weight"] = result.weight
 

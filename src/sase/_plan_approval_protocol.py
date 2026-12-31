@@ -31,6 +31,7 @@ EpicLaunchMode = Literal["launch", "detached", "skip"]
 
 if TYPE_CHECKING:
     from sase.macro.directive_edit import PromptWaitDirective
+    from sase.macro.queue_directive import QueueCapacity
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ def plan_response_json(
     coder_prompt: str | None,
     coder_model: str | None,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Map a product-level plan choice to the existing runner protocol."""
@@ -253,7 +254,7 @@ def plan_response_json_for_selection(
     coder_model: str | None = None,
     epic_launch_owner: str | None = None,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Derive the runner protocol solely from a v2 selected option set."""
@@ -333,7 +334,7 @@ def _add_optional_wait_fields(
 
 def _add_optional_queue_fields(
     response: dict[str, Any],
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
 ) -> None:
     action = response.get("action")
@@ -341,7 +342,9 @@ def _add_optional_queue_fields(
         action == "approve" and response.get("run_coder")
     ):
         if capacity is not None:
-            response["capacity"] = capacity
+            from sase._plan_gate_shared import plan_gate_capacity_json
+
+            response["capacity"] = plan_gate_capacity_json(capacity)
         if weight is not None:
             response["weight"] = weight
 

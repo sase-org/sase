@@ -14,6 +14,7 @@ import pytest
 
 from sase.bead.epic_launch import build_epic_launch_argv
 from sase.llm_provider._plan_utils import plan_approval_result_from_gate_response
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.main.gate_handler import handle_gate_command
 from sase.main.parser_gate import register_gate_parser
 from sase.notification_gates.decision import read_current_receipt
@@ -226,8 +227,9 @@ def test_tale_capacity_follows_coder_selection(
         assert "capacity" not in response["option_results"][0]["result"]
 
 
+@pytest.mark.parametrize("capacity", [1, QueueCapacityMultiplier(0.6)])
 def test_tale_gate_answer_stamps_capacity_on_coder_prompt(
-    gate_home: Path, capsys: pytest.CaptureFixture[str]
+    gate_home: Path, capsys: pytest.CaptureFixture[str], capacity: QueueCapacity
 ) -> None:
     plan = write_plan(gate_home, "coder-capacity.md", VALID_TALE_PLAN)
     gate = create_gate(build_plan_approval_gate_spec(plan, "coder-capacity"))
@@ -240,15 +242,15 @@ def test_tale_gate_answer_stamps_capacity_on_coder_prompt(
         "-o",
         "approve",
         "-s",
-        "capacity=1",
+        f"capacity={capacity}",
     )
     assert code == 0, capsys.readouterr().err
     response = json.loads(gate.response_path.read_text(encoding="utf-8"))
     approval = plan_approval_result_from_gate_response(gate.bundle_path, response)
-    assert approval is not None and approval.capacity == 1
+    assert approval is not None and approval.capacity == capacity
     with patched_plan_deps():
         _, state, _ = run_plan_approval(gate_home, approval=approval)
-    assert state.current_prompt.startswith("%queue(capacity=1)\n")
+    assert state.current_prompt.startswith(f"%queue(capacity={capacity})\n")
     assert state.current_prompt.count("%q") == 1
 
 
@@ -305,8 +307,82 @@ def test_invalid_capacity_fails_before_the_gate_is_consumed(
             {"capacity": -1, "epic_launch_mode": "launch"},
         )
 
-    assert exc_info.value.code == "schema_validation_failed"
+    assert exc_info.value.code == "invalid_request"
+    assert read_current_receipt(gate.bundle_path) is None
     assert not gate.response_path.exists()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [VALID_TALE_PLAN, VALID_EPIC_PLAN, VALID_LEGEND_PLAN],
+    ids=["tale", "epic", "legend"],
+)
+@pytest.mark.parametrize("raw", ["0.6x", "0.60x"])
+def test_multiplier_round_trip(gate_home: Path, content: str, raw: str) -> None:
+    plan = write_plan(gate_home, "multiplier.md", content)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "multiplier"))
+    with patch(
+        "sase.plan_approval_actions.prepare_epic_launch",
+        return_value=SimpleNamespace(monitor_id="mon-multiplier"),
+    ) as launch:
+        execute_gate_selection(gate.bundle_path, ["approve"], {"capacity": raw})
+    response = json.loads(gate.response_path.read_text(encoding="utf-8"))
+    assert response["input"]["capacity"] == raw
+    assert response["option_results"][0]["result"]["capacity"] == "0.6x"
+    translated = translate_plan_gate_response(gate.bundle_path, response)
+    assert translated["capacity"] == "0.6x"
+    if content != VALID_TALE_PLAN:
+        capacity = launch.call_args.kwargs["capacity"]
+        assert capacity == QueueCapacityMultiplier(0.6)
+        argv = build_epic_launch_argv(str(plan), capacity=capacity)
+        assert argv[argv.index("--capacity") + 1] == "0.6x"
+
+
+@pytest.mark.parametrize(
+    "content", [VALID_TALE_PLAN, VALID_EPIC_PLAN], ids=["tale", "epic"]
+)
+@pytest.mark.parametrize(
+    "capacity", ["0x", "1.125x", "1.5", "1.5X", "150%", "3", True, 1.0, "0.6x\n"]
+)
+def test_invalid_budget_leaves_no_receipt(
+    gate_home: Path, content: str, capacity: object
+) -> None:
+    plan = write_plan(gate_home, "invalid.md", content)
+    gate = create_gate(build_plan_approval_gate_spec(plan, "invalid-budget"))
+    with pytest.raises(GateError):
+        execute_gate_selection(gate.bundle_path, ["approve"], {"capacity": capacity})
+    assert read_current_receipt(gate.bundle_path) is None
+    assert not gate.response_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("content", "kind"),
+    [(VALID_TALE_PLAN, "plan"), (VALID_EPIC_PLAN, "epic_plan")],
+    ids=["tale", "epic"],
+)
+def test_integer_only_gate_explains_multiplier_and_accepts_units(
+    gate_home: Path, content: str, kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = write_plan(gate_home, "integer.md", content)
+    spec = build_plan_approval_gate_spec(plan, "integer")
+    for option in spec["options"]:
+        for schema in ("input_schema", "result_schema"):
+            capacity = option[schema]["properties"].get("capacity")
+            if capacity:
+                capacity["type"] = "integer"
+                del capacity["pattern"]
+    gate = create_gate(spec)
+    with pytest.raises(GateError, match="Use a whole number or create the gate again"):
+        execute_gate_selection(gate.bundle_path, ["approve"], {"capacity": "0.6x"})
+    args = ("answer", "-i", "integer", "-k", kind, "-o", "approve", "-s")
+    assert _run_gate(*args, "capacity=0.6x") == 1
+    assert "created before <N>x" in capsys.readouterr().err
+    assert read_current_receipt(gate.bundle_path) is None
+    assert not gate.response_path.exists()
+    with patch("sase.plan_approval_actions.prepare_epic_launch", return_value=None):
+        assert _run_gate(*args, "capacity=3") == 0
+    response = json.loads(gate.response_path.read_text(encoding="utf-8"))
+    assert response["option_results"][0]["result"]["capacity"] == 3
 
 
 def test_epic_adapter_forwards_capacity_onto_the_launch_argv(gate_home: Path) -> None:
@@ -404,7 +480,12 @@ def test_reject_does_not_launch_or_record_capacity(gate_home: Path) -> None:
     assert "capacity" not in result
 
 
-def test_neutral_approval_puts_capacity_in_shared_input(gate_home: Path) -> None:
+@pytest.mark.parametrize(
+    ("capacity", "wire"), [(1, 1), (QueueCapacityMultiplier(0.6), "0.6x")]
+)
+def test_neutral_approval_puts_capacity_in_shared_input(
+    gate_home: Path, capacity: QueueCapacity, wire: int | str
+) -> None:
     gate = create_gate(
         build_plan_approval_gate_spec(
             write_plan(gate_home, "neutral-capacity.md", VALID_EPIC_PLAN),
@@ -421,12 +502,12 @@ def test_neutral_approval_puts_capacity_in_shared_input(gate_home: Path) -> None
         result = execute_plan_approval_response(
             plan_context_from_envelope(gate.bundle_path, envelope),
             "epic",
-            capacity=1,
+            capacity=capacity,
         )
 
-    assert result.response_json["input"]["capacity"] == 1
+    assert result.response_json["input"]["capacity"] == wire
     translated = translate_plan_gate_response(gate.bundle_path, result.response_json)
-    assert translated["capacity"] == 1
+    assert translated["capacity"] == wire
 
 
 def test_invalid_capacity_is_rejected_before_the_gate_is_consumed(
@@ -502,8 +583,10 @@ def test_plan_response_json_drops_capacity_on_commit_only() -> None:
 
 
 @pytest.mark.parametrize("weight", [0, 0.25])
+@pytest.mark.parametrize("capacity", [3, "0.6x"])
 def test_gate_answer_set_coerces_queue_numbers(
     weight: float,
+    capacity: int | str,
     gate_home: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -527,7 +610,7 @@ def test_gate_answer_set_coerces_queue_numbers(
             "-o",
             "approve",
             "-s",
-            "capacity=3",
+            f"capacity={capacity}",
             "-s",
             f"weight={weight}",
             "-s",
@@ -537,10 +620,10 @@ def test_gate_answer_set_coerces_queue_numbers(
     capsys.readouterr()
     assert code == 0
     response = json.loads(gate.response_path.read_text(encoding="utf-8"))
-    assert response["option_inputs"]["approve"]["capacity"] == 3
+    assert response["option_inputs"]["approve"]["capacity"] == capacity
     assert response["option_inputs"]["approve"]["weight"] == weight
     assert response["option_results"][0]["result"]["weight"] == weight
-    assert response["option_results"][0]["result"]["capacity"] == 3
+    assert response["option_results"][0]["result"]["capacity"] == capacity
 
 
 @pytest.mark.parametrize(

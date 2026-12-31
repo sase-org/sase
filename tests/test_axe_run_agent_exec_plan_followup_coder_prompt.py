@@ -8,6 +8,7 @@ import pytest
 from sase.llm_provider._plan_utils import PlanApprovalResult
 from sase.macro.directive_edit import PromptWaitDirective, set_prompt_wait
 from sase.macro.directives import extract_prompt_directives
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from tests._axe_run_agent_exec_plan_followup_prompt_helpers import (
     patch_plan_deps,
     run_followup_plan,
@@ -178,7 +179,7 @@ decided_via: telegram
 def _approve_coder_prompt(
     tmp_path,
     *,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     coder_prompt: str | None = None,
     session_weight: float | None = None,
     wait_agents: tuple[str, ...] = (),
@@ -233,6 +234,21 @@ class TestPlanFollowupCoderCapacity:
         assert prompt.count("%q") == 1
         assert "ship it" in prompt
         _assert_coder_prompt_refs(prompt)
+
+    @pytest.mark.parametrize("existing", ["%q:7", "%q(1.5x)"])
+    def test_heavy_coder_keeps_the_multiplier(self, tmp_path, existing: str) -> None:
+        with patch(
+            "sase.core.runner_slots._queue_weight.queue_role_weights",
+            return_value={"coder": 8.0},
+        ):
+            prompt = _approve_coder_prompt(
+                tmp_path,
+                capacity=QueueCapacityMultiplier(0.6),
+                coder_prompt=f"{existing} %q(p=20) ship it",
+            )
+        assert prompt.startswith("%queue(capacity=0.6x, priority=20)\n")
+        assert prompt.count("%q") == 1
+        assert "ship it" in prompt
 
     def test_capacity_fits_implicit_session_weight(self, tmp_path) -> None:
         prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=2)

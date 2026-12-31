@@ -99,6 +99,21 @@ def _response(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_set_preserves_text_accepted_by_a_mixed_schema(gate_home: Path) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"code": {"type": ["integer", "string"]}},
+    }
+    gate = create_gate(
+        _spec("mixed", [{"id": "run", "label": "Run", "input_schema": schema}])
+    )
+    assert (
+        _run("answer", "-i", "mixed", "-k", "custom", "-o", "run", "-s", "code=007")
+        == 0
+    )
+    assert _response(gate.response_path)["option_inputs"]["run"]["code"] == "007"
+
+
 def test_set_types_every_declared_input_field(
     gate_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

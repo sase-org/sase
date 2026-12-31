@@ -66,8 +66,9 @@ which launches bead work.
 
 Before approval, `c` opens [Custom Approval](../tui/agent-workflows.md#custom-approval).
 For Epic or Legend, `w` edits dependencies and `c` edits capacity. Leaving capacity
-blank keeps the queue defaults. A positive integer sets `--capacity N` for this launch.
-With the default agent weight, `1` runs one agent at a time.
+blank keeps the queue defaults. Enter a positive whole number of units (`--capacity 3`)
+or a multiple of the machine's limit (`--capacity 0.6x`) for this launch. With the
+default agent weight, `1` runs one agent at a time.
 
 After approval the host starts `sase bead work` in a leased workspace. The planner's
 session normally gains an **Epic launch** or **Legend launch** monitor. Its **Created**

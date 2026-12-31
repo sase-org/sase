@@ -12,13 +12,14 @@ from sase._plan_approval_protocol import PlanApprovalActionContext
 from sase._plan_approval_protocol import PlanApprovalActionError
 from sase._plan_approval_protocol import PlanApprovalActionResult
 from sase._plan_approval_protocol import resolve_plan_approval_choice
-from sase._plan_gate_shared import authored_tier_from_payload
+from sase._plan_gate_shared import authored_tier_from_payload, plan_gate_capacity_json
 from sase.plan_approval_choices import plan_approval_response_message_for_selection
 from sase.plan_approval_choices import plan_approval_selection_for_choice
 
 if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin, EpicLaunchSubmission
     from sase.macro.directive_edit import PromptWaitDirective
+    from sase.macro.queue_directive import QueueCapacity
 
 
 def execute_neutral_plan_approval_response(
@@ -33,7 +34,7 @@ def execute_neutral_plan_approval_response(
     coder_model: str | None,
     wait: str | None,
     wait_spec: PromptWaitDirective | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     epic_launch_mode: EpicLaunchMode,
     epic_launch_origin: EpicLaunchOrigin,
@@ -112,7 +113,7 @@ def execute_neutral_plan_approval_response(
     if tier in ("epic", "legend") and selected_option_ids == ("approve",):
         input_data["epic_launch_mode"] = epic_launch_mode
     if "approve" in selected_option_ids and capacity is not None:
-        input_data["capacity"] = capacity
+        input_data["capacity"] = plan_gate_capacity_json(capacity)
     if "approve" in selected_option_ids and weight is not None:
         input_data["weight"] = weight
 
@@ -256,8 +257,8 @@ def parse_plan_approval_wait(wait: str | None) -> PromptWaitDirective | None:
 
 
 def parse_plan_approval_queue(
-    capacity: int | None, weight: float | None
-) -> tuple[int | None, float | None]:
+    capacity: QueueCapacity | None, weight: float | None
+) -> tuple[QueueCapacity | None, float | None]:
     """Validate both reviewer queue overrides before any mutation."""
     from ._plan_gate_shared import (
         plan_gate_optional_capacity,

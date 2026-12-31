@@ -10,7 +10,12 @@ from textual.containers import Container
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from sase.macro.queue_directive import validate_queue_weight
+from sase.macro.queue_directive import (
+    QueueCapacity,
+    QueueCapacityMultiplier,
+    validate_queue_capacity_or_multiplier,
+    validate_queue_weight,
+)
 from sase.plan_approval_choices import (
     PLAN_APPROVAL_MODAL_CHOICES,
     custom_modal_choice_for_key,
@@ -114,19 +119,25 @@ def _canonical_wait_spec(wait_spec: str | None) -> str | None:
     return format_wait_spec(parse_wait_spec(text))
 
 
-def _canonical_capacity(capacity: int | None) -> int | None:
+def _canonical_capacity(capacity: QueueCapacity | str | None) -> QueueCapacity | None:
     """Return a validated capacity budget, or ``None`` for omission."""
     if capacity is None:
         return None
-    from sase.macro.queue_directive import validate_queue_capacity
-
-    return validate_queue_capacity(capacity)
+    return validate_queue_capacity_or_multiplier(capacity)
 
 
-def _format_capacity_display(capacity: int | None, min_weight: float) -> str:
+def _format_capacity_display(
+    capacity: QueueCapacity | None, min_weight: float, machine_limit: int | None
+) -> str:
     """Render the compact Capacity row for the custom approval modal."""
     if capacity is None:
         return "Default"
+    if isinstance(capacity, QueueCapacityMultiplier):
+        from sase.macro.queue_units import queue_multiplier_units
+
+        units = queue_multiplier_units(capacity.value, machine_limit)
+        if units is not None:
+            return f"{capacity} ({display_weight(units)} units now)"
     if capacity == 1 and min_weight >= 1:
         return "1 (run alone)"
     return str(capacity)
@@ -151,7 +162,7 @@ class ApproveOptionsResult:
     coder_prompt: str | None
     coder_model: str | None = None
     wait_spec: str | None = None
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
 
     @property
@@ -171,7 +182,7 @@ class ApproveOptionsEditPrompt:
     coder_prompt: str
     coder_model: str | None = None
     wait_spec: str | None = None
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
 
     @property
@@ -257,7 +268,7 @@ class _WaitSpecInputModal(ModalScreen[_WaitSpecInputResult | None]):
 class _CapacityInputResult:
     """Result from the approval capacity editor."""
 
-    capacity: int | None
+    capacity: QueueCapacity | None
 
 
 @dataclass(frozen=True)
@@ -272,10 +283,13 @@ class _QueueInputModal[T](ModalScreen[T | None]):
     field: str
     hint: str
 
-    def __init__(self, initial: float | None = None) -> None:
+    def __init__(self, initial: float | QueueCapacityMultiplier | None = None) -> None:
         super().__init__()
         self.add_class("approval-capacity-input-modal")
-        self._initial = "" if initial is None else display_weight(initial)
+        if isinstance(initial, QueueCapacityMultiplier):
+            self._initial = str(initial)
+        else:
+            self._initial = "" if initial is None else display_weight(initial)
 
     def compose(self) -> ComposeResult:
         prefix = f"approve-{self.field}"
@@ -322,13 +336,12 @@ class _QueueInputModal[T](ModalScreen[T | None]):
 class _CapacityInputModal(_QueueInputModal[_CapacityInputResult]):
     field = "capacity"
     hint = (
-        "Leave blank for queue defaults. A budget of 1 runs weights of 1 or more alone."
+        "Units, such as 3, or a multiple of this machine's limit, such as 0.6x. "
+        "A budget of 1 runs weights of 1 or more alone. Blank keeps queue defaults."
     )
 
     def _parse(self, text: str) -> _CapacityInputResult:
-        from sase.macro.queue_directive import validate_queue_capacity
-
-        return _CapacityInputResult(validate_queue_capacity(text) if text else None)
+        return _CapacityInputResult(_canonical_capacity(text or None))
 
 
 class _WeightInputModal(_QueueInputModal[_WeightInputResult]):
@@ -371,7 +384,7 @@ class ApproveOptionsModal(
         coder_prompt: str = "",
         coder_model: str | None = None,
         wait_spec: str | None = None,
-        capacity: int | None = None,
+        capacity: QueueCapacity | None = None,
         choice: PlanApprovalChoice | None = None,
         *,
         weight: float | None = None,
@@ -388,6 +401,7 @@ class ApproveOptionsModal(
         self._weight = validate_queue_weight(weight) if weight is not None else None
         self._planner_action_data = planner_action_data
         self._defaults: tuple[WeightPreview, WeightPreview] | None = None
+        self._machine_limit: int | None = None
         self._plan_file = plan_file
         self._planner_llm_provider = planner_llm_provider
 
@@ -423,7 +437,7 @@ class ApproveOptionsModal(
             )
             yield Static(
                 _format_capacity_display(
-                    self._capacity, self._weight_preview().minimum
+                    self._capacity, self._weight_preview().minimum, self._machine_limit
                 ),
                 id="approval-capacity-display",
             )
@@ -448,15 +462,23 @@ class ApproveOptionsModal(
 
     def on_mount(self) -> None:
         self._refresh_choice_rows()
-        self.run_worker(self._load_weight_defaults())
+        self.run_worker(self._load_queue_defaults())
 
-    async def _load_weight_defaults(self) -> None:
-        self._defaults = await asyncio.to_thread(
-            weight_defaults,
-            self._planner_action_data,
-            self._coder_prompt,
-            self._plan_file,
-        )
+    async def _load_queue_defaults(self) -> None:
+        def load() -> tuple[tuple[WeightPreview, WeightPreview], int | None]:
+            from sase.config.core import get_max_running_agents
+
+            defaults = weight_defaults(
+                self._planner_action_data, self._coder_prompt, self._plan_file
+            )
+            try:
+                limit = get_max_running_agents()
+            except Exception:
+                # The preview is optional. Admission reads the live limit again.
+                return defaults, None
+            return defaults, limit
+
+        self._defaults, self._machine_limit = await asyncio.to_thread(load)
         if self.is_mounted:
             self._update_queue_display()
 
@@ -476,7 +498,9 @@ class ApproveOptionsModal(
         preview = self._weight_preview()
         self.query_one("#approval-weight-display", Static).update(preview.label)
         self.query_one("#approval-capacity-display", Static).update(
-            _format_capacity_display(self._capacity, preview.minimum)
+            _format_capacity_display(
+                self._capacity, preview.minimum, self._machine_limit
+            )
         )
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:

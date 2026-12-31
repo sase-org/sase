@@ -75,7 +75,12 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
     assert tale_approve["label"] == "Launch coder agent"
     assert tale_approve["icon"] == "🚀"
     wait_names = {"type": "array", "items": {"type": "string"}}
-    tale_capacity = {"type": "integer", "minimum": 1, "maximum": 4294967295}
+    tale_capacity = {
+        "type": ["integer", "string"],
+        "minimum": 1,
+        "maximum": 4294967295,
+        "pattern": r"^[0-9.]+x(?![\s\S])",
+    }
     tale_coder_input = {
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
@@ -98,7 +103,7 @@ def test_authored_tier_routes_to_distinct_typed_actions(gate_home: Path) -> None
     assert epic_approve["label"] == "Epic"
     assert epic_approve["icon"] == "✅"
     assert epic_approve["default_selected"] is True
-    capacity_schema = {"type": "integer", "minimum": 0, "maximum": 4294967295}
+    capacity_schema = {**tale_capacity, "minimum": 0}
     assert epic_approve["input_schema"] == {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -12,7 +12,12 @@ from ._directive_edit_core import (
     set_prompt_directive,
 )
 from ._exceptions import DirectiveError
-from .queue_directive import format_queue_directive, raise_capacity_to_weight
+from .queue_directive import (
+    QueueCapacity,
+    QueueCapacityMultiplier,
+    format_queue_directive,
+    raise_capacity_to_weight,
+)
 
 AutoMode = Literal["plan", "tale", "epic"]
 
@@ -140,7 +145,7 @@ def set_prompt_queue(
 
 def set_prompt_queue_capacity(
     prompt: str,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     *,
     weight: float | None = None,
     inherited_weight: float | None = None,
@@ -163,7 +168,10 @@ def set_prompt_queue_capacity(
         return set_prompt_queue(
             prompt,
             capacity=raise_capacity_to_weight(capacity, effective_weight)
-            if capacity is not None
+            if isinstance(capacity, int)
+            else None,
+            capacity_multiplier=capacity.value
+            if isinstance(capacity, QueueCapacityMultiplier)
             else None,
             priority=priority,
             weight=weight,

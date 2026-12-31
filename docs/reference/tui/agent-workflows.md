@@ -269,10 +269,13 @@ defaults.
   row shows it as `agent (turn)`. Approve and Tale hold the coder follow-up; Epic and
   Legend hold the launched bead work.
 - **Capacity** — Approve and Tale set the coder's queue budget. Epic and Legend set
-  the budget for each agent they launch. Leave this field blank to keep queue
-  defaults. A budget of `1` waits for zero occupied load if the agent weighs at
-  least 1. Lighter agents can share that budget. A coder keeps the capacity or
-  multiplier from **Additional prompt** unless you replace it here.
+  the budget for each agent they launch. Enter a positive whole number of units
+  such as `3`, or a multiple of the machine's limit such as `0.6x`. When the limit
+  is available, the row shows the current units, for example `0.6x (19.2 units now)`
+  at a limit of 32. The queue recalculates the budget while the agent waits.
+  A budget of `1` waits for zero occupied load if the agent weighs at least 1.
+  Lighter agents can share that budget. Leave the field blank to keep queue
+  defaults or the coder's budget from **Additional prompt**.
 - **Weight** — Press `W` to set how many runner units the coder or each phase and
   lander holds. Enter a non-negative number, including fractions or `0` for no
   load. Clear the field to preview the default. For a coder, a weight in

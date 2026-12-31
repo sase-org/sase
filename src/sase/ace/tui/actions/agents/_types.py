@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.notifications import Notification
 
     from ...modals.plan_approval_modal import PlanApprovalChoice
@@ -38,6 +39,6 @@ class ApprovePromptContext:
     current_prompt: str
     coder_model: str | None = None
     wait_spec: str | None = None
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
     choice: PlanApprovalChoice | None = None

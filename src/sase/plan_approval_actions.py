@@ -93,6 +93,7 @@ from sase.plan_approval_choices import (
 if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin, EpicLaunchSubmission
     from sase.macro.directive_edit import PromptWaitDirective
+    from sase.macro.queue_directive import QueueCapacity
 
 HOST_PLAN_ARCHIVE_PROTOCOL = "host_v2"
 
@@ -107,7 +108,7 @@ def execute_plan_approval_response(
     coder_prompt: str | None = None,
     coder_model: str | None = None,
     wait: str | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     epic_launch_mode: EpicLaunchMode = "launch",
     epic_launch_origin: EpicLaunchOrigin = "api",
@@ -169,7 +170,7 @@ def _execute_legacy_plan_approval_response(
     coder_prompt: str | None,
     coder_model: str | None,
     wait_spec: PromptWaitDirective | None,
-    capacity: int | None,
+    capacity: QueueCapacity | None,
     weight: float | None,
     epic_launch_mode: EpicLaunchMode,
     epic_launch_origin: EpicLaunchOrigin,

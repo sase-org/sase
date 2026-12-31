@@ -5,6 +5,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.ace.tui.modals.plan_approval_results import (
     plan_approval_result_for_choice,
 )
@@ -49,8 +52,13 @@ def test_tui_failed_epic_gate_keeps_response_unconsumed_until_fixed(
     assert response["action"] == "epic"
 
 
+@pytest.mark.parametrize(
+    ("capacity", "wire"), [(1, 1), (QueueCapacityMultiplier(0.6), "0.6x")]
+)
 def test_tui_epic_approval_uses_shared_detached_launch(
     tmp_path: Path,
+    capacity: QueueCapacity,
+    wire: int | str,
 ) -> None:
     app, notification, response_dir, mock_agent = make_approval_app_and_notification(
         tmp_path
@@ -67,12 +75,12 @@ def test_tui_epic_approval_uses_shared_detached_launch(
         assert response["wait_agents"] == ["sase-s7.2"]
         assert response["wait_beads"] == ["sase-64.3"]
         assert response["wait_hoods"] == ["sase-11l"]
-        assert response["capacity"] == 1
+        assert response["capacity"] == wire
         wait_spec: Any = _kwargs["wait_spec"]
         assert wait_spec.agents == ("sase-s7.2",)
         assert wait_spec.beads == ("sase-64.3",)
         assert wait_spec.hoods == ("sase-11l",)
-        assert _kwargs["capacity"] == 1
+        assert _kwargs["capacity"] == capacity
         order.append("detached")
         return object()
 
@@ -97,7 +105,7 @@ def test_tui_epic_approval_uses_shared_detached_launch(
             plan_approval_result_for_choice(
                 "epic",
                 wait_spec="sase-s7.2,bead=sase-64.3,hood=sase-11l",
-                capacity=1,
+                capacity=capacity,
             )
         )
 
@@ -109,7 +117,7 @@ def test_tui_epic_approval_uses_shared_detached_launch(
     assert response["wait_agents"] == ["sase-s7.2"]
     assert response["wait_beads"] == ["sase-64.3"]
     assert response["wait_hoods"] == ["sase-11l"]
-    assert response["capacity"] == 1
+    assert response["capacity"] == wire
 
 
 def test_tui_epic_launch_preflight_runs_only_inside_tracked_task(

@@ -14,30 +14,49 @@ if TYPE_CHECKING:
 
 
 def preflight_plan_queue(
-    option_id: str, data: Mapping[str, Any], *, epic: bool
+    option_id: str,
+    data: Mapping[str, Any],
+    *,
+    epic: bool,
+    envelope: Mapping[str, Any] | None = None,
 ) -> None:
     """Reject invalid queue edits while the reviewer can still change them."""
     if "capacity" not in data and "weight" not in data:
         return
     from sase._plan_gate_shared import (
+        PLAN_GATE_INTEGER_CAPACITY_MESSAGE,
         plan_gate_optional_capacity,
         plan_gate_optional_weight,
         plan_gate_optional_text,
     )
+    from sase.macro.queue_directive import QueueCapacityMultiplier
 
     try:
         weight = plan_gate_optional_weight(data.get("weight"))
     except ValueError as exc:
         raise GateError("invalid_request", "weight", str(exc)) from exc
 
-    if epic:
-        return
-
     # JSON Schema considers 1.0 an integer, but the queue parser does not.
     try:
         capacity = plan_gate_optional_capacity(data.get("capacity"))
     except ValueError as exc:
         raise GateError("invalid_request", "capacity", str(exc)) from exc
+    if isinstance(capacity, QueueCapacityMultiplier) and envelope is not None:
+        # Both schemas are pinned at creation. An incompatible result schema
+        # would otherwise fail only after the decision was accepted.
+        for option in envelope.get("options", []):
+            if option["id"] != option_id:
+                continue
+            for key in ("input_schema", "result_schema"):
+                properties = option.get(key, {}).get("properties", {})
+                if properties.get("capacity", {}).get("type") == "integer":
+                    raise GateError(
+                        "invalid_request",
+                        "capacity",
+                        PLAN_GATE_INTEGER_CAPACITY_MESSAGE,
+                    )
+    if epic:
+        return
     prompt = plan_gate_optional_text(data.get("coder_prompt"))
     if option_id == "approve":
         from sase.macro.directive_edit import set_prompt_queue_capacity
@@ -131,7 +150,10 @@ def apply_plan_side_effects(
             )
 
             try:
-                from sase._plan_gate_shared import plan_gate_optional_weight
+                from sase._plan_gate_shared import (
+                    plan_gate_optional_weight,
+                    read_plan_gate_capacity,
+                )
                 from sase.wait_spec import wait_spec_from_name_lists
 
                 launch = prepare_epic_launch(
@@ -152,7 +174,7 @@ def apply_plan_side_effects(
                         result.get("wait_hoods"),
                         result.get("wait_turn_agents"),
                     ),
-                    capacity=_capacity_from_launch_result(result),
+                    capacity=read_plan_gate_capacity(result.get("capacity")),
                     weight=plan_gate_optional_weight(result.get("weight")),
                 )
             except PlanApprovalActionError as exc:
@@ -563,14 +585,6 @@ def _plan_action_for_selection(kind: str, selected_ids: tuple[str, ...]) -> str:
     if selected_ids == ("commit",):
         return "commit"
     return selected_ids[0]
-
-
-def _capacity_from_launch_result(result: Mapping[str, Any]) -> int | None:
-    """Read durable epic capacity from a translated approve result."""
-    value = result.get("capacity")
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
 
 
 def _post_plan_auto_receipt_best_effort(

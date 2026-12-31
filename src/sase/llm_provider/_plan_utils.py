@@ -1,5 +1,7 @@
 """Shared plan utilities for LLM providers."""
 
+from __future__ import annotations
+
 import os
 import re
 import shutil
@@ -7,7 +9,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 @dataclass
@@ -41,7 +46,7 @@ class PlanApprovalResult:
         default=None,
         compare=False,
     )
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
 
 
@@ -300,9 +305,11 @@ def plan_approval_result_from_gate_response(
         wait_beads = _nonempty_string_tuple(response_data.get("wait_beads"))
         wait_hoods = _nonempty_string_tuple(response_data.get("wait_hoods"))
         wait_turn_agents = _nonempty_string_tuple(response_data.get("wait_turn_agents"))
-        from sase._plan_gate_shared import plan_gate_optional_weight
+        from sase._plan_gate_shared import (
+            plan_gate_optional_weight,
+            read_plan_gate_capacity,
+        )
 
-        raw_capacity = response_data.get("capacity")
         return PlanApprovalResult(
             action=action,
             plan_file=str(reviewed_plan),
@@ -314,7 +321,7 @@ def plan_approval_result_from_gate_response(
             wait_beads=wait_beads,
             wait_hoods=wait_hoods,
             wait_turn_agents=wait_turn_agents,
-            capacity=raw_capacity if type(raw_capacity) is int else None,
+            capacity=read_plan_gate_capacity(response_data.get("capacity")),
             weight=plan_gate_optional_weight(response_data.get("weight")),
             auto_approved=auto_resolved,
             epic_launch_owner=epic_launch_owner,

@@ -15,6 +15,7 @@ from ._plan_gate_shared import (
     authored_tier_from_payload,
     plan_gate_optional_text,
     plan_gate_optional_weight,
+    read_plan_gate_capacity,
 )
 
 if TYPE_CHECKING:
@@ -135,7 +136,7 @@ def translate_plan_gate_response(
                 primary_result.get("epic_launch_owner")
             ),
             wait_spec=_wait_spec_from_approve_result(approve_result),
-            capacity=_capacity_from_approve_result(approve_result),
+            capacity=read_plan_gate_capacity(approve_result.get("capacity")),
             weight=plan_gate_optional_weight(approve_result.get("weight")),
         )
     except PlanApprovalActionError as exc:
@@ -167,10 +168,6 @@ def translate_plan_gate_response(
     wait_turn_agents = approve_result.get("wait_turn_agents")
     if isinstance(wait_turn_agents, list):
         translated["wait_turn_agents"] = wait_turn_agents
-    if "capacity" in approve_result:
-        capacity = _capacity_from_approve_result(approve_result)
-        if capacity is not None:
-            translated["capacity"] = capacity
     gate_source = response.get("source")
     gate_caller = response.get("caller")
     # Private gate coordinates are never persisted in option results; only the
@@ -202,14 +199,6 @@ def _wait_spec_from_approve_result(
         result.get("wait_hoods"),
         result.get("wait_turn_agents"),
     )
-
-
-def _capacity_from_approve_result(result: Mapping[str, Any]) -> int | None:
-    """Rebuild the optional capacity threshold from the approve command result."""
-    value = result.get("capacity")
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
 
 
 def _original_plan_file_from_envelope(

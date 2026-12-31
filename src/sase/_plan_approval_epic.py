@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin
     from sase.bead.epic_launch import EpicLaunchSubmission
     from sase.macro.directive_edit import PromptWaitDirective
+    from sase.macro.queue_directive import QueueCapacity
 
 
 def prepare_epic_launch(
@@ -28,7 +29,7 @@ def prepare_epic_launch(
     resolved_project: str | None = None,
     origin: EpicLaunchOrigin = "api",
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> EpicLaunchSubmission | None:
     """Start the host-owned epic launch, or intentionally skip it."""
@@ -117,7 +118,7 @@ def can_claim_epic_launch(
     *,
     mode: EpicLaunchMode,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> bool:
     """Require that the host can durably claim an epic launch."""
@@ -145,7 +146,7 @@ def _raise_unclaimable_epic_launch(
     plan_file: str | Path,
     *,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> NoReturn:
     from sase.bead.epic_launch import build_epic_launch_argv

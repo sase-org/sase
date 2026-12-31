@@ -22,7 +22,7 @@ from sase.notification_gates.service import create_gate
 from sase.plan_gate import build_plan_approval_gate_spec, translate_plan_gate_response
 from sase.macro.directives import extract_prompt_directives
 from sase.macro.processor import process_macro_references
-from sase.macro.queue_directive import QueueCapacityMultiplier
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.macro.workflow_models import Workflow
 from tests._axe_run_agent_exec_plan_followup_prompt_helpers import run_plan_approval
 from tests._axe_run_agent_exec_plan_helpers import patched_plan_deps
@@ -115,7 +115,7 @@ def _try_admit(
 
 def _gate_capacity(
     gate_home: Path, payload: dict[str, object], stem: str
-) -> tuple[int | None, list[str], int | None]:
+) -> tuple[int | str | None, list[str], QueueCapacity | None]:
     plan = write_plan(gate_home, f"{stem}.md", VALID_EPIC_PLAN)
     gate = create_gate(build_plan_approval_gate_spec(plan, stem))
     with patch(
@@ -348,7 +348,7 @@ def _approved_coder_prompt(home: Path, payload: dict[str, object]) -> str:
     approval = plan_approval_result_from_gate_response(
         gate.bundle_path, execution.response
     )
-    assert approval is not None and approval.weight == payload["weight"]
+    assert approval is not None and approval.weight == payload.get("weight")
     with patched_plan_deps():
         _, state, _ = run_plan_approval(home, approval=approval)
     return state.current_prompt
@@ -443,40 +443,59 @@ def test_weight_override_reaches_admission(
             assert result == ((None, True) if weight + load > 4 else ("started", False))
 
 
-@pytest.mark.parametrize(("limit", "budget"), [(20, 12.0), (10, 6.0)])
-def test_a_multiplier_segment_admits_against_the_live_limit(
-    tmp_path: Path, limit: int, budget: float
+@pytest.mark.parametrize("epic", [False, True], ids=["tale", "epic"])
+def test_gate_multiplier_admits_against_the_live_limit(
+    gate_home: Path, epic: bool
 ) -> None:
-    rendered = render_multi_prompt(
-        _epic_work_plan(),
-        work_phase_macro=Workflow(name="bd/work_phase_bead"),
-        land_epic_macro=Workflow(name="bd/land_epic"),
-        capacity=QueueCapacityMultiplier(0.6),
-    )
-    for index, segment in enumerate(rendered.split("\n---\n")):
+    from sase.main.parser import create_parser
+
+    payload: dict[str, object] = {"capacity": "0.6x"}
+    if epic:
+        wire, argv, capacity = _gate_capacity(gate_home, payload, "multiplier")
+        assert wire == "0.6x"
+        args = create_parser().parse_args(argv[1:])
+        assert args.capacity == capacity == QueueCapacityMultiplier(0.6)
+        segments = render_multi_prompt(
+            _epic_work_plan(),
+            work_phase_macro=Workflow(name="bd/work_phase_bead"),
+            land_epic_macro=Workflow(name="bd/land_epic"),
+            capacity=args.capacity,
+        ).split("\n---\n")
+        assert len(segments) == 2
+    else:
+        segments = [_approved_coder_prompt(gate_home, payload)]
+
+    for index, segment in enumerate(segments):
         directives = _expanded_directives(segment)
         assert directives.wait_runners is None
         assert directives.queue_capacity_multiplier == 0.6
-        # A weight of 1 fits exactly at the budget, and not a quarter above it.
-        for load, expected in [
-            (budget - 1.0, ("started", False)),
-            (budget - 0.75, (None, True)),
-        ]:
-            occupied = artifact(
-                tmp_path,
-                f"load-{index}-{load}",
-                100,
-                queue_weight=load,
-                queue_weight_explicit=True,
-            )
-            result = _try_admit(
-                tmp_path,
-                [occupied],
-                name=f"candidate-{index}-{load}",
-                capacity=directives.wait_runners,
-                capacity_multiplier=directives.queue_capacity_multiplier,
-                queue_weight=1.0,
-                queue_weight_explicit=False,
-                global_limit=limit,
-            )
-            assert result == expected
+        for limit, budget in [(20, 12.0), (10, 6.0)]:
+            _check_multiplier_boundary(gate_home, index, directives, limit, budget)
+
+
+def _check_multiplier_boundary(
+    tmp_path: Path, index: int, directives: Any, limit: int, budget: float
+) -> None:
+    # A weight of 1 fits exactly at the budget, and not a quarter above it.
+    for load, expected in [
+        (budget - 1.0, ("started", False)),
+        (budget - 0.75, (None, True)),
+    ]:
+        occupied = artifact(
+            tmp_path,
+            f"load-{index}-{load}",
+            100,
+            queue_weight=load,
+            queue_weight_explicit=True,
+        )
+        result = _try_admit(
+            tmp_path,
+            [occupied],
+            name=f"candidate-{index}-{load}",
+            capacity=directives.wait_runners,
+            capacity_multiplier=directives.queue_capacity_multiplier,
+            queue_weight=1.0,
+            queue_weight_explicit=False,
+            global_limit=limit,
+        )
+        assert result == expected

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.text import Text
 
@@ -35,6 +35,9 @@ from .plan_decision_rows import PlanDecisionRows
 from .plan_decision_sheet import PlanDecisionDraft
 
 __all__ = ["PlanApprovalControlsMixin"]
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 class PlanApprovalControlsMixin:
@@ -286,7 +289,7 @@ class PlanApprovalControlsMixin:
         coder_prompt: str | None = None,
         coder_model: str | None = None,
         wait_spec: str | None = None,
-        capacity: int | None = None,
+        capacity: QueueCapacity | None = None,
         weight: float | None = None,
         option_inputs: Any | None = None,
     ) -> PlanApprovalResult:

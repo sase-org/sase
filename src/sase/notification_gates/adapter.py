@@ -91,7 +91,6 @@ class GateAdapter:
         Runs before the decision is accepted, so a refusal leaves the gate
         pending instead of failing it after acceptance.
         """
-        del envelope
         if self.kind not in {"plan", "epic_plan"}:
             return
         from sase.plan_approval_actions import (
@@ -115,7 +114,9 @@ class GateAdapter:
                 else input_data
             )
             if isinstance(data, Mapping):
-                preflight_plan_queue(option_id, data, epic=self.kind == "epic_plan")
+                preflight_plan_queue(
+                    option_id, data, epic=self.kind == "epic_plan", envelope=envelope
+                )
                 if option_id == "approve":
                     approve_input = data
 

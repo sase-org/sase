@@ -19,6 +19,7 @@ from sase.macro.directive_edit import (
     set_prompt_wait_and_queue,
 )
 from sase.macro.directives import DirectiveError, extract_prompt_directives
+from sase.macro.queue_directive import QueueCapacityMultiplier
 
 __all__ = [
     "test_set_prompt_auto_mode_canonical_forms",
@@ -197,6 +198,14 @@ def test_set_prompt_wait_preserves_existing_queue() -> None:
     )
 
     assert rewritten == "%wait(dep)\n%queue(capacity=2, priority=3)\nDo work"
+
+
+@pytest.mark.parametrize("existing", ["%q:7", "%q(1.5x)"])
+def test_multiplier_replaces_the_budget_and_keeps_other_fields(existing: str) -> None:
+    rewritten = set_prompt_queue_capacity(
+        f"{existing} %q(p=20, w=9)\nDo work", QueueCapacityMultiplier(0.6)
+    )
+    assert rewritten == "%queue(capacity=0.6x, priority=20, weight=9)\nDo work"
 
 
 @pytest.mark.parametrize("existing", ["", "%q:7\n", "%queue(capacity=1.5x)\n"])

@@ -191,6 +191,17 @@ def _field_option_values(
     values: dict[str, dict[str, Any]] = {}
     for option in selected:
         for key, entries in raw_values.get(option.id, {}).items():
+            if (
+                key == "capacity"
+                and getattr(args, "kind", None) in {"plan", "epic_plan"}
+                and len(entries) == 1
+                and entries[0].endswith("x")
+                and _schema_property(option, key).get("type") == "integer"
+            ):
+                # Integer coercion would hide the plan adapter's upgrade advice.
+                from sase._plan_gate_shared import PLAN_GATE_INTEGER_CAPACITY_MESSAGE
+
+                raise GateCliError(PLAN_GATE_INTEGER_CAPACITY_MESSAGE)
             values.setdefault(option.id, {})[key] = _coerce_set_value(
                 option, key, entries
             )
@@ -240,21 +251,29 @@ def _coerce_set_value(option: GateOption, key: str, entries: list[str]) -> Any:
     return _coerce_schema_scalar(option, key, entries[0])
 
 
-def _schema_property_type(option: GateOption, key: str) -> str | None:
+def _schema_property(option: GateOption, key: str) -> Mapping[str, Any]:
     properties = option.input_schema.get("properties")
     if not isinstance(properties, Mapping):
-        return None
+        return {}
     spec = properties.get(key)
-    if not isinstance(spec, Mapping):
-        return None
-    schema_type = spec.get("type")
-    return schema_type if isinstance(schema_type, str) else None
+    return spec if isinstance(spec, Mapping) else {}
 
 
 def _coerce_schema_scalar(option: GateOption, key: str, raw: str) -> Any:
     """Coerce numeric --set values according to the raw option schema."""
     target = f"--set {key} (option {option.id})"
-    property_type = _schema_property_type(option, key)
+    spec = _schema_property(option, key)
+    property_type = spec.get("type")
+    accepts_text = isinstance(property_type, list) and set(property_type) == {
+        "integer",
+        "string",
+    }
+    if accepts_text:
+        from sase.notification_gates.model_validation import first_schema_error
+
+        # Preserve accepted text (including leading zeroes) on custom gates.
+        if first_schema_error(raw, spec) is None:
+            return raw
     if property_type == "number":
         try:
             # Explicit zero can mean no load. Never round underflow into it.
@@ -265,11 +284,13 @@ def _coerce_schema_scalar(option: GateOption, key: str, raw: str) -> Any:
         except (InvalidOperation, ValueError):
             pass
         raise GateCliError(f"{target}: expected a finite number, got {raw!r}")
-    if property_type != "integer":
+    if property_type != "integer" and not accepts_text:
         return raw
     text = raw.strip()
     body = text[1:] if text.startswith(("+", "-")) else text
-    if not body.isdigit():
+    if not body.isdecimal():
+        if accepts_text:
+            return raw
         raise GateCliError(f"{target}: expected an integer, got {raw!r}")
     return int(text)
 

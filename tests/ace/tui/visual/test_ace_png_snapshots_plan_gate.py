@@ -165,6 +165,7 @@ async def test_epic_plan_gate_action_png_snapshot(
     ("keys", "name", "sentinel"),
     [
         (("c",), "weight", "phases 4, lander 2"),
+        (("c", "c"), "capacity_editor", "Units, such as 3"),
         (("c", "W"), "weight_editor", "Units this launch holds"),
     ],
 )
@@ -188,7 +189,7 @@ async def test_custom_approval_weight_png_snapshot(
         ),
         default_choice="epic",
         snapshot_name=f"plan_gate_custom_{name}_120x40",
-        title="ACE custom approval weight",
+        title=f"ACE custom approval {name.removesuffix('_editor')}",
         keys=keys,
         svg_contains=sentinel,
     )

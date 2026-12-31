@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from sase._plan_gate_shared import plan_gate_capacity_json
 from ._notification_utils import (
     request_notification_agents_refresh,
 )
@@ -42,7 +43,7 @@ def build_plan_approval_response(
     if action in {"epic", "legend"} or (action == "approve" and run_coder):
         _add_optional_wait_fields(response_data, wait_spec)
         if result.capacity is not None:
-            response_data["capacity"] = result.capacity
+            response_data["capacity"] = plan_gate_capacity_json(result.capacity)
         if result.weight is not None:
             response_data["weight"] = result.weight
     return response_data

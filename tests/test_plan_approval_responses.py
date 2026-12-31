@@ -23,6 +23,7 @@ from sase.llm_provider._plan_utils import (
     plan_approval_result_from_gate_response,
 )
 from sase.notification_gates.executor import execute_gate_selection
+from sase.macro.queue_directive import QueueCapacityMultiplier
 from sase.notification_gates.service import create_gate
 from sase.plan_gate import build_plan_approval_gate_spec
 
@@ -229,8 +230,15 @@ def _approve_with_translated(
         return _approve(str(plan), "wait-fields-session", "approve")
 
 
-@pytest.mark.parametrize("capacity", [True, 1.0, "1"])
-def test_plan_approval_ignores_non_integer_capacity(
+def test_approval_reads_a_stored_multiplier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _approve_with_translated(tmp_path, monkeypatch, {"capacity": "0.6x"})
+    assert result is not None and result.capacity == QueueCapacityMultiplier(0.6)
+
+
+@pytest.mark.parametrize("capacity", [True, 1.0, "1", "0x", "1.125x", "badx"])
+def test_plan_approval_ignores_invalid_capacity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capacity: object
 ) -> None:
     result = _approve_with_translated(tmp_path, monkeypatch, {"capacity": capacity})

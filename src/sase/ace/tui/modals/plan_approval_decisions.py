@@ -11,7 +11,7 @@ owning layout, scrolling, and copying.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.plan_gate import PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID
 
@@ -23,6 +23,9 @@ from .plan_approval_results import (
     plan_approval_result_for_choice,
     plan_approval_result_for_selection,
 )
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 def build_decision_option_inputs(
@@ -85,7 +88,7 @@ class PlanApprovalDecisionsMixin:
         coder_prompt: str | None = None,
         coder_model: str | None = None,
         wait_spec: str | None = None,
-        capacity: int | None = None,
+        capacity: QueueCapacity | None = None,
         weight: float | None = None,
         option_inputs: Mapping[str, dict[str, Any]] | None = None,
     ) -> PlanApprovalResult:
@@ -189,7 +192,7 @@ class PlanApprovalDecisionsMixin:
         coder_prompt: str = "",
         coder_model: str | None = None,
         wait_spec: str | None = None,
-        capacity: int | None = None,
+        capacity: QueueCapacity | None = None,
         weight: float | None = None,
         choice: PlanApprovalChoice | None = None,
     ) -> None:

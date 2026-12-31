@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.plan_approval_choices import (
     PlanApprovalModalChoice as PlanApprovalChoice,
@@ -19,6 +19,9 @@ from sase.plan_approval_choices import (
     approval_protocol_for_choice as _approval_protocol_for_choice,
 )
 from sase.plan_gate import PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 @dataclass
@@ -32,7 +35,7 @@ class PlanApprovalResult:
     coder_prompt: str | None = None
     coder_model: str | None = None
     wait_spec: str | None = None
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
     choice: PlanApprovalChoice | None = None
     selected_option_ids: tuple[str, ...] = ()
@@ -49,7 +52,7 @@ class PendingApproveState:
     coder_prompt: str
     coder_model: str | None = None
     wait_spec: str | None = None
-    capacity: int | None = None
+    capacity: QueueCapacity | None = None
     weight: float | None = None
     choice: PlanApprovalChoice | None = None
 
@@ -83,7 +86,7 @@ def plan_approval_result_for_choice(
     coder_prompt: str | None = None,
     coder_model: str | None = None,
     wait_spec: str | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     commit_plan: bool | None = None,
     run_coder: bool | None = None,
@@ -121,7 +124,7 @@ def plan_approval_result_for_selection(
     coder_prompt: str | None = None,
     coder_model: str | None = None,
     wait_spec: str | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
     option_inputs: Mapping[str, dict[str, Any]] | None = None,
 ) -> PlanApprovalResult:

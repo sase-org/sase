@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sase.notification_gates.entrypoints import (
     gate_command_entrypoint,
@@ -24,6 +25,9 @@ from ._plan_gate_shared import (
     plan_gate_optional_weight,
     plan_gate_optional_text,
 )
+
+if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
 
 
 def plan_gate_command_script(option_id: str) -> str:
@@ -81,7 +85,7 @@ def execute_plan_gate_command(option_id: str) -> int:
         wait_text = plan_gate_optional_text(raw_input.get("wait"))
         wait_spec = parse_wait_spec(wait_text) if wait_text is not None else None
         _reject_turn_waits_on_pre_upgrade_bundle(envelope, option_id, wait_spec)
-        capacity = None
+        capacity: QueueCapacity | None = None
         weight = None
         if option_id in {PLAN_APPROVE_OPTION_ID, PLAN_COMMIT_OPTION_ID}:
             capacity = plan_gate_optional_capacity(raw_input.get("capacity"))

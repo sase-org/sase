@@ -1,11 +1,13 @@
 """Choice and prompt-state tests for the custom approval modal."""
 
 from pathlib import Path
+from threading import current_thread
 from typing import Literal
 
 import pytest
 from textual.widgets import Static
 
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
 from sase.ace.tui.modals.approve_options_modal import (
     ApproveOptionsEditPrompt,
@@ -361,14 +363,23 @@ async def test_capacity_one_displays_run_alone_and_is_submitted_for_epic() -> No
 
 
 @pytest.mark.parametrize("choice", ["approve", "tale", "epic", "legend"])
+@pytest.mark.parametrize(
+    ("text", "capacity", "label"),
+    [("3", 3, "3"), (".6x", QueueCapacityMultiplier(0.6), "0.6x (19.2 units now)")],
+)
 async def test_c_key_sets_and_submits_capacity(
     choice: Literal["approve", "tale", "epic", "legend"],
+    text: str,
+    capacity: QueueCapacity,
+    label: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 32)
     results: list[ApproveOptionsResult | ApproveOptionsEditPrompt | None] = []
     async with ApproveOptionsApp().run_test() as pilot:
         modal = ApproveOptionsModal(choice=choice)
-        pilot.app.push_screen(modal, callback=results.append)
-        await pilot.pause()
+        await pilot.app.push_screen(modal, callback=results.append)
+        await pilot.app.workers.wait_for_complete()
 
         await pilot.press("c")
         await pilot.pause()
@@ -378,20 +389,45 @@ async def test_c_key_sets_and_submits_capacity(
             "#approve-capacity-input",
             SingleLineVimTextArea,
         )
-        input_widget.text = "3"
+        input_widget.text = text
         input_widget.cursor_location = input_widget.document.end
 
         await pilot.press("enter")
         await pilot.pause()
 
         display = modal.query_one("#approval-capacity-display", Static)
-        assert "3" in str(display.render())
+        assert str(display.render()) == label
+        await pilot.press("c")
+        editor = pilot.app.screen.query_one(
+            "#approve-capacity-input", SingleLineVimTextArea
+        )
+        assert editor.text == str(capacity)
+        await pilot.press("enter")
         await pilot.press("enter")
         await pilot.pause()
         [result] = results
         assert isinstance(result, ApproveOptionsResult)
         assert result.choice == choice
-        assert result.capacity == 3
+        assert result.capacity == capacity
+
+
+async def test_multiplier_preview_without_a_machine_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = []
+
+    def unavailable() -> int:
+        reads.append(current_thread())
+        raise OSError("machine limit unavailable")
+
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", unavailable)
+    async with ApproveOptionsApp().run_test() as pilot:
+        modal = ApproveOptionsModal(capacity=QueueCapacityMultiplier(0.6))
+        await pilot.app.push_screen(modal)
+        await pilot.app.workers.wait_for_complete()
+        assert reads and current_thread() not in reads
+        display = modal.query_one("#approval-capacity-display", Static)
+        assert str(display.render()) == "0.6x"
 
 
 async def test_capacity_editor_blank_clears_value() -> None:
@@ -415,7 +451,8 @@ async def test_capacity_editor_blank_clears_value() -> None:
         assert result == _CapacityInputResult(None)
 
 
-async def test_capacity_editor_rejects_invalid_value() -> None:
+@pytest.mark.parametrize("text", ["-1", "0x", "1.5", "150%"])
+async def test_capacity_editor_rejects_invalid_value(text: str) -> None:
     result: _CapacityInputResult | None = None
 
     async with ApproveOptionsApp().run_test() as pilot:
@@ -428,7 +465,7 @@ async def test_capacity_editor_rejects_invalid_value() -> None:
         pilot.app.push_screen(modal, callback=on_dismiss)
         await pilot.pause()
         input_widget = modal.query_one("#approve-capacity-input", SingleLineVimTextArea)
-        input_widget.text = "-1"
+        input_widget.text = text
         input_widget.cursor_location = input_widget.document.end
 
         await pilot.press("enter")
@@ -437,7 +474,7 @@ async def test_capacity_editor_rejects_invalid_value() -> None:
         assert result is None
         assert isinstance(pilot.app.screen, _CapacityInputModal)
         error = modal.query_one("#approve-capacity-error", Static)
-        assert str(error.render())
+        assert "<M>x" in str(error.render())
 
 
 async def test_capacity_editor_cancel_keeps_previous_value() -> None:

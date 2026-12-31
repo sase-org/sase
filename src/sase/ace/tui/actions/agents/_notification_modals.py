@@ -50,6 +50,7 @@ from sase.plan_approval_choices import (
 )
 
 if TYPE_CHECKING:
+    from sase.macro.queue_directive import QueueCapacity
     from sase.notification_gates.paths import ResolvedGateBundle
     from sase.notifications import Notification
 
@@ -501,7 +502,7 @@ def _submit_legacy_epic_launch_task(
     plan_file: str,
     response_dir: Path,
     wait_spec: PromptWaitDirective | None = None,
-    capacity: int | None = None,
+    capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> bool:
     """Run legacy epic launch preflight/submission as tracked TUI work."""

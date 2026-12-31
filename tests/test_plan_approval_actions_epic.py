@@ -22,6 +22,7 @@ from sase.plan_approval_actions import (
 )
 from sase.sdd._repository_transaction import SddRepositoryHealthError
 from sase.macro.directive_edit import PromptWaitDirective
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from tests.plan_validation_helpers import VALID_EPIC_PLAN
 
 
@@ -239,8 +240,10 @@ def test_prepare_epic_launch_forwards_wait_spec_to_the_monitor(
     assert start_launch.call_args.kwargs["wait_spec"] is wait_spec
 
 
+@pytest.mark.parametrize("capacity", [1, QueueCapacityMultiplier(0.6)])
 def test_prepare_epic_launch_forwards_capacity_to_the_monitor(
     tmp_path: Path,
+    capacity: QueueCapacity,
 ) -> None:
     context, _response_dir, workspace = _epic_context(tmp_path)
     plan = context.host_files[0]
@@ -260,10 +263,10 @@ def test_prepare_epic_launch_forwards_capacity_to_the_monitor(
             plan,
             mode="launch",
             response_dir=tmp_path,
-            capacity=1,
+            capacity=capacity,
         )
 
-    assert start_launch.call_args.kwargs["capacity"] == 1
+    assert start_launch.call_args.kwargs["capacity"] == capacity
 
 
 def test_prepare_epic_launch_keeps_the_wait_in_the_monitor_failure_resume_hint(
@@ -298,8 +301,10 @@ def test_prepare_epic_launch_keeps_the_wait_in_the_monitor_failure_resume_hint(
     assert "--wait sase-s7.2" in str(exc_info.value)
 
 
+@pytest.mark.parametrize("capacity", [1, QueueCapacityMultiplier(0.6)])
 def test_prepare_epic_launch_keeps_capacity_in_monitor_failure_resume_hint(
     tmp_path: Path,
+    capacity: QueueCapacity,
 ) -> None:
     context, _response_dir, workspace = _epic_context(tmp_path)
     plan = context.host_files[0]
@@ -323,10 +328,10 @@ def test_prepare_epic_launch_keeps_capacity_in_monitor_failure_resume_hint(
             plan,
             mode="launch",
             response_dir=tmp_path,
-            capacity=1,
+            capacity=capacity,
         )
 
-    assert "--capacity 1" in str(exc_info.value)
+    assert f"--capacity {capacity}" in str(exc_info.value)
 
 
 def test_prepare_epic_launch_keeps_the_wait_in_the_unusable_store_resume_hint(
@@ -356,9 +361,11 @@ def test_prepare_epic_launch_keeps_the_wait_in_the_unusable_store_resume_hint(
             mode="launch",
             response_dir=tmp_path,
             wait_spec=wait_spec,
+            capacity=QueueCapacityMultiplier(0.6),
         )
 
     assert "--wait sase-s7.2" in str(exc_info.value)
+    assert "--capacity 0.6x" in str(exc_info.value)
 
 
 def test_prepare_epic_launch_keeps_the_wait_in_the_unclaimable_resume_hint(
@@ -380,9 +387,11 @@ def test_prepare_epic_launch_keeps_the_wait_in_the_unclaimable_resume_hint(
             mode="launch",
             response_dir=tmp_path,
             wait_spec=wait_spec,
+            capacity=QueueCapacityMultiplier(0.6),
         )
 
     assert "--wait sase-s7.2" in str(exc_info.value)
+    assert "--capacity 0.6x" in str(exc_info.value)
 
 
 def test_headless_epic_submit_failure_keeps_durable_host_claim(

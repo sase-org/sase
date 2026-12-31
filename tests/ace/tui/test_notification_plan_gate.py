@@ -32,6 +32,7 @@ from sase.ace.tui.modals.plan_approval_modal import (
 from sase.ace.tui.modals.plan_approval_results import plan_approval_result_for_choice
 from sase.ace.tui.widgets.vim_text_area import VimTextArea
 from sase.llm_provider._plan_utils import plan_approval_result_from_gate_response
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 from sase.notification_gates import paths
 from sase.notification_gates.service import create_gate
 from sase.notifications import Notification, pending_actions
@@ -382,7 +383,40 @@ def test_neutral_plan_submission_executes_actual_modal_choice(
     assert app.refresh_count == 1
 
 
-async def _custom_tale_with_capacity(notification: Notification) -> PlanApprovalResult:
+async def test_multiplier_survives_editing_the_additional_prompt(
+    gate_home: Path,
+) -> None:
+    from sase.ace.tui.actions.agent_workflow._prompt_bar_submit import (
+        PromptBarSubmitMixin,
+    )
+    from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
+
+    class PromptApp(PromptBarSubmitMixin, _PlanModalApp):
+        _approve_prompt_context = None
+
+        def _unmount_prompt_bar(self) -> None:
+            self.query_one("#prompt-input-bar").remove()
+
+    plan = gate_home / "edit-prompt.md"
+    plan.write_text(VALID_TALE_PLAN, encoding="utf-8")
+    create_gate(build_plan_approval_gate_spec(plan, "edit-prompt"))
+    [notification] = load_notifications()
+    app = PromptApp()
+    async with app.run_test(size=(120, 40)) as pilot:
+        assert handle_plan_approval(app, notification)
+        await wait_for(pilot, lambda: isinstance(app.screen, PlanApprovalModal))
+        await pilot.press("c", "c", "0", ".", "6", "0", "x", "enter", "p")
+        await wait_for(pilot, lambda: app._approve_prompt_context is not None)
+        app._handle_approve_prompt_submitted("Review the tests")
+        await wait_for(pilot, lambda: isinstance(app.screen, ApproveOptionsModal))
+        await pilot.press("c")
+        field = app.screen.query_one("#approve-capacity-input", SingleLineVimTextArea)
+        assert field.text == "0.6x"
+
+
+async def _custom_tale_with_capacity(
+    notification: Notification, capacity: QueueCapacity = 1
+) -> PlanApprovalResult:
     loaded = _load_neutral_plan_modal_data(notification)
     modal = PlanApprovalModal(
         loaded.plan_file,
@@ -397,19 +431,22 @@ async def _custom_tale_with_capacity(notification: Notification) -> PlanApproval
         await pilot.app.push_screen(modal, callback=results.append)
         await pilot.press("c")
         await wait_for(pilot, lambda: isinstance(pilot.app.screen, ApproveOptionsModal))
-        await pilot.press("c", "1", "enter", "W", "0", "enter", "enter")
+        await pilot.press("c", *str(capacity), "enter", "W", "0", "enter", "enter")
         await wait_for(pilot, lambda: bool(results))
 
     [result] = results
     assert result is not None and result.choice == "tale"
-    assert result.capacity == 1
+    assert result.capacity == capacity
     assert result.weight == 0
     return result
 
 
 @pytest.mark.parametrize("with_decisions", [False, True])
+@pytest.mark.parametrize(
+    ("capacity", "wire"), [(1, 1), (QueueCapacityMultiplier(0.6), "0.6x")]
+)
 async def test_custom_tale_capacity_reaches_durable_gate_answer(
-    gate_home: Path, with_decisions: bool
+    gate_home: Path, with_decisions: bool, capacity: QueueCapacity, wire: int | str
 ) -> None:
     plan = gate_home / "custom-tale.md"
     content = VALID_TALE_PLAN
@@ -424,20 +461,20 @@ async def test_custom_tale_capacity_reaches_durable_gate_answer(
     plan.write_text(content, encoding="utf-8")
     gate = create_gate(build_plan_approval_gate_spec(plan, "custom-tale"))
     [notification] = load_notifications()
-    result = await _custom_tale_with_capacity(notification)
+    result = await _custom_tale_with_capacity(notification, capacity)
     app = _DurablePlanApp()
     assert submit_neutral_plan_response(app, notification, None, result)
     [(_, kwargs)] = app.submitted
-    request = kwargs["request"]
+    request = json.loads(json.dumps(kwargs["request"]))
     assert request["option_ids"] == ["approve", "commit"]
     if with_decisions:
         assert request["input_data"] is None
         assert request["option_inputs"] == {
-            "approve": {"capacity": 1, "weight": 0, "decision_extras": False},
-            "commit": {"capacity": 1, "weight": 0, "decision_extras": False},
+            "approve": {"capacity": wire, "weight": 0, "decision_extras": False},
+            "commit": {"capacity": wire, "weight": 0, "decision_extras": False},
         }
     else:
-        assert request["input_data"] == {"capacity": 1, "weight": 0}
+        assert request["input_data"] == {"capacity": wire, "weight": 0}
         assert request["option_inputs"] is None
     assert not gate.response_path.exists()
 
