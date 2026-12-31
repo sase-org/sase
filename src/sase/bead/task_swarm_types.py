@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 #: Bump when the same swarm would get a different fingerprint.
-_FINGERPRINT_VERSION = 1
+_FINGERPRINT_VERSION = 2
 
 #: The short name of the owner that SASE adds when several agents finish last.
 LAND_AGENT_NAME = "land"
@@ -66,18 +66,28 @@ class TaskSwarmPlan:
 
 
 def swarm_fingerprint(plan: TaskSwarmPlan, *, project_key: str) -> str:
-    """Return a hash that changes when *plan* starts different agents."""
+    """Return a hash that changes when *plan* starts different agents.
+
+    Names count without the bead ID, so that sase-bob can save the hash on the
+    bead it is about to create.
+    """
+    prefix = f"{plan.bead_id}."
     payload = {
         "version": _FINGERPRINT_VERSION,
         "project": project_key,
-        "owner": plan.owner,
+        "owner": (plan.owner or "").removeprefix(prefix),
         "output_stores": sorted(plan.output_stores),
         "agents": [
             {
-                "name": agent.full_name,
+                "name": agent.name,
                 "model": agent.model,
                 **({"effort_only": True} if agent.effort_only else {}),
-                "waits": sorted({*agent.waits_for, *agent.external_waits}),
+                "waits": sorted(
+                    {
+                        *(name.removeprefix(prefix) for name in agent.waits_for),
+                        *agent.external_waits,
+                    }
+                ),
             }
             for agent in plan.agents
         ],

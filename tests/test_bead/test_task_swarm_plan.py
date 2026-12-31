@@ -317,6 +317,18 @@ def test_the_fingerprint_changes_only_with_the_agents() -> None:
     assert len(others | {base}) == 7
 
 
+def test_the_fingerprint_is_the_same_before_the_task_has_an_id() -> None:
+    """sase-bob saves it on the bead that it is about to create."""
+    for block in (FORK, f"{FORK}\n---\n%wait:sase-3\nPick."):
+        saved, launched = (
+            plan_task_swarm(block, bead_id=bead_id, project="sase")
+            for bead_id in ("bob-preview", "sase-7")
+        )
+        assert saved is not None and launched is not None
+        assert saved.owner != launched.owner
+        assert saved.fingerprint == launched.fingerprint
+
+
 def test_the_table_shows_steps_waits_and_the_added_owner() -> None:
     assert task_swarm_lines(_swarm(f"%id:impl {FORK}\n---\n%m:haiku\nAudit.")) == [
         "sase block · swarm · 4 agents · ✓ allowed",

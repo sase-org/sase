@@ -123,7 +123,8 @@ add or remove directives or change a directive that contained no Jinja. A litera
 inside a code fence stays text. Static `%if(should_run=...)` can omit a step. A command
 substitution can supply text only if the checked swarm stays the same. If a task has a
 saved `swarm_fingerprint`, a change to the agents, models, waits, owner, project or
-output stores stops the launch before cleanup.
+output stores stops the launch before cleanup. The fingerprint doesn't depend on the
+task's ID, so it can be computed before the task is created.
 
 **Declared swarm.** A single complete top-level call to a macro declaring
 [`task_dispatch`](../macros/fields.md#task-dispatch-field) supplies the entire swarm.
