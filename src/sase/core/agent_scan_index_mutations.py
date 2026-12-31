@@ -8,7 +8,7 @@ operation lock. Index reads live in
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +18,11 @@ from sase.core.agent_artifact_index_lock import try_agent_artifact_index_operati
 from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.core.agent_cleanup_wire import agent_cleanup_wire_to_json_dict
 from sase.core.agent_scan_wire import AgentArtifactIndexDismissalReconcileWire
+from sase.core.agent_scan_wire import AgentArtifactIndexDismissalResultWire
 from sase.core.agent_scan_wire import AgentArtifactIndexUpdateWire
 from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
 from sase.core.agent_scan_wire import agent_artifact_index_dismissal_reconcile_from_dict
+from sase.core.agent_scan_wire import agent_artifact_index_dismissal_result_from_dict
 from sase.core.agent_scan_wire import agent_artifact_index_update_from_dict
 from sase.core.rust import require_rust_binding
 
@@ -160,6 +162,21 @@ def replace_agent_artifact_index_dismissed_agents(
     return agent_artifact_index_update_from_dict(payload)
 
 
+def update_agent_artifact_index_dismissals(
+    index_path: Path | str,
+    request: Mapping[str, Any],
+) -> AgentArtifactIndexDismissalResultWire:
+    """Read dismissal state, or apply one guarded sync or small update.
+
+    *request* is the core's tagged request: ``operation`` is ``state``,
+    ``sync``, or ``update``. Each write is one transaction.
+    """
+    with agent_artifact_index_operation_lock():
+        rust_update = require_rust_binding("update_agent_artifact_index_dismissals")
+        payload: dict[str, Any] = rust_update(str(index_path), dict(request))
+    return agent_artifact_index_dismissal_result_from_dict(payload)
+
+
 def reconcile_agent_artifact_index_dismissed_agent_session_members(
     index_path: Path | str,
     *,
@@ -182,5 +199,6 @@ __all__ = [
     "reconcile_agent_artifact_index_dismissed_agent_session_members",
     "replace_agent_artifact_index_dismissed_agents",
     "terminalize_stale_active_agent_artifact_index_rows",
+    "update_agent_artifact_index_dismissals",
     "upsert_agent_artifact_index_row",
 ]

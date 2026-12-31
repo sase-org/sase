@@ -30,7 +30,7 @@ this file held the implementation.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -53,6 +53,7 @@ from sase.core.agent_output_variable_selector_wire import (
 )
 from sase.core.agent_output_variable_selector_wire import OutputVariableSelectorWire
 from sase.core.agent_scan_wire import AgentArtifactIndexDismissalReconcileWire
+from sase.core.agent_scan_wire import AgentArtifactIndexDismissalResultWire
 from sase.core.agent_scan_wire import AgentArtifactIndexQueryWire
 from sase.core.agent_scan_wire import AgentArtifactIndexStatusWire
 from sase.core.agent_scan_wire import AgentArtifactIndexUpdateWire
@@ -302,6 +303,14 @@ def replace_agent_artifact_index_dismissed_agents(
     )
 
 
+def update_agent_artifact_index_dismissals(
+    index_path: Path | str,
+    request: Mapping[str, Any],
+) -> AgentArtifactIndexDismissalResultWire:
+    _sync_mutations_patchables()
+    return mutations_impl.update_agent_artifact_index_dismissals(index_path, request)
+
+
 def reconcile_agent_artifact_index_dismissed_agent_session_members(
     index_path: Path | str,
     *,
@@ -313,23 +322,6 @@ def reconcile_agent_artifact_index_dismissed_agent_session_members(
             index_path, dry_run=dry_run
         )
     )
-
-
-def read_agent_artifact_index_meta(
-    index_path: Path | str,
-    key: str,
-) -> str | None:
-    _sync_index_patchables()
-    return index_impl.read_agent_artifact_index_meta(index_path, key)
-
-
-def write_agent_artifact_index_meta(
-    index_path: Path | str,
-    key: str,
-    value: str,
-) -> None:
-    _sync_index_patchables()
-    index_impl.write_agent_artifact_index_meta(index_path, key, value)
 
 
 def invalidate_agent_artifact_index_source_reconcile(
@@ -565,7 +557,6 @@ __all__ = [
     "query_agent_output_variable_history",
     "query_agent_output_variable_selectors",
     "query_related_agent_artifact_dirs_bounded",
-    "read_agent_artifact_index_meta",
     "rebuild_agent_artifact_index",
     "reconcile_agent_artifact_index_dismissed_agent_session_members",
     "replace_agent_artifact_index_dismissed_agents",
@@ -574,7 +565,7 @@ __all__ = [
     "scan_agent_artifacts",
     "scan_agent_artifacts_list",
     "terminalize_stale_active_agent_artifact_index_rows",
+    "update_agent_artifact_index_dismissals",
     "upsert_agent_artifact_index_row",
     "verify_agent_artifact_index",
-    "write_agent_artifact_index_meta",
 ]

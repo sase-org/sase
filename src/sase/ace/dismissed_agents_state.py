@@ -37,40 +37,54 @@ def _entry_to_identity(entry: Any) -> DismissedIdentity | None:
     return (agent_type, cl_name, raw_suffix)
 
 
+def read_dismissed_agents(dismissed_agents_file: Path) -> set[DismissedIdentity]:
+    """Read dismissed agent identities, reporting an unreadable file.
+
+    A missing file is an empty set. Callers that delete whatever the set does
+    not name need this instead of :func:`load_dismissed_agents`, which cannot
+    tell a damaged file from an empty one.
+
+    Raises:
+        OSError: If the file exists but could not be read.
+        ValueError: If the file does not hold a JSON list.
+    """
+    try:
+        with open(dismissed_agents_file) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return set()
+    if not isinstance(data, list):
+        raise ValueError(f"dismissed index is not a list: {dismissed_agents_file}")
+
+    result: set[DismissedIdentity] = set()
+    for entry in data:
+        if not isinstance(entry, list) or len(entry) != 3:
+            continue
+        try:
+            agent_type = AgentType(entry[0])
+        except ValueError:
+            continue
+        cl_name = entry[1]
+        raw_suffix = entry[2]
+        if not isinstance(cl_name, str):
+            continue
+        if raw_suffix is not None and not isinstance(raw_suffix, str):
+            continue
+        result.add((agent_type, cl_name, raw_suffix))
+    return result
+
+
 def load_dismissed_agents(
     dismissed_agents_file: Path,
 ) -> set[tuple[AgentType, str, str | None]]:
-    """Load dismissed agent identities from disk.
+    """Load dismissed agent identities from disk, or an empty set on failure.
 
     Returns:
         Set of (AgentType, cl_name, raw_suffix) tuples.
     """
-    if not dismissed_agents_file.exists():
-        return set()
-
     try:
-        with open(dismissed_agents_file) as f:
-            data = json.load(f)
-        if not isinstance(data, list):
-            return set()
-
-        result: set[tuple[AgentType, str, str | None]] = set()
-        for entry in data:
-            if not isinstance(entry, list) or len(entry) != 3:
-                continue
-            try:
-                agent_type = AgentType(entry[0])
-            except ValueError:
-                continue
-            cl_name = entry[1]
-            raw_suffix = entry[2]
-            if not isinstance(cl_name, str):
-                continue
-            if raw_suffix is not None and not isinstance(raw_suffix, str):
-                continue
-            result.add((agent_type, cl_name, raw_suffix))
-        return result
-    except (OSError, json.JSONDecodeError):
+        return read_dismissed_agents(dismissed_agents_file)
+    except (OSError, ValueError):
         return set()
 
 

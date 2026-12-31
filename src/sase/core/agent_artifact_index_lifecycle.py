@@ -8,17 +8,17 @@ from __future__ import annotations
 
 import json
 import logging
-from hashlib import sha256
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
+from sase.core.agent_cleanup_wire import (
+    AgentCleanupIdentityWire,
+    agent_cleanup_wire_to_json_dict,
+)
 from sase.core.agent_artifact_index_lifecycle_common import (
     AgentIdentityLike,
-    DismissedAgentsSignature,
-    DismissedBundleIndexSignature,
     DismissedProjectionInputs,
     _INDEX_ERRORS,
     _LIFECYCLE_SCAN_OPTIONS,
@@ -31,8 +31,12 @@ from sase.core.agent_artifact_index_lifecycle_mutations import (
     upsert_agent_artifact_index_artifacts,
 )
 from sase.core.agent_artifact_index_lifecycle_projection import (
-    build_authoritative_dismissed_agent_projection_inputs,
+    DismissedBundleVerification,
+    identity_to_wire,
     build_dismissed_agent_projection_inputs,
+    dismissed_projection_source_signatures,
+    read_dismissed_projection_inputs,
+    verify_dismissed_bundle_source,
 )
 from sase.core.agent_artifact_index_lifecycle_schema import (
     read_agent_artifact_index_schema_status,
@@ -40,18 +44,18 @@ from sase.core.agent_artifact_index_lifecycle_schema import (
 )
 from sase.core.agent_scan_facade import (
     default_agent_artifact_index_path,
-    read_agent_artifact_index_meta,
     rebuild_agent_artifact_index,
-    reconcile_agent_artifact_index_dismissed_agent_session_members,
-    replace_agent_artifact_index_dismissed_agents,
     terminalize_stale_active_agent_artifact_index_rows,
-    write_agent_artifact_index_meta,
+    update_agent_artifact_index_dismissals,
 )
+from sase.core.agent_scan_wire import AgentArtifactIndexDismissalResultWire
 
 log = logging.getLogger(__name__)
 
-_DISMISSED_PROJECTION_META_KEY = "dismissed_projection"
-_DISMISSED_PROJECTION_META_VERSION = 1
+_DISMISSED_PROJECTION_META_VERSION = 2
+# Tries to apply one full sync before giving up. Every retry rereads the cheap
+# sources only, never the bundle archive.
+_MAX_SYNC_ATTEMPTS = 5
 _STALE_ACTIVE_TERMINALIZE_AFTER_SECONDS = 24 * 60 * 60
 _STALE_ACTIVE_TERMINALIZE_MAX_ROWS = 10_000
 
@@ -85,9 +89,9 @@ def _is_corruption_error(error: BaseException) -> bool:
 class DismissedProjectionSyncReport:
     """Outcome of one dismissed-projection sync pass.
 
-    ``changed`` is True when the projection rows were actually rewritten
-    (i.e. the signature fast path did not hit), so callers can decide
-    whether dismissed-visibility state may have drifted. ``healed`` is
+    ``changed`` is True when the set of hidden identities changed, so callers
+    can decide whether dismissed-visibility state may have drifted. A healed
+    or terminalized index also counts as changed. ``healed`` is
     True when a corrupt index was quarantined and rebuilt during the
     sync; ``quarantined_path`` then points at the preserved corrupt copy.
     """
@@ -136,96 +140,185 @@ def sync_dismissed_agent_artifact_index_report(
 ) -> DismissedProjectionSyncReport:
     """Sync dismissed identities into the artifact index, reporting outcome.
 
-    When ``added`` is provided, the caller asserts that ``dismissed`` is the
-    full authoritative set of dismissed identities for this session. The
-    expensive bundle-summary scan and bundle-index verify pass are skipped:
-    the projection is built directly from ``dismissed`` only. The
-    SQLite-side replace is still issued in one transaction so the on-disk
-    rows match the in-memory set; ``added`` is a perf hint, not a
-    correctness shortcut. On signature drift the full path remains.
+    Callers persist their change to the dismissed-agents file first. This
+    reads that file when the work begins, so a snapshot that waited in a queue
+    cannot undo a newer kill or wipe. Passing ``dismissed`` and ``added``
+    together asks for the quick form for a full set, which can also carry
+    removals: it reads the bundle index but does not verify it against the
+    archive. Every other call verifies the archive when the sources changed.
+
+    Use :func:`update_dismissed_agent_artifact_index` when the exact added and
+    removed identities are known.
 
     A corrupt index (e.g. ``database disk image is malformed``) is
     quarantined to ``<index>.corrupt-<UTC timestamp>``, rebuilt from
     source artifacts, and re-synced; transient lock errors never trigger
     that heal.
     """
-    index = (
-        Path(index_path).expanduser()
-        if index_path is not None
-        else default_agent_artifact_index_path()
-    )
+    index = _resolve_index_path(index_path)
     if not index.is_file():
         return DismissedProjectionSyncReport(synced=False)
 
+    verify_bundles = added is None or dismissed is None
     try:
-        report = _sync_projection(index, dismissed, added=added, force=force)
+        report = _sync_projection(index, verify_bundles=verify_bundles, force=force)
         if not run_active_tier_maintenance:
             return report
         return _run_active_tier_maintenance(index, report)
     except _CorruptArtifactIndexError:
-        return _heal_corrupt_index_and_resync(index, dismissed)
+        return _heal_corrupt_index_and_resync(index)
+
+
+def update_dismissed_agent_artifact_index(
+    *,
+    added: Iterable[AgentIdentityLike] = (),
+    removed: Iterable[AgentIdentityLike] = (),
+    index_path: Path | str | None = None,
+) -> DismissedProjectionSyncReport:
+    """Apply one cleanup's or wipe's own dismissal changes to the index.
+
+    The cost follows the size of the change, not of the archive. Unrelated
+    identities stay as they are. It runs no active-tier maintenance.
+
+    Persist the change first: ``added`` must already be in the dismissed-agents
+    file, and each ``removed`` identity must be confirmed gone from that file,
+    the bundle files and the bundle index. When the index has no verified
+    starting table, or the change is ambiguous, this falls back to a full sync
+    from those sources.
+
+    ``synced`` is false when the index is missing, busy, or could not be
+    synced. Only corruption quarantines and rebuilds the index.
+    """
+    index = _resolve_index_path(index_path)
+    if not index.is_file():
+        return DismissedProjectionSyncReport(synced=False)
+    request = {
+        "operation": "update",
+        "added": _identities_to_json(identity_to_wire(row) for row in added),
+        "removed": _identities_to_json(identity_to_wire(row) for row in removed),
+    }
+    if not request["added"] and not request["removed"]:
+        return DismissedProjectionSyncReport(synced=True)
+    try:
+        result = _dismissal_operation(index, request)
+        if result is None:
+            return DismissedProjectionSyncReport(synced=False)
+        if result.needs_full_sync:
+            return _sync_projection(index, verify_bundles=True, force=False)
+        return _report_from_result(result)
+    except _CorruptArtifactIndexError:
+        return _heal_corrupt_index_and_resync(index)
+
+
+def _resolve_index_path(index_path: Path | str | None) -> Path:
+    if index_path is None:
+        return default_agent_artifact_index_path()
+    return Path(index_path).expanduser()
 
 
 def _sync_projection(
     index: Path,
-    dismissed: Iterable[AgentIdentityLike] | None,
     *,
-    added: Iterable[AgentIdentityLike] | None,
+    verify_bundles: bool,
     force: bool,
 ) -> DismissedProjectionSyncReport:
-    """Run one projection sync pass, raising on index corruption."""
-    authoritative = added is not None and dismissed is not None
-    dismissed_agents_signature, dismissed_bundle_index_signature = (
-        _current_projection_source_metadata()
-    )
-    authoritative_projection: DismissedProjectionInputs | None = None
-    if authoritative:
-        assert dismissed is not None
-        authoritative_projection = (
-            build_authoritative_dismissed_agent_projection_inputs(
-                dismissed,
-                dismissed_agents_signature,
-                dismissed_bundle_index_signature,
-            )
-        )
-    if not force and _projection_metadata_matches(
-        index,
-        dismissed_agents_signature,
-        dismissed_bundle_index_signature,
-        authoritative_projection=authoritative_projection,
-    ):
-        return DismissedProjectionSyncReport(synced=True, changed=False)
+    """Run one full projection sync, raising on index corruption.
 
-    if authoritative:
-        assert authoritative_projection is not None
-        projection = authoritative_projection
-    else:
-        projection = build_dismissed_agent_projection_inputs(dismissed)
-    try:
-        replace_agent_artifact_index_dismissed_agents(
-            index, projection.identities, force=force
-        )
+    The archive check comes first because it can take a minute. The sources and
+    the index generation are read after it, and the core refuses the result if
+    another writer changed the dismissals in between.
+    """
+    failed = DismissedProjectionSyncReport(synced=False)
+    if not force:
+        state = _dismissal_operation(index, {"operation": "state"})
+        if state is None:
+            return failed
+        if _projection_is_current(state, require_verified=verify_bundles):
+            return DismissedProjectionSyncReport(synced=True, changed=False)
+
+    verification = (
+        verify_dismissed_bundle_source()
+        if verify_bundles
+        else DismissedBundleVerification(ok=False)
+    )
+    for attempt in range(1, _MAX_SYNC_ATTEMPTS + 1):
+        state = _dismissal_operation(index, {"operation": "state"})
+        if state is None:
+            return failed
         try:
-            reconcile = reconcile_agent_artifact_index_dismissed_agent_session_members(
-                index
-            )
-        except _INDEX_ERRORS as error:
-            if _is_corruption_error(error):
-                raise _CorruptArtifactIndexError from error
-            log.warning(
-                "agent artifact index dismissed agent-session reconciliation failed",
-                exc_info=True,
-            )
-            return DismissedProjectionSyncReport(synced=False)
-        _write_projection_metadata(index, projection)
+            inputs = read_dismissed_projection_inputs()
+        except (OSError, ValueError):
+            log.warning("dismissed agents file is unreadable", exc_info=True)
+            return failed
+        if verify_bundles and not inputs.bundle_identities_known:
+            # Replacing the table now would drop every bundle-only identity.
+            log.warning("dismissed bundle index is unreadable; sync skipped")
+            return failed
+
+        sources_unchanged = dismissed_projection_source_signatures() == (
+            inputs.dismissed_agents_signature,
+            inputs.dismissed_bundle_index_signature,
+        )
+        if not sources_unchanged and attempt < _MAX_SYNC_ATTEMPTS:
+            continue
+        result = _dismissal_operation(
+            index,
+            {
+                "operation": "sync",
+                "expected_generation": state.generation,
+                "identities": _identities_to_json(inputs.identities),
+                "complete": inputs.bundle_identities_known
+                and (verification.ok or state.baseline_ready),
+                # Without a proof the rows are used, and the next full sync
+                # looks at the sources again.
+                "projection": (
+                    _projection_proof(
+                        inputs,
+                        verified=_bundles_are_verified(inputs, verification, state),
+                    )
+                    if sources_unchanged
+                    else None
+                ),
+                "force": force,
+            },
+        )
+        if result is None:
+            return failed
+        if not result.conflict:
+            return _report_from_result(result)
+    log.warning("agent artifact index dismissed sync lost %s races", _MAX_SYNC_ATTEMPTS)
+    return failed
+
+
+def _dismissal_operation(
+    index: Path,
+    request: dict[str, object],
+) -> AgentArtifactIndexDismissalResultWire | None:
+    """Run one core dismissal operation, or return ``None`` when it failed.
+
+    A busy lock is an ordinary failure. Only corruption raises, so the entry
+    point can heal the index.
+    """
+    try:
+        return update_agent_artifact_index_dismissals(index, request)
     except _INDEX_ERRORS as error:
         if _is_corruption_error(error):
             raise _CorruptArtifactIndexError from error
-        log.debug("agent artifact index dismissed sync failed", exc_info=True)
-        return DismissedProjectionSyncReport(synced=False)
+        log.debug(
+            "agent artifact index dismissal %s failed",
+            request["operation"],
+            exc_info=True,
+        )
+        return None
+
+
+def _report_from_result(
+    result: AgentArtifactIndexDismissalResultWire,
+) -> DismissedProjectionSyncReport:
+    reconcile = result.reconcile
     return DismissedProjectionSyncReport(
         synced=True,
-        changed=True,
+        changed=result.changed,
         dismissal_agent_session_rows_backfilled=(
             0 if reconcile is None else reconcile.rows_backfilled
         ),
@@ -237,7 +330,6 @@ def _sync_projection(
 
 def _heal_corrupt_index_and_resync(
     index: Path,
-    dismissed: Iterable[AgentIdentityLike] | None,
 ) -> DismissedProjectionSyncReport:
     """Quarantine a corrupt artifact index, rebuild it, and force a resync."""
     quarantined = _quarantine_corrupt_index(index)
@@ -251,7 +343,7 @@ def _heal_corrupt_index_and_resync(
     )
     try:
         rebuild_agent_artifact_index(index, default_agent_artifact_projects_root())
-        report = _sync_projection(index, dismissed, added=None, force=True)
+        report = _sync_projection(index, verify_bundles=True, force=True)
         report = _run_active_tier_maintenance(index, report)
     except (_CorruptArtifactIndexError, *_INDEX_ERRORS):
         log.exception("agent artifact index rebuild after quarantine failed")
@@ -260,7 +352,7 @@ def _heal_corrupt_index_and_resync(
         )
     return DismissedProjectionSyncReport(
         synced=report.synced,
-        changed=report.changed,
+        changed=True,
         healed=True,
         quarantined_path=quarantined,
         dismissal_agent_session_rows_backfilled=(
@@ -364,96 +456,76 @@ def _quarantine_corrupt_index(index: Path) -> Path | None:
     return quarantined
 
 
-def _current_projection_source_metadata() -> tuple[
-    DismissedAgentsSignature,
-    DismissedBundleIndexSignature,
-]:
-    """Return cheap source signatures for deciding whether projection changed."""
-
-    from sase.ace.dismissed_agents import (
-        dismissed_agents_file_signature,
-        dismissed_bundle_index_signature,
-        rebuild_dismissed_bundle_index,
-    )
-
-    bundle_signature = dismissed_bundle_index_signature()
-    if bundle_signature is None:
-        try:
-            rebuild_dismissed_bundle_index()
-        except (OSError, RuntimeError, ValueError):
-            log.debug("dismissed bundle index rebuild failed", exc_info=True)
-        bundle_signature = dismissed_bundle_index_signature()
-
-    return dismissed_agents_file_signature(), bundle_signature
-
-
-def _projection_metadata_matches(
-    index_path: Path,
-    dismissed_agents_signature: DismissedAgentsSignature,
-    dismissed_bundle_index_signature: DismissedBundleIndexSignature,
+def _projection_is_current(
+    state: AgentArtifactIndexDismissalResultWire,
     *,
-    authoritative_projection: DismissedProjectionInputs | None = None,
+    require_verified: bool,
 ) -> bool:
-    metadata = _read_projection_metadata(index_path)
-    if metadata is None:
+    """Return whether the stored proof still describes both sources."""
+    proof = _parse_projection_proof(state.projection)
+    if proof is None:
         return False
-    signatures_match = (
-        metadata.get("version") == _DISMISSED_PROJECTION_META_VERSION
-        and metadata.get("dismissed_agents_signature")
-        == _json_signature(dismissed_agents_signature)
-        and metadata.get("dismissed_bundle_index_signature")
-        == _json_signature(dismissed_bundle_index_signature)
-    )
-    if not signatures_match:
+    agents_signature, bundle_signature = dismissed_projection_source_signatures()
+    if proof.get("dismissed_agents_signature") != _json_signature(
+        agents_signature
+    ) or proof.get("dismissed_bundle_index_signature") != _json_signature(
+        bundle_signature
+    ):
         return False
-    if authoritative_projection is None:
-        return True
-    return metadata.get("projected_identity_count") == len(
-        authoritative_projection.identities
-    ) and metadata.get("projected_identity_digest") == _projection_identity_digest(
-        authoritative_projection.identities
+    return not require_verified or (
+        state.baseline_ready and proof.get("verified") is True
     )
 
 
-def _read_projection_metadata(index_path: Path) -> dict[str, object] | None:
-    try:
-        raw = read_agent_artifact_index_meta(index_path, _DISMISSED_PROJECTION_META_KEY)
-    except _INDEX_ERRORS as error:
-        # Don't conflate corruption with "no metadata": a missing-table or
-        # transient lock error just misses the fast path, but a malformed
-        # database must surface so the sync entry point can heal it.
-        if _is_corruption_error(error):
-            raise _CorruptArtifactIndexError from error
-        return None
+def _bundles_are_verified(
+    inputs: DismissedProjectionInputs,
+    verification: DismissedBundleVerification,
+    state: AgentArtifactIndexDismissalResultWire,
+) -> bool:
+    """Return whether an archive check covers exactly the bundle rows read."""
+    signature = inputs.dismissed_bundle_index_signature
+    if verification.ok:
+        return signature == verification.signature
+    # A quick sync keeps an earlier check when no bundle changed since.
+    proof = _parse_projection_proof(state.projection)
+    return (
+        state.baseline_ready
+        and proof is not None
+        and proof.get("verified") is True
+        and proof.get("dismissed_bundle_index_signature") == _json_signature(signature)
+    )
+
+
+def _parse_projection_proof(raw: str | None) -> dict[str, object] | None:
     if raw is None:
         return None
     try:
         value = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
+    except json.JSONDecodeError:
         return None
-    return value if isinstance(value, dict) else None
+    if (
+        not isinstance(value, dict)
+        or value.get("version") != _DISMISSED_PROJECTION_META_VERSION
+    ):
+        return None
+    return value
 
 
-def _write_projection_metadata(
-    index_path: Path,
-    projection: DismissedProjectionInputs,
-) -> None:
-    payload = {
-        "version": _DISMISSED_PROJECTION_META_VERSION,
-        "dismissed_agents_signature": _json_signature(
-            projection.dismissed_agents_signature
-        ),
-        "dismissed_bundle_index_signature": _json_signature(
-            projection.dismissed_bundle_index_signature
-        ),
-        "projected_identity_count": len(projection.identities),
-        "projected_identity_digest": _projection_identity_digest(projection.identities),
-        "synced_at": datetime.now(UTC).isoformat(),
-    }
-    write_agent_artifact_index_meta(
-        index_path,
-        _DISMISSED_PROJECTION_META_KEY,
-        json.dumps(payload, sort_keys=True),
+def _projection_proof(inputs: DismissedProjectionInputs, *, verified: bool) -> str:
+    return json.dumps(
+        {
+            "version": _DISMISSED_PROJECTION_META_VERSION,
+            "dismissed_agents_signature": _json_signature(
+                inputs.dismissed_agents_signature
+            ),
+            "dismissed_bundle_index_signature": _json_signature(
+                inputs.dismissed_bundle_index_signature
+            ),
+            "verified": verified,
+            "projected_identity_count": len(inputs.identities),
+            "synced_at": datetime.now(UTC).isoformat(),
+        },
+        sort_keys=True,
     )
 
 
@@ -461,20 +533,8 @@ def _json_signature(signature: tuple[int, ...] | None) -> list[int] | None:
     return list(signature) if signature is not None else None
 
 
-def _projection_identity_digest(
-    identities: Iterable[AgentCleanupIdentityWire],
-) -> str:
-    digest = sha256()
-    for identity in identities:
-        digest.update(str(identity.agent_type).encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(str(identity.cl_name).encode("utf-8"))
-        digest.update(b"\0")
-        raw_suffix = identity.raw_suffix
-        if raw_suffix is not None:
-            digest.update(str(raw_suffix).encode("utf-8"))
-        digest.update(b"\0")
-    return digest.hexdigest()
+def _identities_to_json(identities: Iterable[AgentCleanupIdentityWire]) -> object:
+    return agent_cleanup_wire_to_json_dict(list(identities))
 
 
 __all__ = [
@@ -487,5 +547,6 @@ __all__ = [
     "sync_dismissed_agent_artifact_index",
     "sync_dismissed_agent_artifact_index_report",
     "update_agent_artifact_index_for_marker_mutation",
+    "update_dismissed_agent_artifact_index",
     "upsert_agent_artifact_index_artifacts",
 ]

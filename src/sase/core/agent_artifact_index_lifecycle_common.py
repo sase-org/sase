@@ -34,6 +34,9 @@ class DismissedProjectionInputs:
     identities: list[AgentCleanupIdentityWire]
     dismissed_agents_signature: DismissedAgentsSignature
     dismissed_bundle_index_signature: DismissedBundleIndexSignature
+    # False when the bundle index could not be read, so the identities cover
+    # the JSON file alone.
+    bundle_identities_known: bool = True
     skipped_bundle_rows: int = 0
 
 

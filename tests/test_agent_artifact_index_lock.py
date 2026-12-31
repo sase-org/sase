@@ -16,9 +16,8 @@ from sase.core.agent_scan_facade import (
     delete_agent_artifact_index_row,
     query_agent_artifact_index,
     query_agent_artifact_index_bounded,
-    read_agent_artifact_index_meta,
     rebuild_agent_artifact_index,
-    write_agent_artifact_index_meta,
+    update_agent_artifact_index_dismissals,
 )
 from sase.core.agent_scan_wire import (
     AGENT_SCAN_WIRE_SCHEMA_VERSION,
@@ -115,7 +114,7 @@ def test_artifact_index_facade_calls_serialize_before_entering_rust(
     assert results == [0]
 
 
-def test_artifact_index_read_metadata_facade_calls_serialize_before_entering_rust(
+def test_artifact_index_dismissal_facade_calls_serialize_before_entering_rust(
     tmp_path: Path,
     monkeypatch,
 ) -> None:  # type: ignore[no-untyped-def]
@@ -124,12 +123,12 @@ def test_artifact_index_read_metadata_facade_calls_serialize_before_entering_rus
     errors: list[Exception] = []
 
     def fake_require(name: str) -> Callable[..., object]:
-        assert name == "read_agent_artifact_index_meta"
+        assert name == "update_agent_artifact_index_dismissals"
 
-        def fake_read(index_path: str, key: str) -> str:
-            del index_path, key
+        def fake_read(index_path: str, request: dict[str, Any]) -> dict[str, Any]:
+            del index_path, request
             entered_rust.set()
-            return "stored"
+            return {"generation": "g", "projection": "stored"}
 
         return fake_read
 
@@ -137,19 +136,19 @@ def test_artifact_index_read_metadata_facade_calls_serialize_before_entering_rus
         "sase.core.agent_scan_facade.require_rust_binding", fake_require
     )
 
-    def run_metadata_calls() -> None:
+    def run_state_call() -> None:
         try:
             results.append(
-                read_agent_artifact_index_meta(
+                update_agent_artifact_index_dismissals(
                     tmp_path / "index.sqlite",
-                    "dismissed_projection",
-                )
+                    {"operation": "state"},
+                ).projection
             )
         except Exception as exc:  # pragma: no cover - assertion re-raised below
             errors.append(exc)
 
     with agent_artifact_index_operation_lock():
-        thread = threading.Thread(target=run_metadata_calls, daemon=True)
+        thread = threading.Thread(target=run_state_call, daemon=True)
         thread.start()
         assert not entered_rust.wait(timeout=0.05)
 
@@ -159,51 +158,6 @@ def test_artifact_index_read_metadata_facade_calls_serialize_before_entering_rus
     assert not thread.is_alive()
     assert errors == []
     assert results == ["stored"]
-
-
-def test_artifact_index_write_metadata_facade_calls_serialize_before_entering_rust(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:  # type: ignore[no-untyped-def]
-    entered_rust = threading.Event()
-    results: list[str] = []
-    errors: list[Exception] = []
-
-    def fake_require(name: str) -> Callable[..., None]:
-        assert name == "write_agent_artifact_index_meta"
-
-        def fake_write(index_path: str, key: str, value: str) -> None:
-            del index_path, key, value
-            entered_rust.set()
-
-        return fake_write
-
-    monkeypatch.setattr(
-        "sase.core.agent_scan_facade.require_rust_binding", fake_require
-    )
-
-    def run_write() -> None:
-        try:
-            write_agent_artifact_index_meta(
-                tmp_path / "index.sqlite",
-                "dismissed_projection",
-                "{}",
-            )
-            results.append("written")
-        except Exception as exc:  # pragma: no cover - assertion re-raised below
-            errors.append(exc)
-
-    with agent_artifact_index_operation_lock():
-        thread = threading.Thread(target=run_write, daemon=True)
-        thread.start()
-        assert not entered_rust.wait(timeout=0.05)
-
-    assert entered_rust.wait(timeout=1.0)
-    thread.join(timeout=1.0)
-
-    assert not thread.is_alive()
-    assert errors == []
-    assert results == ["written"]
 
 
 def test_artifact_index_status_facade_calls_serialize_before_entering_rust(

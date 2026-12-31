@@ -1,124 +1,146 @@
+"""Real dismissed-agent stores and a real artifact index in a temp directory."""
+
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from sase.core.agent_artifact_index_lifecycle import _DISMISSED_PROJECTION_META_KEY
-from sase.core.agent_scan_wire import AgentArtifactIndexUpdateWire
+import pytest
 
-ProjectionMetaStore = dict[tuple[Path, str], str]
+import sase.core.agent_artifact_index_lifecycle as lifecycle
+from sase.ace.dismissed_agents import (
+    add_dismissed_agents,
+    rebuild_dismissed_bundle_index,
+    remove_dismissed_agents,
+    save_dismissed_bundle,
+)
+from sase.ace.tui.models.agent import AgentType
+from sase.core.agent_artifact_index_lifecycle import (
+    DismissedProjectionSyncReport,
+    sync_dismissed_agent_artifact_index_report,
+    update_dismissed_agent_artifact_index,
+)
+from sase.core.agent_scan_facade import (
+    agent_artifact_index_status,
+    query_agent_artifact_index,
+    rebuild_agent_artifact_index,
+    update_agent_artifact_index_dismissals,
+)
+from sase.core.agent_scan_wire import (
+    AgentArtifactIndexDismissalResultWire,
+    AgentArtifactIndexQueryWire,
+)
+from tests._dismissed_agents_helpers import make_agent
+
+Identity = tuple[AgentType, str, str | None]
 
 
-def install_projection_meta_store(
-    monkeypatch,
-    *,
-    corrupt_prefix: bytes | None = None,
-) -> ProjectionMetaStore:  # type: ignore[no-untyped-def]
-    store: ProjectionMetaStore = {}
+def identity(name: str, suffix: str | None) -> Identity:
+    return (AgentType.RUNNING, name, suffix)
 
-    def fake_read(index_path: Path, key: str) -> str | None:
-        path = Path(index_path)
-        if (
-            corrupt_prefix is not None
-            and path.exists()
-            and path.read_bytes().startswith(corrupt_prefix)
-        ):
-            raise RuntimeError("file is not a database")
-        return store.get((path, key))
 
-    def fake_write(index_path: Path, key: str, value: str) -> None:
-        store[(Path(index_path), key)] = value
+@dataclass(frozen=True)
+class DismissalStores:
+    root: Path
 
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle.read_agent_artifact_index_meta",
-        fake_read,
-    )
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle.write_agent_artifact_index_meta",
-        fake_write,
-    )
+    @property
+    def index(self) -> Path:
+        return self.root / "agent_artifact_index.sqlite"
 
-    def fake_terminalize(
-        index_path: Path,
-        projects_root: Path,
-        *,
-        stale_after_seconds: int,
-        max_rows: int | None,
-        options: object,
-    ) -> AgentArtifactIndexUpdateWire:
-        del projects_root, stale_after_seconds, max_rows, options
-        return AgentArtifactIndexUpdateWire(
-            schema_version=1,
-            index_path=str(index_path),
-            projects_root="",
-            rows_indexed=0,
+    @property
+    def projects(self) -> Path:
+        return self.root / "projects"
+
+    @property
+    def dismissed_file(self) -> Path:
+        return self.root / "dismissed_agents.json"
+
+    def add_artifact(self, name: str, suffix: str, **meta: Any) -> None:
+        """Write one finished agent's artifact folder."""
+        folder = self.projects / "proj" / "artifacts" / "ace-run" / suffix
+        folder.mkdir(parents=True)
+        (folder / "agent_meta.json").write_text(
+            json.dumps({"name": name, "cl_name": name, **meta})
+        )
+        (folder / "done.json").write_text(json.dumps({"outcome": "completed"}))
+
+    def add_bundle(self, name: str, suffix: str) -> None:
+        assert save_dismissed_bundle(make_agent(cl_name=name, raw_suffix=suffix))
+
+    def build_index(self) -> None:
+        rebuild_dismissed_bundle_index()
+        rebuild_agent_artifact_index(self.index, self.projects)
+
+    def visible(self) -> set[str]:
+        """Return the timestamps that an ordinary reader sees."""
+        snapshot = query_agent_artifact_index(
+            self.index,
+            self.projects,
+            AgentArtifactIndexQueryWire(
+                include_active=True,
+                include_recent_completed=True,
+                include_full_history=True,
+            ),
+        )
+        return {record.timestamp for record in snapshot.records}
+
+    def row_count(self) -> int:
+        return agent_artifact_index_status(self.index).dismissed_agents_rows
+
+    def state(self) -> AgentArtifactIndexDismissalResultWire:
+        return update_agent_artifact_index_dismissals(
+            self.index, {"operation": "state"}
         )
 
+    def proof(self) -> dict[str, Any] | None:
+        raw = self.state().projection
+        return None if raw is None else json.loads(raw)
+
+    def full_sync(self, **kwargs: Any) -> DismissedProjectionSyncReport:
+        return sync_dismissed_agent_artifact_index_report(
+            index_path=self.index, run_active_tier_maintenance=False, **kwargs
+        )
+
+    def quick_sync(self, dismissed: Iterable[Identity]) -> bool:
+        """Sync the way existing ``added=`` callers do."""
+        rows = set(dismissed)
+        return self.full_sync(dismissed=rows, added=rows).synced
+
+    def cleanup(self, *rows: Identity) -> DismissedProjectionSyncReport:
+        """Dismiss *rows* the way a cleanup does: file first, then index."""
+        add_dismissed_agents(rows)
+        return update_dismissed_agent_artifact_index(added=rows, index_path=self.index)
+
+    def wipe(self, *rows: Identity) -> DismissedProjectionSyncReport:
+        """Remove *rows* the way a wipe does: file first, then index."""
+        remove_dismissed_agents(rows)
+        return update_dismissed_agent_artifact_index(
+            removed=rows, index_path=self.index
+        )
+
+
+def make_stores(root: Path, monkeypatch: pytest.MonkeyPatch) -> DismissalStores:
+    stores = DismissalStores(root)
+    stores.projects.mkdir()
+    dismissed_agents = "sase.ace.dismissed_agents"
+    monkeypatch.setattr(f"{dismissed_agents}._DISMISSED_BUNDLES_DIR", root / "bundles")
     monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle."
-        "terminalize_stale_active_agent_artifact_index_rows",
-        fake_terminalize,
+        f"{dismissed_agents}._DISMISSED_AGENTS_FILE", stores.dismissed_file
     )
-    return store
-
-
-def write_projection_meta(
-    store: ProjectionMetaStore,
-    index: Path,
-    *,
-    dismissed_agents_signature: list[int] | None,
-    dismissed_bundle_index_signature: list[int] | None,
-    projected_identity_count: int = 2,
-    projected_identity_digest: str | None = None,
-) -> None:
-    payload = {
-        "version": 1,
-        "dismissed_agents_signature": dismissed_agents_signature,
-        "dismissed_bundle_index_signature": dismissed_bundle_index_signature,
-        "projected_identity_count": projected_identity_count,
-    }
-    if projected_identity_digest is not None:
-        payload["projected_identity_digest"] = projected_identity_digest
-    store[(index, _DISMISSED_PROJECTION_META_KEY)] = json.dumps(payload)
-
-
-def read_projection_meta(
-    store: ProjectionMetaStore,
-    index: Path,
-) -> dict[str, object]:
-    raw = store.get((index, _DISMISSED_PROJECTION_META_KEY))
-    assert raw is not None
-    value = json.loads(raw)
-    assert isinstance(value, dict)
-    return value
-
-
-def patch_projection_sources(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """Pin the dismissed-state source signatures used by the sync path."""
+    monkeypatch.setattr(f"{dismissed_agents}._OLD_BUNDLES_FILE", root / "old.json")
     monkeypatch.setattr(
-        "sase.ace.dismissed_agents.dismissed_agents_file_signature",
-        lambda: (10, 20),
+        lifecycle, "default_agent_artifact_projects_root", lambda: stores.projects
     )
-    monkeypatch.setattr(
-        "sase.ace.dismissed_agents.dismissed_bundle_index_signature",
-        lambda: (1, 30, 40, 2),
-    )
-    monkeypatch.setattr(
-        "sase.ace.dismissed_agents.verify_dismissed_bundle_index",
-        lambda: {"ok": True},
-    )
-    monkeypatch.setattr(
-        "sase.ace.dismissed_agents.load_dismissed_bundle_identities",
-        set,
-    )
+    return stores
 
 
-def fake_replace_update(
-    index_path: Path, identities: list[object], **_kwargs: object
-) -> object:
-    return AgentArtifactIndexUpdateWire(
-        schema_version=1,
-        index_path=str(index_path),
-        projects_root="",
-        rows_indexed=len(identities),
-    )
+def forbid(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fail the test if the lifecycle calls *name*."""
+
+    def fail(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError(f"{name} must not run here")
+
+    monkeypatch.setattr(lifecycle, name, fail)

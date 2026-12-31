@@ -1,156 +1,90 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
-from sase.ace.tui.models.agent import AgentType
+import pytest
+
+import sase.core.agent_artifact_index_lifecycle as lifecycle
+from sase.ace.dismissed_agents import add_dismissed_agents
 from sase.core.agent_artifact_index_lifecycle import (
+    DismissedProjectionSyncReport,
     _quarantine_corrupt_index,
-    sync_dismissed_agent_artifact_index_report,
-)
-from sase.core.agent_scan_wire import AgentArtifactIndexUpdateWire
-
-from .helpers import (
-    fake_replace_update,
-    install_projection_meta_store,
-    patch_projection_sources,
-    read_projection_meta,
 )
 
+from .helpers import DismissalStores, forbid, identity
 
+A, B = "20260501010101", "20260501020202"
+
+_ENTRY_POINTS: dict[str, Callable[[DismissalStores], DismissedProjectionSyncReport]] = {
+    "full": lambda stores: stores.full_sync(),
+    "small": lambda stores: stores.cleanup(identity("a", A)),
+}
+
+
+def _seed(stores: DismissalStores) -> None:
+    stores.add_artifact("a", A)
+    stores.add_artifact("b", B)
+    add_dismissed_agents({identity("a", A)})
+    stores.build_index()
+
+
+@pytest.mark.parametrize("entry_point", _ENTRY_POINTS)
 def test_corrupt_index_quarantined_rebuilt_and_resynced(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:  # type: ignore[no-untyped-def]
+    stores: DismissalStores, monkeypatch: pytest.MonkeyPatch, entry_point: str
+) -> None:
     """A malformed index is quarantined, rebuilt, force-synced, and reported."""
-    index = tmp_path / "agent_artifact_index.sqlite"
-    index.write_bytes(b"this is not a sqlite database " * 64)
-    stale_quarantine = tmp_path / (
-        "agent_artifact_index.sqlite.corrupt-20200101T000000Z"
-    )
-    stale_quarantine.write_bytes(b"older corrupt copy")
-    patch_projection_sources(monkeypatch)
-    meta_store = install_projection_meta_store(
-        monkeypatch,
-        corrupt_prefix=b"this is not",
-    )
+    _seed(stores)
+    for path in stores.root.glob("agent_artifact_index.sqlite*"):
+        path.unlink()
+    stores.index.write_bytes(b"this is not a sqlite database " * 64)
+    stale = stores.root / "agent_artifact_index.sqlite.corrupt-20200101T000000Z"
+    stale.write_bytes(b"older corrupt copy")
 
-    def fake_rebuild(index_path: Path, projects_root: Path) -> object:
-        del projects_root
-        index_path.touch()
-        return AgentArtifactIndexUpdateWire(
-            schema_version=1,
-            index_path=str(index_path),
-            projects_root="",
-            rows_indexed=0,
-        )
+    report = _ENTRY_POINTS[entry_point](stores)
 
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle.rebuild_agent_artifact_index",
-        fake_rebuild,
-    )
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle."
-        "replace_agent_artifact_index_dismissed_agents",
-        fake_replace_update,
-    )
-
-    report = sync_dismissed_agent_artifact_index_report(
-        {(AgentType.RUNNING, "feature", "20260501010101")},
-        index_path=index,
-    )
-
-    assert report.synced
-    assert report.changed
-    assert report.healed
+    assert report.synced and report.changed and report.healed
     assert report.quarantined_path is not None
     assert report.quarantined_path.read_bytes().startswith(b"this is not")
-    quarantines = sorted(tmp_path.glob("agent_artifact_index.sqlite.corrupt-*"))
-    assert quarantines == [report.quarantined_path]
-    assert read_projection_meta(meta_store, index)["projected_identity_count"] == 1
+    assert list(stores.root.glob("*.corrupt-*")) == [report.quarantined_path]
+    assert stores.visible() == {B}
 
-    # The healed index's metadata must satisfy the fast path on the next
-    # sync; the pre-fix failure mode was a full rescan on every launch.
-    def fail_replace(*args: object, **kwargs: object) -> object:
-        raise AssertionError("fast path should have skipped the projection")
-
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle."
-        "replace_agent_artifact_index_dismissed_agents",
-        fail_replace,
-    )
-    second = sync_dismissed_agent_artifact_index_report(index_path=index)
-    assert second.synced
-    assert not second.changed
-    assert not second.healed
+    # The healed index must satisfy the fast path on the next sync; the pre-fix
+    # failure mode was a full rescan on every launch.
+    forbid(monkeypatch, "verify_dismissed_bundle_source")
+    second = stores.full_sync()
+    assert second.synced and not second.changed and not second.healed
 
 
-def test_corruption_reported_by_replace_triggers_heal(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:  # type: ignore[no-untyped-def]
-    """Rust-facade corruption errors (RuntimeError) also trigger the heal."""
-    index = tmp_path / "agent_artifact_index.sqlite"
-    index.touch()
-    patch_projection_sources(monkeypatch)
-    install_projection_meta_store(monkeypatch)
-    replace_calls: list[int] = []
-
-    def flaky_replace(
-        index_path: Path, identities: list[object], **_kwargs: object
-    ) -> object:
-        replace_calls.append(1)
-        if len(replace_calls) == 1:
-            raise RuntimeError("database disk image is malformed (11)")
-        return fake_replace_update(index_path, identities)
-
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle."
-        "replace_agent_artifact_index_dismissed_agents",
-        flaky_replace,
-    )
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle.rebuild_agent_artifact_index",
-        lambda index_path, projects_root: index_path.touch(),
-    )
-
-    report = sync_dismissed_agent_artifact_index_report(
-        {(AgentType.RUNNING, "feature", "20260501010101")},
-        index_path=index,
-    )
-
-    assert report.synced
-    assert report.healed
-    assert len(replace_calls) == 2
-
-
+@pytest.mark.parametrize("entry_point", _ENTRY_POINTS)
+@pytest.mark.parametrize("operation", ["state", "sync", "update"])
 def test_transient_lock_errors_do_not_quarantine(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:  # type: ignore[no-untyped-def]
+    stores: DismissalStores,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    entry_point: str,
+) -> None:
     """Lock/busy errors fail the sync quietly without touching the index."""
-    index = tmp_path / "agent_artifact_index.sqlite"
-    index.touch()
-    patch_projection_sources(monkeypatch)
-    install_projection_meta_store(monkeypatch)
+    _seed(stores)
+    original = lifecycle.update_agent_artifact_index_dismissals
+    refused: list[object] = []
 
-    def locked_replace(*args: object, **kwargs: object) -> object:
-        raise RuntimeError("database is locked")
+    def busy(index: Path, request: dict[str, object]) -> object:
+        if request["operation"] == operation:
+            refused.append(operation)
+            raise RuntimeError("database is locked")
+        return original(index, request)
 
-    monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle."
-        "replace_agent_artifact_index_dismissed_agents",
-        locked_replace,
-    )
+    monkeypatch.setattr(lifecycle, "update_agent_artifact_index_dismissals", busy)
+    forbid(monkeypatch, "rebuild_agent_artifact_index")
 
-    report = sync_dismissed_agent_artifact_index_report(
-        {(AgentType.RUNNING, "feature", "20260501010101")},
-        index_path=index,
-    )
+    report = _ENTRY_POINTS[entry_point](stores)
 
-    assert not report.synced
+    assert report.synced is (not refused)
+    assert bool(refused) is not (entry_point == "full" and operation == "update")
     assert not report.healed
-    assert index.is_file()
-    assert list(tmp_path.glob("agent_artifact_index.sqlite.corrupt-*")) == []
+    assert stores.index.is_file()
+    assert list(stores.root.glob("*.corrupt-*")) == []
 
 
 def test_quarantine_race_loser_skips(tmp_path: Path) -> None:

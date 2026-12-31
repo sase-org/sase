@@ -12,11 +12,10 @@ from sase.core.agent_scan_facade import (
     load_agent_artifact_records_bounded,
     prune_hidden_terminal_agent_artifact_index_rows,
     query_related_agent_artifact_dirs_bounded,
-    read_agent_artifact_index_meta,
     scan_agent_artifact_dirs,
     scan_agent_artifacts,
     verify_agent_artifact_index,
-    write_agent_artifact_index_meta,
+    update_agent_artifact_index_dismissals,
 )
 from sase.core.agent_scan_wire import AGENT_SCAN_WIRE_SCHEMA_VERSION
 from sase.core.rust import RUST_EXTENSION_MODULE_NAME
@@ -194,34 +193,45 @@ def test_scan_agent_artifact_dirs_calls_rust_binding(
     assert options_dict["include_raw_prompt_snippets"] is True
 
 
-def test_agent_artifact_index_metadata_helpers_call_rust_binding(
+def test_agent_artifact_index_dismissals_call_rust_binding(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[str, str, str | None]] = []
-
+    calls: list[tuple[str, dict[str, object]]] = []
     fake = install_fake_scan_module(
         monkeypatch, lambda root, opts: minimal_snapshot(root, [])
     )
-    fake.read_agent_artifact_index_meta = (  # type: ignore[attr-defined]
-        lambda index, key: calls.append((index, key, None)) or "stored"
-    )
 
-    def fake_write(index: str, key: str, value: str) -> None:
-        calls.append((index, key, value))
+    def fake_update(index: str, request: dict[str, object]) -> dict[str, object]:
+        calls.append((index, request))
+        return {
+            "generation": "g2",
+            "baseline_ready": True,
+            "projection": None,
+            "conflict": False,
+            "needs_full_sync": False,
+            "changed": True,
+            "reconcile": {
+                "schema_version": 1,
+                "index_path": index,
+                "rows_backfilled": 2,
+            },
+        }
 
-    fake.write_agent_artifact_index_meta = fake_write  # type: ignore[attr-defined]
-
+    fake.update_agent_artifact_index_dismissals = fake_update  # type: ignore[attr-defined]
     index_path = tmp_path / "agent_artifact_index.sqlite"
-    assert (
-        read_agent_artifact_index_meta(index_path, "dismissed_projection") == "stored"
-    )
-    write_agent_artifact_index_meta(index_path, "dismissed_projection", "{}")
+    request = {"operation": "update", "added": [], "removed": []}
 
-    assert calls == [
-        (str(index_path), "dismissed_projection", None),
-        (str(index_path), "dismissed_projection", "{}"),
-    ]
+    result = update_agent_artifact_index_dismissals(index_path, request)
+
+    assert calls == [(str(index_path), request)]
+    assert (result.generation, result.baseline_ready, result.changed) == (
+        "g2",
+        True,
+        True,
+    )
+    assert result.projection is None
+    assert result.reconcile is not None and result.reconcile.rows_backfilled == 2
 
 
 def test_bounded_artifact_index_delete_passes_timeout_to_rust(

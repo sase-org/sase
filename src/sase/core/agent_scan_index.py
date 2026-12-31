@@ -82,28 +82,6 @@ def list_agent_artifact_aliases(index_path: Path | str) -> dict[str, str]:
     return {str(row["alias_path"]): str(row["artifact_dir"]) for row in rows}
 
 
-def read_agent_artifact_index_meta(
-    index_path: Path | str,
-    key: str,
-) -> str | None:
-    """Read one metadata value from the persistent artifact index."""
-    with agent_artifact_index_operation_lock():
-        rust_read = require_rust_binding("read_agent_artifact_index_meta")
-        value = rust_read(str(index_path), str(key))
-    return None if value is None else str(value)
-
-
-def write_agent_artifact_index_meta(
-    index_path: Path | str,
-    key: str,
-    value: str,
-) -> None:
-    """Write one metadata value in the persistent artifact index."""
-    with agent_artifact_index_operation_lock():
-        rust_write = require_rust_binding("write_agent_artifact_index_meta")
-        rust_write(str(index_path), str(key), str(value))
-
-
 SOURCE_RECONCILE_OK_META_KEY = "source_reconcile_ok"
 
 
@@ -124,7 +102,9 @@ def invalidate_agent_artifact_index_source_reconcile(
     )
     if not index.is_file():
         return
-    write_agent_artifact_index_meta(index, SOURCE_RECONCILE_OK_META_KEY, "")
+    with agent_artifact_index_operation_lock():
+        rust_write = require_rust_binding("write_agent_artifact_index_meta")
+        rust_write(str(index), SOURCE_RECONCILE_OK_META_KEY, "")
 
 
 def agent_artifact_index_status(
@@ -175,9 +155,7 @@ __all__ = [
     "invalidate_agent_artifact_index_source_reconcile",
     "list_agent_artifact_aliases",
     "load_agent_artifact_index_projection",
-    "read_agent_artifact_index_meta",
     "read_agent_artifact_index_schema_version",
     "upsert_agent_artifact_alias",
     "vacuum_agent_artifact_index",
-    "write_agent_artifact_index_meta",
 ]

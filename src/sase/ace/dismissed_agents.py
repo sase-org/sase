@@ -57,6 +57,7 @@ from .dismissed_agents_paths import (
 from .dismissed_agents_state import (
     add_dismissed_agents as _add_dismissed_agents_impl,
     load_dismissed_agents as _load_dismissed_agents_impl,
+    read_dismissed_agents as _read_dismissed_agents_impl,
     remove_dismissed_agents as _remove_dismissed_agents_impl,
     update_dismissed_agents as _update_dismissed_agents_impl,
 )
@@ -115,6 +116,11 @@ def has_dismissed_bundle(raw_suffix: str) -> bool:
 
 def load_dismissed_agents() -> set[tuple[AgentType, str, str | None]]:
     return _load_dismissed_agents_impl(_dismissed_agents_file())
+
+
+def read_dismissed_agents() -> set[tuple[AgentType, str, str | None]]:
+    """Load dismissed identities, raising when an existing file is unreadable."""
+    return _read_dismissed_agents_impl(_dismissed_agents_file())
 
 
 def add_dismissed_agents(

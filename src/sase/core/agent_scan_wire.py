@@ -85,6 +85,7 @@ from __future__ import annotations
 
 from sase.core.agent_scan_wire_conversion import (
     agent_artifact_index_dismissal_reconcile_from_dict,
+    agent_artifact_index_dismissal_result_from_dict,
     agent_artifact_index_query_to_dict,
     agent_artifact_index_status_from_dict,
     agent_artifact_index_update_from_dict,
@@ -151,6 +152,7 @@ from sase.core.agent_scan_wire_records import (
     AgentArtifactCandidateField,
     AgentArtifactIndexCompletenessWire,
     AgentArtifactIndexDismissalReconcileWire,
+    AgentArtifactIndexDismissalResultWire,
     AgentArtifactIndexQueryWire,
     AgentArtifactIndexStatusWire,
     AgentArtifactIndexUpdateWire,
@@ -193,6 +195,7 @@ __all__ = [
     "AgentArtifactCandidateField",
     "AgentArtifactIndexCompletenessWire",
     "AgentArtifactIndexDismissalReconcileWire",
+    "AgentArtifactIndexDismissalResultWire",
     "AgentArtifactIndexQueryWire",
     "AgentArtifactIndexStatusWire",
     "AgentArtifactIndexUpdateWire",
@@ -228,6 +231,7 @@ __all__ = [
     "WorkflowStepStateWire",
     "agent_artifact_records_from_dicts",
     "agent_artifact_index_dismissal_reconcile_from_dict",
+    "agent_artifact_index_dismissal_result_from_dict",
     "agent_artifact_index_query_to_dict",
     "agent_artifact_index_status_from_dict",
     "agent_artifact_index_update_from_dict",

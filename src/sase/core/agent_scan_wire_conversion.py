@@ -35,6 +35,7 @@ from sase.core.agent_scan_wire_records import (
     SUPPORTED_AGENT_SCAN_WIRE_SCHEMA_VERSIONS,
     AgentArtifactIndexCompletenessWire,
     AgentArtifactIndexDismissalReconcileWire,
+    AgentArtifactIndexDismissalResultWire,
     AgentArtifactIndexStatusWire,
     AgentArtifactIndexUpdateWire,
     AgentArtifactIndexVacuumWire,
@@ -278,6 +279,26 @@ def agent_artifact_index_dismissal_reconcile_from_dict(
             data.get("rows_skipped_no_dismissed_root", 0)
         ),
         rows_skipped_decode_errors=int(data.get("rows_skipped_decode_errors", 0)),
+    )
+
+
+def agent_artifact_index_dismissal_result_from_dict(
+    data: dict[str, Any],
+) -> AgentArtifactIndexDismissalResultWire:
+    projection = data.get("projection")
+    reconcile = data.get("reconcile")
+    return AgentArtifactIndexDismissalResultWire(
+        generation=str(data["generation"]),
+        baseline_ready=bool(data.get("baseline_ready", False)),
+        projection=None if projection is None else str(projection),
+        conflict=bool(data.get("conflict", False)),
+        needs_full_sync=bool(data.get("needs_full_sync", False)),
+        changed=bool(data.get("changed", False)),
+        reconcile=(
+            None
+            if reconcile is None
+            else agent_artifact_index_dismissal_reconcile_from_dict(reconcile)
+        ),
     )
 
 
@@ -650,6 +671,7 @@ __all__ = [
     "agent_artifact_index_window_from_dict",
     "agent_artifact_records_from_dicts",
     "agent_artifact_index_dismissal_reconcile_from_dict",
+    "agent_artifact_index_dismissal_result_from_dict",
     "agent_artifact_index_query_to_dict",
     "agent_artifact_index_status_from_dict",
     "agent_artifact_index_update_from_dict",

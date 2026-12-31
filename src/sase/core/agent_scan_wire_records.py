@@ -242,6 +242,19 @@ class AgentArtifactIndexDismissalReconcileWire:
 
 
 @dataclass(frozen=True)
+class AgentArtifactIndexDismissalResultWire:
+    """Dismissal state, or the outcome of one guarded dismissal operation."""
+
+    generation: str
+    baseline_ready: bool = False
+    projection: str | None = None
+    conflict: bool = False
+    needs_full_sync: bool = False
+    changed: bool = False
+    reconcile: AgentArtifactIndexDismissalReconcileWire | None = None
+
+
+@dataclass(frozen=True)
 class AgentArtifactIndexStatusWire:
     """Lightweight row-count status for the persistent artifact index."""
 
@@ -439,6 +452,7 @@ __all__ = [
     "AgentArtifactCandidateField",
     "AgentArtifactIndexCompletenessWire",
     "AgentArtifactIndexDismissalReconcileWire",
+    "AgentArtifactIndexDismissalResultWire",
     "AgentArtifactIndexQueryWire",
     "AgentArtifactIndexWindowWire",
     "AgentArtifactRecordShape",
