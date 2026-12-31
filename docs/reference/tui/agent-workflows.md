@@ -128,7 +128,8 @@ line. A plain-string entry has no reason line. A long list scrolls, and the full
 decision sheet hides it. The Agents tab's PLAN section and `sase plan show` print the same
 rows. The Beads pane and bead preview show them for beads with an epic or legend plan.
 
-Uppercase `R` opens a preview of the first report.
+Uppercase `R` opens a preview of the first report. SASE finds it the way
+`sase artifact read` does, in the plan's own project, so it need not be checked out here.
 Closing the preview returns to the same scroll position and draft answers. If SASE
 cannot resolve that reference, it shows a warning.
 

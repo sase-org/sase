@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -400,8 +401,8 @@ def test_resolve_research_preview_payload_supports_artifact_ref(
         },
     )()
     monkeypatch.setattr(
-        "sase.artifact_cli.references.resolve_cli_reference",
-        lambda _ref: fake_resolved,
+        "sase.artifact_cli.references.resolve_cli_query",
+        lambda _ref, _project: fake_resolved,
     )
 
     payload = resolve_research_preview_payload(
@@ -417,6 +418,42 @@ def test_resolve_research_preview_payload_supports_artifact_ref(
     assert payload.reference == "research:202612/program_research.md"
     assert payload.title == "program_research.md (1/2)"
     assert "Ref resolved content." in payload.content
+
+
+async def test_research_preview_asks_the_plans_own_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "rollout.md"
+    report.write_text("# Rollout options\n", encoding="utf-8")
+    ref = "research:202612/rollout.md"
+    asked: list[tuple[str, str | None]] = []
+
+    def resolve(value: str, project: str | None) -> Any:
+        asked.append((value, project))
+        return SimpleNamespace(
+            canonical_reference=ref, resolution=SimpleNamespace(resolved_path=report)
+        )
+
+    monkeypatch.setattr("sase.artifact_cli.references.resolve_cli_query", resolve)
+    plan = VALID_TALE_PLAN.replace(
+        "goal:", f"research:\n  - ref: {ref}\n    why: Sets the order\ngoal:", 1
+    )
+    plan_file = tmp_path / "plan.md"
+    plan_file.write_text(plan, encoding="utf-8")
+    modal = PlanApprovalModal(
+        str(plan_file),
+        default_choice="tale",
+        plan_content=plan,
+        planner_action_data={
+            "agent_project_file": "/projects/gh_example__atlas/gh_example__atlas.sase"
+        },
+    )
+    async with _ModalHostApp(modal).run_test(size=(120, 34)) as pilot:
+        await pilot.pause()
+        await pilot.press("R")
+        await wait_for(pilot, lambda: isinstance(modal.app.screen, PreviewPanelModal))
+
+    assert asked == [(ref, "gh_example__atlas")]
 
 
 async def test_approve_options_modal_supports_legend_and_capacity(

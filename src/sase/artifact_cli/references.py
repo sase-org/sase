@@ -145,9 +145,9 @@ def resolve_cli_document(value: str) -> ResolvedArtifactReference:
 def resolve_query_reference(
     args: argparse.Namespace,
 ) -> ResolvedArtifactReference | None:
-    """Resolve a user query. Only the four explicit commands may fetch a document."""
+    """Resolve an explicit artifact command's reference, printing any error."""
     try:
-        return _resolve_query(args.reference, getattr(args, "project", None))
+        return resolve_cli_query(args.reference, getattr(args, "project", None))
     except (LookupError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
     except (RuntimeError, ValueError) as exc:
@@ -155,7 +155,11 @@ def resolve_query_reference(
     return None
 
 
-def _resolve_query(value: str, project: str | None) -> ResolvedArtifactReference:
+def resolve_cli_query(value: str, project: str | None) -> ResolvedArtifactReference:
+    """Resolve *value* as ``sase artifact read`` does, in *project* or here.
+
+    May fetch a document. Raises ``LookupError`` for an unknown project.
+    """
     from sase.artifact_cli.project_query import query_project, resolve_hidden_document
 
     target = query_project(project) if project is not None else None
@@ -437,6 +441,7 @@ __all__ = [
     "artifact_file_json_dict",
     "resolution_error_lines",
     "resolved_file_path",
+    "resolve_cli_query",
     "resolve_cli_reference",
     "resolve_query_reference",
 ]

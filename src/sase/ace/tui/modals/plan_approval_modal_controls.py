@@ -527,6 +527,7 @@ class PlanApprovalControlsMixin:
         primary = entries[0].ref
         total_refs = len(entries)
         plan_file = self._plan_file
+        action_data = self._planner_action_data  # type: ignore[attr-defined]
 
         async def _open_research() -> None:
             from .plan_approval_legend import resolve_research_preview_payload
@@ -537,6 +538,7 @@ class PlanApprovalControlsMixin:
                 primary,
                 plan_file=plan_file,
                 total_refs=total_refs,
+                action_data=action_data,
             )
             if payload is None:
                 try:

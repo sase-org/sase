@@ -189,12 +189,16 @@ def resolve_research_preview_payload(
     *,
     plan_file: str,
     total_refs: int = 1,
+    action_data: Mapping[str, str] | None = None,
 ) -> PreviewPayload | None:
     """Resolve one research locator (artifact ref or path) into a ``PreviewPayload``.
 
-    Intended to run off the UI thread via ``asyncio.to_thread``.
+    *action_data* is the plan notification's, which names the plan's project.
+    Intended to run off the UI thread via ``asyncio.to_thread``: it may fetch.
     """
-    resolved_path, canonical_ref = _resolve_research_locator(locator, plan_file)
+    resolved_path, canonical_ref = _resolve_research_locator(
+        locator, plan_file, action_data or {}
+    )
     if resolved_path is None:
         return None
     try:
@@ -221,7 +225,7 @@ def resolve_research_preview_payload(
 
 
 def _resolve_research_locator(
-    locator: str, plan_file: str
+    locator: str, plan_file: str, action_data: Mapping[str, str]
 ) -> tuple[Path | None, str | None]:
     stripped = locator.strip()
     if not stripped:
@@ -229,9 +233,14 @@ def _resolve_research_locator(
 
     if ":" in stripped and not stripped.startswith(("/", "~", "./", "../")):
         try:
-            from sase.artifact_cli.references import resolve_cli_reference
+            from sase._plan_approval_artifacts import resolve_plan_action_project_name
+            from sase.artifact_cli.references import resolve_cli_query
 
-            resolved = resolve_cli_reference(stripped)
+            # The plan's checks accept a report that no checkout here has, and
+            # the TUI may run in another project.
+            resolved = resolve_cli_query(
+                stripped, resolve_plan_action_project_name(action_data)
+            )
             candidate = resolved.resolution.resolved_path
             if candidate is not None and candidate.is_file():
                 return candidate, resolved.canonical_reference

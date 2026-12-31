@@ -9,6 +9,7 @@ import shutil
 
 import pytest
 
+from sase.ace.tui.modals.plan_approval_legend import resolve_research_preview_payload
 from sase.artifact_cli.read import handle_read
 from sase.bead.attachments.remote_visibility import set_remote_visibility_prober
 from sase.core.paths import sase_projects_dir
@@ -128,6 +129,27 @@ def test_read_report_in_the_hidden_clone_passes(project: Path, tier: str) -> Non
     assert result.plan is not None
     assert result.plan.research == (_REF,)
     assert result.plan.research_entries == ((_REF, _WHY),)
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_reviewer_can_preview_a_report_that_no_checkout_has(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: bool
+) -> None:
+    if not inside:
+        monkeypatch.chdir(tmp_path)
+
+    payload = resolve_research_preview_payload(
+        _REF,
+        plan_file=str(tmp_path / "gate" / "plan.md"),
+        action_data={
+            "agent_project_file": str(sase_projects_dir() / _ATLAS / f"{_ATLAS}.sase")
+        },
+    )
+
+    assert payload is not None
+    assert payload.reference == _REF
+    assert payload.content.startswith("# atlas")
+    assert not Path(sidecar_repo_clone_dir(project, "research")).exists()
 
 
 @pytest.mark.parametrize("tier", _TIERS)
