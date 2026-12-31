@@ -305,6 +305,16 @@ def _read_variables_if_present(artifacts_dir: str) -> dict[str, VarValue]:
         return {}
 
 
+def read_jinja_output_variables(artifacts_dir: str) -> dict[str, VarValue]:
+    """Return one run's stored variables, ready to render in a prompt."""
+    return _JsonStringDict(
+        {
+            name: _wrap_var_value_for_jinja(value)
+            for name, value in _read_variables_if_present(artifacts_dir).items()
+        }
+    )
+
+
 def _variables_with_plan_file(artifacts_dir: str) -> dict[str, VarValue]:
     """Return stored output variables plus a synthesized ``plan_file`` entry.
 
@@ -466,5 +476,6 @@ __all__ = [
     "build_agent_output_variable_context",
     "build_agent_var_upstream_record",
     "encode_agent_var_upstreams",
+    "read_jinja_output_variables",
     "read_waited_agent_output_variables",
 ]

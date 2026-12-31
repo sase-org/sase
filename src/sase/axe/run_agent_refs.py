@@ -56,9 +56,16 @@ class WaitDependencyResolution:
 class WaitRuntimeNamespace:
     """Runtime ``wait`` namespace exposed to Jinja prompt rendering."""
 
-    def __init__(self, resolution: WaitDependencyResolution) -> None:
+    def __init__(
+        self,
+        resolution: WaitDependencyResolution,
+        *,
+        artifacts_dir: str | None = None,
+    ) -> None:
         self._resolution = resolution
+        self._artifacts_dir = artifacts_dir
         self._artifacts: list[dict[str, Any]] | None = None
+        self._results: list[dict[str, Any]] | None = None
 
     @property
     def chats(self) -> list[str]:
@@ -77,6 +84,18 @@ class WaitRuntimeNamespace:
             else:
                 self._artifacts = []
         return self._artifacts
+
+    @property
+    def results(self) -> list[dict[str, Any]]:
+        """One entry per agent this run depends on, in launch order."""
+        if self._results is None:
+            from sase.axe.run_agent_wait_results import build_wait_results
+
+            self._results = build_wait_results(
+                self._resolution.wait_names,
+                reader_artifacts_dir=self._artifacts_dir,
+            )
+        return self._results
 
 
 _LAST_WAIT_RESOLUTION: WaitDependencyResolution | None = None

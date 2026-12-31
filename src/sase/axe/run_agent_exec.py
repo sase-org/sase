@@ -160,7 +160,10 @@ def _build_wait_namespace(ctx: AgentExecContext) -> Any:
         resolution = WaitDependencyResolution.from_chats(
             list(getattr(ctx, "wait_chats", []) or [])
         )
-    return WaitRuntimeNamespace(resolution)
+    return WaitRuntimeNamespace(
+        resolution,
+        artifacts_dir=getattr(ctx, "artifacts_dir", None) or None,
+    )
 
 
 def _handle_killed_iteration(

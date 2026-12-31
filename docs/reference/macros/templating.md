@@ -34,6 +34,7 @@ Hello, {{ user }}.
 | `{{ root }}`                            | Absolute path to the primary workspace directory (omitted if unresolvable)                                 |
 | `{{ wait.chats }}`                      | List of chat-transcript paths for agents named in `%wait:<name>` directives, in the order they appear      |
 | `{{ wait.artifacts }}`                  | Lazy list of non-chat artifact metadata dictionaries produced by those waited agents; no file contents     |
+| `{{ wait.results }}`                    | Lazy list with [one entry per agent](#wait-results) this run depends on, directly or indirectly            |
 | `{{ agents["build"].path }}`            | Output variables loaded from `%wait:build` when that agent used `sase var set path=...`                    |
 | `{{ agents["p--plan"].plan_file }}`     | Proposed plan path of a submitted planner row, synthesized from `%wait:p--plan` (no `sase var set` needed) |
 | `{{ agents["planner"].created_epic }}`  | First epic a waited target launched, synthesized from `%wait:planner` (no `sase var set` needed)           |
@@ -59,6 +60,41 @@ prompt. `wait.artifacts` is evaluated on first access and returns plain dictiona
 with metadata such as `wait_name`, `agent_name`, `ref`, `kind`, `label`, `path`,
 `source_path`, and nullable VCS provenance fields. Read artifact contents explicitly
 with `sase artifact read <ref> "<reason>"` when the prompt needs bytes.
+
+#### Wait results
+
+`wait.results` is also evaluated on first access. It holds one plain dictionary per
+agent the run depends on, in launch order:
+
+| Field        | Content                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `name`       | Agent name; the session name when the agent took several turns                                                 |
+| `model`      | Model that gave the last answer                                                                                |
+| `outcome`    | How the agent ended, such as `completed` or `failed`                                                           |
+| `reply_path` | Chat transcript whose `## Response` section holds the last answer                                              |
+| `artifacts`  | The same records as `wait.artifacts`                                                                           |
+| `commits`    | Dictionaries with `repo`, `sha`, and `subject`                                                                 |
+| `diffs`      | Diffs saved by `#propose`: `repo`, `path`, and the `added` and `removed` line counts                           |
+| `plan_file`  | Path of the `plan_file` output variable, the proposed plan, or a registered `plan` artifact                    |
+| `vars`       | [Output variables](multi-agent-prompts.md#cross-agent-output-variables) from every turn; the latest value wins |
+
+- An agent session is one entry with the commits, diffs, and variables of all its turns.
+  A clan gives one entry per agent. The run itself is never listed.
+- `%wait` and `#fork` both count as dependencies. The agents they waited for are included
+  too, but only within the same launch.
+- `repo` is `main` for the agent's primary repository, otherwise the name the repository
+  was opened under. SASE's own bookkeeping commits, such as bead updates, are left out.
+- A field with nothing recorded is empty, and an unreadable record never fails the
+  prompt. A saved diff that is missing or no longer matches its recorded hash is left out.
+
+```jinja
+{% for result in wait.results %}
+- {{ result.name }} ({{ result.outcome }}): {{ result.reply_path }}
+{% for diff in result.diffs %}
+  - {{ diff.repo }}: {{ diff.path }} (+{{ diff.added }} -{{ diff.removed }})
+{% endfor %}
+{% endfor %}
+```
 
 A macro that needs runtime-only names such as `wait.artifacts` defers them with
 `{% raw %}...{% endraw %}`, and the deferred template renders in the launch-time
