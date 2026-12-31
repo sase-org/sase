@@ -32,8 +32,6 @@ from tests.test_agent_name_registry_rebuild_sources import (
     test_registry_rebuild_stays_under_sase_home,
     test_registry_signature_detects_dismissed_bundle_changes,
     test_registry_signature_ignores_live_artifact_output,
-    test_registry_source_scan_caches_unchanged_artifact_walks,
-    test_registry_source_scan_caches_unchanged_shards,
 )
 from tests.test_agent_name_registry_rebuild_staleness import (
     test_cached_registry_avoids_repeated_tree_walks,
@@ -87,8 +85,6 @@ __all__ = [
     "test_registry_rebuild_stays_under_sase_home",
     "test_registry_signature_detects_dismissed_bundle_changes",
     "test_registry_signature_ignores_live_artifact_output",
-    "test_registry_source_scan_caches_unchanged_artifact_walks",
-    "test_registry_source_scan_caches_unchanged_shards",
     "test_reservation_reads_skip_the_stale_proof_memo",
     "test_stale_index_rebuilds_when_owner_disappears",
     "test_stale_proof_memo_expires_after_ttl",

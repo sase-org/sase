@@ -219,9 +219,9 @@ def test_snapshots_agent_registry_once_for_many_plan_associations(
 
     with patch.object(
         _registry_store,
-        "source_signature_paths",
-        wraps=_registry_store.source_signature_paths,
-    ) as signature_paths:
+        "current_source_signature",
+        wraps=_registry_store.current_source_signature,
+    ) as source_signature:
         index = build_plan_association_index(
             store,
             primary_root=tmp_path,
@@ -234,7 +234,7 @@ def test_snapshots_agent_registry_once_for_many_plan_associations(
     assert len(index.by_plan) == 20
     assert links.snapshot_calls == 1
     assert links.agent_url_calls == 200
-    assert signature_paths.call_count == 1
+    assert source_signature.call_count == 1
 
 
 def test_agent_registry_snapshot_failure_is_diagnostic(tmp_path: Path) -> None:

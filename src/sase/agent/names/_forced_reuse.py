@@ -14,10 +14,15 @@ drifting apart again.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 from sase.agent.names._registry_entries import is_agent_session_container_kind
-from sase.agent.names._wipe_attempt import WipeFailure, current_wipe_attempt
+from sase.agent.names._wipe_attempt import (
+    WipeFailure,
+    current_wipe_attempt,
+    retrying_wipe,
+)
 
 
 class ForcedReuseCleanupError(RuntimeError):
@@ -93,9 +98,10 @@ def _wipe_owners(
     )
     residual = _residual_reuse_names(results)
     if residual:
-        retry_results = _wipe_batch_or_raise(
-            residual, materialized=materialized, approved_dirs=approved_dirs
-        )
+        with retrying_wipe(_known_dirs(results)):
+            retry_results = _wipe_batch_or_raise(
+                residual, materialized=materialized, approved_dirs=approved_dirs
+            )
         results = _merge_wipe_results(results, retry_results)
 
     errors: list[str] = []
@@ -150,7 +156,12 @@ def _wipe_owners(
             )
             continue
         if result.found and name not in result.registry_names_removed:
-            errors.append(_residual_owner_error(name))
+            errors.append(
+                f"agent name '{name}' was taken by a new agent while it was being "
+                "cleaned up; choose another name or clean up that agent first"
+                if _was_reassigned(result)
+                else _residual_owner_error(name)
+            )
 
     if errors:
         _raise_batch_errors(errors, materialized, results)
@@ -280,7 +291,18 @@ def _residual_reuse_names(results: Sequence[Any]) -> tuple[str, ...]:
         and not result.errors
         and not result.skipped_container_kind
         and result.target_name not in result.registry_names_removed
+        and not _was_reassigned(result)
     )
+
+
+def _was_reassigned(result: Any) -> bool:
+    """Return whether a new agent took the name while it was being wiped."""
+    return result.target_name in getattr(result, "registry_names_reassigned", ())
+
+
+def _known_dirs(results: Sequence[Any]) -> frozenset[Path]:
+    """Return the agents that existed when these wipes were planned."""
+    return frozenset().union(*(getattr(result, "known_dirs", ()) for result in results))
 
 
 def _merge_wipe_results(first: Sequence[Any], retry: Sequence[Any]) -> tuple[Any, ...]:

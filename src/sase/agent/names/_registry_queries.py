@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sase.agent.names._registry_entries import is_agent_session_container_kind
+from sase.agent.names._registry_sources import NameSourcesIncompleteError
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     current_owner_agent_name_key,
@@ -20,9 +21,10 @@ def lookup_registered_name(
     name: str, *, load_registry: RegistryLoader
 ) -> dict[str, Any] | None:
     """Return registry owner metadata for *name*, if reserved."""
-    entries = load_registry()["entries"]
     identity = AgentIdentitySnapshot.current()
-    for candidate in current_owner_agent_name_lookup_candidates(name, identity):
+    candidates = current_owner_agent_name_lookup_candidates(name, identity)
+    entries = _entries_for(candidates, load_registry)
+    for candidate in candidates:
         entry = entries.get(candidate)
         if isinstance(entry, dict):
             return dict(entry)
@@ -31,12 +33,22 @@ def lookup_registered_name(
 
 def is_name_reserved(name: str, *, load_registry: RegistryLoader) -> bool:
     """Return whether *name* is reserved by an existing agent."""
-    entries = load_registry()["entries"]
     identity = AgentIdentitySnapshot.current()
-    return any(
-        candidate in entries
-        for candidate in current_owner_agent_name_lookup_candidates(name, identity)
-    )
+    candidates = current_owner_agent_name_lookup_candidates(name, identity)
+    entries = _entries_for(candidates, load_registry)
+    return any(candidate in entries for candidate in candidates)
+
+
+def _entries_for(
+    candidates: Sequence[str], load_registry: RegistryLoader
+) -> dict[str, Any]:
+    """Load the entries, accepting an incomplete scan for a name known as taken."""
+    try:
+        return load_registry()["entries"]
+    except NameSourcesIncompleteError as exc:
+        if any(candidate in exc.known_entries for candidate in candidates):
+            return exc.known_entries
+        raise
 
 
 def get_reserved_agent_names(*, load_registry: RegistryLoader) -> set[str]:

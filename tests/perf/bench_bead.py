@@ -349,9 +349,7 @@ def _temp_sase_home(home: Path) -> Iterator[None]:
 
     prev = os.environ.get("SASE_HOME")
     os.environ["SASE_HOME"] = str(home)
-    reg._CACHE_PATH = None
-    reg._CACHE_DATA = None
-    reg._CACHE_SIGNATURE = None
+    reg._CACHE = None
     try:
         yield
     finally:
@@ -359,9 +357,7 @@ def _temp_sase_home(home: Path) -> Iterator[None]:
             os.environ.pop("SASE_HOME", None)
         else:
             os.environ["SASE_HOME"] = prev
-        reg._CACHE_PATH = None
-        reg._CACHE_DATA = None
-        reg._CACHE_SIGNATURE = None
+        reg._CACHE = None
 
 
 @contextlib.contextmanager
@@ -383,6 +379,7 @@ def _seed_name_registry(count: int) -> None:
     """
     import sase.agent.names._registry as reg
     from sase.agent.names import _registry_store
+    from sase.agent.names._registry_sources import scan_name_sources
 
     entries = {
         f"benchreg{i}": {"reservation_kind": "planned", "name": f"benchreg{i}"}
@@ -390,15 +387,13 @@ def _seed_name_registry(count: int) -> None:
     }
     data = {
         "schema_version": reg.SCHEMA_VERSION,
-        "source_signature": _registry_store._source_signature(),
+        **_registry_store.scanned_stamp(scan_name_sources()),
         "entries": entries,
     }
     path = reg._registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
-    reg._CACHE_PATH = None
-    reg._CACHE_DATA = None
-    reg._CACHE_SIGNATURE = None
+    reg._CACHE = None
 
 
 def _bench_name_validation(

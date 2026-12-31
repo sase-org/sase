@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 import os
 from pathlib import Path
+from stat import S_ISDIR
 from typing import Any
 
 from sase.agent.names._registry_entries import (
+    CARRIED_RESERVATION_KINDS,
     local_entry_provenance,
     owner_namespace_entry,
 )
@@ -16,6 +18,7 @@ from sase.agent.names._registry_scan_entries import (
     add_owner_clan,
     add_owner_agent_session,
     add_owner_names,
+    entry_is_covered,
     localize_payload_name,
     source_owner_from_payload,
 )
@@ -26,11 +29,17 @@ from sase.agent.names._registry_scan_payloads import (
     agent_session_from_payload,
     load_dismissed_suffixes,
     owner_identity_names,
-    read_json_object,
+    read_present_json_object,
+    stat_present,
+)
+from sase.agent.names._registry_sources import (
+    ArtifactSource,
+    BundleSource,
+    NameSources,
 )
 from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
 from sase.core.agent_identity_facade import AgentIdentitySnapshot
-from sase.core.paths import sase_home, sase_projects_dir, sase_subdir
+from sase.core.paths import sase_projects_dir, sase_subdir
 
 
 def collect_planned_reservation_entries(
@@ -46,11 +55,7 @@ def collect_planned_reservation_entries(
     for name, entry in existing_entries.items():
         if not isinstance(name, str) or not isinstance(entry, dict):
             continue
-        if entry.get("reservation_kind") not in {
-            "planned",
-            "planned_clan",
-            "cleanup_in_progress",
-        }:
+        if entry.get("reservation_kind") not in CARRIED_RESERVATION_KINDS:
             continue
         retained = dict(entry)
         if retained.get("origin") in {None, "local"} and identity is not None:
@@ -82,12 +87,19 @@ def collect_inflight_claim_entries(
             continue
         if not _is_local_inflight_claim(entry):
             continue
-        artifact_path = _artifact_dir_from_entry(entry)
-        if artifact_path is None:
+        artifact_dir = entry.get("artifacts_dir")
+        if not isinstance(artifact_dir, str) or not artifact_dir:
             continue
-
-        meta = read_json_object(artifact_path / "agent_meta.json")
-        done = read_json_object(artifact_path / "done.json")
+        artifact_path = Path(artifact_dir).expanduser()
+        try:
+            if not _is_present_dir(artifact_path):
+                continue
+            meta = read_present_json_object(artifact_path / "agent_meta.json")
+            done = read_present_json_object(artifact_path / "done.json")
+        except OSError:
+            # An unreadable owner cannot be disproved, so its name stays taken.
+            entries[name] = dict(entry)
+            continue
         if _payload_has_identity(meta, done):
             context = _artifact_directory_context(artifact_path)
             if context is None:
@@ -96,13 +108,13 @@ def collect_inflight_claim_entries(
             if dismissed_suffixes is None:
                 dismissed_suffixes = load_dismissed_suffixes()
             derived: dict[str, dict[str, Any]] = {}
-            _collect_single_artifact_entries(
+            _add_artifact_entries(
                 derived,
-                artifact_path,
-                project_dir=project_dir,
-                workflow_dir=workflow_dir,
-                dismissed_suffixes=dismissed_suffixes,
-                identity=identity,
+                ArtifactSource(
+                    project_dir.name, workflow_dir.name, artifact_path, meta, done
+                ),
+                dismissed_suffixes,
+                identity,
             )
             for derived_name, derived_entry in derived.items():
                 entries.setdefault(derived_name, derived_entry)
@@ -121,22 +133,14 @@ def _is_local_inflight_claim(entry: dict[str, Any]) -> bool:
         entry.get("origin") in {None, "local"}
         and entry.get("source") == "artifact"
         and entry.get("reservation_kind")
-        not in {
-            "planned",
-            "planned_clan",
-            "cleanup_in_progress",
-            "auto_prefix",
-            "owner_namespace",
-        }
+        not in CARRIED_RESERVATION_KINDS | {"auto_prefix", "owner_namespace"}
     )
 
 
-def _artifact_dir_from_entry(entry: dict[str, Any]) -> Path | None:
-    artifact_dir = entry.get("artifacts_dir")
-    if not isinstance(artifact_dir, str) or not artifact_dir:
-        return None
-    path = Path(artifact_dir).expanduser()
-    return path if path.is_dir() else None
+def _is_present_dir(path: Path) -> bool:
+    """Return whether *path* is a directory, raising when it cannot be told."""
+    stat = stat_present(path)
+    return stat is not None and S_ISDIR(stat.st_mode)
 
 
 def _payload_has_identity(
@@ -161,98 +165,31 @@ def _artifact_directory_context(artifact_dir: Path) -> tuple[Path, Path] | None:
 
 def collect_artifact_entries(
     entries: dict[str, dict[str, Any]],
-    identity: AgentIdentitySnapshot | None = None,
+    identity: AgentIdentitySnapshot,
+    sources: NameSources,
 ) -> None:
-    from sase.agent.launch_timing import active_launch_timing_recorder
-
-    timer = active_launch_timing_recorder()
-    if identity is None:
-        identity = AgentIdentitySnapshot.current()
-    projects_dir = sase_projects_dir()
-    if not projects_dir.is_dir():
-        return
-    dismissed_suffixes = load_dismissed_suffixes()
-    try:
-        project_iter = projects_dir.iterdir()
-    except OSError:
-        return
-    parsed_sources = 0
-    for project_dir in project_iter:
-        artifacts_root = project_dir / "artifacts"
-        if not project_dir.is_dir() or not artifacts_root.is_dir():
-            continue
-        try:
-            workflow_iter = artifacts_root.iterdir()
-        except OSError:
-            continue
-        for workflow_dir in workflow_iter:
-            if not workflow_dir.is_dir():
-                continue
-            parsed_sources += _collect_workflow_artifact_entries(
-                entries,
-                project_dir=project_dir,
-                workflow_dir=workflow_dir,
-                projects_dir=projects_dir,
-                dismissed_suffixes=dismissed_suffixes,
-                identity=identity,
-            )
-    if timer is not None:
-        timer.mark(
-            "registry_artifact_source_counts",
-            full_scans=1,
-            parsed_source_files=parsed_sources,
-        )
+    """Derive the entries of every scanned artifact directory."""
+    for source in sources.artifacts:
+        _add_artifact_entries(entries, source, sources.dismissed_suffixes, identity)
 
 
-def _collect_workflow_artifact_entries(
+def _add_artifact_entries(
     entries: dict[str, dict[str, Any]],
-    *,
-    project_dir: Path,
-    workflow_dir: Path,
-    projects_dir: Path,
-    dismissed_suffixes: set[str],
+    source: ArtifactSource,
+    dismissed_suffixes: Collection[str],
     identity: AgentIdentitySnapshot,
-) -> int:
-    parsed_sources = 0
-    for artifact_dir in iter_agent_artifact_dirs(
-        project_dir.name,
-        workflow_dir.name,
-        projects_root=projects_dir,
-    ):
-        parsed_sources += _collect_single_artifact_entries(
-            entries,
-            artifact_dir,
-            project_dir=project_dir,
-            workflow_dir=workflow_dir,
-            dismissed_suffixes=dismissed_suffixes,
-            identity=identity,
-        )
-    return parsed_sources
-
-
-def _collect_single_artifact_entries(
-    entries: dict[str, dict[str, Any]],
-    artifact_dir: Path,
-    *,
-    project_dir: Path,
-    workflow_dir: Path,
-    dismissed_suffixes: set[str],
-    identity: AgentIdentitySnapshot,
-) -> bool:
+) -> None:
     """Derive all registry entries owned by one artifact directory."""
-    if not artifact_dir.is_dir():
-        return False
-    meta = read_json_object(artifact_dir / "agent_meta.json")
-    done = read_json_object(artifact_dir / "done.json")
+    meta, done = source.meta, source.done
     if meta is None and done is None:
-        return False
+        return
     state = "done" if done is not None else "active"
-    if artifact_dir.name in dismissed_suffixes:
+    if source.path.name in dismissed_suffixes:
         state = "dismissed"
     owner = artifact_owner(
-        project_dir=project_dir,
-        workflow_dir=workflow_dir,
-        artifact_dir=artifact_dir,
+        project_name=source.project_name,
+        workflow_name=source.workflow_name,
+        artifact_dir=source.path,
         state=state,
     )
     provenance_payload = meta or done or {}
@@ -280,50 +217,26 @@ def _collect_single_artifact_entries(
         provenance_payload,
         identity,
     )
-    return True
 
 
 def collect_dismissed_bundle_entries(
     entries: dict[str, dict[str, Any]],
-    identity: AgentIdentitySnapshot | None = None,
+    identity: AgentIdentitySnapshot,
+    sources: NameSources,
 ) -> None:
-    from sase.agent.launch_timing import active_launch_timing_recorder
-
-    timer = active_launch_timing_recorder()
-    if identity is None:
-        identity = AgentIdentitySnapshot.current()
-    bundles_dir = sase_subdir("dismissed_bundles")
-    if not bundles_dir.is_dir():
-        return
-    try:
-        paths = list(bundles_dir.rglob("*.json"))
-    except OSError:
-        return
-    parsed_sources = 0
-    for path in paths:
-        if not path.is_file():
-            continue
-        bundle = read_json_object(path)
-        if bundle is None:
-            continue
-        parsed_sources += 1
-        _collect_single_bundle_entries(entries, path, bundle, identity)
-    if timer is not None:
-        timer.mark(
-            "registry_bundle_source_counts",
-            full_scans=1,
-            parsed_source_files=parsed_sources,
-        )
+    """Derive the entries of every scanned dismissed bundle."""
+    for bundle in sources.bundles:
+        _collect_single_bundle_entries(entries, bundle, identity)
 
 
 def _collect_single_bundle_entries(
     entries: dict[str, dict[str, Any]],
-    path: Path,
-    bundle: dict[str, Any],
+    source: BundleSource,
     identity: AgentIdentitySnapshot,
 ) -> None:
     """Derive all registry entries owned by one dismissed bundle."""
-    owner = bundle_owner(path, bundle)
+    bundle = source.payload
+    owner = bundle_owner(source.path, bundle)
     clan = clan_from_payload(bundle)
     agent_session = agent_session_from_payload(bundle)
     names = owner_identity_names(bundle, bundle=True)
@@ -350,6 +263,35 @@ def _collect_single_bundle_entries(
     )
 
 
+# File times come from a coarser clock than the one a scan is dated with.
+_CLOCK_SLACK_NS = 2 * 1_000_000_000
+
+
+def later_sources_are_covered(
+    entries: Mapping[str, Any],
+    identity: AgentIdentitySnapshot,
+    *,
+    scanned_at_ns: int,
+) -> bool:
+    """Return whether *entries* already hold every owner that appeared since.
+
+    Running agents rewrite their files all the time, mostly without changing a
+    name. This parses only the files that changed after the scan began, so it
+    may run under the name lock. A deleted owner is not noticed here; its name
+    just stays reserved until a later proof finds the owner missing.
+    """
+    later: dict[str, dict[str, Any]] = {}
+    try:
+        collect_changed_source_entries(
+            later, identity, since_ns=scanned_at_ns - _CLOCK_SLACK_NS
+        )
+    except OSError:
+        return False
+    return all(
+        entry_is_covered(entries.get(name), entry) for name, entry in later.items()
+    )
+
+
 def collect_changed_source_entries(
     entries: dict[str, dict[str, Any]],
     identity: AgentIdentitySnapshot,
@@ -358,9 +300,11 @@ def collect_changed_source_entries(
 ) -> None:
     """Derive entries only from sources that changed at or after *since_ns*.
 
-    Every source is still stat'ed, but an unchanged one is never parsed. That
-    parse is nearly the whole cost of a rebuild, so this stays cheap on an
-    archive of any size.
+    Every source is still stat'ed, but an unchanged one is never parsed, so
+    this stays cheap on an archive of any size.
+
+    Raises:
+        OSError: If a source could not be read. It may hold any name.
     """
     projects_dir = sase_projects_dir()
     for project_dir in _child_dirs(projects_dir):
@@ -370,57 +314,59 @@ def collect_changed_source_entries(
                 workflow_dir.name,
                 projects_root=projects_dir,
             ):
-                try:
-                    if not _stat_changed_since(os.stat(artifact_dir), since_ns):
-                        continue
-                except OSError:
+                directory = str(artifact_dir)
+                files = (f"{directory}/agent_meta.json", f"{directory}/done.json")
+                if not any(
+                    _path_changed_since(path, since_ns) for path in (directory, *files)
+                ):
                     continue
-                _collect_single_artifact_entries(
+                meta, done = (read_present_json_object(Path(path)) for path in files)
+                _add_artifact_entries(
                     entries,
-                    artifact_dir,
-                    project_dir=project_dir,
-                    workflow_dir=workflow_dir,
+                    ArtifactSource(
+                        project_dir.name, workflow_dir.name, artifact_dir, meta, done
+                    ),
                     # Dismissal sets only an entry's state, never its names.
-                    dismissed_suffixes=set(),
-                    identity=identity,
+                    (),
+                    identity,
                 )
     for path in _changed_bundle_files(sase_subdir("dismissed_bundles"), since_ns):
-        bundle = read_json_object(path)
-        if bundle is not None:
-            _collect_single_bundle_entries(entries, path, bundle, identity)
+        payload = read_present_json_object(path)
+        if payload is not None:
+            _collect_single_bundle_entries(
+                entries, BundleSource(path, payload), identity
+            )
     collect_owner_namespace_entries(entries, identity)
 
 
 def _child_dirs(parent: Path) -> list[Path]:
     try:
-        return [path for path in parent.iterdir() if path.is_dir()]
-    except OSError:
+        return [path for path in parent.iterdir() if _is_present_dir(path)]
+    except (FileNotFoundError, NotADirectoryError):
         return []
 
 
-def _stat_changed_since(stat: os.stat_result, since_ns: int) -> bool:
+def _path_changed_since(path: str, since_ns: int) -> bool:
+    stat = stat_present(path)
     # ctime also catches a source moved into place with an old mtime.
-    return max(stat.st_mtime_ns, stat.st_ctime_ns) >= since_ns
+    return stat is not None and max(stat.st_mtime_ns, stat.st_ctime_ns) >= since_ns
 
 
 def _changed_bundle_files(directory: Path | str, since_ns: int) -> Iterator[Path]:
     try:
         with os.scandir(directory) as scan:
             children = list(scan)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return
     for child in children:
-        try:
-            if child.is_dir(follow_symlinks=False):
-                yield from _changed_bundle_files(child.path, since_ns)
-            elif (
-                child.name.endswith(".json")
-                and child.is_file()
-                and _stat_changed_since(child.stat(), since_ns)
-            ):
-                yield Path(child.path)
-        except OSError:
-            continue
+        if child.is_dir(follow_symlinks=False):
+            yield from _changed_bundle_files(child.path, since_ns)
+        elif (
+            child.name.endswith(".json")
+            and _path_changed_since(child.path, since_ns)
+            and not child.is_dir()
+        ):
+            yield Path(child.path)
 
 
 def collect_owner_namespace_entries(

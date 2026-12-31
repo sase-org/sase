@@ -84,7 +84,7 @@ def test_unchanged_sources_are_never_parsed(tmp_path: Path) -> None:
     # Dismissing any agent rewrites this file and makes the whole registry stale.
     (tmp_path / ".sase" / "dismissed_agents.json").write_text("[]", encoding="utf-8")
     with patch(
-        "sase.agent.names._registry_scan_collectors.read_json_object",
+        "sase.agent.names._registry_scan_collectors.read_present_json_object",
         side_effect=AssertionError("parsed an unchanged source"),
     ):
         assert _without_rebuild("free") == set()

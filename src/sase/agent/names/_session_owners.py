@@ -287,6 +287,7 @@ def wipe_agent_sessions_for_forced_reuse(
     """
     from sase.agent.names import find_agent_session, load_name_registry
     from sase.agent.names._registry_entries import AGENT_SESSION_CONTAINER_KIND
+    from sase.agent.names._wipe_attempt import retrying_wipe
     from sase.agent.names._wipe_scan import load_wipe_catalog
     from sase.core.agent_identity_facade import AgentIdentitySnapshot
 
@@ -508,9 +509,10 @@ def wipe_agent_sessions_for_forced_reuse(
             )
     if residual_errors:
         if retry_residual:
-            wipe_agent_sessions_for_forced_reuse(
-                residual_session_names, retry_residual=False
-            )
+            with retrying_wipe(catalog.artifact_dirs):
+                wipe_agent_sessions_for_forced_reuse(
+                    residual_session_names, retry_residual=False
+                )
             return
         raise ForcedReuseCleanupError("; ".join(residual_errors))
 

@@ -11,7 +11,6 @@ import pytest
 from sase.agent.names import (
     NameCollisionError,
     claim_registered_name,
-    delete_registered_name,
     get_reserved_agent_names,
     load_name_registry,
     lookup_registered_name,
@@ -71,7 +70,6 @@ def test_legacy_and_qualified_claims_collide_in_both_directions(
         with pytest.raises(NameCollisionError):
             claim_registered_name("athena.foo", second)
 
-        delete_registered_name("foo")
         claim_registered_name("athena.bar", first)
         with pytest.raises(NameCollisionError):
             claim_registered_name("bar", second)
@@ -308,11 +306,3 @@ def test_registry_rebuild_localizes_bare_workflow_name_from_v1_import(
     assert entries["athena"]["container_kind"] == "owner_namespace"
     assert "legacy" not in entries
     assert "legacy.worker" not in entries
-
-
-def test_delete_registered_name_releases_slot(tmp_path: Path) -> None:
-    _make_agent(tmp_path, "proj", "run1", "foo")
-    with patch.object(Path, "home", return_value=tmp_path):
-        rebuild_name_registry()
-        delete_registered_name("foo")
-        assert lookup_registered_name("foo") is None

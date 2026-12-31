@@ -27,6 +27,11 @@ class WipePlan:
     bundle_paths: set[Path] = field(default_factory=set)
     suffixes: set[str] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+    expected_owners: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The owner that each requested name had when the wipe was planned."""
+
+    known_dirs: frozenset[Path] = frozenset()
+    """Every agent that existed then. Any other one is new."""
 
 
 def build_wipe_plan(
@@ -37,10 +42,12 @@ def build_wipe_plan(
 ) -> WipePlan:
     plan = WipePlan(target_name=target_name)
     plan.names.add(target_name)
+    plan.expected_owners[target_name] = dict(owner)
     _seed_owner(plan, owner)
 
     if catalog is None:
         catalog = load_wipe_catalog()
+    plan.known_dirs = catalog.artifact_dirs
     changed = True
     while changed:
         changed = False
@@ -68,6 +75,9 @@ def merge_wipe_plans(plans: Sequence[WipePlan]) -> WipePlan:
         merged.bundle_paths.update(plan.bundle_paths)
         merged.suffixes.update(plan.suffixes)
         merged.names.update(plan.names)
+        merged.expected_owners.update(plan.expected_owners)
+        if plan.known_dirs is not merged.known_dirs:
+            merged.known_dirs |= plan.known_dirs
     return merged
 
 

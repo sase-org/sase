@@ -25,6 +25,16 @@ LEGACY_AGENT_FAMILY_SHELL_KEY = "family_shell"
 # nested turn object under this key (and ``shell_kind`` for the member kind).
 LEGACY_AGENT_SESSION_SHELL_KEY = "agent_session_shell"
 LEGACY_SHELL_KIND_KEY = "shell_kind"
+AGENT_SESSION_IDENTITY_KEYS = (
+    AGENT_SESSION_KEY,
+    AGENT_SESSION_PARALLEL_KEY,
+    AGENT_SESSION_TURN_KEY,
+    LEGACY_AGENT_FAMILY_KEY,
+    LEGACY_AGENT_FAMILY_PARALLEL_KEY,
+    LEGACY_AGENT_FAMILY_SHELL_KEY,
+    LEGACY_AGENT_SESSION_SHELL_KEY,
+)
+"""Every key, old spellings included, that can name a file's agent session."""
 PLAN_CHAIN_PLAN_SUFFIX = f"{AGENT_SESSION_SEPARATOR}plan"
 PLAN_CHAIN_CODER_SUFFIX = f"{AGENT_SESSION_SEPARATOR}code"
 PLAN_CHAIN_EPIC_SUFFIX = f"{AGENT_SESSION_SEPARATOR}epic"

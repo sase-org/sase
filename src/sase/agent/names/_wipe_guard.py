@@ -54,6 +54,23 @@ def session_root_removal_refusal(
     return None
 
 
+def new_owner_refusal(
+    target_name: str, plan: WipePlan, known_dirs: Collection[Path]
+) -> str | None:
+    """Return a refusal when a repeated wipe would reach a new agent.
+
+    The first pass freed the name, so another launch may have taken it since.
+    Its directory may not exist yet.
+    """
+    for path in sorted(plan.artifact_dirs):
+        if path not in known_dirs:
+            return (
+                f"agent name '{target_name}' was taken by a new agent ({path}) "
+                "while it was being cleaned up; refusing to wipe that agent"
+            )
+    return None
+
+
 def unapproved_removal_refusal(
     target_name: str, plan: WipePlan, approved_dirs: Collection[str]
 ) -> str | None:

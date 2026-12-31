@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import hashlib
 import json
 import os
 import time
@@ -18,7 +17,12 @@ from sase.agent.names._registry_entries import (
     entry_owner_missing,
     normalize_agent_session_kind,
 )
-from sase.agent.names._registry_scan import source_signature_paths
+from sase.agent.names._registry_scan import NameSources, later_sources_are_covered
+from sase.agent.names._registry_sources import (
+    SourceSignature,
+    current_source_signature,
+)
+from sase.core.agent_identity_facade import AgentIdentitySnapshot
 from sase.core.paths import sase_home
 
 SCHEMA_VERSION = 3
@@ -29,11 +33,17 @@ INDEX_FILENAME = "agent_name_registry.json"
 # same on-disk artifacts, so every existing registry rebuilds exactly once
 # after upgrade. This is independent of SCHEMA_VERSION, which tracks the
 # on-disk envelope's own compatibility, not the scanner's behavior.
-SCAN_VERSION = 2
+SCAN_VERSION = 3
 
-_SOURCE_SIGNATURE_SESSION: ContextVar[list[dict[str, int | str]] | None] = ContextVar(
+_SOURCE_SIGNATURE_SESSION: ContextVar[list[SourceSignature | None] | None] = ContextVar(
     "agent_name_registry_source_signature_session", default=None
 )
+
+# The last stamp that this process proved to cover newer source versions, and the
+# stamp to use instead. Its versions are compared with the current ones on every
+# use, so this saves a repeated proof and never hides a change.
+_PROVEN_STAMP: tuple[dict[str, Any], dict[str, Any]] | None = None
+_STAMP_FIELDS = ("scan_version", "source_signature", "scanned_at_ns")
 
 
 def registry_path() -> Path:
@@ -236,9 +246,7 @@ def write_registry(
                 prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
             )
             tmp_path = Path(tmp_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, sort_keys=True)
-                f.write("\n")
+            _dump_registry(fd, data)
             replace_file(tmp_path, path)
             replaced = True
         else:
@@ -250,9 +258,7 @@ def write_registry(
                     prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
                 )
                 tmp_path = Path(tmp_name)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2, sort_keys=True)
-                    f.write("\n")
+                _dump_registry(fd, data)
                 replace_file(tmp_path, path)
                 replaced = True
     finally:
@@ -263,18 +269,54 @@ def write_registry(
                 pass
 
 
-def registry_data(entries: dict[str, Any]) -> dict[str, Any]:
-    """Build the persisted registry envelope for *entries*."""
+def _dump_registry(fd: int, data: dict[str, Any]) -> None:
+    # The global name lock is held here. One compact string is several times
+    # faster than streaming an indented document.
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+def scanned_stamp(sources: NameSources) -> dict[str, Any]:
+    """Return the freshness fields for entries derived from *sources*."""
+    return {
+        "scan_version": SCAN_VERSION,
+        "source_signature": sources.signature,
+        "scanned_at_ns": sources.scanned_at_ns,
+    }
+
+
+def carried_stamp(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the freshness fields for a change to the *stored* registry.
+
+    A reservation or claim scans nothing. Stamping it with the sources of the
+    moment would hide a name that appeared in them since the last scan.
+    """
+    stamp = {key: stored.get(key) for key in _STAMP_FIELDS}
+    if stored.get("_needs_rebuild") is True:
+        return {**stamp, "source_signature": None}
+    if _PROVEN_STAMP is not None and _PROVEN_STAMP[0] == stamp:
+        return dict(_PROVEN_STAMP[1])
+    return stamp
+
+
+def registry_data(entries: dict[str, Any], stamp: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the persisted registry envelope for *entries*.
+
+    *stamp* comes from :func:`scanned_stamp` or :func:`carried_stamp`.
+    """
     return {
         "schema_version": SCHEMA_VERSION,
-        "scan_version": SCAN_VERSION,
-        "source_signature": _source_signature(),
+        **stamp,
         "entries": dict(sorted(entries.items())),
     }
 
 
 def registry_file_is_stale(data: dict[str, Any]) -> bool:
-    """Return whether registry data no longer matches its artifact sources."""
+    """Return whether registry data no longer matches its artifact sources.
+
+    When a source file changed, this parses the changed ones to see whether any
+    owner is missing from the registry.
+    """
     from sase.agent.launch_timing import active_launch_timing_recorder
 
     timer = active_launch_timing_recorder()
@@ -289,10 +331,10 @@ def _registry_file_is_stale(data: dict[str, Any]) -> bool:
         return True
     if data.get("scan_version") != SCAN_VERSION:
         return True
-    if data.get("source_signature") != _source_signature():
-        return True
     entries = data.get("entries")
     if not isinstance(entries, dict):
+        return True
+    if not _sources_match(data, entries):
         return True
     for entry in entries.values():
         if not isinstance(entry, dict):
@@ -302,8 +344,41 @@ def _registry_file_is_stale(data: dict[str, Any]) -> bool:
     return False
 
 
-def _source_signature() -> dict[str, int | str]:
-    """Fingerprint registry sources without observing live run output mtimes."""
+def _sources_match(data: Mapping[str, Any], entries: dict[str, Any]) -> bool:
+    global _PROVEN_STAMP
+    current = _source_signature()
+    if current is None:
+        return False
+    stamp = carried_stamp(data)
+    signature = stamp["source_signature"]
+    if signature == current:
+        return True
+    scanned_at_ns = stamp["scanned_at_ns"]
+    if (
+        not isinstance(signature, dict)
+        or not isinstance(scanned_at_ns, int)
+        # Each entry records whether its agent is dismissed.
+        or signature.get("dismissed_agents") != current["dismissed_agents"]
+    ):
+        return False
+    proven_at_ns = time.time_ns()
+    if not later_sources_are_covered(
+        entries, AgentIdentitySnapshot.current(), scanned_at_ns=scanned_at_ns
+    ):
+        return False
+    _PROVEN_STAMP = (
+        {key: data.get(key) for key in _STAMP_FIELDS},
+        {
+            "scan_version": SCAN_VERSION,
+            "source_signature": current,
+            "scanned_at_ns": proven_at_ns,
+        },
+    )
+    return True
+
+
+def _source_signature() -> SourceSignature | None:
+    """Fingerprint registry sources without observing live run output."""
 
     session_cache = _SOURCE_SIGNATURE_SESSION.get()
     if session_cache:
@@ -312,51 +387,34 @@ def _source_signature() -> dict[str, int | str]:
     from sase.agent.launch_timing import active_launch_timing_recorder
 
     timer = active_launch_timing_recorder()
-
-    digest = hashlib.sha256()
-    paths = sorted(set(_registry_source_signature_paths()), key=lambda path: str(path))
-    statted_files = 0
     if timer is None:
-        _update_source_signature_digest(digest, paths)
+        signature = current_source_signature()
     else:
-        with timer.stage("registry_source_signature", scanned_source_files=len(paths)):
-            statted_files = _update_source_signature_digest(digest, paths)
-            timer.mark(
-                "registry_source_signature_counts", statted_json_files=statted_files
-            )
-    signature: dict[str, int | str] = {
-        "count": len(paths),
-        "path_digest": digest.hexdigest(),
-    }
-    if session_cache is not None:
-        session_cache.append(signature)
+        with timer.stage("registry_source_signature"):
+            signature = current_source_signature()
+    remember_source_signature(signature)
     return signature
 
 
-def _update_source_signature_digest(
-    digest: Any,
-    paths: list[Path],
-) -> int:
-    statted_files = 0
-    for path in paths:
-        digest.update(os.fsencode(path))
-        digest.update(b"\0")
-        # Every file source_signature_paths() returns is a dismissed-bundle
-        # record or dismissed_agents.json, and both always carry a ``.json``
-        # suffix; everything else is an artifact directory, whose path name
-        # (already hashed above) is its whole signature contribution. Reading
-        # the suffix instead of calling ``is_file()`` skips a stat syscall per
-        # artifact directory, which is most of the paths here.
-        if path.suffix != ".json":
-            continue
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        statted_files += 1
-        digest.update(f"{stat.st_mtime_ns}:{stat.st_size}".encode())
-        digest.update(b"\0")
-    return statted_files
+def remember_source_signature(signature: SourceSignature | None) -> None:
+    """Let the rest of an open load session use *signature*."""
+    session_cache = _SOURCE_SIGNATURE_SESSION.get()
+    if session_cache is not None:
+        session_cache[:] = [signature]
+
+
+def sources_are_current(sources: NameSources) -> bool:
+    """Return whether no source changed since *sources* were scanned."""
+    return (
+        sources.signature is not None
+        and current_source_signature() == sources.signature
+    )
+
+
+def reset_proven_sources() -> None:
+    """Forget the last proven source versions after ``SASE_HOME`` changed."""
+    global _PROVEN_STAMP
+    _PROVEN_STAMP = None
 
 
 @contextmanager
@@ -373,15 +431,12 @@ def source_signature_load_session() -> Iterator[None]:
         _SOURCE_SIGNATURE_SESSION.reset(token)
 
 
-def _registry_source_signature_paths() -> list[Path]:
-    """Return paths included in the registry source signature."""
-    return source_signature_paths()
-
-
-def file_signature(path: Path) -> tuple[int, int]:
+def file_signature(path: Path) -> tuple[int, ...]:
     """Return a lightweight signature for one registry file."""
     stat = path.stat()
-    return (stat.st_mtime_ns, stat.st_size)
+    # Every write replaces the file, so the inode tells two writes apart that
+    # fall into the same clock tick.
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
 def _upgrade_v1_entry(name: str, entry: dict[str, Any]) -> dict[str, Any]:

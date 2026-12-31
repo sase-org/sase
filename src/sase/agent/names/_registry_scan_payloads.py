@@ -3,16 +3,55 @@
 from __future__ import annotations
 
 from sase.plan_chain import (
+    AGENT_SESSION_IDENTITY_KEYS,
     agent_session_base,
     agent_session_parallel_value,
     agent_session_value,
 )
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 from sase.core.paths import sase_home
+
+PROVENANCE_FIELDS = (
+    "source_owner",
+    "imported_source_owner",
+    "canonical_global_name",
+    "imported_digest",
+    "imported_snapshot_digest",
+    "imported_from_machine",
+)
+"""The fields that tell where an imported artifact or bundle comes from."""
+
+RELATION_FIELDS = (
+    "parent_timestamp",
+    "retry_of_timestamp",
+    "retry_chain_root_timestamp",
+)
+"""The fields that link an artifact or bundle to an earlier turn."""
+
+NAME_SOURCE_FIELDS = (
+    "name",
+    "workflow_name",
+    "agent_name",
+    "agent_clan",
+    "agent_clan_generation",
+    *AGENT_SESSION_IDENTITY_KEYS,
+    "raw_suffix",
+    "project_file",
+    "artifacts_dir",
+    *PROVENANCE_FIELDS,
+    *RELATION_FIELDS,
+    "retried_as_timestamp",
+)
+"""Every top-level field that the registry rebuild and the wipe catalog read.
+
+The core caches only these fields, so any other one looks absent. Add a field
+here before reading it from a scanned payload.
+"""
 
 
 def clan_from_payload(payload: dict[str, Any] | None) -> tuple[str, str] | None:
@@ -108,15 +147,15 @@ def _first_name(payload: dict[str, Any] | None, keys: tuple[str, ...]) -> str | 
 
 def artifact_owner(
     *,
-    project_dir: Path,
-    workflow_dir: Path,
+    project_name: str,
+    workflow_name: str,
     artifact_dir: Path,
     state: str,
 ) -> dict[str, Any]:
     return {
         "source": "artifact",
-        "project_name": project_dir.name,
-        "workflow_dir": workflow_dir.name,
+        "project_name": project_name,
+        "workflow_dir": workflow_name,
         "raw_suffix": artifact_dir.name,
         "artifacts_dir": str(artifact_dir),
         "state": state,
@@ -155,6 +194,36 @@ def _project_name_from_bundle(bundle: dict[str, Any]) -> str | None:
 
 def _str_or_none(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def stat_present(path: Path | str) -> os.stat_result | None:
+    """Stat *path*, returning ``None`` only when it certainly does not exist.
+
+    Raises:
+        OSError: If it cannot be told. A dangling link is an unreadable file.
+    """
+    try:
+        return os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        if os.path.lexists(path):
+            raise
+        return None
+
+
+def read_present_json_object(path: Path) -> dict[str, Any] | None:
+    """Read one object, telling an unreadable file from a missing one.
+
+    Raises:
+        OSError: If the file may exist but could not be read.
+    """
+    if stat_present(path) is None:
+        return None
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def read_json_object(path: Path) -> dict[str, Any] | None:

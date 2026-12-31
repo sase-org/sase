@@ -321,9 +321,11 @@ def test_cleanup_verify_aborts_when_retry_descendant_goes_live(
 def test_cleanup_verify_classifies_stale_registry_owner_with_dead_descendant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from sase.agent.names._registry_sources import scan_name_sources
     from sase.agent.names._registry_store import (
         registry_data,
         registry_path,
+        scanned_stamp,
         write_registry,
     )
     from sase.bead.cli_work_cleanup_targets import classify_stale_registry_owner
@@ -342,7 +344,8 @@ def test_cleanup_verify_classifies_stale_registry_owner_with_dead_descendant(
                     "source": "artifact",
                     "state": "done",
                 }
-            }
+            },
+            scanned_stamp(scan_name_sources()),
         ),
     )
     selection = BeadWorkLaunchSelection(

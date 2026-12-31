@@ -8,12 +8,12 @@ agent history.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 import os
 from pathlib import Path
 import time
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 from sase.agent.names._registry_facade_batch import bind_registry_batch
 from sase.agent.names._registry_facade_mutations import bind_registry_mutations
@@ -38,18 +38,27 @@ from sase.agent.names._registry_scan import (
     collect_inflight_claim_entries as _collect_inflight_claim_entries,
     collect_owner_namespace_entries as _collect_owner_namespace_entries,
     collect_planned_reservation_entries as _collect_planned_reservation_entries,
-    reset_registry_scan_caches as _reset_registry_scan_caches,
+    later_sources_are_covered as _later_sources_are_covered,
+    NameSources,
+    NameSourcesIncompleteError,
+    scan_name_sources as _scan_name_sources,
+    SourceEntries,
 )
 from sase.agent.names._registry_store import (
     INDEX_FILENAME,
     SCAN_VERSION as _SCAN_VERSION,
     SCHEMA_VERSION,
+    carried_stamp as _carried_stamp,
     file_signature as _store_file_signature,
     read_registry as _store_read_registry,
     registry_data as _store_registry_data,
     registry_file_is_stale as _store_registry_file_is_stale,
     registry_path as _store_registry_path,
+    remember_source_signature as _remember_source_signature,
+    reset_proven_sources as _reset_proven_sources,
+    scanned_stamp as _scanned_stamp,
     source_signature_load_session as _store_source_signature_load_session,
+    sources_are_current as _sources_are_current,
     write_registry as _store_write_registry,
 )
 from sase.core.agent_identity_facade import (
@@ -60,10 +69,20 @@ from sase.core.agent_identity_facade import (
 
 if TYPE_CHECKING:
     from sase.agent.names._registry_batch import RegisteredNameRegistryBatchHooks
+    from sase.agent.names._registry_release import NameRelease
 
-_CACHE_PATH: Path | None = None
-_CACHE_SIGNATURE: tuple[int, int] | None = None
-_CACHE_DATA: dict[str, Any] | None = None
+
+class _CachedRegistry(NamedTuple):
+    """The registry as one version of its file held it."""
+
+    path: Path
+    signature: tuple[int, ...]
+    data: dict[str, Any]
+
+
+# Always replaced as a whole: another thread must never pair one version's
+# signature with another version's entries.
+_CACHE: _CachedRegistry | None = None
 _LOAD_SESSION_ACTIVE: ContextVar[bool] = ContextVar(
     "agent_name_registry_load_session_active",
     default=False,
@@ -107,15 +126,16 @@ def _reservation_batch_hooks() -> RegisteredNameRegistryBatchHooks:
         save_entries_locked=_save_entries_locked,
         registry_file_is_stale=_registry_file_is_stale,
         file_signature=_file_signature,
-        reset_scan_caches=_reset_registry_scan_caches,
     )
 
 
 def _mutation_operations() -> RegistryMutationOperations:
     """Bind mutation dependencies through this compatibility facade."""
     return RegistryMutationOperations(
-        lock=_registry_mutation_lock,
+        lock=_prepared_mutation_lock,
         load=load_name_registry,
+        release_lock=_registry_mutation_lock,
+        load_stored=lambda: _stored_registry(_registry_path()) or {"entries": {}},
         save_entries=_save_entries,
         owner_from_artifact_name=_owner_from_artifact_name,
         entry_belongs_to_artifact=_entry_belongs_to_artifact,
@@ -176,32 +196,59 @@ def load_name_registry(*, trust_stale_proof_memo: bool = True) -> dict[str, Any]
 
     Pass ``trust_stale_proof_memo=False`` to force the full staleness proof
     even when a recent one is memoized; see ``_load_registry_for_reservations``.
+
+    Raises:
+        NameSourcesIncompleteError: If the registry has to be rebuilt and some
+            agent files cannot be read. The error holds the stored entries.
     """
     path = _registry_path()
-    cached = _cached_registry(path, trust_stale_proof_memo=trust_stale_proof_memo)
-    if cached is not None:
-        return cached
+    generation = agent_name_registry_freshness_token()
+    data = _current_cache(path)
+    if data is not None and (
+        _LOAD_SESSION_ACTIVE.get()
+        or (trust_stale_proof_memo and _stale_proof_memo_valid())
+    ):
+        return data
 
     from sase.agent.launch_timing import active_launch_timing_recorder
 
     timer = active_launch_timing_recorder()
-    if timer is None:
-        data = _read_registry(path)
-        if data is None or _registry_file_is_stale(data):
-            return rebuild_name_registry()
-    else:
-        with timer.stage("registry_read", allocation_read=not trust_stale_proof_memo):
-            data = _read_registry(path)
-        if data is None:
-            with timer.stage("registry_rebuild_reason", reason="missing_or_invalid"):
-                return rebuild_name_registry()
-        if _registry_file_is_stale(data):
-            with timer.stage("registry_rebuild_reason", reason="stale"):
-                return rebuild_name_registry()
+    if data is None:
+        with (
+            nullcontext()
+            if timer is None
+            else timer.stage(
+                "registry_read", allocation_read=not trust_stale_proof_memo
+            )
+        ):
+            data = _read_and_cache_registry(path)
+    stale = data is not None and _registry_file_is_stale(data)
+    if stale and _current_cache(path) is None:
+        # Another process replaced the file during the proof, and may have
+        # rebuilt it from the same sources.
+        data = _read_and_cache_registry(path)
+        stale = data is not None and _registry_file_is_stale(data)
+    if data is None or stale:
+        reason = "missing_or_invalid" if data is None else "stale"
+        with (
+            nullcontext()
+            if timer is None
+            else timer.stage("registry_rebuild_reason", reason=reason)
+        ):
+            return _rebuild_for_load(data)
 
-    _set_cache(path, data)
-    _record_stale_proof_memo()
+    _record_stale_proof_memo(generation)
     return data
+
+
+def _rebuild_for_load(stored: dict[str, Any] | None) -> dict[str, Any]:
+    """Rebuild a stale registry, attaching what is *stored* to a failure."""
+    try:
+        return rebuild_name_registry()
+    except NameSourcesIncompleteError as exc:
+        if stored is not None:
+            exc.known_entries = stored["entries"]
+        raise
 
 
 @contextmanager
@@ -219,14 +266,21 @@ def name_registry_load_session() -> Iterator[None]:
 _REBUILD_LOCK_RETRIES = 3
 
 
-def rebuild_name_registry() -> dict[str, Any]:
+def rebuild_name_registry(*, release: NameRelease | None = None) -> dict[str, Any]:
     """Rebuild the registry by scanning existing artifacts and dismissed bundles.
 
     Source parsing happens outside the allocation lock. The lock covers only
-    the merge of in-flight reservations and the registry write. A rebuild never
-    discards a live claim it cannot disprove. A concurrent writer invalidates
+    the merge of in-flight reservations, a check for owners that appeared since
+    the scan began, and the registry write. A rebuild never discards a live
+    claim it cannot disprove. A concurrent writer or a new owner invalidates
     the attempt; a bounded retry rescans, and a last-resort locked rebuild
     preserves correctness under sustained races.
+
+    *release* names the reservations that a finished wipe frees.
+
+    Raises:
+        NameSourcesIncompleteError: If some agent files cannot be read. The
+            registry file then stays as it is.
     """
     from sase.agent.launch_timing import active_launch_timing_recorder
 
@@ -238,34 +292,39 @@ def rebuild_name_registry() -> dict[str, Any]:
             before_sig = _file_signature(path)
         except OSError:
             before_sig = None
-        scanned = _collect_rebuild_source_entries(identity)
-        if timer is None:
+        sources = _scan_name_sources()
+        entries = _collect_rebuild_source_entries(identity, sources)
+        with (
+            nullcontext()
+            if timer is None
+            else timer.stage("registry_rebuild", rebuilds=1, source_scan_unlocked=True)
+        ):
             with _registry_mutation_lock():
                 committed = _commit_rebuild_locked(
-                    scanned, path=path, before_sig=before_sig, identity=identity
+                    entries,
+                    path=path,
+                    before_sig=before_sig,
+                    identity=identity,
+                    sources=sources,
+                    release=release,
                 )
-        else:
-            with timer.stage("registry_rebuild", rebuilds=1, source_scan_unlocked=True):
-                with _registry_mutation_lock():
-                    committed = _commit_rebuild_locked(
-                        scanned, path=path, before_sig=before_sig, identity=identity
-                    )
         if committed is not None:
             return committed
-    if timer is None:
+    with (
+        nullcontext()
+        if timer is None
+        else timer.stage("registry_rebuild", rebuilds=1, locked_fallback=True)
+    ):
         with _registry_mutation_lock():
-            return _rebuild_name_registry_locked()
-    with timer.stage("registry_rebuild", rebuilds=1, locked_fallback=True):
-        with _registry_mutation_lock():
-            return _rebuild_name_registry_locked()
+            return _rebuild_name_registry_locked(release)
 
 
 def _collect_rebuild_source_entries(
-    identity: AgentIdentitySnapshot,
+    identity: AgentIdentitySnapshot, sources: NameSources
 ) -> dict[str, dict[str, Any]]:
-    entries: dict[str, dict[str, Any]] = {}
-    _collect_artifact_entries(entries, identity)
-    _collect_dismissed_bundle_entries(entries, identity)
+    entries = SourceEntries()
+    _collect_artifact_entries(entries, identity, sources)
+    _collect_dismissed_bundle_entries(entries, identity, sources)
     _collect_owner_namespace_entries(entries, identity)
     return entries
 
@@ -274,50 +333,84 @@ def _commit_rebuild_locked(
     scanned: dict[str, dict[str, Any]],
     *,
     path: Path,
-    before_sig: tuple[int, int] | None,
+    before_sig: tuple[int, ...] | None,
     identity: AgentIdentitySnapshot,
+    sources: NameSources,
+    release: NameRelease | None,
 ) -> dict[str, Any] | None:
     try:
         after_sig = _file_signature(path)
     except OSError:
         after_sig = None
     if after_sig != before_sig:
+        if release is not None:
+            return None
+        # Another process may have rebuilt from the same sources meanwhile.
+        existing = _read_and_cache_registry(path)
+        if existing is None or _registry_file_is_stale(existing):
+            return None
+        return existing
+    if not _scan_is_current(sources, scanned, identity):
         return None
-    existing = _read_registry(path)
+    return _publish_rebuild_locked(scanned, path, identity, sources, release)
+
+
+# Scans under the lock before the last one is published as it is.
+_LOCKED_SCAN_ATTEMPTS = 3
+
+
+def _rebuild_name_registry_locked(
+    release: NameRelease | None = None,
+) -> dict[str, Any]:
+    identity = AgentIdentitySnapshot.current()
+    for _attempt in range(_LOCKED_SCAN_ATTEMPTS):
+        sources = _scan_name_sources()
+        entries = _collect_rebuild_source_entries(identity, sources)
+        if _scan_is_current(sources, entries, identity):
+            break
+    # The stamp dates this scan, so a still later owner is noticed all the same.
+    return _publish_rebuild_locked(
+        entries, _registry_path(), identity, sources, release
+    )
+
+
+def _scan_is_current(
+    sources: NameSources,
+    entries: dict[str, dict[str, Any]],
+    identity: AgentIdentitySnapshot,
+) -> bool:
+    """Return whether no owner appeared since *sources* were scanned."""
+    return _sources_are_current(sources) or _later_sources_are_covered(
+        entries, identity, scanned_at_ns=sources.scanned_at_ns
+    )
+
+
+def _publish_rebuild_locked(
+    scanned: dict[str, dict[str, Any]],
+    path: Path,
+    identity: AgentIdentitySnapshot,
+    sources: NameSources,
+    release: NameRelease | None,
+) -> dict[str, Any]:
+    existing = _stored_registry(path)
     entries: dict[str, dict[str, Any]] = {}
     _collect_planned_reservation_entries(entries, existing, identity)
+    if release is not None:
+        release.drop_carried(entries, identity)
     entries.update(scanned)
     _collect_inflight_claim_entries(entries, existing, identity)
-    data = _registry_data(entries)
-    _write_registry(path, data)
-    _set_cache(path, data)
-    invalidate_agent_name_registry_freshness()
-    return data
-
-
-def _rebuild_name_registry_locked() -> dict[str, Any]:
-    identity = AgentIdentitySnapshot.current()
-    path = _registry_path()
-    existing = _read_registry(path)
-    entries: dict[str, dict[str, Any]] = {}
-    _collect_planned_reservation_entries(entries, existing, identity)
-    entries.update(_collect_rebuild_source_entries(identity))
-    _collect_inflight_claim_entries(entries, existing, identity)
-    data = _registry_data(entries)
-    _write_registry(path, data)
-    _set_cache(path, data)
-    invalidate_agent_name_registry_freshness()
+    data = _store_registry_data(entries, _scanned_stamp(sources))
+    _write_and_cache_registry_locked(path, data)
+    _remember_source_signature(sources.signature)
     return data
 
 
 def reset_name_registry_caches_for_tests() -> None:
     """Clear process-local registry state after tests switch ``SASE_HOME``."""
-    global _CACHE_DATA, _CACHE_PATH, _CACHE_SIGNATURE
-    _CACHE_PATH = None
-    _CACHE_SIGNATURE = None
-    _CACHE_DATA = None
+    global _CACHE
+    _CACHE = None
     _clear_stale_proof_memo()
-    _reset_registry_scan_caches()
+    _reset_proven_sources()
     invalidate_agent_name_registry_freshness()
     from sase.config.core import clear_config_cache
 
@@ -330,25 +423,27 @@ def _registry_mutation_lock() -> AbstractContextManager[None]:
     return agent_name_allocation_lock()
 
 
-def _cached_registry(
-    path: Path, *, trust_stale_proof_memo: bool = True
-) -> dict[str, Any] | None:
-    if _CACHE_PATH != path or _CACHE_DATA is None:
+@contextmanager
+def _prepared_mutation_lock() -> Iterator[None]:
+    """Take the name lock with the registry already proven or rebuilt.
+
+    The mutation loads the registry again under the lock. Doing the slow part
+    first keeps it from parsing sources while every other launch waits.
+    """
+    load_name_registry()
+    with _registry_mutation_lock():
+        yield
+
+
+def _current_cache(path: Path) -> dict[str, Any] | None:
+    """Return the cached entries if they still are what the file holds."""
+    cached = _CACHE
+    if cached is None or cached.path != path:
         return None
     try:
-        signature = _file_signature(path)
+        return cached.data if _file_signature(path) == cached.signature else None
     except OSError:
         return None
-    if signature != _CACHE_SIGNATURE:
-        return None
-    if _LOAD_SESSION_ACTIVE.get():
-        return _CACHE_DATA
-    if trust_stale_proof_memo and _stale_proof_memo_valid():
-        return _CACHE_DATA
-    if _registry_file_is_stale(_CACHE_DATA):
-        return None
-    _record_stale_proof_memo()
-    return _CACHE_DATA
 
 
 def _load_registry_for_reservations() -> dict[str, Any]:
@@ -358,7 +453,6 @@ def _load_registry_for_reservations() -> dict[str, Any]:
     or vanished since the last staleness proof, so they pay the full proof
     instead of reusing the memo a display read would accept.
     """
-    _reset_registry_scan_caches()
     return load_name_registry(trust_stale_proof_memo=False)
 
 
@@ -408,9 +502,14 @@ def reserved_spellings_of(names: Collection[str]) -> set[str]:
     if all(reserved & group for group in spellings_by_name.values()):
         return reserved
     changed: dict[str, dict[str, Any]] = {}
-    _collect_changed_source_entries(
-        changed, identity, since_ns=written_ns - _CHANGED_SOURCE_SLACK_NS
-    )
+    try:
+        _collect_changed_source_entries(
+            changed, identity, since_ns=written_ns - _CHANGED_SOURCE_SLACK_NS
+        )
+    except OSError:
+        # The unread file may hold one of the names. The full proof retries it
+        # and refuses to answer if it stays unreadable.
+        return spellings & get_reserved_agent_names()
     return reserved | (spellings & changed.keys())
 
 
@@ -427,22 +526,11 @@ def _load_registry_for_display() -> dict[str, Any]:
     there is nothing to render at all.
     """
     path = _registry_path()
-    # Renders run on several TUI workers at once, so read each half of the
-    # cache into a local before comparing them: a concurrent ``_set_cache``
-    # must not be observed half-applied.
-    cached_data = _CACHE_DATA
-    cached_signature = _CACHE_SIGNATURE
-    if cached_data is not None and _CACHE_PATH == path:
-        try:
-            if _file_signature(path) == cached_signature:
-                return cached_data
-        except OSError:
-            pass
-    data = _read_registry(path)
-    if data is None:
-        return rebuild_name_registry()
-    _set_cache(path, data)
-    return data
+    cached = _current_cache(path)
+    if cached is not None:
+        return cached
+    data = _read_and_cache_registry(path)
+    return rebuild_name_registry() if data is None else data
 
 
 def _stale_proof_memo_valid() -> bool:
@@ -454,9 +542,10 @@ def _stale_proof_memo_valid() -> bool:
     return (time.monotonic() - _STALE_PROOF_MONOTONIC) < _STALE_PROOF_TTL_SECONDS
 
 
-def _record_stale_proof_memo() -> None:
+def _record_stale_proof_memo(generation: int) -> None:
+    """Remember a proof that began at *generation*."""
     global _STALE_PROOF_GENERATION, _STALE_PROOF_MONOTONIC
-    _STALE_PROOF_GENERATION = agent_name_registry_freshness_token()
+    _STALE_PROOF_GENERATION = generation
     _STALE_PROOF_MONOTONIC = time.monotonic()
 
 
@@ -466,14 +555,28 @@ def _clear_stale_proof_memo() -> None:
     _STALE_PROOF_MONOTONIC = None
 
 
-def _set_cache(path: Path, data: dict[str, Any]) -> None:
-    global _CACHE_DATA, _CACHE_PATH, _CACHE_SIGNATURE
-    _CACHE_PATH = path
-    _CACHE_DATA = data
+def _set_cache(path: Path, signature: tuple[int, ...], data: dict[str, Any]) -> None:
+    global _CACHE
+    _CACHE = _CachedRegistry(path, signature, data)
+
+
+def _read_and_cache_registry(path: Path) -> dict[str, Any] | None:
+    # The version comes first. If a writer replaces the file during the read,
+    # the cached entries already count as outdated.
     try:
-        _CACHE_SIGNATURE = _file_signature(path)
+        signature = _file_signature(path)
     except OSError:
-        _CACHE_SIGNATURE = None
+        return None
+    data = _read_registry(path)
+    if data is not None:
+        _set_cache(path, signature, data)
+    return data
+
+
+def _write_and_cache_registry_locked(path: Path, data: dict[str, Any]) -> None:
+    _write_registry(path, data)
+    _set_cache(path, _file_signature(path), data)
+    invalidate_agent_name_registry_freshness()
 
 
 def _read_registry(path: Path) -> dict[str, Any] | None:
@@ -498,23 +601,28 @@ def _save_entries(entries: dict[str, Any]) -> None:
             _save_entries_locked(entries)
 
 
-def _save_entries_locked(entries: dict[str, Any]) -> None:
-    data = _registry_data(entries)
+def _save_entries_locked(
+    entries: dict[str, Any], stored: Mapping[str, Any] | None = None
+) -> None:
+    """Write a change to the *stored* registry, which defaults to the latest."""
     path = _registry_path()
-    _write_registry(path, data)
-    _set_cache(path, data)
-    invalidate_agent_name_registry_freshness()
+    if stored is None:
+        stored = _stored_registry(path)
+    data = _store_registry_data(entries, _carried_stamp(stored or {}))
+    _write_and_cache_registry_locked(path, data)
 
 
-def _registry_data(entries: dict[str, Any]) -> dict[str, Any]:
-    return _store_registry_data(entries)
+def _stored_registry(path: Path) -> dict[str, Any] | None:
+    """Return the registry file's content without checking its sources."""
+    cached = _current_cache(path)
+    return _read_registry(path) if cached is None else cached
 
 
 def _registry_file_is_stale(data: dict[str, Any]) -> bool:
     return _store_registry_file_is_stale(data)
 
 
-def _file_signature(path: Path) -> tuple[int, int]:
+def _file_signature(path: Path) -> tuple[int, ...]:
     return _store_file_signature(path)
 
 
@@ -546,7 +654,6 @@ release_planned_registered_clan_name = _mutations.release_planned_registered_cla
 reserve_registered_template_name = _mutations.reserve_registered_template_name
 reserve_registered_template_names = _mutations.reserve_registered_template_names
 release_planned_registered_name = _mutations.release_planned_registered_name
-delete_registered_name = _mutations.delete_registered_name
 
 _batches = bind_registry_batch(_reservation_batch_hooks)
 reserve_registered_names = _batches.reserve_registered_names

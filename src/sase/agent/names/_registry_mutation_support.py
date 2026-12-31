@@ -31,6 +31,11 @@ class RegistryMutationOperations:
 
     lock: Callable[[], AbstractContextManager[None]]
     load: Callable[[], dict[str, Any]]
+    release_lock: Callable[[], AbstractContextManager[None]]
+    load_stored: Callable[[], dict[str, Any]]
+    """Read the registry file as it is. Enough to take back an own reservation,
+    which must also work while some agent files cannot be read."""
+
     save_entries: Callable[[dict[str, Any]], None]
     owner_from_artifact_name: _OwnerEntryFactory
     entry_belongs_to_artifact: Callable[[dict[str, Any], Path], bool]

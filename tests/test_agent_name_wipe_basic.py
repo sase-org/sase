@@ -21,6 +21,7 @@ from sase.agent.names import (
     wipe_agent_name_for_reuse,
     wipe_agent_names_for_reuse,
 )
+from sase.core.agent_types import AgentType
 from sase.notifications.models import Notification
 from sase.notifications.store import append_notification, load_notifications
 
@@ -184,8 +185,8 @@ def test_wipe_dismissed_bundle_only_agent_removes_bundle_and_index(
     with patch.object(Path, "home", return_value=tmp_path):
         rebuild_name_registry()
         with patch(
-            "sase.agent.names._wipe_execute.sync_dismissed_agent_artifact_index"
-        ) as sync_index:
+            "sase.core.agent_artifact_index_lifecycle.update_dismissed_agent_artifact_index"
+        ) as update_index:
             result = wipe_agent_name_for_reuse("foo")
 
         assert str(bundle_path) in result.bundle_paths_removed
@@ -195,7 +196,9 @@ def test_wipe_dismissed_bundle_only_agent_removes_bundle_and_index(
             ["run", "bar", "bar-ts"]
         ]
         assert "foo" not in get_reserved_agent_names()
-        sync_index.assert_called_once_with(force=True)
+        update_index.assert_called_once_with(
+            removed={(AgentType.RUNNING, "foo", "20260508120000")}
+        )
 
 
 def test_wipe_workflow_parent_removes_children_and_followups(

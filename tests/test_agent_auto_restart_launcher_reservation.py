@@ -34,11 +34,10 @@ def _launcher_target(failed_row: Path) -> HealerTarget:
     )
 
 
-def _reset_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+def _reset_registry() -> None:
     from sase.agent.names import reset_name_registry_caches_for_tests
 
     reset_name_registry_caches_for_tests()
-    monkeypatch.setattr("sase.agent.names._registry._CACHE_PATH", None, raising=False)
 
 
 def test_launcher_releases_owned_reservation_with_real_guard(
@@ -48,7 +47,7 @@ def test_launcher_releases_owned_reservation_with_real_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _ = tmp_home
-    _reset_registry(monkeypatch)
+    _reset_registry()
     from sase.agent import launcher
     from sase.agent.auto_restart import healer_relaunch_claim
     from sase.agent.launch_validation import validate_launch_name_requests
@@ -131,7 +130,7 @@ def test_launcher_preserves_foreign_reservation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _ = tmp_home
-    _reset_registry(monkeypatch)
+    _reset_registry()
     from sase.agent import launcher
     from sase.agent.auto_restart import healer_relaunch_claim
     from sase.agent.names import (
@@ -180,7 +179,7 @@ def test_launcher_ownership_race_fails_closed(
 ) -> None:
     _ = tmp_home
     _ = quiet_notifications
-    _reset_registry(monkeypatch)
+    _reset_registry()
     from sase.agent import launcher
     from sase.agent.auto_restart import healer_relaunch_claim
     from sase.agent.names import reserve_registered_name
@@ -242,7 +241,7 @@ def test_launcher_invalid_prompts_do_not_mutate_reservations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _ = tmp_home
-    _reset_registry(monkeypatch)
+    _reset_registry()
     from sase.agent import launcher
     from sase.agent.auto_restart import healer_relaunch_claim
     from sase.agent.names import (
@@ -298,7 +297,7 @@ def test_launcher_failed_spawn_stays_terminal(
 ) -> None:
     _ = tmp_home
     _ = quiet_notifications
-    _reset_registry(monkeypatch)
+    _reset_registry()
     from sase.agent import launcher
     from sase.agent.auto_restart import healer_relaunch_claim
     from sase.agent.names import reserve_registered_name

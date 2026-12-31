@@ -11,7 +11,6 @@ from sase.agent.names._registry_mutation_support import (
 )
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
-    current_owner_agent_name_lookup_candidates,
     foreign_agent_owner_root,
     normalize_owned_agent_name,
     present_agent_name,
@@ -116,11 +115,11 @@ def release_planned_registered_name(
     claiming_dir: str | Path,
 ) -> None:
     """Remove a still-planned reservation for *name* owned by *claiming_dir*."""
-    with operations.lock():
+    with operations.release_lock():
         identity = AgentIdentitySnapshot.current()
         name = normalize_owned_agent_name(name, identity)
         artifact_dir = Path(claiming_dir).expanduser().resolve(strict=False)
-        entries = dict(operations.load()["entries"])
+        entries = dict(operations.load_stored()["entries"])
         storage_name, existing = operations.equivalent_entry(entries, name, identity)
         if not isinstance(existing, dict):
             return
@@ -129,21 +128,4 @@ def release_planned_registered_name(
         if not operations.entry_belongs_to_artifact(existing, artifact_dir):
             return
         entries.pop(storage_name, None)
-        operations.save_entries(entries)
-
-
-def delete_registered_name(
-    operations: RegistryMutationOperations,
-    name: str,
-) -> None:
-    """Remove *name* from the registry."""
-    with operations.lock():
-        identity = AgentIdentitySnapshot.current()
-        entries = operations.load()["entries"]
-        candidates = current_owner_agent_name_lookup_candidates(name, identity)
-        if not any(candidate in entries for candidate in candidates):
-            return
-        entries = dict(entries)
-        for candidate in candidates:
-            entries.pop(candidate, None)
         operations.save_entries(entries)

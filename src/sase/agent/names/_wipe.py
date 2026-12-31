@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.agent.names._registry import lookup_registered_name
-from sase.agent.names._wipe_attempt import WipeFailure
+from sase.agent.names._wipe_attempt import WipeFailure, wipe_retry_known_dirs
 from sase.agent.names._wipe_execute import execute_wipe_plan
-from sase.agent.names._wipe_guard import (
-    session_root_removal_refusal,
-    unapproved_removal_refusal,
-)
-from sase.agent.names._wipe_plan import WipePlan, build_wipe_plan, merge_wipe_plans
-from sase.agent.names._wipe_scan import WipeCatalog, load_wipe_catalog
+
+if TYPE_CHECKING:
+    from sase.agent.names._wipe_plan import WipePlan
+    from sase.agent.names._wipe_scan import WipeCatalog
 
 
 @dataclass(frozen=True)
@@ -46,6 +44,11 @@ class AgentNameWipeResult:
     one agent that is not clear keeps the whole batch. Empty if no single agent
     is to blame."""
     skipped_container_kind: str | None = None
+    registry_names_reassigned: tuple[str, ...] = ()
+    """The names that a new agent took while this wipe was running."""
+
+    known_dirs: frozenset[Path] = field(default=frozenset(), repr=False)
+    """The agents that existed when this wipe was planned."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,10 @@ def wipe_agent_names_for_reuse(
     batch is removed.
     """
 
+    # Planning is only needed by a wipe, so the TUI does not load it at startup.
+    from sase.agent.names._wipe_plan import build_wipe_plan, merge_wipe_plans
+    from sase.agent.names._wipe_scan import load_wipe_catalog
+
     resolved = _resolve_wipe_targets(owners_or_names)
     if not resolved:
         return ()
@@ -133,8 +140,10 @@ def wipe_agent_names_for_reuse(
             plan.names.add(target.target_name)
         plans[index] = plan
 
-    refusal = _session_root_refusal(resolved, plans) or _unapproved_refusal(
-        resolved, plans, approved_dirs or {}
+    refusal = (
+        _session_root_refusal(resolved, plans)
+        or _unapproved_refusal(resolved, plans, approved_dirs or {})
+        or _new_owner_refusal(resolved, plans)
     )
     if refusal is not None:
         for index in plans:
@@ -170,6 +179,10 @@ def wipe_agent_names_for_reuse(
                 killed_processes=execution.killed_processes if single_plan else 0,
                 errors=execution.errors,
                 failures=execution.failures,
+                registry_names_reassigned=tuple(
+                    sorted(execution.registry_names_reassigned & plan.names)
+                ),
+                known_dirs=plan.known_dirs | plan.artifact_dirs,
             )
 
     return tuple(
@@ -185,6 +198,8 @@ def _session_root_refusal(
     plans: Mapping[int, WipePlan],
 ) -> WipeFailure | None:
     """Return why the batch must not run: it would delete an unrequested session root."""
+    from sase.agent.names._wipe_guard import session_root_removal_refusal
+
     batch_names = {resolved[index].target_name for index in plans}
     for index, plan in plans.items():
         refusal = session_root_removal_refusal(
@@ -201,11 +216,30 @@ def _unapproved_refusal(
     approved_dirs: Mapping[str, frozenset[str]],
 ) -> WipeFailure | None:
     """Return why the batch must not run: it would delete an unlisted turn."""
+    from sase.agent.names._wipe_guard import unapproved_removal_refusal
+
     for index, plan in plans.items():
         name = resolved[index].target_name
         if name not in approved_dirs:
             continue
         refusal = unapproved_removal_refusal(name, plan, approved_dirs[name])
+        if refusal is not None:
+            return _target_failure(resolved[index], refusal)
+    return None
+
+
+def _new_owner_refusal(
+    resolved: Sequence[_ResolvedWipeTarget],
+    plans: Mapping[int, WipePlan],
+) -> WipeFailure | None:
+    """Return why a retry must not run: a new agent took one of the names."""
+    known_dirs = wipe_retry_known_dirs()
+    if known_dirs is None:
+        return None
+    from sase.agent.names._wipe_guard import new_owner_refusal
+
+    for index, plan in plans.items():
+        refusal = new_owner_refusal(resolved[index].target_name, plan, known_dirs)
         if refusal is not None:
             return _target_failure(resolved[index], refusal)
     return None
@@ -245,6 +279,8 @@ def _resolve_wipe_targets(
 
 def preview_agent_name_wipe(name: str) -> AgentNameWipePreview:
     """Return the wipe closure for *name* without mutating any state."""
+    from sase.agent.names._wipe_plan import build_wipe_plan
+
     owner = lookup_registered_name(name)
     if owner is None:
         return AgentNameWipePreview()

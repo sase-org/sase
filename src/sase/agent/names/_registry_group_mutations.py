@@ -186,11 +186,11 @@ def release_planned_registered_clan_name(
     claiming_dir: str | Path,
 ) -> None:
     """Release a clan reservation when no member in its batch spawned."""
-    with operations.lock():
+    with operations.release_lock():
         identity = AgentIdentitySnapshot.current()
         name = normalize_owned_agent_name(name, identity)
         artifact_dir = Path(claiming_dir).expanduser().resolve(strict=False)
-        entries = dict(operations.load()["entries"])
+        entries = dict(operations.load_stored()["entries"])
         storage_name, existing = operations.equivalent_entry(entries, name, identity)
         if not isinstance(existing, dict):
             return

@@ -143,10 +143,6 @@ class _RegistryMutationFacade:
             self._mutation_operations(), name, claiming_dir
         )
 
-    def delete_registered_name(self, name: str) -> None:
-        """Remove *name* from the registry."""
-        _registry_mutations.delete_registered_name(self._mutation_operations(), name)
-
 
 def bind_registry_mutations(
     mutation_operations: _MutationOperationsFactory,

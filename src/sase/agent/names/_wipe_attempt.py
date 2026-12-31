@@ -124,6 +124,26 @@ def current_wipe_attempt() -> Iterator[WipeAttempt]:
             _notify_saved_work(attempt.saved)
 
 
+_retry_known_dirs: ContextVar[frozenset[Path] | None] = ContextVar(
+    "wipe_retry_known_dirs", default=None
+)
+
+
+@contextmanager
+def retrying_wipe(known_dirs: frozenset[Path]) -> Iterator[None]:
+    """Limit the wipes in this scope to the agents that the first pass knew."""
+    token = _retry_known_dirs.set(known_dirs or None)
+    try:
+        yield
+    finally:
+        _retry_known_dirs.reset(token)
+
+
+def wipe_retry_known_dirs() -> frozenset[Path] | None:
+    """Return the only agents that this wipe may reach, if it is a retry."""
+    return _retry_known_dirs.get()
+
+
 @contextmanager
 def blaming(name: str, artifacts_dir: Path | str) -> Iterator[None]:
     """Name the agent behind any error in this scope."""
@@ -167,4 +187,6 @@ __all__ = [
     "blaming",
     "current_wipe_attempt",
     "recording_wipes",
+    "retrying_wipe",
+    "wipe_retry_known_dirs",
 ]

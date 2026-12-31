@@ -49,6 +49,10 @@ class _RegistryLoader(Protocol):
     def __call__(self, *, trust_stale_proof_memo: bool = True) -> dict[str, Any]: ...
 
 
+class _EntriesWriter(Protocol):
+    def __call__(self, entries: dict[str, Any], stored: Mapping[str, Any]) -> None: ...
+
+
 @dataclass(frozen=True)
 class RegisteredNameRegistryBatchHooks:
     """Registry internals needed to apply a planned batch."""
@@ -58,10 +62,9 @@ class RegisteredNameRegistryBatchHooks:
     load_name_registry: _RegistryLoader
     registry_path: Callable[[], Path]
     read_registry: Callable[[Path], dict[str, Any] | None]
-    save_entries_locked: Callable[[dict[str, Any]], None]
+    save_entries_locked: _EntriesWriter
     registry_file_is_stale: Callable[[dict[str, Any]], bool]
-    file_signature: Callable[[Path], tuple[int, int]]
-    reset_scan_caches: Callable[[], None]
+    file_signature: Callable[[Path], tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -117,8 +120,8 @@ class RegisteredNameReservationSnapshot:
 
     data: Mapping[str, Any]
     identity: AgentIdentitySnapshot
-    registry_file_signature: tuple[int, int] | None
-    source_signature: Mapping[str, int | str] | None
+    registry_file_signature: tuple[int, ...] | None
+    source_signature: Mapping[str, str] | None
 
     @property
     def entries(self) -> Mapping[str, Mapping[str, Any]]:
@@ -192,7 +195,6 @@ def registered_name_reservation_snapshot(
 ) -> RegisteredNameReservationSnapshot:
     """Load one fresh registry snapshot for bounded reservation work."""
 
-    hooks.reset_scan_caches()
     data = hooks.load_name_registry(trust_stale_proof_memo=False)
     path = hooks.registry_path()
     try:
@@ -361,7 +363,7 @@ def claim_exact_planned_registered_name(
         ):
             entry["template_namespace"] = existing["template_namespace"]
         entries[storage_name] = entry
-        hooks.save_entries_locked(entries)
+        hooks.save_entries_locked(entries, data)
         return True
 
 
@@ -482,7 +484,7 @@ def _try_apply_reservation_plan(
                 continue
             else:
                 return False
-        hooks.save_entries_locked(entries)
+        hooks.save_entries_locked(entries, latest)
         return True
 
 

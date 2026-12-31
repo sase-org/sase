@@ -264,7 +264,7 @@ def _leak_root_into_plan(root: Path):  # type: ignore[no-untyped-def]
         plan.artifact_dirs.add(root.resolve())
         return plan
 
-    return patch("sase.agent.names._wipe.build_wipe_plan", side_effect=leaky)
+    return patch("sase.agent.names._wipe_plan.build_wipe_plan", side_effect=leaky)
 
 
 def test_wipe_refuses_member_closure_that_reaches_session_root(

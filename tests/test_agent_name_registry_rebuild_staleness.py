@@ -159,16 +159,16 @@ def test_registry_load_session_memoizes_source_signature(tmp_path: Path) -> None
         patch.object(Path, "home", return_value=tmp_path),
         patch.object(
             _registry_store,
-            "source_signature_paths",
-            wraps=_registry_store.source_signature_paths,
-        ) as signature_paths,
+            "current_source_signature",
+            wraps=_registry_store.current_source_signature,
+        ) as source_signature,
     ):
         with _registry.name_registry_load_session():
             first = _registry_store._source_signature()
             second = _registry_store._source_signature()
 
     assert second == first
-    assert signature_paths.call_count == 1
+    assert source_signature.call_count == 1
 
 
 def test_stale_proof_memo_reused_across_repeated_loads(tmp_path: Path) -> None:

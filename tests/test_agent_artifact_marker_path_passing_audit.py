@@ -271,6 +271,14 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
         ),
     ),
     (
+        "src/sase/agent/names/_registry_scan_collectors.py:collect_inflight_claim_entries"
+    ): PathPassingReview(
+        exemption=(
+            "Read-only registry rebuild: agent_meta.json and done.json are inspected "
+            "only to decide whether a live claim still holds its name."
+        ),
+    ),
+    (
         "src/sase/agent/names/_wipe_guard.py:session_root_removal_refusal"
     ): PathPassingReview(
         exemption=(

@@ -146,7 +146,7 @@ def test_unverified_stop_blocks_the_entire_batch(
     for name in (
         "_release_artifact_workspace",
         "delete_agent_artifact_index_artifacts",
-        "delete_registered_name",
+        "rebuild_name_registry",
     ):
         monkeypatch.setattr(_wipe_execute, name, Mock(side_effect=AssertionError(name)))
     result = _wipe_execute.execute_wipe_plan(plan)
@@ -158,7 +158,7 @@ def test_unverified_stop_blocks_the_entire_batch(
         for name in (
             "_release_artifact_workspace",
             "delete_agent_artifact_index_artifacts",
-            "delete_registered_name",
+            "rebuild_name_registry",
         )
     )
 

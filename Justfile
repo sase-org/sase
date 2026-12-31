@@ -626,8 +626,9 @@ _lint-patch-stitch-terminology: _setup
 # sase-21s.6 (evict) inventories both cache roots, so no git-mirror rows remain.
 # dev-3m.1.7 wired RunningBeadClaim and claim_bead_for_running_agent into
 # sase-bob, so both now carry sase-bob URI pragmas and no dev-3m.1.7 rows remain.
-# sase-29f.1.3 exports the cached name-source scan, which sase-29f.1.5 (registry)
-# calls. Drop each row when that phase lands its caller.
+# sase-29f.1.5 calls the cached name-source scan that sase-29f.1.3 exports, and
+# both it and sase-29f.1.4 call the small dismissal update, so no sase-29f rows
+# remain.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -637,13 +638,6 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
-        --epic-symbol 'sase-29f.1.5(AgentNameArtifact)' \
-        --epic-symbol 'sase-29f.1.5(AgentNameSource)' \
-        --epic-symbol 'sase-29f.1.5(AgentNameSourceVersion)' \
-        --epic-symbol 'sase-29f.1.5(AgentNameSourcesRequest)' \
-        --epic-symbol 'sase-29f.1.5(AgentNameSourcesScan)' \
-        --epic-symbol 'sase-29f.1.5(agent_name_sources_signature)' \
-        --epic-symbol 'sase-29f.1.5(scan_agent_name_sources)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

@@ -17,6 +17,11 @@ REGISTRY_ORIGIN_LOCAL = "local"
 REGISTRY_ORIGIN_IMPORT_V2 = "import_v2"
 REGISTRY_ORIGIN_IMPORT_V1 = "import_v1"
 
+CARRIED_RESERVATION_KINDS = frozenset(
+    {"planned", "planned_clan", "cleanup_in_progress"}
+)
+"""Reservations that no agent file backs. A rebuild carries them over."""
+
 AGENT_SESSION_CONTAINER_KIND: Literal["session"] = "session"
 # legacy agent-family spelling
 LEGACY_AGENT_FAMILY_CONTAINER_KIND: Literal["family"] = "family"
@@ -84,11 +89,7 @@ def entry_has_other_claim_owner(entry: dict[str, Any], artifact_dir: Path) -> bo
 def entry_owner_missing(entry: dict[str, Any]) -> bool:
     if entry.get("container_kind") == "owner_namespace":
         return False
-    if entry.get("reservation_kind") in {
-        "planned",
-        "planned_clan",
-        "cleanup_in_progress",
-    }:
+    if entry.get("reservation_kind") in CARRIED_RESERVATION_KINDS:
         return False
     source = entry.get("source")
     if source == "artifact":

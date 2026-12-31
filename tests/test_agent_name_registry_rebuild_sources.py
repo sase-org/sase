@@ -22,9 +22,9 @@ from sase.agent.names import (
 )
 from sase.agent.names import (
     _registry,
-    _registry_scan,
     _registry_store,
 )
+from sase.agent.names._registry_sources import scan_name_sources
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
     AgentOwnerIdentity,
@@ -44,8 +44,6 @@ __all__ = [
     "test_registry_rebuild_stays_under_sase_home",
     "test_registry_signature_detects_dismissed_bundle_changes",
     "test_registry_signature_ignores_live_artifact_output",
-    "test_registry_source_scan_caches_unchanged_artifact_walks",
-    "test_registry_source_scan_caches_unchanged_shards",
 ]
 
 
@@ -61,8 +59,7 @@ def test_registry_rebuild_collects_sharded_agent_and_tracks_day_dir(
 ) -> None:
     first = _make_sharded_agent(tmp_path, "proj", "20260613120000", "sharded")
     with patch.object(Path, "home", return_value=tmp_path):
-        paths = _registry_store._registry_source_signature_paths()
-        assert first in paths
+        assert [source.path for source in scan_name_sources().artifacts] == [first]
 
         data = rebuild_name_registry()
         assert data["entries"]["sharded"]["project_name"] == "proj"
@@ -97,7 +94,6 @@ def test_registry_signature_detects_dismissed_bundle_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
-    _registry_scan._directory_entries_for_signature.cache_clear()
     bundle = _write_bundle(
         tmp_path,
         "20260508120000.json",
@@ -131,75 +127,6 @@ def test_registry_signature_detects_dismissed_bundle_changes(
     assert rewritten != before
     assert added != rewritten
     assert removed != added
-
-
-def test_registry_source_scan_caches_unchanged_shards(tmp_path: Path) -> None:
-    for index in range(100):
-        _write_bundle(
-            tmp_path,
-            f"20260508{index:06d}.json",
-            {"agent_name": f"name-{index}", "raw_suffix": f"20260508{index:06d}"},
-        )
-    cache = _registry_scan._directory_entries_for_signature
-    cache.cache_clear()
-
-    with patch.object(Path, "home", return_value=tmp_path):
-        first = _registry_scan.source_signature_paths()
-        first_info = cache.cache_info()
-        second = _registry_scan.source_signature_paths()
-        second_info = cache.cache_info()
-
-        time.sleep(0.01)  # sase-test-wait: invalidates cached shard mtime
-        added = _write_bundle(
-            tmp_path,
-            "20260508999999.json",
-            {"agent_name": "later", "raw_suffix": "20260508999999"},
-        )
-        third = _registry_scan.source_signature_paths()
-        third_info = cache.cache_info()
-
-    assert second == first
-    assert added in third
-    assert second_info.misses == first_info.misses
-    assert second_info.hits > first_info.hits
-    assert third_info.misses == second_info.misses + 1
-
-
-def test_registry_source_scan_caches_unchanged_artifact_walks(
-    tmp_path: Path,
-) -> None:
-    for index in range(100):
-        _make_sharded_agent(
-            tmp_path,
-            "proj",
-            f"20260613{index:06d}",
-            f"name-{index}",
-        )
-    _registry_scan._directory_entries_for_signature.cache_clear()
-    _registry_scan._artifact_dirs_for_signature.cache_clear()
-
-    with (
-        patch.object(Path, "home", return_value=tmp_path),
-        patch.object(
-            _registry_scan,
-            "iter_agent_artifact_dirs",
-            wraps=_registry_scan.iter_agent_artifact_dirs,
-        ) as artifact_scan,
-    ):
-        first = _registry_scan.source_signature_paths()
-        second = _registry_scan.source_signature_paths()
-        time.sleep(0.01)  # sase-test-wait: invalidates artifact scan mtime
-        added = _make_sharded_agent(
-            tmp_path,
-            "proj",
-            "20260613199999",
-            "later",
-        )
-        third = _registry_scan.source_signature_paths()
-
-    assert second == first
-    assert added in third
-    assert artifact_scan.call_count == 2
 
 
 def test_registry_rebuild_resolves_one_identity_snapshot_for_all_sources(
@@ -262,9 +189,9 @@ def test_registry_rebuild_stays_under_sase_home(monkeypatch, tmp_path: Path) -> 
     assert _registry._registry_path() == isolated_sase_home / (
         "agent_name_registry.json"
     )
-    for path in _registry_store._registry_source_signature_paths():
-        assert path == isolated_sase_home or isolated_sase_home in path.parents
-        assert path != real_sase_home and real_sase_home not in path.parents
+    for source in scan_name_sources().artifacts:
+        assert isolated_sase_home in source.path.parents
+        assert real_sase_home not in source.path.parents
 
     data = rebuild_name_registry()
     loaded = load_name_registry()

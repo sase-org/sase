@@ -17,7 +17,7 @@ from sase.core.paths import sase_home as _sase_home
 from sase.core.rust import require_rust_binding
 
 
-class AgentNameSourceVersion(TypedDict):
+class _AgentNameSourceVersion(TypedDict):
     """File identity observed for one source."""
 
     dev: int | None
@@ -38,7 +38,7 @@ class AgentNameSource(TypedDict):
     """
 
     path: str
-    version: AgentNameSourceVersion | None
+    version: _AgentNameSourceVersion | None
     status: Literal[
         "missing", "object", "non_object", "unparsed", "read_error", "unstable"
     ]
@@ -47,7 +47,7 @@ class AgentNameSource(TypedDict):
     message: NotRequired[str]
 
 
-class AgentNameArtifact(TypedDict):
+class _AgentNameArtifact(TypedDict):
     """Both name sources of one artifact folder."""
 
     project_name: str
@@ -64,7 +64,7 @@ class AgentNameSourcesScan(TypedDict):
     from such a scan as fresh.
     """
 
-    artifacts: list[AgentNameArtifact]
+    artifacts: list[_AgentNameArtifact]
     bundles: list[AgentNameSource]
     walk_errors: list[str]
     read_errors: int
@@ -123,9 +123,7 @@ def agent_name_sources_signature(request: AgentNameSourcesRequest) -> str | None
 
 
 __all__ = [
-    "AgentNameArtifact",
     "AgentNameSource",
-    "AgentNameSourceVersion",
     "AgentNameSourcesRequest",
     "AgentNameSourcesScan",
     "agent_name_sources_signature",

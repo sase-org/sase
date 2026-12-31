@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ._wipe_held_work import HeldWork
+    from ._wipe_dismissals import DismissedIdentity
     from ._wipe_monitors import MonitorTarget
+    from ._wipe_plan import WipePlan
 
 from sase.agent.names._common import is_process_alive
-from sase.agent.names._registry import delete_registered_name, rebuild_name_registry
+from sase.agent.names._registry import rebuild_name_registry
 from sase.agent.names._wipe_attempt import (
     WipeAttempt,
     WipeBlockedError,
@@ -27,13 +29,12 @@ from sase.agent.names._wipe_payload import (
     project_dir_from_artifact,
     read_json_object,
 )
-from sase.agent.names._wipe_plan import WipePlan
 from sase.agent.user_kill import request_user_kill
 from sase.core.agent_artifact_index_lifecycle import (
     delete_agent_artifact_index_artifacts,
-    sync_dismissed_agent_artifact_index,
     update_agent_artifact_index_for_marker_mutation,
 )
+from sase.core.agent_identity_facade import AgentIdentitySnapshot
 from sase.core.force_reuse_stop_barrier import decide_force_reuse_stop_barrier
 
 _FORCE_REUSE_STOP_GRACE_SECONDS = 1.0
@@ -52,6 +53,9 @@ class _WipeExecution:
     errors: tuple[str, ...]
     failures: tuple[WipeFailure, ...] = ()
     """The agents behind *errors*, unless something else went wrong."""
+
+    registry_names_reassigned: frozenset[str] = frozenset()
+    """The names that a new agent took in the meantime."""
 
 
 @dataclass(frozen=True)
@@ -170,50 +174,57 @@ def _add_stops(
 def _remove_verified_batch(
     plan: WipePlan, killed: int, monitors: dict[Path, MonitorTarget]
 ) -> _WipeExecution:
+    # Only a wipe needs these, so the TUI does not load them at startup.
+    from ._registry_release import NameRelease, has_new_owner, remaining_owner
+    from ._wipe_dismissals import hidden_bundle_identities, sync_wiped_dismissals
+
     errors: list[str] = []
     for path in sorted(plan.artifact_dirs - monitors.keys()):
         _release_artifact_workspace(path)
     removed_artifacts = _remove_artifact_dirs(plan.artifact_dirs, errors)
     delete_agent_artifact_index_artifacts(removed_artifacts)
+    bundle_identities = hidden_bundle_identities(plan.suffixes)
     removed_bundles = _remove_bundle_paths(plan.bundle_paths, plan.suffixes, errors)
     dismissed_removed = _remove_dismissed_index_entries(plan.suffixes, errors)
-    if plan.bundle_paths or dismissed_removed:
-        try:
-            sync_dismissed_agent_artifact_index(force=True)
-        except Exception:
-            pass
+    sync_wiped_dismissals(plan, dismissed_removed, bundle_identities)
     notifications = _dismiss_related_notifications(plan, errors)
 
-    # Rebuild copies leftover planned reservations from the previous
-    # registry, including boot-failed launches that never claimed a name.
-    # Drop those reservations before rebuild so wipe actually frees the
-    # owner; remaining artifacts can still re-derive the name.
-    for name in sorted(plan.names):
-        try:
-            delete_registered_name(name)
-        except Exception as exc:  # noqa: BLE001 - best-effort per name
-            errors.append(f"registry reservation release failed for {name}: {exc}")
-
-    registry_names_removed = set(plan.names)
+    # A rebuild carries planned reservations over from the previous registry,
+    # including boot-failed launches that never claimed a name. It drops the
+    # ones of the wiped owners in the same write. Remaining artifacts and new
+    # launches still keep their names.
+    released: set[str] = set()
+    reassigned: set[str] = set()
     try:
-        registry = rebuild_name_registry()
-        entries = registry.get("entries")
-        if isinstance(entries, dict):
-            remaining = set(entries)
-            registry_names_removed = {
-                name for name in plan.names if name not in remaining
-            }
-    except Exception as exc:  # pragma: no cover - defensive best effort
+        entries = rebuild_name_registry(
+            release=NameRelease(
+                names=frozenset(plan.names),
+                artifact_dirs=frozenset(
+                    path for path in plan.artifact_dirs if not path.exists()
+                ),
+                expected_owners=plan.expected_owners,
+            )
+        )["entries"]
+        identity = AgentIdentitySnapshot.current()
+        known_dirs = plan.known_dirs | plan.artifact_dirs
+        for name in plan.names:
+            owner = remaining_owner(name, entries, identity)
+            if owner is None:
+                released.add(name)
+            elif has_new_owner(owner, known_dirs):
+                reassigned.add(name)
+    except Exception as exc:  # noqa: BLE001 - nothing is proven to be free
         errors.append(f"registry rebuild failed: {exc}")
 
     return _WipeExecution(
         artifact_dirs_removed=removed_artifacts,
         bundle_paths_removed=removed_bundles,
-        registry_names_removed=registry_names_removed,
-        dismissed_index_entries_removed=dismissed_removed,
+        registry_names_removed=released,
+        dismissed_index_entries_removed=len(dismissed_removed or ()),
         notifications_dismissed=notifications,
         killed_processes=killed,
         errors=tuple(errors),
+        registry_names_reassigned=frozenset(reassigned),
     )
 
 
@@ -450,31 +461,37 @@ def _remove_bundle_paths(
     return removed
 
 
-def _remove_dismissed_index_entries(suffixes: set[str], errors: list[str]) -> int:
+def _remove_dismissed_index_entries(
+    suffixes: set[str], errors: list[str]
+) -> set[DismissedIdentity] | None:
+    """Return the dismissals taken out, or ``None`` if that cannot be told."""
     if not suffixes:
-        return 0
+        return set()
     from sase.ace.dismissed_agents import (
         dismissed_agents_file_signature,
-        load_dismissed_agents,
+        read_dismissed_agents,
         remove_dismissed_agents,
     )
 
     if dismissed_agents_file_signature() is None:
-        return 0
-    doomed = {
-        identity
-        for identity in load_dismissed_agents()
-        if identity[2] is not None and identity[2] in suffixes
-    }
+        return set()
+    try:
+        doomed = {
+            identity
+            for identity in read_dismissed_agents()
+            if identity[2] is not None and identity[2] in suffixes
+        }
+    except (OSError, ValueError):
+        return None
     if not doomed:
-        return 0
+        return set()
     try:
         # Merge-remove only the wiped identities so a concurrent TUI or runner
         # dismissal is not overwritten by a stale full-file rewrite.
-        remove_dismissed_agents(doomed)
+        return doomed - remove_dismissed_agents(doomed)
     except OSError as exc:
         errors.append(f"failed writing dismissed index: {exc}")
-    return len(doomed)
+        return None
 
 
 def _dismiss_related_notifications(plan: WipePlan, errors: list[str]) -> int:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import re
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 from sase.agent.names._common import extract_auto_name_prefix, strip_dismissed_prefix
 from sase.agent.names._registry_entries import (
     AGENT_SESSION_CONTAINER_KIND,
+    CARRIED_RESERVATION_KINDS,
     imported_v1_entry_provenance,
     imported_v2_entry_provenance,
     is_agent_session_container_kind,
@@ -23,6 +25,37 @@ from sase.core.agent_identity_facade import (
 )
 
 _HISTORICAL_V1_MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+_OwnerKey = tuple[str, str] | None
+
+
+class SourceEntries(dict[str, dict[str, Any]]):
+    """Entries under construction, with an index of their collision owners.
+
+    One name can have thousands of owners, so searching the stored list for
+    each new one would dominate a rebuild.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._owner_keys: dict[int, tuple[list[Any], set[_OwnerKey]]] = {}
+
+    def owner_keys(self, collision_owners: list[Any]) -> set[_OwnerKey]:
+        """Return the identities in *collision_owners*, to be kept up to date."""
+        # The stored list keeps its id from being reused.
+        known = self._owner_keys.get(id(collision_owners))
+        if known is None:
+            known = (collision_owners, _collision_owner_keys(collision_owners))
+            self._owner_keys[id(collision_owners)] = known
+        return known[1]
+
+
+def _collision_owner_keys(collision_owners: list[Any]) -> set[_OwnerKey]:
+    return {
+        _entry_owner_identity(owner)
+        for owner in collision_owners
+        if isinstance(owner, dict)
+    }
 
 
 def add_owner_names(
@@ -155,7 +188,7 @@ def _add_owner_name(
     if not isinstance(existing, dict):
         entries[name] = entry
         return
-    _append_collision_owner(existing, entry)
+    _append_collision_owner(entries, existing, entry)
 
 
 def promote_container_over_auto_prefix(
@@ -172,32 +205,58 @@ def promote_container_over_auto_prefix(
     displaced = dict(existing)
     displaced.pop("collision_owners", None)
     entries[name] = entry
-    _append_collision_owner(entry, displaced)
+    _append_collision_owner(entries, entry, displaced)
     if isinstance(previous_collision_owners, list):
         for owner_entry in previous_collision_owners:
             if isinstance(owner_entry, dict):
-                _append_collision_owner(entry, owner_entry)
+                _append_collision_owner(entries, entry, owner_entry)
     return True
 
 
 def _append_collision_owner(
+    entries: dict[str, dict[str, Any]],
     existing: dict[str, Any],
     entry: dict[str, Any],
 ) -> None:
-    if _entry_owner_identity(existing) == _entry_owner_identity(entry):
+    new_identity = _entry_owner_identity(entry)
+    if _entry_owner_identity(existing) == new_identity:
         return
     collision_owners = existing.setdefault("collision_owners", [])
     if not isinstance(collision_owners, list):
         collision_owners = []
         existing["collision_owners"] = collision_owners
-    new_identity = _entry_owner_identity(entry)
-    for owner_entry in collision_owners:
-        if (
-            isinstance(owner_entry, dict)
-            and _entry_owner_identity(owner_entry) == new_identity
-        ):
-            return
+    known = (
+        entries.owner_keys(collision_owners)
+        if isinstance(entries, SourceEntries)
+        else _collision_owner_keys(collision_owners)
+    )
+    if new_identity in known:
+        return
+    known.add(new_identity)
     collision_owners.append(entry)
+
+
+def entry_is_covered(stored: object, derived: Mapping[str, Any]) -> bool:
+    """Return whether the *stored* entry already accounts for a *derived* one.
+
+    A container stands for all of its members and names only the first of them.
+    Any other owner has to be recorded, as the first one or as a collision. A
+    planned reservation does not count, because its launch can still take it back.
+    """
+    if (
+        not isinstance(stored, dict)
+        or stored.get("reservation_kind") in CARRIED_RESERVATION_KINDS
+    ):
+        return False
+    container_kind = derived.get("container_kind")
+    if container_kind is not None and container_kind == stored.get("container_kind"):
+        return True
+    known = {_entry_owner_identity(stored)}
+    collision_owners = stored.get("collision_owners")
+    if isinstance(collision_owners, list):
+        known |= _collision_owner_keys(collision_owners)
+    owners = [derived, *derived.get("collision_owners", ())]
+    return all(_entry_owner_identity(owner) in known for owner in owners)
 
 
 def _entry_provenance(
@@ -348,7 +407,7 @@ def _stored_prefix_for_historical_name(
     return prefix
 
 
-def _entry_owner_identity(entry: dict[str, Any]) -> tuple[str, str] | None:
+def _entry_owner_identity(entry: Mapping[str, Any]) -> _OwnerKey:
     source = entry.get("source")
     if source == "artifact":
         artifacts_dir = entry.get("artifacts_dir")

@@ -26,7 +26,7 @@ whether claimed-leaf entries carry a real ``source`` plus a real, on-disk
 Originally this fixture *always* omitted ``source`` and ran under an
 isolated ``SASE_HOME`` with no artifact tree at all, so neither
 :func:`sase.agent.names._registry_entries.entry_owner_missing` nor
-:func:`sase.agent.names._registry_scan.source_signature_paths` had anything
+:func:`sase.agent.names._registry_sources.current_source_signature` had anything
 real to touch. That hid the two costs that dominate the live Agent pane
 load — 905ms of 1,529ms, see
 ``plan:202608/artifacts_query_performance.md`` §1.2/§1.4 — behind a fixture
@@ -64,9 +64,11 @@ from typing import Any
 import pytest
 
 from sase.ace.dismissed_bundle_index import DismissedBundleSummary
+from sase.agent.names._registry_sources import scan_name_sources
 from sase.agent.names._registry_store import (
     registry_data,
     registry_path,
+    scanned_stamp,
     write_registry,
 )
 from sase.agents.catalog import _build as catalog_build
@@ -107,7 +109,9 @@ _STATUSES = ("DONE", "FAILED", "WAITING", "RUNNING")
 
 
 def _write_synthetic_registry(entries: dict[str, dict[str, Any]]) -> None:
-    write_registry(registry_path(), registry_data(entries))
+    write_registry(
+        registry_path(), registry_data(entries, scanned_stamp(scan_name_sources()))
+    )
 
 
 def _write_synthetic_artifact_index(rows: list[dict[str, Any]]) -> None:
@@ -162,7 +166,7 @@ def _write_real_artifact_dir(project: str, raw_suffix: str) -> str:
     fixture whose only requirement is that the directory *exists* (for
     :func:`entry_owner_missing`) and is discoverable by
     ``iter_agent_artifact_dirs``'s own walk (for
-    :func:`source_signature_paths`) — the flat legacy layout satisfies both
+    :func:`current_source_signature`) — the flat legacy layout satisfies both
     with one directory per entry.
     """
     artifact_dir = sase_projects_dir() / project / "artifacts" / "ace-run" / raw_suffix
@@ -177,7 +181,7 @@ def _write_real_dismissed_bundle_file(raw_suffix: str) -> str:
     Matches :func:`sase.agent.names._registry_scan_payloads.bundle_owner`'s
     on-disk shape (``<SASE_HOME>/dismissed_bundles/<shard>/<suffix>.json``),
     which both :func:`entry_owner_missing` (``Path(bundle_path).is_file()``)
-    and :func:`source_signature_paths` (its ``dismissed_bundles`` shard walk)
+    and :func:`current_source_signature` (its ``dismissed_bundles`` shard walk)
     need to see for real.
     """
     shard = raw_suffix[:6]
@@ -206,7 +210,7 @@ def build_synthetic_catalog_sources(
     ~95% ``"artifact"`` with a real, on-disk ``artifacts_dir``, and ~5%
     ``"dismissed_bundle"`` with a real, on-disk ``bundle_path`` — so
     :func:`sase.agent.names._registry_entries.entry_owner_missing` and
-    :func:`sase.agent.names._registry_scan.source_signature_paths` do the
+    :func:`sase.agent.names._registry_sources.current_source_signature` do the
     real filesystem work production pays on every registry load (see module
     docstring). When false, entries omit ``source`` entirely and
     ``artifacts_dir``/``bundle_path`` stay synthetic, non-existent paths —
@@ -420,7 +424,7 @@ def test_bench_agent_catalog_budget(
 
     ``with_real_sources=True`` is the honest measurement this phase exists to
     restore (see module docstring): it pays the real
-    ``entry_owner_missing``/``source_signature_paths`` revalidation cost, so
+    ``entry_owner_missing``/``current_source_signature`` revalidation cost, so
     its budget is generous — it is the number the ``registry`` phase has to
     beat, not a tight regression gate. ``with_real_sources=False`` keeps the
     original fast-path fixture (no ``source``, no on-disk artifact tree) so

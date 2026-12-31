@@ -4,19 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
+import os
 from pathlib import Path
 from typing import Any
 
 from sase.agent.names._registry_scan_payloads import (
+    RELATION_FIELDS,
     agent_session_from_payload,
     owner_identity_names,
 )
-from sase.agent.names._wipe_payload import (
-    payload_outgoing_suffixes,
-    read_json_object,
-)
-from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
-from sase.core.paths import sase_projects_dir, sase_subdir
+from sase.agent.names._registry_sources import NameSources, scan_name_sources
+from sase.agent.names._wipe_payload import payload_outgoing_suffixes
 
 
 @dataclass
@@ -46,93 +45,71 @@ class WipeCatalog:
     artifacts: tuple[ArtifactRecord, ...]
     bundles: tuple[BundleRecord, ...]
 
+    @cached_property
+    def artifact_dirs(self) -> frozenset[Path]:
+        """Every agent that existed when the catalog was read."""
+        return frozenset(record.path for record in self.artifacts)
+
 
 def load_wipe_catalog(identity: Any | None = None) -> WipeCatalog:
+    """Read every artifact and bundle that a wipe could reach.
+
+    Raises:
+        NameSourcesIncompleteError: If some agent files cannot be read. One of
+            them could belong to the agent being replaced.
+    """
     from sase.agent.names._session_owners import (
         resolve_scan_identity as _resolve_scan_identity,
     )
 
     resolved_identity = _resolve_scan_identity(identity)
+    sources = scan_name_sources()
     return WipeCatalog(
-        artifacts=tuple(_scan_artifacts(resolved_identity)),
-        bundles=tuple(_scan_bundles(resolved_identity)),
+        artifacts=tuple(_scan_artifacts(resolved_identity, sources)),
+        bundles=tuple(_scan_bundles(resolved_identity, sources)),
     )
 
 
-def _scan_artifacts(identity: Any) -> list[ArtifactRecord]:
+def _scan_artifacts(identity: Any, sources: NameSources) -> list[ArtifactRecord]:
     from sase.agent.names._session_owners import (
         localized_session_for_scan as _localized_session,
     )
 
-    projects_dir = sase_projects_dir()
-    if not projects_dir.is_dir():
-        return []
-
-    records: list[ArtifactRecord] = []
-    for project_dir in _safe_iterdir(projects_dir):
-        artifacts_root = project_dir / "artifacts"
-        if not project_dir.is_dir() or not artifacts_root.is_dir():
-            continue
-        for workflow_dir in _safe_iterdir(artifacts_root):
-            if not workflow_dir.is_dir():
-                continue
-            try:
-                for artifact_dir in iter_agent_artifact_dirs(
-                    project_dir.name,
-                    workflow_dir.name,
-                    projects_root=projects_dir,
-                ):
-                    if not artifact_dir.is_dir():
-                        continue
-                    meta = read_json_object(artifact_dir / "agent_meta.json")
-                    done = read_json_object(artifact_dir / "done.json")
-                    if meta is None and done is None:
-                        continue
-                    records.append(
-                        ArtifactRecord(
-                            path=artifact_dir.resolve(strict=False),
-                            suffix=artifact_dir.name,
-                            project_name=project_dir.name,
-                            names=owner_identity_names(meta, done),
-                            relation_refs=_payload_relation_refs(meta)
-                            | _payload_relation_refs(done),
-                            outgoing_suffixes=payload_outgoing_suffixes(meta)
-                            | payload_outgoing_suffixes(done),
-                            sessions=_localized_session(
-                                agent_session_from_payload(meta),
-                                meta,
-                                identity,
-                            ),
-                        )
-                    )
-            except (OSError, RuntimeError, ValueError):
-                # Unreadable or malformed unrelated artifact trees must not
-                # prevent cleanup of owners already discovered elsewhere.
-                continue
-    return records
+    resolve = _PathResolver()
+    return [
+        ArtifactRecord(
+            path=resolve(source.path),
+            suffix=source.path.name,
+            project_name=source.project_name,
+            names=owner_identity_names(source.meta, source.done),
+            relation_refs=_payload_relation_refs(source.meta)
+            | _payload_relation_refs(source.done),
+            outgoing_suffixes=payload_outgoing_suffixes(source.meta)
+            | payload_outgoing_suffixes(source.done),
+            sessions=_localized_session(
+                agent_session_from_payload(source.meta),
+                source.meta,
+                identity,
+            ),
+        )
+        for source in sources.artifacts
+    ]
 
 
-def _scan_bundles(identity: Any) -> list[BundleRecord]:
+def _scan_bundles(identity: Any, sources: NameSources) -> list[BundleRecord]:
     from sase.agent.names._session_owners import (
         localized_session_for_scan as _localized_session,
     )
 
-    bundles_dir = sase_subdir("dismissed_bundles")
-    if not bundles_dir.is_dir():
-        return []
-
+    resolve = _PathResolver()
     records: list[BundleRecord] = []
-    for path in bundles_dir.rglob("*.json"):
-        if not path.is_file():
-            continue
-        payload = read_json_object(path)
-        if payload is None:
-            continue
+    for source in sources.bundles:
+        payload = source.payload
         raw_suffix = payload.get("raw_suffix")
         artifacts_dir = payload.get("artifacts_dir")
         records.append(
             BundleRecord(
-                path=path.resolve(strict=False),
+                path=resolve(source.path),
                 raw_suffix=raw_suffix if isinstance(raw_suffix, str) else None,
                 names=owner_identity_names(payload, bundle=True),
                 relation_refs=_payload_relation_refs(payload),
@@ -150,17 +127,29 @@ def _scan_bundles(identity: Any) -> list[BundleRecord]:
     return records
 
 
+class _PathResolver:
+    """Resolve many siblings while following their shared parents only once."""
+
+    def __init__(self) -> None:
+        # Plain strings hash many times faster than paths.
+        self._parents: dict[str, str] = {}
+
+    def __call__(self, path: Path) -> Path:
+        if os.path.islink(path):
+            return path.resolve(strict=False)
+        parent, name = os.path.split(str(path))
+        resolved = self._parents.get(parent)
+        if resolved is None:
+            resolved = str(Path(parent).resolve(strict=False))
+            self._parents[parent] = resolved
+        return Path(resolved, name)
+
+
 def _payload_relation_refs(payload: Mapping[str, Any] | None) -> set[str]:
     if not payload:
         return set()
-    keys = ("parent_timestamp", "retry_of_timestamp", "retry_chain_root_timestamp")
     return {
-        value for key in keys if isinstance((value := payload.get(key)), str) and value
+        value
+        for key in RELATION_FIELDS
+        if isinstance((value := payload.get(key)), str) and value
     }
-
-
-def _safe_iterdir(path: Path) -> list[Path]:
-    try:
-        return list(path.iterdir())
-    except OSError:
-        return []
