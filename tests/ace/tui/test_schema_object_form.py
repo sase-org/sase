@@ -108,3 +108,28 @@ def test_compound_yaml_and_large_live_parse() -> None:
     final_patch = deferred.patch()
     assert final_patch.is_valid
     assert final_patch.operations[0].value == {"key": "x" * 17_000}
+
+
+def test_only_scalar_unions_use_the_single_line_yaml_editor() -> None:
+    form = SchemaObjectForm.build(
+        schema_root={},
+        object_schema={
+            "properties": {
+                "budget": {"type": ["integer", "string"], "pattern": "^[0-9.]+x$"},
+                "mixed": {"type": ["string", "object"]},
+                "untyped": {},
+                "either": {"type": ["integer", "string"], "oneOf": [{"minimum": 1}]},
+            }
+        },
+    )
+
+    assert {field.name: field.single_line for field in form.fields} == {
+        "budget": True,
+        "mixed": False,
+        "untyped": False,
+        "either": False,
+    }
+    assert form.set_text("budget", "20").field("budget").draft_value == 20
+    assert form.set_text("budget", "0.5x").field("budget").draft_value == "0.5x"
+    for text in ("1.5", "true", "many"):
+        assert form.set_text("budget", text).field("budget").parse_error

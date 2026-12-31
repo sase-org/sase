@@ -19,6 +19,10 @@ from sase.core.axe_chop_facade import (
 from sase.core.paths import sase_projects_dir
 from sase.core.project_lifecycle_facade import list_project_records
 from sase.core.project_lifecycle_wire import ProjectRecordWire, effective_project_name
+from sase.macro.queue_directive import (
+    QueueCapacity,
+    validate_queue_capacity_or_multiplier,
+)
 
 from ._config_types import (
     DEFAULT_ROUTINE_MAX_CONCURRENT_JOBS,
@@ -623,7 +627,11 @@ def parse_lumberjacks(
                 )
         chop_timeout = parse_duration(cfg.get("chop_timeout"))
         raw_wait_runners = cfg.get("wait_runners")
-        wait_runners = int(raw_wait_runners) if raw_wait_runners is not None else None
+        wait_runners: QueueCapacity | None = None
+        if isinstance(raw_wait_runners, str):
+            wait_runners = validate_queue_capacity_or_multiplier(raw_wait_runners)
+        elif raw_wait_runners is not None:
+            wait_runners = int(raw_wait_runners)
         raw_max_concurrent = cfg.get("max_concurrent_jobs")
         max_concurrent_jobs = (
             max(1, int(raw_max_concurrent))

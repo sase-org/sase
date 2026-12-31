@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Literal
 
+from sase.macro.queue_directive import QueueCapacity
+
 from .chop_env import ChopEnvValue
 from .config_backend import AxeDeclaringSource
 
@@ -265,7 +267,8 @@ class LumberjackConfig:
     description: str
     interval: int
     chop_timeout: int | None = None
-    wait_runners: int | None = None
+    #: Queue budget for proposed agents: units, or a share of the live limit.
+    wait_runners: QueueCapacity | None = None
     #: Most jobs one tick of this routine runs at once (``>= 1``).
     max_concurrent_jobs: int = DEFAULT_ROUTINE_MAX_CONCURRENT_JOBS
     env: dict[str, ChopEnvValue] = field(default_factory=dict)

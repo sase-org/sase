@@ -20,6 +20,7 @@ from sase.ace.patch import Patch, find_all_patches
 from sase.ace.hooks.processes import is_process_running
 from sase.agent.launcher import launch_agent_from_cwd, launch_agents_from_cwd
 from sase.core.query_facade import evaluate_query_many
+from sase.macro.queue_directive import QueueCapacity
 
 from .chop_runner_context import (
     ONESHOT_LUMBERJACK_NAME,
@@ -92,7 +93,7 @@ def _run_script_chop_once(
     chop: ChopConfig,
     axe_config: AxeConfig,
     chop_timeout_default: int | None,
-    wait_runners_default: int | None,
+    wait_runners_default: QueueCapacity | None,
     context_file: str | None,
     source: ChopRunSource,
     started_by: str | None,
@@ -133,7 +134,7 @@ def run_configured_chop_once(
     chop: ChopConfig,
     axe_config: AxeConfig,
     chop_timeout_default: int | None = None,
-    wait_runners_default: int | None = None,
+    wait_runners_default: QueueCapacity | None = None,
     context_file: str | None = None,
     source: ChopRunSource = "manual",
     started_by: str | None = None,

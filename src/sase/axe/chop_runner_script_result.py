@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sase.core.axe_chop_facade import parse_chop_result
+from sase.macro.queue_directive import QueueCapacity
 
 from .chop_subprocess_diagnostics import capture_chop_subprocess_diagnostic
 from .chop_policy import (
@@ -49,7 +50,7 @@ def process_script_chop_result(
     dry_run: bool,
     chop_verbose: bool,
     preflight: ChopPreflight,
-    wait_runners_default: int | None,
+    wait_runners_default: QueueCapacity | None,
     launch_agent_from_cwd_fn: Callable[..., Any] | None,
     launch_agents_from_cwd_fn: Callable[..., Any] | None,
     pause_requested_fn: Callable[[], bool] | None = None,

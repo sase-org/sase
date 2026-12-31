@@ -9,6 +9,8 @@ import yaml
 from jsonschema import Draft7Validator
 from jsonschema.exceptions import ValidationError
 
+from sase.core.axe_chop_facade import validate_axe_config
+
 from tests._config_schema_helpers import REPO_ROOT, schema
 
 
@@ -68,20 +70,43 @@ def test_config_schema_accepts_script_jobs_and_canonical_routines() -> None:
     )
 
 
-def test_config_schema_rejects_negative_lumberjack_wait_runners() -> None:
-    with pytest.raises(ValidationError):
-        _validate(
-            {
-                "axe": {
-                    "lumberjacks": {
-                        "checks": {
-                            "description": "Run automated schema checks",
-                            "wait_runners": -1,
-                        }
-                    }
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [
+        *(
+            (value, True)
+            for value in (0, 3, 20, "0.5x", ".5x", "1x", "1.25x", "00.50x")
+        ),
+        *((value, True) for value in ("1/2", "20/32", "3/2", "1/1000", "01/02")),
+        *((value, False) for value in (-1, 1.5, True, None, [], "", "1", "20")),
+        *((value, False) for value in ("0x", "0.00x", "0.625x", "1.x", "x", "0.5X")),
+        *((value, False) for value in ("-1x", "+1x", " 0.5x", "0.5x ", "1e1x")),
+        *((value, False) for value in ("0/4", "4/0", "1/1001", "3/4x", "1 / 2")),
+        *((value, False) for value in ("/2", "1/", "1/2/3", "many")),
+    ],
+)
+def test_wait_runners_schema_and_core_accept_the_same_values(
+    value: object, valid: bool
+) -> None:
+    config = {
+        "axe": {
+            "routines": {
+                "checks": {
+                    "description": "Run automated schema checks",
+                    "interval": 1,
+                    "wait_runners": value,
                 }
             }
-        )
+        }
+    }
+
+    schema_errors = list(Draft7Validator(schema()).iter_errors(config))
+    core_diagnostics = validate_axe_config(config)
+
+    assert (not schema_errors) is valid
+    assert [item["code"] for item in core_diagnostics] == (
+        [] if valid else ["invalid_wait_runners"]
+    )
 
 
 def test_config_schema_accepts_declarative_chop_policies() -> None:

@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from sase.axe.chop_proposals import (
     launch_chop_proposals,
     prepare_chop_proposals,
@@ -18,6 +20,7 @@ from sase.macro.directives import (
     extract_prompt_directives,
     has_deferred_start_directive,
 )
+from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier
 
 from tests.axe_chop_runner_helpers import make_script
 
@@ -46,6 +49,24 @@ def test_prepare_and_preview_inject_queue() -> None:
     assert has_deferred_start_directive(prompt) is True
 
 
+def test_share_budget_keeps_the_weight_the_job_set() -> None:
+    prepared = prepare_chop_proposals(
+        "audit",
+        _proposal_result(
+            {"prompt": "%queue(weight=4)\nAudit.", "workspace": "git:sase"},
+        ),
+        lumberjack_wait_runners=QueueCapacityMultiplier(0.5),
+    )
+    prompt = str(proposal_previews(prepared)[0]["prompt"])
+    _, directives = extract_prompt_directives(prompt)
+
+    assert "%queue(capacity=0.5x)" in prompt
+    assert "%queue(weight=4)" in prompt
+    assert directives.queue_capacity_multiplier == 0.5
+    assert directives.queue_capacity is None
+    assert directives.queue_weight == 4.0
+
+
 def test_absent_lumberjack_wait_runners_leaves_prompt_unchanged() -> None:
     prepared = prepare_chop_proposals(
         "audit",
@@ -60,7 +81,10 @@ def test_absent_lumberjack_wait_runners_leaves_prompt_unchanged() -> None:
     assert "%wait(runners" not in prompt
 
 
-def test_queue_runner_threshold_overrides_lumberjack_default() -> None:
+@pytest.mark.parametrize("budget", [1, QueueCapacityMultiplier(0.5)])
+def test_queue_runner_threshold_overrides_lumberjack_default(
+    budget: QueueCapacity,
+) -> None:
     prepared = prepare_chop_proposals(
         "audit",
         _proposal_result(
@@ -69,14 +93,15 @@ def test_queue_runner_threshold_overrides_lumberjack_default() -> None:
                 "workspace": "git:sase",
             },
         ),
-        lumberjack_wait_runners=1,
+        lumberjack_wait_runners=budget,
     )
     prompt = str(proposal_previews(prepared)[0]["prompt"])
     _, directives = extract_prompt_directives(prompt)
 
-    assert "%queue(capacity=1)" not in prompt
+    assert f"%queue(capacity={budget})" not in prompt
     assert "%q:2" in prompt
     assert directives.wait_runners == 2
+    assert directives.queue_capacity_multiplier is None
 
 
 def test_queue_priority_only_keeps_lumberjack_threshold() -> None:

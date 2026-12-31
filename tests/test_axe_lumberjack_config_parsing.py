@@ -10,6 +10,7 @@ from sase.axe.config import (
     _parse_duration,
     _parse_lumberjacks,
 )
+from sase.macro.queue_directive import QueueCapacityMultiplier
 
 
 def test_parse_lumberjacks_skips_non_dict_entries() -> None:
@@ -412,6 +413,22 @@ def test_parse_lumberjacks_wait_runners() -> None:
     result = _parse_lumberjacks(raw)
 
     assert result["checks"].wait_runners == 0
+
+
+@pytest.mark.parametrize("share", ["0.5x", ".5x", "1/2"])
+def test_parse_lumberjacks_wait_runners_share(share: str) -> None:
+    raw = {
+        "checks": {
+            "description": "Run checks on half of the machine",
+            "interval": 60,
+            "wait_runners": share,
+            "chops": [],
+        },
+    }
+
+    result = _parse_lumberjacks(raw)
+
+    assert result["checks"].wait_runners == QueueCapacityMultiplier(0.5)
 
 
 def test_parse_lumberjacks_wait_runners_defaults_to_none() -> None:

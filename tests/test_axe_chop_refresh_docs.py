@@ -12,6 +12,7 @@ from sase.axe.chop_proposals import prepare_chop_proposals, proposal_previews
 from sase.axe.chop_script_context import ChopScriptContext, write_chop_context
 from sase.chops.builtin import run_builtin_chop
 from sase.macro.directives import extract_prompt_directives
+from sase.macro.queue_directive import QueueCapacityMultiplier
 from sase.scripts.sase_chop_refresh_docs import (
     DEFAULT_POLISH_PROMPT,
     DEFAULT_UPDATE_PROMPT,
@@ -230,3 +231,26 @@ def test_refresh_docs_fails_closed_for_invalid_prompt_override(
     assert result["status"] == "check_error"
     assert result["reason"] == "invalid_prompt_var"
     assert result["proposed_launches"] == []
+
+
+def test_refresh_docs_agents_queue_with_a_share_of_the_machine(tmp_path: Path) -> None:
+    result = _run_refresh_docs(
+        tmp_path,
+        target={"name": "sase", "workspace": "gh:sase-org/sase"},
+    )
+
+    prepared = prepare_chop_proposals(
+        "refresh_docs",
+        result,
+        target_key="sase",
+        run_id="20260719T072506_123456",
+        lumberjack_wait_runners=QueueCapacityMultiplier(0.5),
+    )
+
+    previews = proposal_previews(prepared)
+    assert len(previews) == 2
+    for preview in previews:
+        assert "%queue(capacity=0.5x)" in preview["prompt"]
+        _, directives = extract_prompt_directives(preview["prompt"])
+        assert directives.queue_capacity_multiplier == 0.5
+        assert directives.queue_capacity is None

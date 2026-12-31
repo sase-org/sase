@@ -3788,9 +3788,10 @@
                 "pattern": "^(?=[0-9dhms]*[1-9])(?:\\d+d)?(?:\\d+h)?(?:\\d+m)?(?:\\d+s)?$"
               },
               "wait_runners": {
-                "type": "integer",
+                "type": ["integer", "string"],
                 "minimum": 0,
-                "description": "Start a lane agent only once at most this many other agents hold a runner slot; omit to use the global max_running_agents cap"
+                "pattern": "^(?:(?!0*(?:[.]0+)?x$)(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})x|0*(?:[1-9][0-9]{0,2}|1000)/0*(?:[1-9][0-9]{0,2}|1000))$",
+                "description": "Queue budget for agents this routine's jobs propose: capacity units (20), a multiplier of max_running_agents (0.5x), or a fraction of it (1/2). An agent starts once the occupied load plus its own weight fits the budget. Shares follow the live machine limit; omit to use max_running_agents"
               },
               "max_concurrent_jobs": {
                 "type": "integer",

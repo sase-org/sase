@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from sase.macro.directives import has_runner_threshold_directive
-from sase.macro.queue_directive import format_queue_directive
+from sase.macro.queue_directive import QueueCapacity, format_queue_directive
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,7 @@ class PreparedChopProposal:
     env: dict[str, str]
     dedupe_key: str | None
     wait_on: int | str | None
-    wait_runners: int | None = None
+    wait_runners: QueueCapacity | None = None
     item: str | None = None
 
 

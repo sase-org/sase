@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from textual.binding import Binding
 
 from sase.ace.testing import AcePage
@@ -352,6 +353,48 @@ async def test_browse_navigation_works_on_open_and_after_committing_edit() -> No
         await page.press("up")
         assert modal._active_name == "description"
         assert modal._form.field("script").draft_value == "sase_check"
+
+
+@pytest.mark.parametrize(
+    ("before", "before_text", "typed", "saved"),
+    [("0.5x", "0.5x", "20", 20), (20, "20", "0.5x", "0.5x"), (None, "", "1/2", "1/2")],
+)
+async def test_wait_runners_edits_units_and_shares_on_one_line(
+    before: object, before_text: str, typed: str, saved: object
+) -> None:
+    seed = AxeEntryEditorSeed(
+        identity=AxeEntryIdentity("lumberjack", "checks"),
+        schema=load_config_schema(),
+        writable_scopes=(AxeWritableScope("user", "/tmp/sase.yml", "user"),),
+        effective_values={} if before is None else {"wait_runners": before},
+    )
+    async with AcePage() as page:
+        modal = AxeEntryEditorModal(seed, plan=lambda _request: _preview())
+        page.app.push_screen(modal)
+        await page.expect_modal("AxeEntryEditorModal")
+        index = next(
+            index
+            for index, field in enumerate(modal._form.fields)
+            if field.name == "wait_runners"
+        )
+        await page.click(f"#axe-editor-value-text-{index}")
+        await page.wait_for(
+            lambda _screen: (
+                modal._cell_editor is not None and modal.focused is modal._cell_editor
+            )
+        )
+        editor = modal.query_one(".axe-editor-cell-editor", SingleLineVimTextArea)
+        assert editor.text == before_text
+        assert not modal.query_one(f"#axe-editor-field-{index}").has_class("multiline")
+
+        editor.text = typed
+        await page.press("enter")
+        await page.wait_for(lambda _screen: modal._mode == "browse")
+
+        operation = modal._form.field("wait_runners").operation
+        assert operation is not None
+        assert operation.value == saved
+        assert type(operation.value) is type(saved)
 
 
 async def test_escape_escalates_insert_normal_browse_close_with_draft_intact() -> None:

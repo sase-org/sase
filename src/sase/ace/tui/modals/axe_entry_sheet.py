@@ -58,6 +58,7 @@ class AxeEntrySheetRow:
     state: AxeEntrySheetRowState
     dim_value: bool
     editor_kind: str
+    single_line: bool
     validation_message: str | None = None
 
 
@@ -122,6 +123,7 @@ def _sheet_row(
         state=state,
         dim_value=state in {"inherited", "unset", "inherit"},
         editor_kind=field.editor_kind,
+        single_line=field.single_line,
         validation_message=field.parse_error,
     )
 

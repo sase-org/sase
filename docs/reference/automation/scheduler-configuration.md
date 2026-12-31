@@ -98,10 +98,22 @@ runner prepends it to each proposed prompt as `%queue(capacity=N)` unless the pr
 already authors its own `%queue` capacity, so it follows the
 [per-launch capacity budget](../macros/directive-launch.md#agent-names-waits-and-queue-admission)
 rules: the agent starts when the occupied weighted load plus its own weight fits within
-`N`, and `1` makes a default-weight lane agent run alone. `N` must be at least `1`;
-`wait_runners: 0` produces a `%queue(capacity=0)` that is rejected at launch. When a job
-proposes a clan, every member carries the budget and waits independently, so a low
-budget can serialize the clan.
+`N`, and `1` makes a default-weight lane agent run alone. When a job proposes a clan,
+every member carries the budget and waits independently, so a low budget can serialize
+the clan.
+
+The value takes one of three forms:
+
+- **Units**, such as `20`: a whole number, written without quotes. It must be at least
+  `1`; `wait_runners: 0` produces a `%queue(capacity=0)` that is rejected at launch.
+- **A multiplier**, such as `0.5x`: that many times `max_running_agents`, with at most
+  two decimal places.
+- **A fraction**, such as `1/2`: that share of `max_running_agents`, with both parts
+  from 1 to 1000.
+
+A multiplier or fraction follows the machine limit while an agent waits, so changing
+`max_running_agents` changes the budget of agents already in the queue. Units stay
+fixed.
 
 ### Job Fields {#job-fields}
 

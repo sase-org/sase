@@ -9,6 +9,7 @@ from typing import Any
 
 from sase.ace.hooks.processes import is_process_running
 from sase.core.time import get_timezone
+from sase.macro.queue_directive import QueueCapacity
 
 from .chop_lifecycle import finalize_launched_chop_runs
 from .chop_policy import (
@@ -62,7 +63,7 @@ def run_script_chop_once(
     chop: ChopConfig,
     axe_config: AxeConfig,
     chop_timeout_default: int | None,
-    wait_runners_default: int | None,
+    wait_runners_default: QueueCapacity | None,
     context_file: str | None,
     source: ChopRunSource,
     started_by: str | None,

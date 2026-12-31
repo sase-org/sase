@@ -10,6 +10,7 @@ from sase.core.axe_chop_facade import (
     derive_chop_agent_name,
     validate_chop_proposal,
 )
+from sase.macro.queue_directive import QueueCapacity
 
 from .chop_proposal_models import (
     PlannedChopProposal,
@@ -26,7 +27,7 @@ def prepare_chop_proposals(
     *,
     target_key: str | None = None,
     run_id: str | None = None,
-    lumberjack_wait_runners: int | None = None,
+    lumberjack_wait_runners: QueueCapacity | None = None,
 ) -> list[PreparedChopProposal]:
     """Normalize and validate all proposals in result order."""
     prepared: list[PreparedChopProposal] = []

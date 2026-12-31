@@ -7,6 +7,7 @@ import pytest
 
 from sase.axe.cli import handle_axe_lumberjack_list, handle_axe_lumberjack_status
 from sase.axe.config import AxeConfig, ChopConfig, LumberjackConfig
+from sase.macro.queue_directive import QueueCapacityMultiplier
 
 pytest_plugins = ("tests._axe_cli_fixtures",)
 
@@ -78,6 +79,12 @@ def test_handle_axe_lumberjack_list_prints_only_configured_wait_runners(
                 interval=60,
                 wait_runners=0,
             ),
+            "docs": LumberjackConfig(
+                name="docs",
+                description="Refresh docs",
+                interval=60,
+                wait_runners=QueueCapacityMultiplier(0.5),
+            ),
             "hooks": LumberjackConfig(
                 name="hooks",
                 description="Run hooks",
@@ -91,8 +98,9 @@ def test_handle_axe_lumberjack_list_prints_only_configured_wait_runners(
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
-    assert output.count("wait_runners:") == 1
-    assert "wait_runners: 0" in output
+    assert output.count("wait_runners:") == 2
+    assert "wait_runners: 0\n" in output
+    assert "wait_runners: 0.5x\n" in output
 
 
 @patch("sase.axe.cli.load_axe_config")

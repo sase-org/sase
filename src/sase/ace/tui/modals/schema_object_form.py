@@ -23,6 +23,8 @@ SchemaFieldGroup = Literal["basics", "advanced"]
 SchemaOperationKind = Literal["set", "unset"]
 _LIVE_YAML_PARSE_MAX_BYTES = 16_000
 _MISSING = object()
+_SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
+_SCHEMA_COMBINATORS = frozenset({"oneOf", "anyOf", "allOf", "not"})
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,21 @@ class SchemaObjectField:
     @property
     def source(self) -> str | None:
         return self.provenance[-1] if self.provenance else None
+
+    @property
+    def single_line(self) -> bool:
+        """Whether the value is a scalar that Enter can save from one line.
+
+        A union of scalar types parses as YAML, so ``20`` stays a number and
+        ``0.5x`` stays text, but it never needs the multi-line editor.
+        """
+        if self.editor_kind == "yaml":
+            return (
+                bool(self.types)
+                and _SCALAR_TYPES.issuperset(self.types)
+                and _SCHEMA_COMBINATORS.isdisjoint(self.schema)
+            )
+        return self.editor_kind in {"int", "number", "string"}
 
     @property
     def explicit_inherit(self) -> bool:
@@ -508,7 +525,7 @@ def _schema_editor_kind(
     enum_values = node.get("enum")
     if isinstance(enum_values, Sequence) and not isinstance(enum_values, str):
         return "enum", False
-    if any(key in node for key in ("oneOf", "anyOf", "allOf", "not")):
+    if not _SCHEMA_COMBINATORS.isdisjoint(node):
         return "yaml", True
     types = set(_schema_types(node))
     if len(types) != 1:

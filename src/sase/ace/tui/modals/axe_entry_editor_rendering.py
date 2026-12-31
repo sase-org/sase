@@ -315,7 +315,10 @@ class AxeEntryEditorRenderingMixin:
         field_row.set_class(selected, "selected")
         field_row.set_class(editing, "editing")
         field_row.set_class(
-            editing and row.editor_kind in {"text", "string_list", "yaml"}, "multiline"
+            editing
+            and not row.single_line
+            and row.editor_kind in {"text", "string_list", "yaml"},
+            "multiline",
         )
         field_row.set_class(row.state == "invalid", "invalid")
 
@@ -476,7 +479,11 @@ class AxeEntryEditorRenderingMixin:
             return ""
         if field.draft_text is not None:
             return field.draft_text
-        return format_value_for_editor(field.editor_kind, field.draft_value)
+        text = format_value_for_editor(field.editor_kind, field.draft_value)
+        if field.editor_kind == "yaml" and field.single_line:
+            # A dumped bare scalar ends with a newline and a "..." marker.
+            return text.removesuffix("...\n").rstrip("\n")
+        return text
 
 
 __all__ = [

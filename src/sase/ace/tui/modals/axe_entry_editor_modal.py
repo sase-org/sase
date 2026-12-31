@@ -190,7 +190,7 @@ class AxeEntryEditorModal(
         text = self._field_editor_text(field)
         self._cell_generation += 1
         generation = self._cell_generation
-        if field.editor_kind in {"int", "number", "string"}:
+        if field.single_line:
             editor: VimTextArea = AxeValueInput(
                 text,
                 field_name=field.name,
