@@ -56,6 +56,35 @@ class ResearchClanStatus:
     canonical_report: ResearchReportRecord | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class TaskSwarmMember:
+    """One planned member of a task swarm, as its newest run stands."""
+
+    #: The name that the swarm was planned with.
+    name: str
+    #: Who does the member's work now: *name*, or its newest retry.
+    agent_name: str
+    completion: HostCompletion
+
+
+@dataclass(frozen=True, slots=True)
+class TaskSwarmStatus:
+    """The owner and every launched member of one bead's task swarm.
+
+    Without an *owner_name*, the records could not be read or do not agree, and
+    *members* is empty. That says nothing about the swarm. A member that was not
+    launched yet is missing.
+    """
+
+    bead_id: str
+    owner_name: str | None = None
+    members: dict[str, TaskSwarmMember] = field(default_factory=dict)
+
+    @property
+    def owner(self) -> TaskSwarmMember | None:
+        return None if self.owner_name is None else self.members.get(self.owner_name)
+
+
 def unknown_completion() -> HostCompletion:
     return HostCompletion(verdict="unknown")
 

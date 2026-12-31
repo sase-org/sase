@@ -33,6 +33,25 @@ seen.agents["worker-a"].completion  # what lookup("worker-a") returns
 seen.clans["research.demo"]  # what lookup_research_clan("research.demo") returns
 ```
 
+For the [task swarm](../work-units/bead-work.md) of a bead, call
+`lookup_task_swarm(bead_id)`, or pass `swarms=[bead_id]` to `observe`:
+
+```python
+from sase.agent.host_completion import lookup_task_swarm
+
+swarm = lookup_task_swarm("dev-9")
+swarm.owner_name  # "dev-9.land", as every member recorded it at the launch
+swarm.members["dev-9.opus"].completion.verdict
+swarm.members["dev-9.opus"].agent_name  # "dev-9.opus.r1" once a retry took over
+```
+
+`members` includes the owner and is keyed by the planned names. A member counts as its
+newest run, and one that has not launched yet is missing. The result is `None` when the
+bead has no task swarm. A declared swarm such as `#research_swarm` is not one. When the
+records are unreadable or name different owners, `owner_name` is `None` and `members` is
+empty. That proves nothing, so change nothing because of it. Older SASE versions do not
+have `lookup_task_swarm`.
+
 Each entry in `agents` also carries `agent` (the named agent, dead ones included, or
 `None`), `alive` (whether its process ran at that moment), and `unavailable` (the name
 index could prove neither a hit nor a miss). One unreadable session never changes the

@@ -75,7 +75,7 @@ def research_clan_status(
 
     records_by_member: dict[str, list[Any]] = {}
     for record in clan_records:
-        member_name = _clan_member_session_name(record.agent_meta, clan_name=clan_name)
+        member_name = clan_member_session_name(record.agent_meta, clan_name=clan_name)
         if member_name is None:
             continue
         records_by_member.setdefault(member_name, []).append(record)
@@ -169,7 +169,7 @@ def _session_base_below_clan(
     return base if base and base != clan_name else None
 
 
-def _clan_member_session_name(meta: object, *, clan_name: str) -> str | None:
+def clan_member_session_name(meta: object, *, clan_name: str) -> str | None:
     agent_session = getattr(meta, "agent_session", None)
     if isinstance(agent_session, str) and agent_session.startswith(f"{clan_name}."):
         return agent_session

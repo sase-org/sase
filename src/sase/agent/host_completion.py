@@ -13,11 +13,17 @@ from sase.agent._host_completion_research import (
     lookup_research_report,
     research_clan_status,
 )
+from sase.agent._host_completion_task_swarm import (
+    lookup_task_swarm,
+    task_swarm_status,
+)
 from sase.agent._host_completion_types import (
     HostCompletion,
     Recovery as Recovery,
     ResearchClanStatus,
     ResearchReportRecord,
+    TaskSwarmMember as TaskSwarmMember,
+    TaskSwarmStatus,
     Verdict,
     unknown_completion,
 )
@@ -49,10 +55,11 @@ class _AgentObservation:
 
 @dataclass(frozen=True, slots=True)
 class _HostObservation:
-    """What one index read says about every agent and clan that was asked for."""
+    """What one index read says about every agent, clan and swarm asked for."""
 
     agents: dict[str, _AgentObservation] = field(default_factory=dict)
     clans: dict[str, ResearchClanStatus | None] = field(default_factory=dict)
+    swarms: dict[str, TaskSwarmStatus | None] = field(default_factory=dict)
 
 
 # symvision: https://github.com/bobs-org/sase-bob.git
@@ -83,15 +90,18 @@ def lookup(name: str) -> HostCompletion | None:
 
 # symvision: https://github.com/bobs-org/sase-bob.git
 def observe(
-    names: Iterable[str] = (), *, clans: Iterable[str] = ()
+    names: Iterable[str] = (),
+    *,
+    clans: Iterable[str] = (),
+    swarms: Iterable[str] = (),
 ) -> _HostObservation:
-    """Look up many agents and research clans with one read of the artifact index.
+    """Look up many agents, research clans and task swarms with one index read.
 
     A full-history index query costs about the same for one session as for twenty, so a
     plugin that follows many agents asks for all of them here. Every entry equals what
-    :func:`lookup` or :func:`lookup_research_clan` returns for that name alone. When the
-    shared read is incomplete, each session and clan is read by itself, so that one
-    unreadable record never hides the others.
+    :func:`lookup`, :func:`lookup_research_clan` or :func:`lookup_task_swarm` returns
+    for that name alone; *swarms* takes bead IDs. When the shared read is incomplete,
+    each of them is read by itself, so that one unreadable record never hides the others.
     """
     agents = _named_agents(_unique_names(names))
     # Before the slow history read, so that it matches each agent's ``is_done``.
@@ -110,7 +120,13 @@ def observe(
         if session is not None
     }
     clan_filters = {clan: clan_history_filter(clan) for clan in _unique_names(clans)}
-    filters = [*session_filters.values(), *clan_filters.values()]
+    # A swarm's members are named under its bead, as a clan's are under the clan.
+    swarm_filters = {bead: clan_history_filter(bead) for bead in _unique_names(swarms)}
+    filters = [
+        *session_filters.values(),
+        *clan_filters.values(),
+        *swarm_filters.values(),
+    ]
     shared = query_history_records(filters) if filters else []
 
     def records_for(wanted: Mapping[str, Any]) -> list[Any] | None:
@@ -139,6 +155,10 @@ def observe(
         clans={
             clan: research_clan_status(clan, records_for(wanted))
             for clan, wanted in clan_filters.items()
+        },
+        swarms={
+            bead: task_swarm_status(bead, records_for(wanted))
+            for bead, wanted in swarm_filters.items()
         },
     )
 
@@ -262,8 +282,10 @@ __all__ = [
     "HostCompletion",
     "ResearchClanStatus",
     "ResearchReportRecord",
+    "TaskSwarmStatus",
     "Verdict",
     "lookup",
     "lookup_research_clan",
     "lookup_research_report",
+    "lookup_task_swarm",
 ]
