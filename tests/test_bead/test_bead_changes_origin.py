@@ -182,6 +182,7 @@ def test_the_commit_finalizer_hands_its_scope_to_the_stitch_process(
     from types import SimpleNamespace
 
     from sase.finalizers.commit_repair_stitch import run_stitch_resume
+    from sase.llm_provider.commit_finalizer_types import DirtyRepo
 
     environments: list[dict[str, str]] = []
 
@@ -198,7 +199,7 @@ def test_the_commit_finalizer_hands_its_scope_to_the_stitch_process(
         )
 
     run_stitch_resume(
-        SimpleNamespace(path=str(tmp_path), name="repo"),  # type: ignore[arg-type]
+        DirtyRepo(path=str(tmp_path), name="repo", kind="main", changed_files=()),
         SimpleNamespace(artifacts_dir=None, assigned_bead_id=None, journal=None),  # type: ignore[arg-type]
         subprocess_runner=run,
     )

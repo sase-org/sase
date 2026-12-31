@@ -6,6 +6,7 @@ from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sase.commit_methods import proposal_requested
 from sase.core.finalizer_wire import (
     FINALIZER_DEFERRAL_REASONS,
     FinalizerContextWire,
@@ -188,7 +189,12 @@ def build_commit_declaration_context(
                 ),
             }
         )
-    if context.assigned_bead is not None:
+    if proposal_requested():
+        payload["rule"] = (
+            "Use the commit decision to save a diff for each code repository. "
+            "The host commits sidecars and leaves any assigned bead unchanged."
+        )
+    elif context.assigned_bead is not None:
         payload["assigned_bead"] = {
             "bead_id": context.assigned_bead.bead_id,
             "primary_repo_id": context.assigned_bead.primary_repo_obligation_id,

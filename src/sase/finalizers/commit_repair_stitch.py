@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from sase.bead.changes.origin import bead_event_origin_env
+from sase.commit_methods import proposal_requested
 from sase.finalizers.artifacts import (
     instance_artifact_dir,
     write_json_atomic,
@@ -487,6 +488,20 @@ def _run_stitch_argv(
     env = dict(os.environ)
     if context.artifacts_dir:
         env["SASE_ARTIFACTS_DIR"] = context.artifacts_dir
+    proposing = proposal_requested()
+    if proposing:
+        env["SASE_PROPOSAL_REPO"] = repo.name
+    if repo.kind == "sdd":
+        env["SASE_COMMIT_METHOD"] = "create_commit"
+    elif proposing:
+        from sase.finalizers.declaration_store import (
+            repository_obligation_id,
+            repository_state_digest,
+        )
+
+        env["SASE_PROPOSAL_DIGEST"] = repository_state_digest(
+            repository_obligation_id(repo), repo, repo.changed_files
+        )
     _bind_assigned_bead_env(env, context)
     env.update(bead_event_origin_env("host"))
     steps_path, live_path = _stitch_channel_paths(

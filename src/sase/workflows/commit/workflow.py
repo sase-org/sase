@@ -264,7 +264,8 @@ class CommitWorkflow(CommitWorkflowTrackingMixin, BaseWorkflow):
 
         # Capture diff before VCS commit so it can be recorded in the
         # COMMITS entry.  After the commit the working-tree diff is empty.
-        self._diff_path = capture_pre_commit_diff(provider, cwd, self._cl_name)
+        if self._method != "create_proposal":
+            self._diff_path = capture_pre_commit_diff(provider, cwd, self._cl_name)
 
         # Snapshot the post-mutation payload + resolved fields so the resume
         # path can replay tracking even if dispatch crashes. The pre-dispatch
@@ -361,7 +362,8 @@ class CommitWorkflow(CommitWorkflowTrackingMixin, BaseWorkflow):
             print_status(f"{self._method} failed: {result}", "error")
             log_commit_failed(self._method, failure_reason)
             cleanup_reservation(self._reserved_name)
-            checkpoint_delete()
+            if self._method != "create_proposal":
+                checkpoint_delete()
             return RunResult.FAILED
 
         # If dispatch had to re-suffix the branch to dodge a remote-branch
@@ -374,6 +376,8 @@ class CommitWorkflow(CommitWorkflowTrackingMixin, BaseWorkflow):
         if self._method in ("create_commit", "create_pull_request"):
             cp.commit_sha = resolve_head_commit_sha(provider, cwd)
             cp.commit_tree = resolve_head_tree_id(provider, cwd)
+        if self._method == "create_proposal":
+            self._diff_path = cp.diff_path = result
         cp.dispatch_result = result
         cp.completed_steps.append("dispatch")
         save_checkpoint(cp)
@@ -391,7 +395,8 @@ class CommitWorkflow(CommitWorkflowTrackingMixin, BaseWorkflow):
             return tracking_result
 
         print_status(f"{self._method} completed successfully!", "success")
-        checkpoint_delete()
+        if self._method != "create_proposal":
+            checkpoint_delete()
         return RunResult.OK
 
     def _run_after_hook(self, cp: CommitCheckpoint) -> bool:

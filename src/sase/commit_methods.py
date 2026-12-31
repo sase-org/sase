@@ -5,6 +5,8 @@ This module must stay dependency-free: argparse ``choices`` for
 pulls in the full commit workflow dependency chain.
 """
 
+import os
+
 VALID_METHODS = ("create_commit", "create_proposal", "create_pull_request")
 
 METHOD_ALIASES: dict[str, str] = {
@@ -12,3 +14,9 @@ METHOD_ALIASES: dict[str, str] = {
     "propose": "create_proposal",
     "pr": "create_pull_request",
 }
+
+
+def proposal_requested() -> bool:
+    """Whether the host selected the proposal workflow for this turn."""
+    method = os.environ.get("SASE_COMMIT_METHOD", "")
+    return METHOD_ALIASES.get(method, method) == "create_proposal"

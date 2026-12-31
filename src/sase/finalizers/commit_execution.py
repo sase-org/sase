@@ -325,27 +325,30 @@ def execute_commit_finalizer(
         if repository_decision_id(repo) not in current_by_id
     )
     if already_clean:
-        reject_discarded_dirty_work(
-            DirtyState(
-                project_dir=state.dirty_state.project_dir,
-                repos=already_clean,
-                details="accepted",
-            ),
-            DirtyState(
-                project_dir=state.dirty_state.project_dir,
-                repos=(),
-                details="",
-            ),
-            fingerprint_before=already_clean_fingerprint_before(
-                already_clean, host_records
-            ),
-            artifacts=artifacts,
-            project_dir=project_dir,
-            instance_id=instance.instance_id,
-            attempts=attempts,
-            evidence=evidence,
-            invoke_result=current_result,
-            ledger_before=already_clean_ledger_before,
+        evidence.extend(
+            reject_discarded_dirty_work(
+                DirtyState(
+                    project_dir=state.dirty_state.project_dir,
+                    repos=already_clean,
+                    details="accepted",
+                ),
+                DirtyState(
+                    project_dir=state.dirty_state.project_dir,
+                    repos=(),
+                    details="",
+                ),
+                fingerprint_before=already_clean_fingerprint_before(
+                    already_clean, host_records
+                ),
+                artifacts=artifacts,
+                project_dir=project_dir,
+                instance_id=instance.instance_id,
+                attempts=attempts,
+                evidence=evidence,
+                invoke_result=current_result,
+                ledger_before=already_clean_ledger_before,
+                accepted_context=accepted_context,
+            )
         )
         (
             unpushed_attempt_id,
@@ -447,17 +450,20 @@ def execute_commit_finalizer(
     diagnostics = dispatched.diagnostics
     deferred_outcomes = dispatched.deferred
 
-    reject_discarded_dirty_work(
-        dirty_before_decisions,
-        state.dirty_state,
-        fingerprint_before=fingerprint_before_decisions,
-        artifacts=artifacts,
-        project_dir=project_dir,
-        instance_id=instance.instance_id,
-        attempts=attempts,
-        evidence=evidence,
-        invoke_result=current_result,
-        ledger_before=ledger_after_reconciliation,
+    evidence.extend(
+        reject_discarded_dirty_work(
+            dirty_before_decisions,
+            state.dirty_state,
+            fingerprint_before=fingerprint_before_decisions,
+            artifacts=artifacts,
+            project_dir=project_dir,
+            instance_id=instance.instance_id,
+            attempts=attempts,
+            evidence=evidence,
+            invoke_result=current_result,
+            ledger_before=ledger_after_reconciliation,
+            accepted_context=accepted_context,
+        )
     )
 
     state = ensure_no_residual_dirt(

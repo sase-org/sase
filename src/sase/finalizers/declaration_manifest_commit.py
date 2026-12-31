@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from sase.commit_methods import proposal_requested
 from sase.core.finalizer_facade import (
     validate_finalizer_bead_decision,
 )
@@ -66,6 +67,7 @@ def manifest_template(context: FinalizerContextWire) -> dict[str, Any]:
                         **(
                             {"bead_action": None}
                             if _context_assigned_bead(context) is not None
+                            and not proposal_requested()
                             else {}
                         ),
                     }
@@ -506,6 +508,14 @@ def _validate_commit_bead_decision(
     )
     if assigned is None and not has_bead_fields:
         return
+    if proposal_requested():
+        # A proposal cannot complete the task. Supply keep to the existing
+        # bead policy without asking the agent to make a lifecycle decision.
+        decision = {
+            "bead_action": "keep",
+            **decision,
+            "commit_method": "create_proposal",
+        }
     if assigned is not None and decision.get("bead_action") not in {"keep", "close"}:
         raise FinalizerDeclarationError(
             "bead_action is required when a bead is assigned; use keep or close",

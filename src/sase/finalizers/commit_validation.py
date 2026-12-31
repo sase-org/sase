@@ -14,7 +14,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from sase.commit_methods import proposal_requested
 from sase.core.finalizer_wire import (
+    FinalizerContextWire,
     FinalizerAttemptWire,
     FinalizerOutcomeEvidenceWire,
 )
@@ -22,6 +24,8 @@ from sase.finalizers.commit_repair import (
     load_commit_results as _load_commit_results,
     new_commit_markers as _new_commit_markers,
 )
+from sase.finalizers.commit_repair_markers import marker_evidence, verified_proposal
+from sase.finalizers.declaration_store import repository_obligation_id
 from sase.finalizers.commit_types import (
     BuiltinCommitFinalizerError,
     failed_result as _failed_result,
@@ -386,8 +390,9 @@ def reject_discarded_dirty_work(
     evidence: Sequence[FinalizerOutcomeEvidenceWire],
     invoke_result: InvokeResult,
     ledger_before: Sequence[Mapping[str, Any]],
-) -> None:
-    """Fail when *before* repos went clean without an attributable commit.
+    accepted_context: FinalizerContextWire | None = None,
+) -> list[FinalizerOutcomeEvidenceWire]:
+    """Fail when repos went clean without an attributable commit or verified diff.
 
     *fingerprint_before* must be captured when *before* was scanned. A lazy
     capture compares HEAD with itself and disables the shared-clone exemption.
@@ -402,18 +407,38 @@ def reject_discarded_dirty_work(
     proven = {
         normalize_path(str(marker.get("cwd", "")))
         for marker in _new_commit_markers(ledger_before, commit_results)
-        if marker.get("cwd")
+        if marker.get("cwd") and marker.get("method") != "create_proposal"
     }
+    saved: list[FinalizerOutcomeEvidenceWire] = []
+    if proposal_requested() and accepted_context is not None:
+        digests = {o.obligation_id: o.digest for o in accepted_context.obligations}
+        remaining_paths = {repo.path for repo in after.repos}
+        for repo in before.repos:
+            if repo.kind == "sdd" or repo.path in remaining_paths:
+                continue
+            digest = digests.get(repository_obligation_id(repo))
+            marker = verified_proposal(
+                commit_results,
+                cwd=repo.path,
+                run_id=accepted_context.run_id,
+                repo_name=repo.name,
+                repository_digest=digest,
+            )
+            if digest and marker is not None:
+                proven.add(normalize_path(repo.path))
+                saved.extend(marker_evidence(marker))
     proven.update(
         normalize_path(str(marker.get("cwd", "")))
         for marker in commit_results
-        if marker.get("cwd") and marker.get("pushed") is False
+        if marker.get("cwd")
+        and marker.get("method") != "create_proposal"
+        and marker.get("pushed") is False
     )
     remaining = tuple(
         item for item in discarded if normalize_path(item.repo_path) not in proven
     )
     if not remaining:
-        return
+        return saved
     message_text = discarded_dirty_work_message(remaining)
     result = _failed_result(
         instance_id,

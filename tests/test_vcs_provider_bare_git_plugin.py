@@ -312,24 +312,16 @@ def test_vcs_create_commit_push_fails(
     assert "git push failed" in err
 
 
-@patch("sase.workflows.commit_utils.workspace.clean_workspace")
-@patch(
-    "sase.workflows.commit_utils.workspace.save_diff", return_value="~/diffs/test.diff"
-)
+@patch("sase.vcs_provider.plugins._git_proposal.save_git_proposal")
 def test_vcs_create_proposal_saves_diff(
     mock_save: MagicMock,
-    mock_clean: MagicMock,
     bare_git_provider: VCSPluginManager,
 ) -> None:
-    """create_proposal saves a diff and cleans workspace instead of committing."""
-    ok, result = bare_git_provider.create_proposal(
-        {"name": "my_cl", "message": "propose: change"}, "/ws"
-    )
-
-    assert ok is True
-    assert result == "~/diffs/test.diff"
-    mock_save.assert_called_once_with("my_cl", target_dir="/ws")
-    mock_clean.assert_called_once_with("/ws")
+    """The pluggy provider delegates a proposal to verified Git capture."""
+    mock_save.return_value = (True, "~/diffs/test.diff")
+    payload = {"name": "my_cl", "message": "propose: change"}
+    assert bare_git_provider.create_proposal(payload, "/ws") == mock_save.return_value
+    mock_save.assert_called_once_with(payload, "/ws")
 
 
 @patch(_MOCK_TARGET)

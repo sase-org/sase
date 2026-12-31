@@ -105,21 +105,21 @@ recovery and failure details.
 
 ### Propose (`#propose`)
 
-Saves the current diff without committing and cleans the workspace. This is useful for
-parking work-in-progress changes that aren't ready to land.
+The host saves a separate Git patch for each changed code repository, including linked
+repositories. It commits reports and other sidecar changes to their own repositories.
+Use the usual `commit` decision and message in the final declaration. The host leaves
+any assigned bead unchanged.
 
-**Git operations:**
+Each patch includes new files, deletions and binary changes. SASE writes it exclusively
+to `~/.sase/diffs/YYYYMM/<cl_name>-<timestamp>.diff`, adding a short suffix on
+collision. It reads the file back, compares the bytes and records the repository,
+`diff_path` and `diff_sha256` in the run's `commit_results.json` before cleaning the
+saved paths. Excluded files stay in place. A retry verifies the saved patch against the
+run and repository before accepting it.
 
-1. Save diff exclusively to `~/.sase/diffs/YYYYMM/<cl_name>-<timestamp>.diff` (adding a
-   short suffix if that name is already taken)
-2. Clean workspace (`git reset --hard HEAD` + `git clean -fd`)
-
-**Returns:** `(True, diff_path)`
-
-**Tracking:** Appends a proposal STITCHES entry to the project file. Bead lifecycle and
-plan handling are skipped because proposals don't represent landed changes. Runtime
-`AGENT`, `MODEL`, and `MACHINE` commit tags are also skipped because no VCS commit is
-created.
+The proposal returns its diff path and adds a proposal to the Patch's STITCHES when
+available. It skips plan handling and the runtime `AGENT`, `MODEL` and `MACHINE` commit
+tags.
 
 ### Pull Request (`#pr`)
 

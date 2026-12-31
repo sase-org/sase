@@ -71,7 +71,14 @@ def save_diff(
     if not success or not diff_content:
         return None
 
-    # Generate filename: cl_name-timestamp.diff (with a short suffix if taken).
+    if not diff_content.endswith("\n"):
+        diff_content += "\n"
+    path = save_diff_bytes(cl_name, diff_content.encode("utf-8"), timestamp)
+    return str(path).replace(str(Path.home()), "~")
+
+
+def save_diff_bytes(cl_name: str, content: bytes, timestamp: str | None = None) -> Path:
+    """Persist a patch verbatim, including non-UTF-8 text and binary hunks."""
     safe_name = make_safe_filename(strip_reverted_suffix(cl_name))
     if timestamp is None:
         timestamp = generate_timestamp()
@@ -80,23 +87,15 @@ def save_diff(
     # Save the diff (sharded by YYYYMM), creating the file exclusively so two
     # saves in the same second never overwrite each other.
     base_path = Path(sharded_path("diffs", filename))
-    diff_path = str(_write_unique_diff(base_path, diff_content))
-
-    # Return path with ~ for home directory
-    return diff_path.replace(str(Path.home()), "~")
-
-
-def _write_unique_diff(base_path: Path, diff_content: str) -> Path:
-    """Create and write *diff_content* exclusively, suffixing if taken."""
     stem = base_path.stem
     suffix = base_path.suffix
     candidate = base_path
     while True:
         try:
-            with open(candidate, "x", encoding="utf-8") as f:
-                f.write(diff_content)
-                if not diff_content.endswith("\n"):
-                    f.write("\n")
+            with open(candidate, "xb") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
             return candidate
         except FileExistsError:
             token = secrets.token_hex(3)

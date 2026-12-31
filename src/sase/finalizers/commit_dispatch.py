@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from sase.commit_methods import proposal_requested
 from sase.core.finalizer_wire import (
     ExecutedCommitObligationFactWire,
     FinalizerAttemptWire,
@@ -125,8 +126,9 @@ def dispatch_commit_decisions(
     needs_commit = any(
         repository_decision_id(repo) not in accepted_deferrals for repo in ordered_repos
     )
+    proposing = proposal_requested()
     try:
-        revision_pins = _revision_pins_for_project(project_dir)
+        revision_pins = {} if proposing else _revision_pins_for_project(project_dir)
     except Exception:  # noqa: BLE001 - pin config must never fail dispatch
         revision_pins = {}
     # Enforce pinned-sibling-first order even when the caller passed context
@@ -326,6 +328,8 @@ def dispatch_commit_decisions(
         # applies the declared close, after the pin follows.
         bead_action = _pinned_sibling_bead_action(repo, bead_action, revision_pins)
         assigned_bead_id = _context_assigned_bead_id(context)
+        if proposing and assigned_bead_id:
+            bead_action = "keep"
         attempt_fields = stitch_attempt_input_fields(
             repo,
             message,
@@ -471,7 +475,13 @@ def dispatch_commit_decisions(
                     invoke_result=current_result,
                 )
 
-        markers = new_commit_markers(before_markers, load_commit_results(artifacts))
+        # A retry may reuse the same durable proposal after a cleanup failure.
+        # The discarded-work guard checks its run, obligation and hash.
+        results = load_commit_results(artifacts)
+        if proposing and repo.kind != "sdd":
+            markers = [m for m in results if m.get("method") == "create_proposal"]
+        else:
+            markers = new_commit_markers(before_markers, results)
         repo_markers = [
             marker for marker in markers if marker_matches_repo(marker, repo)
         ]
@@ -532,12 +542,13 @@ def dispatch_commit_decisions(
                     declaration_loader=load_accepted_commit_declaration,
                 )
             continue
-        evidence.extend(marker_evidence(repo_markers[-1]))
-        reconcile_commit_file_hooks(
-            repo,
-            repo_markers[-1],
-            workspace_dir=project_dir,
-        )
+        if repo_markers[-1].get("method") != "create_proposal":
+            evidence.extend(marker_evidence(repo_markers[-1]))
+            reconcile_commit_file_hooks(
+                repo,
+                repo_markers[-1],
+                workspace_dir=project_dir,
+            )
         # Capture the pin follow here but write it after the executed
         # record (and after the repair handoff when repaired), so the
         # host's own pin write stays out of the handoff digest window.

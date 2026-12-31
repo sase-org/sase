@@ -113,8 +113,10 @@ point.
 
 ### Assigned beads
 
-When a run has an assigned bead (`SASE_BEAD_ID`), every repository decision needs a
-`bead_action`. The host passes it to `sase stitch create -B`.
+When a run has an assigned bead (`SASE_BEAD_ID`), each repository decision normally
+needs a `bead_action`. The host passes it to `sase stitch create -B`.
+[Proposal runs](../vcs/commit-workflows.md#propose-propose) omit that field. The host
+uses `keep`, verifies each code diff and commits sidecars.
 
 - `keep` leaves the bead unchanged. Intermediate commits and all non-primary
   repositories use this action.

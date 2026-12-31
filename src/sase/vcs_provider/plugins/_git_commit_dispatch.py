@@ -355,15 +355,14 @@ class GitCommitDispatchMixin(GitCommitSyncMixin):
     @hookimpl
     def vcs_create_proposal(self, payload: dict, cwd: str) -> tuple[bool, str | None]:
         """Save diff and clean workspace - proposals don't commit."""
-        from sase.workflows.commit_utils.workspace import clean_workspace, save_diff
+        from sase.vcs_provider.plugins._git_proposal import save_git_proposal
 
-        cl_name = payload.get("name", "") or payload.get("_cl_name", "")
-        diff_path = save_diff(cl_name, target_dir=cwd)
-        if not diff_path:
-            return (False, "No changes to save as proposal diff")
-
-        clean_workspace(cwd)
-        return (True, diff_path)
+        with self._store_write_lock_for_checkout(
+            cwd, op="vcs.commit.create"
+        ) as acquired:
+            if not acquired:
+                return False, self._store_write_lock_busy_message(cwd)
+            return save_git_proposal(payload, cwd)
 
     @hookimpl
     def vcs_create_pull_request(

@@ -12,6 +12,7 @@ from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
 from sase.core.agent_tribe import canonicalize_agent_tribe_metadata
+from sase.core.atomic_json import write_json_value_atomic
 from sase.core.patch_metadata import canonicalize_patch_metadata
 from sase.workflows.commit.commit_tracking_diff import (
     capture_pre_commit_diff,
@@ -196,10 +197,13 @@ def _upsert_commit_results_marker(
                 break
         else:
             results.append(marker)
-        _settle_related_commit_markers(results, marker)
+        # A saved diff cannot settle an earlier failed push in this repo.
+        if marker.get("method") != "create_proposal":
+            _settle_related_commit_markers(results, marker)
 
-        with open(results_path, "w", encoding="utf-8") as f:
-            json.dump(results, f)
+        write_json_value_atomic(
+            Path(results_path), results, mkdir_parents=False, sync_parent=True
+        )
     except (TypeError, OSError):
         return False
     return True
@@ -427,15 +431,25 @@ def write_result_marker(
         marker["dispatch_error"] = dispatch_error
     if operation_id:
         marker["operation_id"] = operation_id
-    committed_at = _resolve_commit_created_at(resolved_cwd, result)
-    if committed_at is not None:
-        marker["committed_at"] = committed_at
+    proposal_repo = os.environ.get("SASE_PROPOSAL_REPO")
+    if proposal_repo:
+        marker["repo_name"] = proposal_repo
+    if method == "create_proposal":
+        marker.setdefault("repo_name", Path(resolved_cwd).name)
+        marker["diff_sha256"] = payload.get("_diff_sha256")
+        marker["repository_digest"] = os.environ.get("SASE_PROPOSAL_DIGEST")
+    else:
+        committed_at = _resolve_commit_created_at(resolved_cwd, result)
+        if committed_at is not None:
+            marker["committed_at"] = committed_at
     marker_file_written = True
-    if pushed is not False:
-        marker_path = os.path.join(artifacts_dir, "commit_result.json")
+    marker_path = os.path.join(artifacts_dir, "commit_result.json")
+    # The legacy #propose report reads only the singleton. Keep the main
+    # proposal there even when a linked repo or sidecar runs after it.
+    secondary = proposal_repo not in {None, "main"}
+    if pushed is not False and not (secondary and os.path.isfile(marker_path)):
         try:
-            with open(marker_path, "w", encoding="utf-8") as f:
-                json.dump(marker, f)
+            write_json_value_atomic(Path(marker_path), marker, mkdir_parents=False)
         except OSError:
             marker_file_written = False
         else:

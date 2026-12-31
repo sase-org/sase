@@ -4,13 +4,13 @@ Covers: registry detection, private helpers, checkout, diff, diff_revision,
 apply_patch, apply_patches, add_remove, clean_workspace, create_proposal.
 """
 
+from pathlib import Path
 import subprocess
 from unittest.mock import MagicMock, patch
 
 from sase.vcs_provider.plugins.bare_git import BareGitPlugin
 
-_SAVE_DIFF_TARGET = "sase.workflows.commit_utils.workspace.save_diff"
-_CLEAN_WS_TARGET = "sase.workflows.commit_utils.workspace.clean_workspace"
+from tests.finalizers_live_e2e_test_helpers import init_live_repo, run_git
 
 # === Tests for registry detection ===
 
@@ -360,44 +360,36 @@ def test_git_clean_workspace_clean_fails(mock_run: MagicMock) -> None:
 # === Tests for create_proposal ===
 
 
-@patch(_CLEAN_WS_TARGET)
-@patch(_SAVE_DIFF_TARGET, return_value="~/diffs/my_cl_20260326_120000.diff")
-def test_git_create_proposal_saves_diff_and_cleans(
-    mock_save: MagicMock, mock_clean: MagicMock
-) -> None:
-    """create_proposal saves a diff, cleans workspace, returns diff path."""
-    plugin = BareGitPlugin()
-    ok, result = plugin.vcs_create_proposal(
-        {"name": "my_cl", "message": "propose"}, "/workspace"
+def test_git_create_proposal_saves_diff_and_cleans(tmp_path: Path) -> None:
+    """Protected paths retain both their index and worktree contents."""
+    repo = init_live_repo(tmp_path / "repo")
+    (repo / "README.md").write_bytes(b"before\n")
+    run_git(repo, "add", "README.md")
+    (repo / "README.md").write_bytes(b"protected\n")
+    (repo / "change").write_bytes(b"\xfftext with no newline")
+    ok, result = BareGitPlugin().vcs_create_proposal(
+        {"name": "my_cl", "exclude": ["README.md"]}, str(repo)
     )
-
-    assert ok is True
-    assert result == "~/diffs/my_cl_20260326_120000.diff"
-    mock_save.assert_called_once_with("my_cl", target_dir="/workspace")
-    mock_clean.assert_called_once_with("/workspace")
-
-
-@patch(_SAVE_DIFF_TARGET, return_value=None)
-def test_git_create_proposal_no_changes(mock_save: MagicMock) -> None:
-    """create_proposal returns failure when save_diff finds no changes."""
-    plugin = BareGitPlugin()
-    ok, error = plugin.vcs_create_proposal({"message": "propose"}, "/workspace")
-
-    assert ok is False
-    assert error is not None
-    assert "No changes" in error
+    assert ok and result
+    assert Path(result).name.startswith("my_cl-")
+    assert b"README.md" not in Path(result).read_bytes()
+    assert (repo / "README.md").read_bytes() == b"protected\n"
+    assert run_git(repo, "show", ":README.md").stdout == "before\n"
+    assert not (repo / "change").exists()
+    run_git(repo, "apply", result)
+    assert (repo / "change").read_bytes() == b"\xfftext with no newline"
 
 
-@patch(_CLEAN_WS_TARGET)
-@patch(_SAVE_DIFF_TARGET, return_value="~/diffs/cl_20260326.diff")
-def test_git_create_proposal_uses_cl_name_fallback(
-    mock_save: MagicMock, mock_clean: MagicMock
-) -> None:
-    """create_proposal falls back to _cl_name when name is absent."""
-    plugin = BareGitPlugin()
-    ok, _ = plugin.vcs_create_proposal(
-        {"_cl_name": "fallback_cl", "message": "propose"}, "/workspace"
+def test_git_create_proposal_no_changes(tmp_path: Path) -> None:
+    repo = init_live_repo(tmp_path / "repo")
+    ok, error = BareGitPlugin().vcs_create_proposal({}, str(repo))
+    assert not ok and error and "No changes" in error
+
+
+def test_git_create_proposal_uses_cl_name_fallback(tmp_path: Path) -> None:
+    repo = init_live_repo(tmp_path / "repo")
+    (repo / "change").write_text("new\n")
+    ok, path = BareGitPlugin().vcs_create_proposal(
+        {"_cl_name": "fallback_cl"}, str(repo)
     )
-
-    assert ok is True
-    mock_save.assert_called_once_with("fallback_cl", target_dir="/workspace")
+    assert ok and path and Path(path).name.startswith("fallback_cl-")

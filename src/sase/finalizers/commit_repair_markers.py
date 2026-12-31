@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,41 @@ def marker_matches_repo(marker: Mapping[str, Any], repo: DirtyRepo) -> bool:
     return isinstance(cwd, str) and normalize_path(cwd) == normalize_path(repo.path)
 
 
+def verified_proposal(
+    markers: Sequence[Mapping[str, Any]],
+    *,
+    cwd: str,
+    run_id: str,
+    repo_name: str,
+    repository_digest: str | None,
+) -> Mapping[str, Any] | None:
+    """Find the last proposal for this run and repository and verify its bytes."""
+    for marker in reversed(markers):
+        if (
+            marker.get("method") != "create_proposal"
+            or marker.get("run_id") != run_id
+            or marker.get("repo_name") != repo_name
+            or marker.get("repository_digest") != repository_digest
+            or not isinstance(marker.get("cwd"), str)
+            or normalize_path(marker["cwd"]) != normalize_path(cwd)
+        ):
+            continue
+        path = marker.get("diff_path")
+        if not isinstance(path, str) or not path or marker.get("result") != path:
+            return None
+        try:
+            content = Path(path).expanduser().read_bytes()
+        except (OSError, RuntimeError, ValueError):
+            return None
+        if content and hashlib.sha256(content).hexdigest() == marker.get("diff_sha256"):
+            return marker
+        return None
+    return None
+
+
 def marker_is_unpushed(marker: Mapping[str, Any]) -> bool:
+    if marker.get("method") == "create_proposal":
+        return False
     if marker.get("settled") or marker.get("superseded_by"):
         return False
     return marker.get("pushed") is False and bool(marker.get("commit_sha"))
@@ -61,6 +96,10 @@ def marker_evidence(
         value = marker.get(key)
         if isinstance(value, str) and value:
             evidence.append(FinalizerOutcomeEvidenceWire(kind=key, value=value))
+    if marker.get("method") == "create_proposal":
+        for key in ("repo_name", "diff_path", "diff_sha256"):
+            evidence.append(FinalizerOutcomeEvidenceWire(kind=key, value=marker[key]))
+        return evidence
     if not any(item.kind == "commit_sha" for item in evidence):
         evidence.append(
             FinalizerOutcomeEvidenceWire(
@@ -110,4 +149,5 @@ __all__ = [
     "marker_is_unpushed",
     "marker_matches_repo",
     "new_commit_markers",
+    "verified_proposal",
 ]

@@ -36,6 +36,10 @@ _logger = logging.getLogger(__name__)
 
 def save_checkpoint(checkpoint: CommitCheckpoint) -> str | None:
     """Save a commit checkpoint through the shared patchable persistence seam."""
+    # A proposal never advances HEAD. Its verified per-repo ledger entry
+    # is written before cleanup and is its recovery record, not commit_state.
+    if checkpoint.method == "create_proposal":
+        return None
     return checkpoint_save(checkpoint)
 
 
