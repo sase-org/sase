@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,9 +48,23 @@ class BeadChangeSession:
         """Return what this session has seen, or ``None`` when it has no record."""
         return read_session_record(self.session_id, self.bead_id)
 
-    def update(self, **steps: object) -> None:
+    def update(self, *, at: str | None = None, **steps: object) -> None:
         """Merge one step into this session's record."""
-        update_session_record(self.session_id, self.bead_id, **steps)
+        update_session_record(self.session_id, self.bead_id, at=at, **steps)
+
+
+@dataclass(frozen=True)
+class LaunchBeadBaseline:
+    """The events a bead already had before a launch read its text.
+
+    Captured before prompt rendering and written only once the launch succeeds,
+    stamped with :attr:`at` so the launch's starting point still wins over a
+    first turn that started before the write ran.
+    """
+
+    bead_id: str
+    event_ids: tuple[str, ...]
+    at: str
 
 
 def current_change_session(
@@ -216,13 +230,77 @@ def own_event_ids(
     ]
 
 
+def read_launch_baseline(
+    beads_dir: Path | str, bead_id: str
+) -> LaunchBeadBaseline | None:
+    """Snapshot *bead_id*'s event IDs and time before prompt text is read.
+
+    Call this before reading the bead text that goes into a launch prompt: an
+    edit in between then costs one extra read instead of being lost. Returns
+    ``None`` on failure so the launch proceeds and each agent starts tracking
+    on its first turn.
+    """
+    from sase.agent.identity import current_instant
+
+    try:
+        at = current_instant()
+        snapshot = query_bead_changes(
+            beads_dir, bead_id, other_agents=OTHER_AGENTS_MUST_READ
+        )
+        return LaunchBeadBaseline(
+            bead_id=bead_id,
+            event_ids=snapshot.event_ids,
+            at=at,
+        )
+    except Exception as exc:  # noqa: BLE001 - tracking never fails a launch.
+        _logger.warning(
+            "Could not snapshot launch baseline for bead %s: %s", bead_id, exc
+        )
+        return None
+
+
+def seed_launch_baselines(
+    baseline: LaunchBeadBaseline | None,
+    agent_names: Iterable[str],
+) -> None:
+    """Write *baseline* as the starting point of each launched agent.
+
+    Uses :attr:`LaunchBeadBaseline.at` so the earliest stamp wins if an agent
+    already started its first turn. Clears a finishing cutoff left by an
+    earlier run under the same name, while leaving any newer cutoff intact.
+    Failures are logged so the agent falls back to starting on its first turn.
+    """
+    if baseline is None:
+        return
+    event_ids = list(baseline.event_ids)
+    for agent_name in dict.fromkeys(agent_names):
+        try:
+            session_id = change_session_id(agent_name)
+            existing = read_session_record(session_id, baseline.bead_id)
+            update_session_record(
+                session_id,
+                baseline.bead_id,
+                at=baseline.at,
+                baseline_event_ids=event_ids,
+                clear_cutoff=existing is not None and existing.has_cutoff,
+            )
+        except Exception as exc:  # noqa: BLE001 - tracking never fails a launch.
+            _logger.warning(
+                "Could not record launch baseline for %s on bead %s: %s",
+                agent_name,
+                baseline.bead_id,
+                exc,
+            )
+
+
 def start_change_session(
     *, artifacts_dir: Path | str | None, workspace_dir: Path | str
 ) -> None:
     """Record where the current session starts reading its bead.
 
-    Runs before each prompt. The first turn's starting point stands for the
-    whole session, so a change that lands between two turns stays unread.
+    Runs before each prompt. A starting point already recorded — at launch or
+    on an earlier turn — stands for the whole session, so changes that land
+    before this turn stay unread.
     """
     session = current_change_session(artifacts_dir=artifacts_dir)
     if session is None:
@@ -263,6 +341,7 @@ def _is_session_turn(actor: str, session: BeadChangeSession) -> bool:
 __all__ = [
     "OTHER_AGENTS_MUST_READ",
     "BeadChangeSession",
+    "LaunchBeadBaseline",
     "agent_turn_session_env",
     "change_session_id",
     "change_session_name",
@@ -270,7 +349,9 @@ __all__ = [
     "local_identity",
     "own_event_ids",
     "owning_beads_dir",
+    "read_launch_baseline",
     "run_change_session",
+    "seed_launch_baselines",
     "session_bead_changes",
     "start_change_session",
 ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -68,6 +69,7 @@ from sase.bead.model import IssueType, Status
 
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
+    from sase.bead.changes.session import LaunchBeadBaseline
     from sase.bead.cli_work_cleanup_types import BeadWorkLaunchSelection
     from sase.bead.operation_context import BeadOperationContext
     from sase.bead.project import BeadProject
@@ -239,6 +241,16 @@ def launch_task_bead_work(
                 bead_context=bead_context,
             )
 
+    from sase.bead.changes.session import (
+        read_launch_baseline,
+        seed_launch_baselines,
+    )
+
+    # Read event IDs before reading the bead text that goes into the prompt:
+    # an edit in between then costs one extra read instead of being lost.
+    launch_baseline: LaunchBeadBaseline | None = (
+        None if dry_run else read_launch_baseline(proj.beads_dir, task_id)
+    )
     issue = proj.show(task_id)
     if issue.issue_type is not IssueType.TASK:
         raise TaskBeadWorkError(
@@ -711,6 +723,15 @@ def launch_task_bead_work(
                     refusal=_not_started(_RENUMBERED),
                 )
 
+        launched_names = (
+            tuple(
+                name
+                for name in research_plan.segment_names
+                if name in selection.launch_names
+            )
+            if research_plan is not None
+            else (task_id,)
+        )
         segment_extra_env = (
             research_task_work_segment_env(
                 task_id,
@@ -783,6 +804,11 @@ def launch_task_bead_work(
                 f"task agent(s), but launcher returned {len(results)} results"
             )
 
+        seed_launch_baselines(
+            launch_baseline,
+            _launched_tracked_agents(task_id, launched_names, segment_extra_env),
+        )
+
         lead_result = next(
             (
                 result
@@ -810,6 +836,21 @@ def launch_task_bead_work(
             launch_state="launched",
             workspace_num=workspace_num,
         )
+
+
+def _launched_tracked_agents(
+    task_id: str,
+    launched_names: Sequence[str],
+    segment_extra_env: Sequence[Mapping[str, str]],
+) -> tuple[str, ...]:
+    """Return launched agents whose segment environment tracks *task_id*."""
+    from sase.bead.work_types import SASE_BEAD_ID_ENV
+
+    return tuple(
+        name
+        for name, env in zip(launched_names, segment_extra_env, strict=True)
+        if env.get(SASE_BEAD_ID_ENV) == task_id
+    )
 
 
 def _confirm_task_cleanup() -> None:

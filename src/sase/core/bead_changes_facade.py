@@ -163,11 +163,18 @@ def list_session_records(bead_id: str) -> tuple[BeadSessionRecord, ...]:
     return tuple(_record_from_wire(item) for item in binding(_ledger_root(), bead_id))
 
 
-def update_session_record(session_id: str, bead_id: str, **steps: Any) -> None:
+def update_session_record(
+    session_id: str,
+    bead_id: str,
+    *,
+    at: str | None = None,
+    **steps: Any,
+) -> None:
     """Merge one ``BeadSessionRecordUpdateWire`` step into a session's record.
 
-    Pass ``role="owner"`` or ``role="follower"`` to record a role. Omit it for
-    ordinary updates such as reads.
+    *at* is an RFC 3339 instant with an offset; omitted, the current UTC time is
+    used. Pass ``role="owner"`` or ``role="follower"`` to record a role. Omit it
+    for ordinary updates such as reads.
     """
     from sase.agent.identity import current_instant
 
@@ -177,7 +184,7 @@ def update_session_record(session_id: str, bead_id: str, **steps: Any) -> None:
         {
             "session_id": session_id,
             "bead_id": bead_id,
-            "at": current_instant(),
+            "at": current_instant() if at is None else at,
             **steps,
         },
     )

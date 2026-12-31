@@ -32,6 +32,11 @@ the agent assigned to the epic, usually its land agent. Phase agents follow thei
 phase beads. In a [task swarm](bead-work.md#task-launches), the designated owner gets
 the notice. Other members can see the note when they read the task.
 
+For a [task launch](bead-work.md#task-launches), SASE records the bead's event IDs
+before reading the text that goes into the prompt, so an edit made after launch still
+reaches a waiting owner or single-agent worker. Epic phase and land agents read their
+bead when they start, so their tracking begins on their first turn.
+
 ## How the agent is told
 
 The notice names what changed and who changed it. It never quotes the text, which the
