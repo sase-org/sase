@@ -374,12 +374,8 @@ def test_clan_header_mirrors_lone_queued_member_admission_rank() -> None:
     container = project_clan_tree(members)[0]
 
     detail = build_clan_detail_text(container)
-    member_row = format_agent_option(queued, 1, is_selected=False)[0]
 
-    assert "Status: QUEUED #3/4 [Q1 D3]\n" in detail.plain
-    assert style_at(detail, detail.plain.index("#3/4")) == style_at(
-        member_row, member_row.plain.index("#3/4")
-    )
+    assert "Status: QUEUED [Q1 D3]\nQueue: #3 of 4\n" in detail.plain
 
 
 def test_clan_header_queue_count_excludes_explicit_and_dependency_waits() -> None:

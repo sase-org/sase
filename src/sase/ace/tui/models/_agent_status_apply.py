@@ -310,6 +310,11 @@ def apply_status_overrides(
     settled monitor keeps its label but contributes its lane (handoff) bucket.
     """
     all_agents = [*agents, *(workflow_agent_steps or [])]
+    # Cached rows come through here again. A root that showed a waiting member has
+    # that member's status and is not a waiter itself, however early it started.
+    mirrored_waiter_roots = {
+        id(agent) for agent in all_agents if agent.wait_display_source is not None
+    }
     for agent in all_agents:
         agent.followup_agents.clear()
         agent.wait_display_source = None
@@ -588,6 +593,7 @@ def apply_status_overrides(
             for agent in candidates
             if agent.status in {"WAITING", "QUEUED"}
             and not row_shows_settled_gate_label(agent)
+            and not (agent is parent and id(parent) in mirrored_waiter_roots)
         ]
         if waiting:
             next_waiting = min(waiting, key=child_launch_time)

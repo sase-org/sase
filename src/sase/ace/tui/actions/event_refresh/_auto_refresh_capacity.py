@@ -297,14 +297,24 @@ class EventAutoRefreshCapacityMixin(EventAutoRefreshCapacityProbeMixin):
     def _install_machine_capacity_report(self, report: Any) -> None:
         """Make a completed report authoritative and refresh cached rows."""
         from ...models.agent_runner_slots import refresh_runner_slot_context
+        from ..agents._capacity_budget_refresh import remember_queue_detail
 
         self._machine_capacity_report = report
         self._machine_capacity_report_generation = (
             int(getattr(self, "_machine_capacity_report_generation", 0)) + 1
         )
         self._machine_capacity_report_mono = time.monotonic()
+        remember_queue_detail(self)
+        # No row is written here, but the queue still needs the loaded rows' names:
+        # the roster refresh below is skipped when it would change nothing, and a
+        # snapshot built without them would leave the open ladder empty.
         report_capacity = refresh_runner_slot_context(
             [],
+            capacity_agents=list(
+                getattr(self, "_agents_capacity_with_children", None)
+                or getattr(self, "_agents_with_children", None)
+                or ()
+            ),
             raw_snapshot=report.raw_snapshot,
             report=report,
         )

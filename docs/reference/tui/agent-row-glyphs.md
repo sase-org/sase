@@ -230,9 +230,10 @@ and in `sase proc show`, and a dismissed Agents-tab row does not come back. See
 ## Capacity marks {#capacity-marks}
 
 On a clan row, `c5` before the status means each counted member has a budget of
-five capacity units. The CLAN card's `Capacity:` line gives the per-member budget
+five capacity units. The CLAN card's `Queue:` field says `own limit 5 per member`,
 or breaks down `c*` by value, including members with no budget. It counts
-unfinished members while any remain, then all members.
+unfinished members while any remain, then all members. The field also gives the
+clan's charge: `holds 8 of the machine's 32 units`.
 
 The dim occupancy mark after the clan's count chip shows the current charge
 across distinct claims, including hidden members. A collapsed clan can show
@@ -245,11 +246,10 @@ Noto Emoji snapshot stack with no emoji presentation, and neither glyph is an
 Agents-tab row token today (rows use `● ○ ◐ ▪ ◆ ★ ▲ ▼ ▸ ❯ ⚙ ⚠ ⚑ ⚡ ⚒ ⊛ ◌ ↻ ↺
 ⧖ ✗ ✓ ⏳ … ▶ ⋔ ▣ ‖`).
 
-Agent and monitor detail cards can show the charge as `Capacity: 1 (verify
-monitor, session …)`, `Capacity: 0 (wait monitor, explicit w0)`, or
-`Capacity: none (not started — waiting on deps)`. Rider rows name the member
-whose claim they share in `Capacity: shared with <holder>`. Unknown charges
-appear as `Capacity: ? (…)` with the reason.
+The [`Queue:` field](../runner-slots.md#queue-field) in the deck header says the same in
+words: `holds 1 of the machine's 32 units`, `holds no units (weight 0)`, or
+`shares units held by <turn>`. It explains `▱?` with a reason, such as
+`units not known: no process recorded`.
 
 ## Related
 

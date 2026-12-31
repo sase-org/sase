@@ -134,9 +134,9 @@ class TestRunnerSlotWaitRendering:
         assert "test_cl c0 (QUEUED #2/2)" in left.plain
         assert "▶" not in left.plain
         assert _styles_covering(left, "c0") == {"dim", "#87AFD7"}
+        assert "Queue: #2 of 2 · " in header.plain
         assert (
-            "Wait: [capacity] legacy capacity=0 "
-            "(exact-weight drain budget) · queue #2 of 2"
+            "       own limit 0, so it starts only when nothing is in use\n"
         ) in header.plain
 
     def test_explicit_wait_queue_position_is_labeled(self) -> None:
@@ -152,9 +152,10 @@ class TestRunnerSlotWaitRendering:
 
         header, _ = build_header_text(agent, cheap=True)
 
-        assert " · queue #2 of 3" in header.plain
+        assert header.plain.count("#2 of 3") == 1
+        assert "       own limit 3\n" in header.plain
 
-    def test_explicit_priority_renders_in_detail_wait_line(self) -> None:
+    def test_explicit_priority_renders_once_beside_the_place(self) -> None:
         agent = make_agent(
             status="QUEUED",
             wait_runners=9,
@@ -169,10 +170,15 @@ class TestRunnerSlotWaitRendering:
 
         header, _ = build_header_text(agent, cheap=True)
 
-        assert "Wait: [capacity] queue #2 of 3 · priority 20" in header.plain
-        assert "dim #AF87FF" in _styles_covering(header, "priority 20")
+        queue = next(
+            line for line in header.plain.splitlines() if line.startswith("Queue: ")
+        )
+        assert queue.startswith("Queue: #2 of 3 · ")
+        assert queue.endswith(" in queue · priority 20")
+        assert header.plain.count("priority 20") == 1
+        assert _styles_covering(header, "priority 20") == {"#5F87FF"}
 
-    def test_implicit_priority_is_hidden_in_detail_wait_line(self) -> None:
+    def test_implicit_priority_is_hidden_in_detail(self) -> None:
         agent = make_agent(
             status="QUEUED",
             wait_runners=9,
@@ -202,7 +208,7 @@ class TestRunnerSlotWaitRendering:
 
         assert "epic.land w2 (RUNNING)" in left.plain
         assert _styles_covering(left, "w2") == {"dim", "#87D7D7"}
-        assert "Weight: 2.0 capacity units" in header.plain
+        assert "Queue: needs 2 units\n" in header.plain
 
     def test_capacity_badge_accents_over_subscribed_budget(self) -> None:
         agent = make_agent(
@@ -236,9 +242,8 @@ class TestRunnerSlotWaitRendering:
         header, _ = build_header_text(agent, cheap=True)
 
         assert "epic.land c100 (RUNNING)" in left.plain
-        assert "Weight:" not in header.plain
-        assert "Capacity: 100 capacity units" in header.plain
-        assert _styles_covering(header, "100 capacity units") == {"#FFD700"}
+        assert "Queue: own limit 100\n" in header.plain
+        assert "#FFD700" in _styles_covering(header, "100")
 
     def test_capacity_badge_preserves_u32_budget_text(self) -> None:
         agent = make_agent(
@@ -253,7 +258,7 @@ class TestRunnerSlotWaitRendering:
         header, _ = build_header_text(agent, cheap=True)
 
         assert "wide.land c4294967295 (RUNNING)" in left.plain
-        assert "Capacity: 4294967295 capacity units" in header.plain
+        assert "Queue: own limit 4294967295\n" in header.plain
         assert "4.294" not in left.plain
         assert "4.294" not in header.plain
         assert _styles_covering(left, "c4294967295") == {"dim", "#FFD700"}
@@ -289,8 +294,8 @@ class TestRunnerSlotWaitRendering:
         assert "ordinary (RUNNING)" in explicit_default_left.plain
         assert "ordinary w1" not in explicit_default_left.plain
         assert "w2" not in serial_child_left.plain
-        assert "Weight:" not in explicit_default_header.plain
-        assert "Weight:" not in serial_child_header.plain
+        assert "Queue:" not in explicit_default_header.plain
+        assert "Queue:" not in serial_child_header.plain
 
     def test_capacity_header_matches_row_suppression_and_agent_session_member_rules(
         self,
@@ -325,11 +330,12 @@ class TestRunnerSlotWaitRendering:
         parallel_header, _ = build_header_text(parallel_child, cheap=True)
         agent_session_header, _ = build_header_text(agent_session_root, cheap=True)
 
-        assert "Capacity:" not in serial_header.plain
-        assert "Capacity: 3 capacity units" in parallel_header.plain
-        assert "Capacity: 3 capacity units" in agent_session_header.plain
+        assert "Queue:" not in serial_header.plain
+        assert "Queue: own limit 3\n" in parallel_header.plain
+        # The code turn is the one running, not the starter with its own settings.
+        assert "Queue: own limit 3\n" in agent_session_header.plain
 
-    def test_capacity_blocker_detail_distinguishes_weight_from_free_capacity(
+    def test_capacity_blocker_detail_states_what_has_to_free_up(
         self,
     ) -> None:
         agent = make_agent(
@@ -339,6 +345,7 @@ class TestRunnerSlotWaitRendering:
             slot_requested_at="2026-07-12T12:00:00Z",
             runner_occupied_capacity=7.25,
             runner_effective_limit=8.0,
+            runner_capacity_shortfall=1.25,
             runner_capacity_blockers=(
                 {
                     "code": "insufficient-capacity",
@@ -354,6 +361,7 @@ class TestRunnerSlotWaitRendering:
         header, _ = build_header_text(agent, cheap=True)
 
         assert "test_cl w2 (QUEUED #2/4)" in left.plain
-        assert "Wait: [capacity] needs 2.0 · 0.75 free · queue #2 of 4" in (
-            header.plain
-        )
+        assert (
+            "       waiting for 1.25 units to free up "
+            "(needs 2, 7.25 in use, machine limit 8)\n"
+        ) in header.plain

@@ -334,10 +334,17 @@ def ordered_snapshot_waiters(value: object) -> tuple[dict[str, Any], ...]:
 
 
 def snapshot_waiter_is_parked(waiter: dict[str, Any]) -> bool:
+    """Return Rust's ``parked`` flag, or derive it for a snapshot without one.
+
+    Queue order and priority deference are ordinary waiting, not a blocker.
+    """
+    parked = waiter.get("parked")
+    if isinstance(parked, bool):
+        return parked
     if waiter.get("eligible") is True:
         return False
     return any(
-        blocker.get("code") != "queue-order"
+        blocker.get("code") not in {"queue-order", "deference-window"}
         for blocker in blocker_tuple(waiter.get("blockers"))
     )
 

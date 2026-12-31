@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
-from sase.agent.status_buckets import QUEUED_STATUS, agent_status_bucket
+from sase.agent.status_buckets import agent_status_bucket
 
 from ...models.finalizer_row_state import presented_status_label
 
@@ -19,7 +21,6 @@ from ...models.tribe_display import (
     compose_tribe_identity_style,
     tribe_identity_colors,
 )
-from .._agent_list_render_agent_status import append_queued_status_extras
 from .._agent_list_styling import _CLAN_NAME_STYLE
 from .._clan_project_label import append_clan_project_label
 from ._agent_display_clan_roster import duration_label
@@ -30,6 +31,9 @@ from ._identity_header_compact import (
     compact_text,
     fold_chip,
 )
+
+if TYPE_CHECKING:
+    from ._agent_queue_field import ResponsiveQueueSection
 
 CLAN_FIELD_LABEL_STYLE = "bold #87D7FF"
 CLAN_MEMBER_STATUS_STYLES: dict[str, str] = {
@@ -53,8 +57,12 @@ def append_clan_identity_fields(
     agent_session_count: int,
     fold_level: FoldLevel,
     now: datetime | None = None,
-) -> None:
-    """Append the clan identity block, minus the kind line."""
+    responsive_ranges: MutableMapping[str, tuple[int, int]] | None = None,
+) -> ResponsiveQueueSection | None:
+    """Append the clan identity block, minus the kind line.
+
+    Returns the ``Queue:`` field, whose place goes into *responsive_ranges*.
+    """
     text.append("Name: ", style=CLAN_FIELD_LABEL_STYLE)
     text.append(
         f"{agent.agent_clan or agent.display_name}\n",
@@ -88,8 +96,6 @@ def append_clan_identity_fields(
     text.append(
         presented_status_label(agent), style=CLAN_MEMBER_STATUS_STYLES[status_bucket]
     )
-    if agent.status == QUEUED_STATUS:
-        append_queued_status_extras(text, agent)
     chip = format_agent_count_chip(
         stopped=counts.awaiting,
         running=counts.running,
@@ -113,9 +119,11 @@ def append_clan_identity_fields(
         text.append_text(wave_pips)
     text.append("\n")
 
-    from ._clan_capacity_line import append_clan_capacity
+    from ._clan_queue_line import build_clan_queue_section
 
-    append_clan_capacity(text, agent, label_style=CLAN_FIELD_LABEL_STYLE)
+    queue_section = build_clan_queue_section(agent, now=now)
+    if queue_section is not None:
+        queue_section.append_to(text, responsive_ranges)
 
     text.append("Runtime: ", style=CLAN_FIELD_LABEL_STYLE)
     text.append(f"{duration_label(agent, now=now)}\n", style="bold #BCBCBC")
@@ -127,6 +135,7 @@ def append_clan_identity_fields(
     )
 
     append_fold_header_line(text, level=fold_level, scale=CLAN_FOLD_SCALE)
+    return queue_section
 
 
 def build_clan_compact_lines(

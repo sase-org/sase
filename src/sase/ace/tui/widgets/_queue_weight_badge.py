@@ -157,7 +157,7 @@ def queue_budget_badge(
     multiplier: object | None,
 ) -> QueueBudgetBadge | None:
     """Return the badge for one authored budget, or ``None`` when none shows."""
-    value = format_queue_capacity_badge_value(
+    value = _format_queue_capacity_badge_value(
         capacity, explicit=explicit, multiplier=multiplier
     )
     if value is None:
@@ -261,7 +261,7 @@ def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
     return append_capacity_mark(text, agent) or appended
 
 
-def format_queue_capacity_badge_value(
+def _format_queue_capacity_badge_value(
     capacity: object,
     *,
     explicit: bool,

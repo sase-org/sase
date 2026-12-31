@@ -29,6 +29,7 @@ from tests.ace.tui.visual._ace_agents_png_snapshot_fixtures import (
     runner_slot_queue_window_agents,
     runner_slot_wait_agents,
     multiplier_queue_agents,
+    queued_session_turn_agents,
     weighted_runner_capacity_agents,
 )
 from tests.ace.tui.visual._ace_agents_png_snapshot_helpers import (
@@ -340,6 +341,11 @@ async def test_agent_plan_handoff_status_colors_png_snapshot(
         )
 
 
+def _unwrapped(text: str) -> str:
+    """Join lines that the panel wrapped or padded to its width."""
+    return " ".join(text.split())
+
+
 async def test_runner_slot_wait_rows_and_queue_detail_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -376,8 +382,11 @@ async def test_runner_slot_wait_rows_and_queue_detail_png_snapshot(
         assert_page_svg_contains(page, "Queue #1/2")
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
-        assert "Queue: #1 of 2 · at the front" in prompt_text
-        assert "QUEUE · 2 waiting · 0.0/10.0 capacity" in prompt_text
+        assert (
+            "Queue: #1 of 2 · 3m in queue "
+            "ready to start (needs 1, 0 in use, machine limit 10)"
+        ) in _unwrapped(prompt_text)
+        assert "QUEUE · 2 waiting · 0 of 10 units in use" in prompt_text
         info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
         assert info._build_display_text().plain.startswith(
             "3 [0 running · 2 queued (1 c10, 1 c0) · 1 waiting]"
@@ -458,8 +467,11 @@ async def test_runner_slot_queue_window_png_snapshot(
         assert selected.runner_slot_queue_position == 6
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
-        assert "5 ahead" in prompt_text
-        assert "QUEUE · 9 waiting · 0.0/10.0 capacity" in prompt_text
+        assert (
+            "Queue: #6 of 9 · 6m in queue "
+            "fits now, waiting its turn (needs 1, 0 in use, machine limit 10)"
+        ) in _unwrapped(prompt_text)
+        assert "QUEUE · 9 waiting · 0 of 10 units in use" in prompt_text
         assert "c0" in prompt_text
         assert "p1" in prompt_text
         assert "… +2 more" in prompt_text
@@ -517,10 +529,10 @@ async def test_weighted_runner_capacity_png_snapshots(
         assert selected.runner_occupied_capacity == 3.0
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
-        assert "Weight: 0.25 capacity units" in prompt_text
-        assert "QUEUE · 2 waiting · 2 parked · 3.0/3.0 capacity" in prompt_text
-        assert "needs 0.25" in prompt_text
-        assert "0.0 free" in prompt_text
+        assert (
+            "waiting for 0.25 units to free up (needs 0.25, 3 in use, machine limit 3)"
+        ) in _unwrapped(prompt_text)
+        assert "QUEUE · 2 waiting · 2 blocked · 3 of 3 units in use" in prompt_text
 
     async with AcePage(query='"visual"', patches=patches(), size=(80, 32)) as page:
         await wait_for_startup(page)
@@ -578,15 +590,58 @@ async def test_multiplier_capacity_units_png_snapshot(
         assert "3 queued (2 c0.6x=12, 1 c3)" in info.render_line(0).text
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
-        assert "Capacity: 0.6x budget (12.0 capacity units)" in prompt_text
+        assert (
+            "waiting for 5 units to free up (needs 1, 16 in use, own limit 12)"
+            in _unwrapped(prompt_text)
+        )
         ladder = prompt_text.split("QUEUE · 3 waiting", 1)[1]
         row = next(line for line in ladder.splitlines() if "scaled-first" in line)
         assert "c0.6x=12" in row
-        assert "0.0 free" in row
+        assert row.endswith(" · waiting for 5 units")
         ace_png_visual.assert_page_png(
             page,
             "agents_multiplier_capacity_units_180x40",
             title="ACE agents multiplier capacity units",
+        )
+
+
+async def test_queued_session_turn_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A session whose coder is queued reads as one place and one reason."""
+    pin_agents_visual_now(monkeypatch, datetime(2026, 12, 30, 12, 50, 0))
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 32)
+    patch_startup_loaders(monkeypatch, agents=queued_session_turn_agents())
+
+    async with AcePage(query='"visual"', patches=patches(), size=(180, 40)) as page:
+        await wait_for_startup(page)
+        await page.press("shift+tab")
+        await page.expect_state("tab", "agents")
+        await wait_for_visual_idle(page)
+        for _ in range(len(page.app._agents) + 1):
+            if page.app._agents[page.app.current_idx].agent_session == "queue-field":
+                break
+            await page.press("j")
+            await wait_for_visual_idle(page)
+        selected = page.app._agents[page.app.current_idx]
+        assert selected.is_agent_session_container_row
+        assert (selected.status, selected.capacity_state) == ("QUEUED", "waiting")
+
+        prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
+        prompt_text = prompt_header_and_body_text(prompt) or ""
+        assert (
+            "Queue: #2 of 2 · 2h49m in queue waiting for 11 units to free up "
+            "(needs 4, 23 in use, own limit 16)"
+        ) in _unwrapped(prompt_text)
+        assert_page_svg_contains(page, "Queue #2/2")
+        await page.press("d")
+        await wait_for_visual_idle(page)
+        assert_page_svg_styled_text_contains(page, "Queue: #2 of 2 · 2h49m in queue")
+        ace_png_visual.assert_page_png(
+            page,
+            "agents_queued_session_turn_180x40",
+            title="ACE agents queued session turn",
         )
 
 
@@ -643,7 +698,9 @@ async def test_capacity_budget_accent_png_snapshot(
         assert selected.agent_name == "capacity-gold"
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
-        assert "Capacity: 100 capacity units" in prompt_text
+        assert "Queue: holds 1 of the machine's 1 unit · own limit 100" in _unwrapped(
+            prompt_text
+        )
 
 
 async def test_agent_output_variables_multi_agent_png_snapshot(

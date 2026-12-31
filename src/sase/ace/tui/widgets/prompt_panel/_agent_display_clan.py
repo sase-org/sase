@@ -68,6 +68,7 @@ from ._member_roster import (
 )
 
 if TYPE_CHECKING:
+    from ._agent_display_header_renderable import ResponsiveHeaderSection
     from ._output_variable_layout import VariableBlockRange
 
 _DISK_SECTION_IDS: dict[str, ClanDiskSection] = {
@@ -174,9 +175,10 @@ def build_clan_detail_text(
     counts = clan_member_counts(agent, unread_ids)
     agent_session_count = len(agent_session_members)
 
+    identity_ranges: dict[str, tuple[int, int]] = {}
     if detach_identity:
         identity_text = Text()
-        append_clan_identity_fields(
+        queue_section = append_clan_identity_fields(
             identity_text,
             agent,
             counts=counts,
@@ -184,12 +186,13 @@ def build_clan_detail_text(
             agent_session_count=agent_session_count,
             fold_level=fold_level,
             now=now,
+            responsive_ranges=identity_ranges,
         )
         body = Text()
     else:
         text = Text()
         append_kind_header(text, "CLAN", _CLAN_IDENTITY_COLOR)
-        append_clan_identity_fields(
+        queue_section = append_clan_identity_fields(
             text,
             agent,
             counts=counts,
@@ -197,8 +200,14 @@ def build_clan_detail_text(
             agent_session_count=agent_session_count,
             fold_level=fold_level,
             now=now,
+            responsive_ranges=identity_ranges,
         )
         body = text
+    identity_sections: list[tuple[int, int, ResponsiveHeaderSection]] = []
+    if queue_section is not None:
+        identity_sections = [
+            (start, end, queue_section) for start, end in identity_ranges.values()
+        ]
 
     roster_entries = clan_roster_entries(
         agent,
@@ -437,7 +446,11 @@ def build_clan_detail_text(
             identity_header=IdentityHeader(
                 kind_label="CLAN",
                 accent=_CLAN_IDENTITY_COLOR,
-                expanded=identity_text,
+                expanded=(
+                    AgentHeaderRenderable(identity_text, tuple(identity_sections))
+                    if identity_sections
+                    else identity_text
+                ),
                 compact=build_clan_compact_lines(
                     agent=agent,
                     counts=counts,
@@ -456,8 +469,9 @@ def build_clan_detail_text(
             )
             carrier.with_member_jump_map(jump_map, roster=roster)
         return carrier
-    if variable_ranges:
-        return AgentHeaderRenderable(body, tuple(variable_ranges))
+    # The identity block comes first, so its ranges already precede the variables.
+    if identity_sections or variable_ranges:
+        return AgentHeaderRenderable(body, (*identity_sections, *variable_ranges))
     return body
 
 

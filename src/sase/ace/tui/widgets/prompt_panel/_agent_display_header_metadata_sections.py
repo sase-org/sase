@@ -9,7 +9,6 @@ from rich.text import Text
 
 from sase.agent.status_buckets import (
     AGENT_STATUS_BUCKET_GLYPHS,
-    QUEUED_STATUS,
     QUEUED_STATUS_COLOR,
     agent_status_bucket,
 )
@@ -19,7 +18,6 @@ from .._agent_list_styling import (
 )
 from ._agent_display_header_metadata_identity import UNASSIGNED_AGENT_NAME_DISPLAY
 from ._agent_display_state import DetailHeaderSummary, HeaderHintState
-from ...models.agent_time import queued_for_label
 from ._agent_turn_section import (
     TURN_LANE_LIMIT,
     TURN_SECTION_ID,
@@ -62,41 +60,17 @@ def append_wait_field(
     agent_status_buckets: Mapping[str, str] | None,
     clan_wait_member_statuses: Mapping[str, Sequence[tuple[str, str]]] | None,
     tribe_wait_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None,
-    runner_queue_ahead_count: int | None,
     wait_bead_statuses: Sequence[tuple[str, str | None]] | None,
     responsive_ranges: MutableMapping[str, tuple[int, int]] | None,
     wait_status_maps: AgentWaitStatusMaps | None = None,
 ) -> ResponsiveWaitSection | None:
-    """Append dependency, time-floor, and runner-slot wait details."""
-    from sase.ace.tui.models.agent import wait_display_agent
+    """Append dependency and time-floor wait details."""
+    from ._agent_queue_field import row_is_queued
 
-    wait_agent = wait_display_agent(agent)
-    runners_only = False
-    if agent.status == QUEUED_STATUS:
-        text.append("Queue: ", style="bold #87D7FF")
-        position = wait_agent.runner_slot_queue_position
-        queue_size = wait_agent.runner_slot_queue_size
-        if position is not None:
-            text.append(f"#{position}", style=f"bold {QUEUED_STATUS_COLOR}")
-            if queue_size is not None:
-                text.append(f" of {queue_size}", style=QUEUED_STATUS_COLOR)
-        else:
-            text.append("pending", style=f"bold {QUEUED_STATUS_COLOR}")
-        if runner_queue_ahead_count is not None:
-            text.append(" · ", style="dim")
-            if runner_queue_ahead_count:
-                text.append(
-                    f"{runner_queue_ahead_count} ahead",
-                    style=QUEUED_STATUS_COLOR,
-                )
-            else:
-                text.append("at the front", style=QUEUED_STATUS_COLOR)
-        queued_for = queued_for_label(wait_agent.slot_requested_at)
-        if queued_for is not None:
-            text.append(" · ", style="dim")
-            text.append(f"{queued_for} in queue", style=QUEUED_STATUS_COLOR)
-        text.append("\n")
-        runners_only = True
+    if row_is_queued(agent):
+        # Admission comes after every dependency and time wait, and ``Queue:``
+        # says why the agent is still there.
+        return None
 
     from ...models.agent_epic_follow_progress import (
         cached_epic_follow_progress_snapshot,
@@ -111,8 +85,6 @@ def append_wait_field(
         epic_follow_progress=cached_epic_follow_progress_snapshot(agent),
         wait_status_maps=wait_status_maps,
     )
-    if runners_only:
-        lanes = tuple(lane for lane in lanes if lane[0] == "capacity")
     if not lanes:
         return None
 

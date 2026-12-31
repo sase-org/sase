@@ -200,7 +200,7 @@ def _append_commit_expectation_chip(text: Text, agent: Agent) -> None:
         text.append(f" {label}", style=view.style)
 
 
-def append_queued_status_extras(text: Text, agent: Agent) -> None:
+def _append_queued_status_extras(text: Text, agent: Agent) -> None:
     """Append admission rank, legacy slot occupancy, priority, and hold extras."""
     wait_agent = wait_display_agent(agent)
     position = wait_agent.runner_slot_queue_position
@@ -362,7 +362,7 @@ def append_agent_row_status(
         text.append(display_status, style="bold #FF5F5F")
     elif agent.status == QUEUED_STATUS:
         text.append(display_status, style=f"bold {QUEUED_STATUS_COLOR}")
-        append_queued_status_extras(text, agent)
+        _append_queued_status_extras(text, agent)
     elif agent.status == "WAITING":
         text.append(display_status, style="bold #AF87FF")  # Amethyst
         wait_agent = wait_display_agent(agent)

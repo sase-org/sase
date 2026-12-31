@@ -209,11 +209,9 @@ def test_clan_hints_track_breakdown_and_individual_wait_annotations() -> None:
         plain = plain_of(panel.captured[-1])
         fresh = build_clan_detail_text(container, fold_level=FoldLevel.EXPANDED).plain
         capacity = next(
-            line for line in plain.splitlines() if line.startswith("Capacity:")
+            line for line in plain.splitlines() if line.startswith("Queue:")
         )
-        assert (
-            capacity == f"Capacity: varies by member · 5 ×1 · {max(first, second)} ×1"
-        )
+        assert capacity == f"Queue: own limits vary: 5 ×1 · {max(first, second)} ×1"
         assert capacity in fresh
         roster = _roster_block(plain)
         assert roster == _roster_block(fresh)
@@ -225,7 +223,7 @@ def test_clan_hints_track_breakdown_and_individual_wait_annotations() -> None:
     assert not panel.hint_document_is_current(container)
     panel.update_display_with_hints(container)
     plain = plain_of(panel.captured[-1])
-    assert "Capacity: varies by member · 5 ×1 · not set ×1" in plain
+    assert "Queue: own limits vary: 5 ×1 · not set ×1" in plain
     assert _roster_block(plain) == roster
 
 
@@ -254,7 +252,7 @@ def test_clan_hints_track_nested_turn_budget_without_changing_clan_budget() -> N
         panel.update_display_with_hints(container)
         assert panel.hint_document_is_current(container)
         plain = plain_of(panel.captured[-1])
-        assert "Capacity:" not in plain
+        assert "Queue:" not in plain
         if annotation is None:
             assert "wait c" not in plain
         else:

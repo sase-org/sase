@@ -65,12 +65,15 @@ class IdentityHeader:
 
     def expanded_renderable(self) -> RenderableType:
         """Return the expanded identity fields followed by its raw_prompt, if any."""
+        expanded = self.expanded
         if self.raw_prompt is None:
-            return self.expanded
-        fields: RenderableType = self.expanded
-        if isinstance(fields, Text):
-            fields = fields.copy()
+            return expanded
+        fields: RenderableType
+        if isinstance(expanded, Text):
+            fields = expanded.copy()
             fields.rstrip()
+        else:
+            fields = expanded.without_trailing_blank()
         heading = Text()
         append_section_heading(heading, "AGENT RAW PROMPT")
         # ``Text("")`` renders as exactly one blank row between the two blocks.

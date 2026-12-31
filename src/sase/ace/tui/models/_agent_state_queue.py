@@ -144,11 +144,15 @@ class AgentStateQueueFields:
     runner_slot_queue_position: int | None = None
     runner_slot_queue_size: int | None = None
     runner_capacity_blockers: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    # ``None`` for either means Rust gave no answer for this row.
+    runner_capacity_shortfall: float | None = None
+    runner_eligible: bool | None = None
 
     # Per-record capacity accounting projected from the authoritative machine
     # report (or the roster Rust snapshot before the first report lands).
     # Attached by artifact dir to agent rows, never workflow-step rows; clan
-    # containers carry the summed aggregate of their members' distinct claims.
+    # containers carry the summed aggregate of their members' distinct claims, and
+    # sequential session containers carry their turns' charge.
     # ``None`` state means no report has been applied yet (no mark, no line).
     capacity_state: str | None = None
     capacity_charged: float | None = None

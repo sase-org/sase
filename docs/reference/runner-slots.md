@@ -50,13 +50,15 @@ exactly that weight. The option also takes `<M>x`, a multiple of the machine lim
 the same lift.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
-capacity-aware order. Its `N ahead` count is the number of earlier ladder entries.
-Entries whose capacity or global-budget condition is not currently satisfied use a
-parked amethyst accent wherever they appear; the accent is display context, not a
-different status, because every entry is still `QUEUED`. The heading adds `N parked`
-when any waiter is currently blocked. The ladder includes the front, up to two entries
-on either side of the selected waiter, and gap counts; short queues show all entries,
-while long queues show at most seven actual queue entries. Explicit capacities,
+capacity-aware order. Its heading, such as
+`QUEUE · 5 waiting · 5 blocked · 23 of 32 units in use`, counts every waiter on the
+machine, including any whose row is not loaded. A blocked waiter has a hold or needs
+capacity it cannot have yet. It uses an amethyst accent wherever it appears; the accent
+is display context, not a different status, because every entry is still `QUEUED`.
+Waiting for its turn or yielding to a higher priority is not blocked. Each row ends with
+a short reason, such as `waiting for 11 units`. The ladder includes the front, up to two
+entries on either side of the selected waiter, and gap counts; short queues show all
+entries, while long queues show at most seven actual queue entries. Explicit capacities,
 non-default priorities, and non-default weights appear as `cN`, `pN`, and `wN` (an
 explicit zero weight renders `w0`). This is current admission context, not an ETA or a
 prediction that no new waiter will arrive, and its entries are not digit-jump targets.
@@ -88,12 +90,10 @@ for the window currently in progress.
 An explicit priority is also visible in sase's TUI, which is usually the fastest way to
 confirm which value the queue actually used. A `QUEUED` row with authored capacity shows
 the `cN` badge before its status, with rank and priority inside the parentheses
-(`c9 (QUEUED #4/4 p20)`). The agent detail pane shows a `Queue:` line
-(`#P of Q · N ahead · <age> in queue`) and a `[capacity]` wait lane such as
-`needs 1.0 · 0.0 free · capacity budget 9 · queue #4 of 4 · priority 20`, followed by
-any other blocker, such as a priority deference window. The queue ladder shows any
-normalized non-default priority as `pN` beside the entry it reordered. Press `w` on the
-agent to open the wait modal and edit the priority in place.
+(`c9 (QUEUED #4/4 p20)`). The agent detail pane shows it in the
+[`Queue:` field](#queue-field). The queue ladder shows any normalized non-default
+priority as `pN` beside the entry it reordered. Press `w` on the agent to open the wait
+modal and edit the priority in place.
 
 To diagnose a wait, follow [Unstick a queued agent](../guides/unstick-queued-agent.md).
 The launch's `waiting.json` carries the full admission state behind those steps.
@@ -177,6 +177,48 @@ admitted, later work can still start whenever its own admission budgets permit. 
 `capacity=0` is rejected with a migration message, and persisted legacy zero-capacity
 records translate to the launch's own weight so already-parked upgrades keep the same
 run-alone behavior.
+
+## The Queue field {#queue-field}
+
+The deck header puts everything about an agent's units in one `Queue:` field. Three
+terms cover it:
+
+- Agents need and hold **units** of capacity.
+- The **machine limit** is the effective `max_running_agents`, including any temporary
+  override.
+- An agent's **own limit** comes from `%queue`. It replaces the machine limit for that
+  launch's admission and can exceed it.
+
+A queued agent shows its place, then the reason it has not started:
+
+```text
+Queue: #5 of 5 · 2h49m in queue
+       waiting for 11 units to free up (needs 4, 23 in use, own limit 16)
+```
+
+The first number is the one to watch: 23 + 4 − 16 = 11. Free units on the machine do not
+help here, because this agent only starts once its 4 units fit under its own limit.
+Other reasons are a hold (`held by …`), `fits now, waiting its turn`,
+`fits now, briefly yielding to higher priority`, `ready to start`, and
+`cannot start: …`, which needs a change from you. All of them describe the last check
+and do not promise which agent starts next.
+
+Every other agent shows one line, or no field when there is nothing to say:
+
+| Agent                       | Field                                               |
+| --------------------------- | --------------------------------------------------- |
+| Waiting on something else   | `needs 4 units · own limit 16`                      |
+| Holding units               | `holds 4 of the machine's 32 units · own limit 100` |
+| Sharing its session's claim | `shares units held by <turn>`                       |
+| Paused for you              | `holds no units while it waits for an answer`       |
+| Running, units not known    | `units not known: <reason>`                         |
+| On another machine          | `requested 4 units · own limit 16`                  |
+| Finished                    | `needed 4 units · own limit 16`                     |
+
+Units, own limit, and priority appear only when they were set. A session shows what its
+current turn holds. A multiplier names its product, `own limit 19.2 = 0.6x of 32`, and
+an own limit below the agent's weight reads
+`own limit 4, raised from 2 to fit its weight`.
 
 ## Which weight a turn claims
 

@@ -294,6 +294,8 @@ def agent_render_key(
         wait_agent.runner_slot_queue_position,
         wait_agent.runner_slot_queue_size,
         _freeze_jsonish(wait_agent.runner_capacity_blockers),
+        wait_agent.runner_capacity_shortfall,
+        wait_agent.runner_eligible,
         # Occupancy accounting lives on the row itself (never the wait
         # display source), for agent rows and clan containers alike.
         agent.capacity_state,

@@ -18,6 +18,7 @@ from ._agent_wait_section import ResponsiveWaitSection
 
 if TYPE_CHECKING:
     from ._agent_memory_reads import ResponsiveMemoryReadsSection
+    from ._agent_queue_field import ResponsiveQueueSection
     from ._identity_header import IdentityHeader
     from ._member_roster import MemberJumpMap
     from ._output_variable_layout import VariableBlock
@@ -28,6 +29,7 @@ type ResponsiveHeaderSection = (
     | ResponsiveBeadTouchesSection
     | ResponsiveMemoryReadsSection
     | ResponsivePlanSection
+    | ResponsiveQueueSection
     | ResponsiveTurnSection
     | ResponsiveSlowToolCallsSection
     | ResponsiveWaitSection
@@ -111,6 +113,15 @@ class AgentHeaderRenderable:
     def end(self, value: str) -> None:
         """Set the Rich line ending applied after this header renderable."""
         self._text.end = value
+
+    def without_trailing_blank(self) -> AgentHeaderRenderable:
+        """Return a copy that ends at its last visible character."""
+        last_section_end = max(
+            (end for _start, end, _section in self._sections), default=0
+        )
+        text = self._text.copy()
+        text.right_crop(len(text) - max(last_section_end, len(text.plain.rstrip())))
+        return AgentHeaderRenderable(text, self._sections)
 
     def append(
         self,

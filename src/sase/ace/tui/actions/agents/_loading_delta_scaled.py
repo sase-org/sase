@@ -37,6 +37,8 @@ from copy import copy
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
+from sase.agent.status_buckets import agent_status_bucket
+
 from ...models._agent_graph import AGENT_RELINK_FIELDS, AffectedClosure
 from ...models.agent import Agent
 from ._loading_compute_merge import merge_clan_context
@@ -267,16 +269,8 @@ def scoped_affected_identities(
 
 _SCALAR_ONLY_MAX_INCOMING = 16
 _SCALAR_ONLY_MIN_CACHED = 100
-_SLOT_STATUSES = frozenset(
-    {
-        "QUEUED",
-        "RUNNING",
-        "WAITING",
-        "Queued",
-        "Running",
-        "Waiting",
-    }
-)
+_SLOT_BUCKETS = frozenset({"Queued", "Running", "Starting", "Waiting"})
+_CHARGED_STATES = frozenset({"holding", "riding_claim", "waiting"})
 
 
 def _apply_incoming_scalars(owned: Agent, incoming: Agent) -> None:
@@ -354,21 +348,54 @@ def _slot_signature(agent: Agent) -> tuple[object, ...]:
         agent.runner_effective_limit,
         agent.runner_admission_limit,
         agent.runner_capacity_blockers,
+        agent.runner_capacity_shortfall,
+        agent.runner_eligible,
+        agent.capacity_state,
+        agent.capacity_charged,
+        agent.capacity_weight_source,
+        agent.capacity_reason,
+        agent.capacity_claim_owner_key,
+        agent.capacity_claim_holder_dir,
+        agent.capacity_claim_holder_name,
+        agent.capacity_accounting_available,
     )
 
 
 def _slot_write_candidate(agent: Agent) -> bool:
     if agent.slot_requested_at or agent.runner_is_live or agent.is_clan_container:
         return True
-    return agent.status in _SLOT_STATUSES
+    # A session can mirror a monitor's own label, such as TESTING, and a row that
+    # just stopped can still show its old charge.
+    return (
+        agent.capacity_state in _CHARGED_STATES
+        or agent_status_bucket(agent) in _SLOT_BUCKETS
+    )
+
+
+def _capacity_inputs(agent: Agent) -> tuple[object, ...]:
+    """Return the row fields that admission reads besides liveness and status."""
+    return (
+        agent.queue_weight,
+        agent.queue_weight_explicit,
+        agent.queue_weight_invalid,
+        agent.queue_capacity,
+        agent.queue_capacity_explicit,
+        agent.queue_capacity_multiplier,
+        agent.wait_runners,
+        agent.wait_runners_explicit,
+        agent.wait_priority,
+        agent.runner_slot_yielded,
+        agent.runner_claim_owner_key,
+        agent.monitor_state,
+        agent.gate_state,
+        agent.stop_time,
+    )
 
 
 def _delta_changes_capacity(
     roster: list[Agent],
     incoming: list[Agent],
 ) -> bool:
-    from sase.agent.status_buckets import agent_status_bucket
-
     by_identity = {agent.identity: agent for agent in roster}
     for inc in incoming:
         live = by_identity.get(inc.identity)
@@ -377,6 +404,8 @@ def _delta_changes_capacity(
         if bool(live.runner_is_live) != bool(inc.runner_is_live):
             return True
         if live.pid != inc.pid or live.slot_requested_at != inc.slot_requested_at:
+            return True
+        if _capacity_inputs(live) != _capacity_inputs(inc):
             return True
         try:
             if agent_status_bucket(live) != agent_status_bucket(inc):
@@ -394,8 +423,12 @@ def _apply_scoped_slot_context(
     memo: dict[int, Agent],
     *,
     occupancy_changed: bool,
-) -> tuple[RunnerCapacitySnapshot, list[Agent]]:
-    """Apply slot writes to detached rows; copy-on-write changed waiters."""
+) -> tuple[RunnerCapacitySnapshot, list[Agent], dict[int, Agent]]:
+    """Apply slot writes to detached rows; copy-on-write changed waiters.
+
+    The last value maps each live row's ``id`` to the copy that replaces it, so the
+    caller can swap it in every other roster too.
+    """
     from sase.config.core import get_max_running_agents
     from sase.core.agent_hold_facade import active_agent_hold_records
 
@@ -435,14 +468,103 @@ def _apply_scoped_slot_context(
             raw_snapshot=report.raw_snapshot,
             report=report,
         )
-    replacements = {
-        extra.identity: copy_row
+    changed = {
+        id(extra): copy_row
         for extra, copy_row in zip(extras, extra_copies, strict=True)
         if _slot_signature(copy_row) != original_signatures[extra.identity]
     }
+    replacements = _replacements_with_linked_rows(
+        roster,
+        closure,
+        changed,
+        memo,
+        spare=dict(zip(map(id, extras), extra_copies, strict=False)),
+    )
     if replacements:
-        roster = [replacements.get(agent.identity, agent) for agent in roster]
-    return runner_capacity, roster
+        roster = [replacements.get(id(agent), agent) for agent in roster]
+    _relink_owned_rows(
+        [*owned_rows, *replacements.values()],
+        extras=extras,
+        extra_copies=extra_copies,
+        replacements=replacements,
+    )
+    return runner_capacity, roster, replacements
+
+
+def _linked_rows(agent: Agent) -> list[Agent]:
+    """Return every row that *agent* refers to."""
+    linked: list[Agent] = []
+    for name in AGENT_RELINK_FIELDS:
+        value = getattr(agent, name)
+        if isinstance(value, Agent):
+            linked.append(value)
+        elif isinstance(value, list):
+            linked.extend(item for item in value if isinstance(item, Agent))
+    return linked
+
+
+def _replacements_with_linked_rows(
+    roster: list[Agent],
+    closure: AffectedClosure,
+    changed: dict[int, Agent],
+    memo: dict[int, Agent],
+    *,
+    spare: dict[int, Agent],
+) -> dict[int, Agent]:
+    """Extend *changed* with every live row that refers to a replaced one.
+
+    A session reads its queued turn through a link. If only the turn is replaced,
+    the session goes on showing the old turn, so it needs a copy as well.
+    """
+    if not changed:
+        return {}
+    from ...models._agent_graph import copy_agent_rows_delta_isolated
+
+    referrers: dict[int, list[Agent]] = {}
+    for agent in roster:
+        if agent.identity not in closure.affected_identities:
+            for target in _linked_rows(agent):
+                referrers.setdefault(id(target), []).append(agent)
+    replacements = dict(changed)
+    pending = list(changed)
+    while pending:
+        for agent in referrers.get(pending.pop(), ()):
+            if id(agent) in replacements:
+                continue
+            copy_row = spare.get(id(agent))
+            if copy_row is None:
+                (copy_row,) = copy_agent_rows_delta_isolated([agent], memo)
+            replacements[id(agent)] = copy_row
+            pending.append(id(agent))
+    return replacements
+
+
+def _relink_owned_rows(
+    owned: list[Agent],
+    *,
+    extras: list[Agent],
+    extra_copies: list[Agent],
+    replacements: dict[int, Agent],
+) -> None:
+    """Point worker-owned rows at the rows the new roster keeps.
+
+    They were copied before it was known which other rows change, so they can still
+    refer to a replaced live row, or to the unused copy of an unchanged one.
+    """
+    table = dict(replacements)
+    for extra, copy_row in zip(extras, extra_copies, strict=True):
+        if id(extra) not in replacements:
+            table[id(copy_row)] = extra
+    if not table:
+        return
+    for agent in owned:
+        for name in AGENT_RELINK_FIELDS:
+            value = getattr(agent, name)
+            if isinstance(value, Agent):
+                if id(value) in table:
+                    setattr(agent, name, table[id(value)])
+            elif isinstance(value, list) and any(id(item) in table for item in value):
+                setattr(agent, name, [table.get(id(item), item) for item in value])
 
 
 def _fold_filter(
@@ -580,7 +702,7 @@ def try_scoped_worker_boundary(
 
     _normalize_owned_closure(roster, closure)
     roster = _project_affected_clans(roster, closure)
-    runner_capacity, roster = _apply_scoped_slot_context(
+    runner_capacity, roster, replacements = _apply_scoped_slot_context(
         roster,
         closure,
         snapshot,
@@ -619,7 +741,10 @@ def try_scoped_worker_boundary(
 
     from ._loading_compute_types import PreparedApplyData
 
-    capacity_agents = list(snapshot.capacity_agents_with_children) or list(filtered)
+    capacity_agents = [
+        replacements.get(id(agent), agent)
+        for agent in snapshot.capacity_agents_with_children
+    ] or list(filtered)
     from ...models._agent_graph import adopt_agents
 
     adopted_dismissed = (

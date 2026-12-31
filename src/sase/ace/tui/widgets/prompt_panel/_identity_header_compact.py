@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 
 from sase.ace.tui.widgets.update_accents import UPDATE_RECOVERY_GLYPH
-from sase.agent.status_buckets import QUEUED_STATUS, QUEUED_STATUS_COLOR
 from sase.llm_provider.model_label import model_value_text
 from sase.plan_tier_presentation import PLAN_TIER_PRESENTATIONS
 from sase.project_display_names import humanize_cl_name
 
-from ...models.agent import Agent, wait_display_agent
+from ...models.agent import Agent
 from ...tool_runs.header_chip import header_chip_for_node
 from ...tool_runs.snapshot import get_snapshot
 from ...agent_count_chip import format_agent_count_chip
@@ -32,6 +32,9 @@ from ._agent_turn_section import ResponsiveTurnSection
 from ._agent_wait_section import ResponsiveWaitSection
 from ._fold_language import FOLD_CHARS, FOLD_STYLES
 from ._workflow_render import WORKFLOW_STATUS_STYLES
+
+if TYPE_CHECKING:
+    from ._agent_queue_field import ResponsiveQueueSection
 
 CHIP_SEPARATOR_STYLE = "dim"
 _MACRO_KIND_STYLES: dict[str, tuple[str, str]] = {
@@ -149,24 +152,6 @@ def _macro_chips(summary: DetailHeaderSummary | None) -> list[Text]:
         overflow.append(f"+{len(macros) - _MACRO_CHIP_LIMIT}", style="dim")
         chips.append(overflow)
     return chips
-
-
-def _queue_chip(agent: Agent) -> Text | None:
-    """Return the runner-slot queue chip for queued agents."""
-    if agent.status != QUEUED_STATUS:
-        return None
-    wait_agent = wait_display_agent(agent)
-    position = wait_agent.runner_slot_queue_position
-    size = wait_agent.runner_slot_queue_size
-    chip = Text()
-    if position is not None:
-        label = f"Queue #{position}"
-        if size is not None:
-            label += f"/{size}"
-    else:
-        label = "Queue pending"
-    chip.append(label, style=f"bold {QUEUED_STATUS_COLOR}")
-    return chip
 
 
 def _wait_chip(wait_section: ResponsiveWaitSection | None) -> Text | None:
@@ -329,6 +314,7 @@ def build_agent_compact_lines(
     *,
     agent: Agent,
     summary: DetailHeaderSummary | None = None,
+    queue_section: ResponsiveQueueSection | None = None,
     wait_section: ResponsiveWaitSection | None = None,
     turn_section: ResponsiveTurnSection | None = None,
     fold_level: FoldLevel | None = None,
@@ -357,10 +343,10 @@ def build_agent_compact_lines(
         first.append(machine_chip)
 
     second: list[Text] = []
+    # The row truncates, so the rank goes before macro names of any length.
+    if queue_section is not None and queue_section.compact is not None:
+        second.append(queue_section.compact)
     second.extend(_macro_chips(summary))
-    queue_chip = _queue_chip(agent)
-    if queue_chip is not None:
-        second.append(queue_chip)
     wait_chip = _wait_chip(wait_section)
     if wait_chip is not None:
         second.append(wait_chip)

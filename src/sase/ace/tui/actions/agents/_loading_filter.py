@@ -59,6 +59,12 @@ def _agents_capacity_refresh_input_key(
         getattr(report, "occupied_capacity", None),
         getattr(report, "occupied_lanes", None),
         _freeze_capacity_input(report_records),
+        # One scan can be judged twice: holds, deference, and process checks move
+        # waiters and charges without a new token.
+        *(
+            _freeze_capacity_input(getattr(report, name, None))
+            for name in ("waiters", "accounting", "claims", "accounting_valid")
+        ),
         _freeze_capacity_input(active_holds),
         effective_limit,
         roster_generation,
@@ -176,6 +182,9 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                 return
             if computed is None:
                 self._agents_capacity_applied_generation = generation  # type: ignore[attr-defined]
+                from ._capacity_budget_refresh import refresh_changed_queue_detail
+
+                refresh_changed_queue_detail(self)
                 return
             snapshot, estimate, row_updates, input_key = computed
             applied = self._apply_agents_capacity_snapshot(
@@ -214,12 +223,20 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
             return False
         if generation <= int(getattr(self, "_agents_capacity_applied_generation", 0)):
             return False
+        from ._capacity_budget_refresh import (
+            refresh_changed_queue_detail,
+            remember_queue_detail,
+        )
+
+        remember_queue_detail(self)
         self._agent_runner_capacity = snapshot  # type: ignore[attr-defined]
         if estimate is not None:
             self._agent_runner_capacity_estimate = estimate  # type: ignore[attr-defined]
         self._agents_capacity_applied_generation = generation  # type: ignore[attr-defined]
-        if row_updates:
-            self._apply_agents_capacity_row_updates(row_updates)
+        detail_refreshed = bool(
+            row_updates and self._apply_agents_capacity_row_updates(row_updates)
+        )
+        refresh_changed_queue_detail(self, already_refreshed=detail_refreshed)
         if hasattr(self, "_agent_info_metrics_cache"):
             self._agent_info_metrics_cache = None
         if getattr(self, "current_tab", None) == "agents":
@@ -231,8 +248,11 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
             observe_capacity_drift(source="roster_refresh")
         return True
 
-    def _apply_agents_capacity_row_updates(self, row_updates: list[Agent]) -> None:
-        """Copy report-derived queue context into live rows and patch them."""
+    def _apply_agents_capacity_row_updates(self, row_updates: list[Agent]) -> bool:
+        """Copy report-derived queue context into live rows and patch them.
+
+        Returns whether a new machine limit already scheduled a detail repaint.
+        """
         from ._roster_generation import notify_roster_status_mutation
 
         fields = (
@@ -244,6 +264,8 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
             "runner_slot_queue_position",
             "runner_slot_queue_size",
             "runner_capacity_blockers",
+            "runner_capacity_shortfall",
+            "runner_eligible",
             "capacity_state",
             "capacity_charged",
             "capacity_weight_source",
@@ -262,12 +284,17 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
         live_by_identity: dict[tuple[Any, ...], list[Agent]] = {}
         for rows in live_lists:
             for row in rows or ():
-                targets = live_by_identity.setdefault(row.identity, [])
-                if all(target is not row for target in targets):
-                    targets.append(row)
+                # A session or clan reads its waiter through its own link.
+                for live in (row, row.wait_display_source):
+                    if live is None:
+                        continue
+                    targets = live_by_identity.setdefault(live.identity, [])
+                    if all(target is not live for target in targets):
+                        targets.append(live)
 
         changed_rows: dict[int, Agent] = {}
         multiplier_limit_changed = False
+        detail_refreshed = False
         status_changed = False
         title_changed_identities: set[tuple[Any, ...]] = set()
         for source in row_updates:
@@ -329,7 +356,9 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                 from ._capacity_budget_refresh import refresh_changed_budget_units
 
                 refresh_changed_budget_units(self, unpatched_rows)
+                detail_refreshed = True
         self._agent_info_metrics_cache = None  # type: ignore[attr-defined]
+        return detail_refreshed
 
     def _snapshot_agents_for_local_display(self) -> list[Agent]:
         """Return shallow row snapshots for local display diffs."""

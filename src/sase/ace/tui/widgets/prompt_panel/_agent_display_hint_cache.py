@@ -17,7 +17,7 @@ from sase.project_display_names import project_display_name_map_signature
 from ...agent_completion import agent_wait_status_maps_for_app
 from ...models._agent_clan_sections import clan_section_member_rows
 from ...models._session_turn_detail import turn_detail_signature
-from ...models.agent import Agent
+from ...models.agent import Agent, wait_display_agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
     agent_session_roster_container,
@@ -110,6 +110,39 @@ def _member_budget_signature(member: Agent) -> tuple[object, ...]:
         member.queue_capacity_explicit,
         member.queue_capacity_multiplier,
         member.runner_effective_limit,
+    )
+
+
+def _queue_field_signature(agent: Agent) -> tuple[object, ...]:
+    """Return what the ``Queue:`` field reads that a member list does not show.
+
+    A row's own representation leaves its waiting member out, so its facts are
+    named here: the charge comes from the row, and the rest from the waiter.
+    """
+    waiter = wait_display_agent(agent)
+    return (
+        agent.capacity_state,
+        agent.capacity_charged,
+        agent.capacity_reason,
+        agent.capacity_claim_holder_name,
+        agent.runner_effective_limit,
+        waiter.identity,
+        waiter.queue_weight,
+        waiter.queue_weight_explicit,
+        waiter.queue_weight_invalid,
+        _member_budget_signature(waiter),
+        waiter.wait_priority,
+        waiter.wait_priority_explicit,
+        waiter.slot_requested_at,
+        waiter.runner_slot_queue_position,
+        waiter.runner_slot_queue_size,
+        waiter.runner_occupied_capacity,
+        waiter.runner_admission_limit,
+        waiter.runner_capacity_blockers,
+        waiter.runner_capacity_shortfall,
+        waiter.runner_eligible,
+        waiter.held_by,
+        waiter.hold_expires_at,
     )
 
 
@@ -322,6 +355,7 @@ def agent_hint_render_cache_key(
             agent.agent_clan,
             agent.agent_clan_generation,
             clan_queue_budget(agent),
+            _queue_field_signature(agent),
             _clan_wave_render_signature(agent),
             snapshot.revision if snapshot is not None else 0,
         )
@@ -342,11 +376,15 @@ def agent_hint_render_cache_key(
                     member.llm_provider,
                     member.model,
                     _member_budget_signature(member),
+                    _queue_field_signature(member),
                 )
                 for member in concrete_agent_session_turn_rows(model_container)
             )
             agent_state_digest = _digest_parts(
-                agent, session_member_states, turn_detail_signature(agent)
+                agent,
+                _queue_field_signature(agent),
+                session_member_states,
+                turn_detail_signature(agent),
             )
         else:
             agent_state_digest = _digest_parts(agent, turn_detail_signature(agent))

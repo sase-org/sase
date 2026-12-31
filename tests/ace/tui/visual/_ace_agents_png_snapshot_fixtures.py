@@ -296,6 +296,73 @@ def multiplier_queue_agents() -> list[Agent]:
     return rows
 
 
+def queued_session_turn_agents() -> list[Agent]:
+    """Return 23 units in use, a small waiter, and a session whose coder waits."""
+    from sase.ace.tui.models._agent_status_apply import apply_status_overrides
+
+    def row(name: str, minute: int, **fields: object) -> Agent:
+        stamp = f"2026123010{minute:02d}00"
+        values: dict[str, object] = {
+            "agent_type": AgentType.RUNNING,
+            "cl_name": f"visual-{name}",
+            "project_file": "/workspace/sase/visual_project.sase",
+            "status": "WAITING",
+            "start_time": datetime(2026, 12, 30, 10, minute, 0),
+            "raw_suffix": stamp,
+            "artifacts_dir": f"/workspace/sase/artifacts/ace-run/{stamp}",
+            "agent_name": name,
+            "pid": 6200 + minute,
+            "llm_provider": "claude",
+            "model": "opus",
+            **fields,
+        }
+        return Agent(**values)  # type: ignore[arg-type]
+
+    busy = [
+        row(
+            f"busy-{index}",
+            index,
+            status="RUNNING",
+            run_start_time=datetime(2026, 12, 30, 10, index, 0),
+            queue_weight=weight,
+            queue_weight_explicit=True,
+        )
+        for index, weight in enumerate((12.0, 8.0, 3.0))
+    ]
+    small = row(
+        "small-waiter",
+        4,
+        queue_capacity=22,
+        queue_capacity_explicit=True,
+        slot_requested_at="2026-12-30T17:20:00Z",
+    )
+    root = row(
+        "queue-field--plan",
+        5,
+        status="DONE",
+        pid=None,
+        agent_session="queue-field",
+        agent_session_role="root",
+        plan_chain_root=True,
+        stop_time=datetime(2026, 12, 30, 10, 0, 30),
+    )
+    coder = row(
+        "queue-field--code",
+        6,
+        agent_session="queue-field",
+        agent_session_role="code",
+        parent_timestamp=root.raw_suffix,
+        queue_weight=4.0,
+        queue_weight_explicit=True,
+        queue_capacity=16,
+        queue_capacity_explicit=True,
+        slot_requested_at="2026-12-30T15:01:00Z",
+    )
+    rows = [*busy, small, root, coder]
+    apply_status_overrides(rows)
+    return rows
+
+
 def weighted_runner_capacity_agents() -> list[Agent]:
     """Return weighted capacity rows covering sessions, terminals, and waiters."""
     project_file = "/workspace/sase/visual_project.sase"

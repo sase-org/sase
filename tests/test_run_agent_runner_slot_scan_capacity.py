@@ -157,8 +157,7 @@ def test_canonical_only_metadata_survives_real_scan_without_waiting_marker(
     left, _, _ = format_agent_option(rendered, 0, is_selected=False)
     header, _ = build_header_text(rendered, cheap=True)
     assert "capacity-render w2 c100 (RUNNING)" in left.plain
-    assert "Weight: 2.0 capacity units" in header.plain
-    assert "Capacity: 100 capacity units" in header.plain
+    assert "Queue: holds 2 units · machine limit 1 · own limit 100\n" in header.plain
 
 
 def test_index_rebuild_keeps_metadata_capacity_after_waiting_marker_removal(
@@ -217,7 +216,7 @@ def test_index_rebuild_keeps_metadata_capacity_after_waiting_marker_removal(
     left, _, _ = format_agent_option(rendered, 0, is_selected=False)
     header, _ = build_header_text(rendered, cheap=True)
     assert "indexed-render c100 (RUNNING)" in left.plain
-    assert "Capacity: 100 capacity units" in header.plain
+    assert "Queue: holds 1 of the machine's 1 unit · own limit 100\n" in header.plain
 
 
 def test_capacity_blocked_head_then_high_budget_launch_uses_real_scan(

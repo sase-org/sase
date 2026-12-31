@@ -22,14 +22,13 @@ from sase.ace.tui.widgets._queue_weight_badge import (
     QueueBudgetBadge,
     agent_queue_budget_badge,
     append_agent_queue_badges,
-    format_queue_capacity_badge_value,
+    _format_queue_capacity_badge_value,
     queue_capacity_badge_number_style,
 )
 from sase.ace.tui.widgets.prompt_panel._agent_display_parts import build_header_text
 from sase.ace.tui.widgets.prompt_panel._agent_queue_section import (
     _queue_entry_capacity_badge_width,
 )
-from sase.ace.tui.widgets.prompt_panel._agent_wait_section import build_wait_lanes
 from sase.agents.cli_list import _agent_to_json
 from sase.core.agent_scan_wire import AgentMetaWire, WaitingMarkerWire
 from sase.integrations._agent_list_entry_builder import build_agent_list_entry
@@ -55,19 +54,20 @@ def _multiplier_agent(**overrides):
 
 def test_badge_value_formats_multiplier() -> None:
     assert (
-        format_queue_capacity_badge_value(None, explicit=True, multiplier=1.5) == "1.5x"
-    )
-    assert (
-        format_queue_capacity_badge_value(None, explicit=False, multiplier=1.5)
+        _format_queue_capacity_badge_value(None, explicit=True, multiplier=1.5)
         == "1.5x"
     )
     assert (
-        format_queue_capacity_badge_value(None, explicit=True, multiplier=None) is None
+        _format_queue_capacity_badge_value(None, explicit=False, multiplier=1.5)
+        == "1.5x"
+    )
+    assert (
+        _format_queue_capacity_badge_value(None, explicit=True, multiplier=None) is None
     )
 
 
 def test_badge_value_prefers_integer_when_both_present() -> None:
-    assert format_queue_capacity_badge_value(4, explicit=True, multiplier=1.5) == "4"
+    assert _format_queue_capacity_badge_value(4, explicit=True, multiplier=1.5) == "4"
 
 
 def test_badge_style_marks_multiplier_above_one_over_limit() -> None:
@@ -140,20 +140,7 @@ def test_queued_row_renders_multiplier_badge() -> None:
 def test_detail_header_shows_multiplier_budget_and_resolved_units() -> None:
     header, _ = build_header_text(_multiplier_agent(), cheap=True)
 
-    assert "1.5x budget (7.5 capacity units)" in header.plain
-
-
-def test_wait_lane_shows_multiplier_budget_and_resolved_units() -> None:
-    lanes = build_wait_lanes(
-        _multiplier_agent(),
-        agent_status_buckets=None,
-        clan_wait_member_statuses=None,
-        tribe_wait_bindings=None,
-        wait_bead_statuses=None,
-    )
-
-    capacity = next(value for tag, value in lanes if tag == "capacity")
-    assert "capacity budget 1.5x (7.5)" in capacity.plain
+    assert "own limit 7.5 = 1.5x of 5\n" in header.plain
 
 
 def test_queue_ladder_entry_badges_multiplier() -> None:
@@ -303,7 +290,7 @@ def _loaded_multiplier_agent(**overrides):
     return make_agent(**arguments)
 
 
-def test_loaded_multiplier_renders_badge_header_and_wait_lane() -> None:
+def test_loaded_multiplier_renders_badge_and_header() -> None:
     agent = _loaded_multiplier_agent()
 
     text = Text()
@@ -311,17 +298,7 @@ def test_loaded_multiplier_renders_badge_header_and_wait_lane() -> None:
     assert "c1.5x=7.5" in text.plain
 
     header, _ = build_header_text(agent, cheap=True)
-    assert "1.5x budget (7.5 capacity units)" in header.plain
-
-    lanes = build_wait_lanes(
-        agent,
-        agent_status_buckets=None,
-        clan_wait_member_statuses=None,
-        tribe_wait_bindings=None,
-        wait_bead_statuses=None,
-    )
-    capacity = next(value for tag, value in lanes if tag == "capacity")
-    assert "capacity budget 1.5x (7.5)" in capacity.plain
+    assert "own limit 7.5 = 1.5x of 5\n" in header.plain
 
 
 def test_loaded_multiplier_capacity_record_stays_implicit() -> None:
@@ -400,21 +377,12 @@ def test_implicit_integer_capacity_renders_no_badge() -> None:
         runner_effective_limit=5.0,
     )
 
-    assert format_queue_capacity_badge_value(4, explicit=False, multiplier=None) is None
+    assert (
+        _format_queue_capacity_badge_value(4, explicit=False, multiplier=None) is None
+    )
     text = Text()
     assert append_agent_queue_badges(text, agent) is False
     assert "c4" not in text.plain
-
-
-def _capacity_lane(agent) -> str:
-    lanes = build_wait_lanes(
-        agent,
-        agent_status_buckets=None,
-        clan_wait_member_statuses=None,
-        tribe_wait_bindings=None,
-        wait_bead_statuses=None,
-    )
-    return next(value for tag, value in lanes if tag == "capacity").plain
 
 
 @pytest.mark.parametrize("admission_limit", [4.0, None])
@@ -430,20 +398,19 @@ def test_a_multiplier_below_the_weight_shows_its_own_and_the_lifted_units(
     )
 
     header, _ = build_header_text(agent, cheap=True)
-    assert "0.5x budget (2.0 capacity units, raised to 4.0)" in header.plain
-    assert "capacity budget 0.5x (2.0, raised to 4.0)" in _capacity_lane(agent)
+    assert (
+        "needs 4 units · own limit 4, raised from 0.5x of 4 to fit its weight\n"
+        in header.plain
+    )
     row = Text()
     assert append_agent_queue_badges(row, agent) is True
     assert row.plain == " w4 c0.5x=2"
 
 
 @pytest.mark.parametrize("admission_limit", [4.0, None])
-@pytest.mark.parametrize(
-    ("capacity", "note"),
-    [(1, "raised to 4.0, runs alone"), (2, "raised to 4.0")],
-)
+@pytest.mark.parametrize("capacity", [1, 2])
 def test_a_lifted_integer_shows_requested_and_effective_units(
-    admission_limit: float | None, capacity: int, note: str
+    admission_limit: float | None, capacity: int
 ) -> None:
     agent = make_agent(
         status="QUEUED",
@@ -458,8 +425,10 @@ def test_a_lifted_integer_shows_requested_and_effective_units(
     )
 
     header, _ = build_header_text(agent, cheap=True)
-    assert f"{capacity} capacity units (raised to 4.0)" in header.plain
-    assert f"capacity budget {capacity} ({note})" in _capacity_lane(agent)
+    assert (
+        f"needs 4 units · own limit 4, raised from {capacity} to fit its weight\n"
+        in header.plain
+    )
 
 
 @pytest.mark.parametrize(
@@ -515,8 +484,7 @@ def test_an_integer_badge_never_gets_units(multiplier: float | None) -> None:
 def test_a_known_admission_limit_stands_in_for_an_unknown_machine_limit() -> None:
     agent = _multiplier_agent(runner_effective_limit=None, runner_admission_limit=7.5)
     header, _ = build_header_text(agent, cheap=True)
-    assert "1.5x budget (7.5 capacity units)" in header.plain
-    assert "capacity budget 1.5x (7.5)" in _capacity_lane(agent)
+    assert "own limit 7.5 = 1.5x of the machine limit\n" in header.plain
 
 
 def test_remote_row_keeps_the_bare_multiplier() -> None:

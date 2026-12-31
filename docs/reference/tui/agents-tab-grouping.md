@@ -101,9 +101,10 @@ waiting on its monitor is `M` rather than `R`, and `BY_STATUS` grouping places a
 mirroring that lone member under `Monitoring`. A clan with both kinds of member stays
 under Running while its chip shows both letters. `TESTED` is only the authored turn
 label, not proof that verification passed. When the aggregate is `QUEUED` and exactly
-one direct member is queued, the clan row and CLAN `Status:` line also show that
-member's admission rank (`QUEUED #3/4`), plus the same `pN` / `held by` extras the
-member row shows. Two queued members stay generic `QUEUED` with no rank. The count chip
+one direct member is queued, the clan row also shows that member's admission rank
+(`QUEUED #3/4`), plus the same `pN` / `held by` extras the member row shows. The CLAN
+card gives them in its `Queue:` field, with the member's reason for waiting. Two queued
+members stay generic `QUEUED` with no rank. The count chip
 remains concrete and independent, so `QUEUED #3/4 [Q1 D4]` keeps the rank next to the
 chip, and `QUEUED [Q3 W6]` reports three runner-slot waiters and six dependency, bead,
 or time waiters without merging the two categories.
@@ -376,13 +377,13 @@ as `QUEUED #3/12`, followed by `pN` for an explicit queue priority and by
 `held by <armer>` while an [agent hold](agent-workflows.md#agent-holds) keeps it from starting. A
 sequential session whose next member is queued shows that member's `QUEUED` status and
 queue position on the session row. A clan with exactly one queued direct member does the
-same on the clan row and CLAN `Status:` line; two queued members stay generic `QUEUED`
-with no rank.
+same on the clan row and in the CLAN `Queue:` field; two queued members stay generic
+`QUEUED` with no rank.
 
 Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
 A multiplier adds the units it comes to: `c0.6x=12` at a machine limit of 20. The units
 follow the limit in effect now, including a temporary override. They are the plain
-product, so the detail pane says `raised to N` when the agent's weight needs more. Rows
+product, so the detail pane says `raised from …` when the agent's weight needs more. Rows
 from other machines show `c0.6x` alone, because those machines do not report their limit.
 
 The capacity badge turns gold when the budget exceeds the known effective limit or the multiplier
@@ -394,11 +395,13 @@ The CLAN card shows the per-member budget or a breakdown by value.
 
 Non-default queue weights render as the same quiet `wN` badge used on
 running rows and queue-ladder entries; an explicit zero renders `w0`, including on a
-zero-weight monitor row. The detail pane
-repeats these values as `Weight:` and `Capacity:` lines. Remote rows show the same
-badges and detail lines using the values reported by the machine that owns the agent.
-New prompts reject `capacity=0`, but a persisted legacy record with an explicit zero
-capacity still renders `c0` and `Capacity: legacy 0 (exact-weight drain budget)`.
+zero-weight monitor row. The detail pane spells these values out in its
+[`Queue:` field](../runner-slots.md#queue-field), in the same colours as the badges.
+Remote rows show the same badges and field using the values reported by the machine that
+owns the agent. New prompts reject `capacity=0`, but a persisted legacy record with an
+explicit zero capacity still renders `c0` and
+`own limit 0, so it starts only when nothing is in use`.
+
 **Waiting** holds genuinely blocked but self-progressing agents — `WAITING` with a time
 wait (`%wait(time=5m)`, `%wait(time=1430)`), a non-empty `waiting_for` dependency, or a
 bead wait. When a row has exactly one agent target, no bead or hood waits, and no

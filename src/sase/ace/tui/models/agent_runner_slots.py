@@ -36,6 +36,13 @@ from ._agent_runner_slot_capacity import (
     waiter_sort_key as _waiter_sort_key,
     waiter_threshold as _waiter_threshold,
 )
+from ._agent_runner_slot_charges import (
+    accounting_index as _accounting_index,
+    apply_clan_capacity_aggregates as _apply_clan_capacity_aggregates,
+    apply_session_capacity_charges as _apply_session_capacity_charges,
+    attach_capacity_accounting as _attach_capacity_accounting,
+    clear_capacity_accounting as _clear_capacity_accounting,
+)
 from ._agent_runner_slot_types import (
     RunnerCapacityHolder,
     RunnerCapacitySnapshot,
@@ -150,6 +157,9 @@ def _refresh_runner_slot_context_fallback(
     # loaded rows.
     for index, agent in enumerate(waiters, 1):
         queue_positions[id(agent)] = index
+        row_weight = (
+            None if agent.queue_weight_invalid else _finite_float(agent.queue_weight)
+        )
         agent.status = runner_slot_display_status(
             agent.status,
             slot_queued=True,
@@ -172,6 +182,11 @@ def _refresh_runner_slot_context_fallback(
                 priority=normalize_wait_priority(agent.wait_priority),
                 slot_requested_at=agent.slot_requested_at,
                 status=agent.status,
+                requested_weight=_requested_weight(row_weight),
+                requested_weight_explicit=_requested_weight_explicit(
+                    row_weight, agent.queue_weight_explicit
+                ),
+                queue_position=index,
                 parked=running_count > threshold,
             )
         )
@@ -181,18 +196,15 @@ def _refresh_runner_slot_context_fallback(
             agent.runner_slots_in_use = running_count
             agent.runner_occupied_capacity = None
             agent.runner_effective_limit = None
-            agent.runner_admission_limit = None
             agent.runner_slot_queue_position = queue_positions.get(id(agent))
             agent.runner_slot_queue_size = queue_size
-            agent.runner_capacity_blockers = ()
         else:
             agent.runner_slots_in_use = None
             agent.runner_occupied_capacity = None
             agent.runner_effective_limit = None
-            agent.runner_admission_limit = None
             agent.runner_slot_queue_position = None
             agent.runner_slot_queue_size = None
-            agent.runner_capacity_blockers = ()
+        _attach_waiter_facts(agent, None)
         _clear_capacity_accounting(agent)
         if agent.is_clan_container:
             continue
@@ -252,10 +264,10 @@ def _apply_runner_capacity_snapshot(
     }
     queue_entries: list[RunnerQueueEntry] = []
     queue_positions: dict[int, int] = {}
-    queue_blockers: dict[int, tuple[dict[str, Any], ...]] = {}
-    queue_admission_limits: dict[int, float | None] = {}
+    display_waiters: dict[int, dict[str, Any]] = {}
     waiters = _ordered_snapshot_waiters(raw_snapshot.get("waiters", ()))
     queue_size = len(waiters)
+    blocked_count = sum(_snapshot_waiter_is_parked(waiter) for waiter in waiters)
 
     for index, waiter in enumerate(waiters, 1):
         artifact_dir = _text_value(waiter.get("artifact_dir"))
@@ -276,10 +288,7 @@ def _apply_runner_capacity_snapshot(
         queue_position = _positive_int(waiter.get("queue_position")) or index
         if display_agent is not None:
             queue_positions[id(display_agent)] = queue_position
-            queue_blockers[id(display_agent)] = blockers
-            queue_admission_limits[id(display_agent)] = _finite_float(
-                waiter.get("admission_limit")
-            )
+            display_waiters[id(display_agent)] = waiter
             display_agent.status = runner_slot_display_status(
                 display_agent.status,
                 slot_queued=True,
@@ -321,6 +330,8 @@ def _apply_runner_capacity_snapshot(
                 eligible=waiter.get("eligible") is True,
                 blockers=blockers,
                 parked=_snapshot_waiter_is_parked(waiter),
+                capacity_shortfall=_finite_float(waiter.get("capacity_shortfall")),
+                queue_position=queue_position,
             )
         )
 
@@ -330,18 +341,16 @@ def _apply_runner_capacity_snapshot(
             agent.runner_slots_in_use = running_count
             agent.runner_occupied_capacity = occupied_capacity
             agent.runner_effective_limit = effective_limit
-            agent.runner_admission_limit = queue_admission_limits.get(id(agent))
             agent.runner_slot_queue_position = queue_positions.get(id(agent))
             agent.runner_slot_queue_size = queue_size
-            agent.runner_capacity_blockers = queue_blockers.get(id(agent), ())
+            _attach_waiter_facts(agent, display_waiters.get(id(agent)))
         else:
             agent.runner_slots_in_use = None
             agent.runner_occupied_capacity = occupied_capacity
             agent.runner_effective_limit = effective_limit
-            agent.runner_admission_limit = None
             agent.runner_slot_queue_position = None
             agent.runner_slot_queue_size = None
-            agent.runner_capacity_blockers = ()
+            _attach_waiter_facts(agent, None)
         _attach_capacity_accounting(
             agent,
             accounting.get(_capacity_artifact_dir(agent)),
@@ -373,7 +382,14 @@ def _apply_runner_capacity_snapshot(
             ),
         )
 
+    # Clans sum per-record charges, so they go before sessions take over a turn's.
     _apply_clan_capacity_aggregates(agents, available=accounting_available)
+    _apply_session_capacity_charges(
+        agents,
+        accounting,
+        available=accounting_available,
+        source_agents=source_agent_by_artifact_dir,
+    )
 
     return RunnerCapacitySnapshot(
         effective_limit=effective_limit,
@@ -381,6 +397,7 @@ def _apply_runner_capacity_snapshot(
         queued_count=queue_size,
         queue=tuple(queue_entries),
         queue_lanes=capacity_queue_lanes(waiters, effective_limit=effective_limit),
+        blocked_count=blocked_count if waiters else None,
         **report_capacity_snapshot_fields(
             raw_snapshot,
             report,
@@ -393,151 +410,19 @@ def _apply_runner_capacity_snapshot(
     )
 
 
-def _accounting_index(
-    raw_snapshot: dict[str, Any],
-) -> tuple[dict[str, dict[str, Any]], bool]:
-    """Index the snapshot's per-record accounting rows by artifact dir."""
-    raw_accounting = raw_snapshot.get("accounting")
-    if not isinstance(raw_accounting, list):
-        return {}, False
-    indexed: dict[str, dict[str, Any]] = {}
-    for entry in raw_accounting:
-        if not isinstance(entry, dict):
-            continue
-        artifact_dir = _text_value(entry.get("artifact_dir"))
-        if artifact_dir is not None and artifact_dir not in indexed:
-            indexed[artifact_dir] = entry
-    return indexed, True
-
-
-def _clear_capacity_accounting(agent: Agent) -> None:
-    """Reset capacity display fields when no accounting can apply."""
-    agent.capacity_state = None
-    agent.capacity_charged = None
-    agent.capacity_weight_source = None
-    agent.capacity_reason = None
-    agent.capacity_claim_owner_key = None
-    agent.capacity_claim_holder_dir = None
-    agent.capacity_claim_holder_name = None
-    agent.capacity_accounting_available = None
-
-
-def _capacity_holder_display_name(
-    holder_dir: str | None,
-    own_dir: str,
-    source_agents: dict[str, Agent],
-) -> str | None:
-    """Resolve the holding member's display name for a riding-claim entry."""
-    if holder_dir is None or holder_dir == own_dir:
-        return None
-    holder = source_agents.get(holder_dir)
-    if holder is not None:
-        label = holder.presented_agent_name or holder.agent_name or holder.cl_name
-        if label:
-            return label
-    return holder_dir.rsplit("/", 1)[-1] or holder_dir
-
-
-def _attach_capacity_accounting(
-    agent: Agent,
-    entry: dict[str, Any] | None,
-    *,
-    available: bool,
-    source_agents: dict[str, Agent],
-) -> None:
-    """Attach one accounting entry to its agent row.
-
-    Workflow-step rows share their agent's artifact dir, so they are skipped
-    explicitly: the mark belongs to the agent row, never the step row. Named
-    procs never hold runner capacity and carry no mark either.
-    """
-    if agent.is_workflow_step_child or agent.is_named_proc:
-        _clear_capacity_accounting(agent)
+def _attach_waiter_facts(agent: Agent, waiter: dict[str, Any] | None) -> None:
+    """Copy one Rust waiter's admission facts to its row, or clear them all."""
+    if waiter is None:
+        agent.runner_admission_limit = None
+        agent.runner_capacity_blockers = ()
+        agent.runner_capacity_shortfall = None
+        agent.runner_eligible = None
         return
-    agent.capacity_accounting_available = available
-    if entry is None:
-        agent.capacity_state = "unknown"
-        agent.capacity_charged = None
-        agent.capacity_weight_source = None
-        agent.capacity_reason = "unavailable" if not available else "no_entry"
-        agent.capacity_claim_owner_key = None
-        agent.capacity_claim_holder_dir = None
-        agent.capacity_claim_holder_name = None
-        return
-    own_dir = _capacity_artifact_dir(agent)
-    holder_dir = _text_value(entry.get("claim_holder_artifact_dir"))
-    agent.capacity_state = _text_value(entry.get("state")) or "unknown"
-    agent.capacity_charged = _finite_float(entry.get("charged_weight"))
-    agent.capacity_weight_source = _text_value(entry.get("weight_source"))
-    agent.capacity_reason = _text_value(entry.get("reason_code"))
-    agent.capacity_claim_owner_key = _text_value(entry.get("claim_owner_key"))
-    agent.capacity_claim_holder_dir = holder_dir
-    agent.capacity_claim_holder_name = _capacity_holder_display_name(
-        holder_dir, own_dir, source_agents
-    )
-
-
-def _apply_clan_capacity_aggregates(
-    agents: list[Agent],
-    *,
-    available: bool,
-) -> None:
-    """Sum member claims onto each clan container row.
-
-    A container's mark sums ``charged_weight`` over its members' distinct
-    ``claim_owner_key`` values, so serial riders sharing one claim count once
-    and the visible container marks sum to the chip total. Monitors and gates
-    hold capacity too, so membership here is every same-clan agent row, not
-    the countable-node subset behind the R/W/D chip.
-    """
-    for container in agents:
-        if not container.is_clan_container:
-            continue
-        key = (container.agent_clan, container.agent_clan_generation)
-        reference = container.presented_clan_reference_name()
-        holding: dict[str, float] = {}
-        unknown = False
-        members = 0
-        for member in agents:
-            if (
-                member.is_clan_container
-                or member.is_workflow_step_child
-                or member.is_named_proc
-            ):
-                continue
-            if (member.agent_clan, member.agent_clan_generation) != key:
-                continue
-            if member.presented_clan_reference_name() != reference:
-                continue
-            members += 1
-            if member.capacity_state == "holding":
-                owner = member.capacity_claim_owner_key or _capacity_artifact_dir(
-                    member
-                )
-                charged = member.capacity_charged or 0.0
-                holding[owner] = max(holding.get(owner, 0.0), charged)
-            elif member.capacity_state not in (
-                "riding_claim",
-                "waiting",
-                "not_holding",
-            ):
-                unknown = True
-        container.capacity_accounting_available = available
-        container.capacity_weight_source = None
-        container.capacity_reason = None
-        container.capacity_claim_owner_key = None
-        container.capacity_claim_holder_dir = None
-        container.capacity_claim_holder_name = None
-        if holding:
-            container.capacity_state = "holding"
-            container.capacity_charged = sum(holding.values())
-        elif members and not unknown:
-            container.capacity_state = "not_holding"
-            container.capacity_charged = 0.0
-        else:
-            container.capacity_state = "unknown"
-            container.capacity_charged = None
-            container.capacity_reason = "unavailable" if not available else "no_entry"
+    eligible = waiter.get("eligible")
+    agent.runner_admission_limit = _finite_float(waiter.get("admission_limit"))
+    agent.runner_capacity_blockers = _blocker_tuple(waiter.get("blockers"))
+    agent.runner_capacity_shortfall = _finite_float(waiter.get("capacity_shortfall"))
+    agent.runner_eligible = eligible if isinstance(eligible, bool) else None
 
 
 def _capacity_holders(

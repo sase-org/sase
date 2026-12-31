@@ -1,4 +1,4 @@
-"""Occupancy marks on Running rows and the charged Capacity detail line.
+"""Occupancy marks on Running rows.
 
 Marks read the per-record accounting attached to each row: ``▰N`` for what a
 Running-bucket row is charged now (``▰0`` for an explicit zero claim), ``▱``
@@ -9,15 +9,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from rich.text import Text
-
 from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
 from sase.ace.tui.widgets._agent_list_render_agent import format_agent_option
 from sase.ace.tui.widgets._agent_list_render_cache import agent_render_key
 from sase.ace.tui.widgets._queue_weight_badge import _capacity_mark_text
-from sase.ace.tui.widgets.prompt_panel._agent_display_header_metadata_identity import (
-    append_identity_fields,
-)
 
 from .agent_list_runtime_helpers import agent as make_agent
 
@@ -147,79 +142,6 @@ def test_render_key_changes_with_capacity_fields() -> None:
     assert agent_render_key(first, 0, **key_kwargs) != agent_render_key(
         second, 0, **key_kwargs
     )
-
-
-def _identity_text(row: object) -> str:
-    text = Text()
-    append_identity_fields(text, row, None, lambda _agent: None, None)
-    return text.plain
-
-
-def test_detail_line_for_verify_monitor_is_never_suppressed() -> None:
-    row = _holding_row(status="TESTING", role_suffix="--mon", cl_name="demo--mon")
-    row.agent_session_role = "monitor"
-    row.agent_name = "demo--mon"
-    assert row.is_monitor
-
-    assert "Capacity: 1 (verify monitor, session demo--mon)" in _identity_text(row)
-
-
-def test_detail_line_for_explicit_zero_wait_monitor() -> None:
-    row = _holding_row(
-        status="WAITING CUTOVER",
-        charged=0.0,
-        source="explicit_zero",
-        reason="explicit_zero_weight",
-        role_suffix="--mon",
-        cl_name="demo--mon",
-    )
-    row.agent_session_role = "monitor"
-    row.agent_name = "demo--mon"
-
-    assert "Capacity: 0 (wait monitor, explicit w0, session demo--mon)" in (
-        _identity_text(row)
-    )
-
-
-def test_detail_line_for_rider_and_idle_and_unknown() -> None:
-    rider = make_agent(status="RUNNING")
-    rider.agent_name = "rider"
-    rider.refresh_raw_presented_agent_name()
-    rider.capacity_state = "riding_claim"
-    rider.capacity_claim_holder_dir = "/tmp/holder"
-    rider.capacity_claim_holder_name = "holder"
-    rider.capacity_accounting_available = True
-
-    idle = make_agent(status="RUNNING", raw_suffix="20260425143500")
-    idle.agent_name = "idle"
-    idle.refresh_raw_presented_agent_name()
-    idle.capacity_state = "not_holding"
-    idle.capacity_reason = "not_started"
-    idle.capacity_accounting_available = True
-
-    unknown = make_agent(status="RUNNING", raw_suffix="20260425143600")
-    unknown.agent_name = "unknown"
-    unknown.refresh_raw_presented_agent_name()
-    unknown.capacity_state = "unknown"
-    unknown.capacity_reason = "unavailable"
-    unknown.capacity_accounting_available = False
-
-    assert "Capacity: shared with holder" in _identity_text(rider)
-    assert "Capacity: none (not started — waiting on deps)" in _identity_text(idle)
-    assert "Capacity: ? (accounting unavailable)" in _identity_text(unknown)
-
-
-def test_detail_line_for_clan_container() -> None:
-    container = make_agent(status="RUNNING", raw_suffix="clan-root", cl_name="research")
-    container.is_clan_container = True
-    container.agent_clan = "research"
-    container.agent_clan_generation = "gen-1"
-    container.refresh_raw_presented_agent_name()
-    container.capacity_state = "holding"
-    container.capacity_charged = 2.0
-    container.capacity_accounting_available = True
-
-    assert "Capacity: 2 (clan)" in _identity_text(container)
 
 
 def test_end_to_end_marks_from_authoritative_snapshot() -> None:

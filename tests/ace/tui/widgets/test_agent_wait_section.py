@@ -150,7 +150,7 @@ def test_gutter_width_tracks_only_present_lanes() -> None:
     assert time_line.index("5m") - len("Wait: ") == 7
 
 
-def test_lane_order_is_agents_tribes_beads_time_capacity() -> None:
+def test_lane_order_is_agents_tribes_beads_time() -> None:
     lanes = _lanes(
         make_agent(
             status="WAITING",
@@ -168,12 +168,11 @@ def test_lane_order_is_agents_tribes_beads_time_capacity() -> None:
         "tribes",
         "beads",
         "time",
-        "capacity",
     )
     assert [
         line[6 : line.index("]") + 1]
         for line in ResponsiveWaitSection(lanes).logical_text.plain.splitlines()
-    ] == ["[agents]", "[tribes]", "[beads]", "[time]", "[capacity]"]
+    ] == ["[agents]", "[tribes]", "[beads]", "[time]"]
 
 
 def test_pending_tribe_wait_uses_tribe_lane_without_unknown_glyph(
@@ -343,7 +342,7 @@ def test_no_wait_state_renders_no_lanes_or_field() -> None:
     assert "Wait:" not in header.plain
 
 
-def test_queued_state_keeps_single_line_queue_field() -> None:
+def test_queued_state_replaces_the_wait_block_with_the_queue_field() -> None:
     agent = make_agent(
         status="QUEUED",
         waiting_for=["suppressed"],
@@ -367,7 +366,7 @@ def test_queued_state_keeps_single_line_queue_field() -> None:
         {"wait_priority": 5, "wait_priority_explicit": True},
     ],
 )
-def test_queued_explicit_wait_renders_runner_lane_only(
+def test_queued_explicit_settings_do_not_bring_back_the_wait_block(
     explicit_wait: dict[str, object],
 ) -> None:
     agent = make_agent(
@@ -383,8 +382,7 @@ def test_queued_explicit_wait_renders_runner_lane_only(
     header, _ = build_header_text(agent, cheap=True)
 
     assert "Queue: #1 of 2" in header.plain
-    assert "Wait: [capacity]" in header.plain
-    assert "[agents]" not in header.plain
+    assert "Wait:" not in header.plain
 
 
 def test_responsive_range_covers_exact_logical_wait_block() -> None:

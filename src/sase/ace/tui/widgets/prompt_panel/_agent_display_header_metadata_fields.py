@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from sase.core.agent_models import AgentModelSummary
     from sase.core.wait_dependency_resolution import TribeWaitBinding
 
+    from ._agent_queue_field import ResponsiveQueueSection
+    from ._agent_queue_section import RunnerQueueSelection
+
 
 @dataclass(frozen=True, slots=True)
 class _AgentMetadataFields:
@@ -42,6 +45,7 @@ class _AgentMetadataFields:
 
     meta_fields: list[tuple[str, str]]
     page_section: ResponsiveAgentPageSection | None
+    queue_section: ResponsiveQueueSection | None
     wait_section: ResponsiveWaitSection | None
     turn_section: ResponsiveTurnSection | None
 
@@ -58,7 +62,7 @@ def append_agent_metadata_fields(
     wait_status_maps: AgentWaitStatusMaps | None = None,
     clan_wait_member_statuses: Mapping[str, Sequence[tuple[str, str]]] | None = None,
     tribe_wait_bindings: Mapping[tuple[object, str], TribeWaitBinding] | None = None,
-    runner_queue_ahead_count: int | None = None,
+    queue_selection: RunnerQueueSelection | None = None,
     responsive_ranges: MutableMapping[str, tuple[int, int]] | None = None,
     detach_identity: bool = False,
     context_text: Text | None = None,
@@ -66,12 +70,13 @@ def append_agent_metadata_fields(
     session_turn_rows: Sequence[Agent] | None = None,
 ) -> _AgentMetadataFields:
     """Append core metadata and return workflow fields plus responsive lanes."""
-    page_section = append_identity_fields(
+    page_section, queue_section = append_identity_fields(
         text,
         agent,
         summary,
         cached_bead_display,
         responsive_ranges,
+        queue_selection,
     )
 
     step_output = agent.step_output if isinstance(agent.step_output, dict) else None
@@ -139,7 +144,6 @@ def append_agent_metadata_fields(
             agent_status_buckets,
             clan_wait_member_statuses,
             tribe_wait_bindings,
-            runner_queue_ahead_count,
             summary.wait_bead_statuses if summary is not None else None,
             responsive_ranges,
             wait_status_maps,
@@ -147,4 +151,6 @@ def append_agent_metadata_fields(
         append_retry_fields(text, agent)
         append_auto_restart_fields(text, agent)
     append_timestamp_fields(text, agent, hint_state)
-    return _AgentMetadataFields(meta_fields, page_section, wait_section, turn_section)
+    return _AgentMetadataFields(
+        meta_fields, page_section, queue_section, wait_section, turn_section
+    )

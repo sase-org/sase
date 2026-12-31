@@ -71,7 +71,7 @@ async def test_queued_clan_counts_png_snapshot(
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         combined = prompt_header_and_body_text(prompt)
         assert "Status: QUEUED [Q2]" in combined
-        assert "Capacity: varies by member · 0 ×1 · not set ×1" in combined
+        assert "Queue: own limits vary: 0 ×1 · not set ×1" in combined
         assert "Status: QUEUED #" not in combined
         # The sticky header owns clan identity; the roster lives in the jump
         # panel, not the scrolling body.
@@ -127,6 +127,7 @@ async def test_clan_queue_budget_png_snapshot(
             updates, effective_limit=8, is_pid_live=lambda _: True
         )
         page.app._apply_agents_capacity_row_updates(updates)
+        page.app._refresh_agent_focus_detail()
         await page.press("d")
         await wait_for_visual_idle(page)
 
@@ -138,9 +139,7 @@ async def test_clan_queue_budget_png_snapshot(
         assert rows.count("c5 (RUNNING)") == 3
         assert "c9 (RUNNING) ×1 [R1] ▰1" in rows
         assert "c* (RUNNING)" in rows
-        assert_page_svg_styled_text_contains(
-            page, "Capacity: 5 capacity units per member"
-        )
+        assert_page_svg_styled_text_contains(page, "holds 2 of the machine's 8 units")
         ace_png_visual.assert_page_png(
             page,
             "agents_clan_queue_budget_120x40",

@@ -25,8 +25,9 @@ from sase.ace.tui.models.agent_runner_slots import (
 )
 from sase.ace.tui.models.fold_state import FoldStateManager
 from sase.ace.tui.widgets.agent_load_indicator import _build_agent_load_text
-from sase.ace.tui.widgets.prompt_panel._agent_queue_section import (
-    _queue_entry_capacity_detail,
+from sase.ace.tui.widgets.prompt_panel._queue_reason import (
+    entry_reason_facts,
+    queue_reason,
 )
 from sase.agent._running_listing_types import RunningAgentInfo, RunningAgentListing
 from sase.agents.cli_list import _agent_to_json
@@ -330,9 +331,22 @@ def test_queue_detail_and_badges_match_blockers_from_shared_snapshot() -> None:
     snapshot = refresh_runner_slot_context(tui_agents, effective_limit=_LIMIT)
     entries = {entry.identity[1]: entry for entry in snapshot.queue}
 
-    assert "invalid weight" in _queue_entry_capacity_detail(entries["unknown"])
-    assert "needs 2.0" in _queue_entry_capacity_detail(entries["heavy"])
-    assert "needs 0.25" in _queue_entry_capacity_detail(entries["lighter"])
+    def reason(name: str) -> str:
+        found = queue_reason(
+            entry_reason_facts(
+                entries[name],
+                machine_limit=snapshot.effective_limit,
+                in_use=snapshot.occupied_capacity,
+            )
+        )
+        assert found is not None
+        return found.long.plain
+
+    assert reason("unknown") == "cannot start: its weight is not valid"
+    assert reason("heavy") == (
+        "waiting for all 0.75 units in use to free up (needs 2, own limit 2)"
+    )
+    assert "(needs 0.25, 0.75 in use, machine limit 1)" in reason("lighter")
 
     assert format_queue_weight_badge_value(entries["heavy"].requested_weight) == "2"
     assert (

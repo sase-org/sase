@@ -252,7 +252,7 @@ async def test_a_limit_change_updates_the_open_row_and_detail_in_place(
 
         await wait_for_state(
             page,
-            lambda: shows("c0.6x=12", "0.6x budget (12.0 capacity units"),
+            lambda: shows("c0.6x=12", "own limit 12"),
             description="units at a limit of 20",
         )
 
@@ -260,7 +260,7 @@ async def test_a_limit_change_updates_the_open_row_and_detail_in_place(
         page.app._schedule_agents_capacity_refresh_from_roster(source="test")
         await wait_for_state(
             page,
-            lambda: shows("c0.6x=6 ", "0.6x budget (6.0 capacity units"),
+            lambda: shows("c0.6x=6 ", "own limit 6"),
             description="units at a limit of 10",
         )
         assert page.app._agents[page.app.current_idx].agent_name == "scaled-first"

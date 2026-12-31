@@ -58,6 +58,11 @@ def _roster_view(boundary) -> dict[object, dict[str, object]]:
     return {agent.identity: _presentation(agent) for agent in rows}
 
 
+# The affected closure, the rows whose slot context changes, and the session members
+# that link to one of those rows. None of them scale with the ordinary roster.
+_MAX_SCOPED_COPIES = 90
+
+
 def _identity_order(boundary) -> list[object]:
     return [agent.identity for agent in boundary.prep.filtered_agents]
 
@@ -214,7 +219,7 @@ def test_copy_counts_stay_bounded_as_roster_grows() -> None:
         1 for agent in large_boundary.prep.filtered_agents if id(agent) not in large_ids
     )
     assert small_new == large_new
-    assert small_new <= 80
+    assert small_new <= _MAX_SCOPED_COPIES
     print(
         f"delta-integration copies: n=400 copied={small_new}; "
         f"n={len(large)} copied={large_new}"
@@ -256,7 +261,7 @@ def test_scoped_prep_is_materially_cheaper(count: int) -> None:
     assert len(scoped_boundary.prep.filtered_agents) == len(
         full_boundary.prep.filtered_agents
     )
-    assert scoped_new <= 80
+    assert scoped_new <= _MAX_SCOPED_COPIES
     assert scoped_new * 4 < full_new
 
 

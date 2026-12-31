@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from ...models._agent_clan_sections import ClanSectionSnapshot
     from ...models.agent_runner_slots import RunnerCapacitySnapshot
     from ...models.sase_agent_neighbors import SaseAgentNeighborProjection
+    from ._agent_queue_field import ResponsiveQueueSection
     from ._member_roster import MemberJumpMap
     from ._output_variable_layout import VariableBlockRange
     from sase.core.agent_models import AgentModelSummary
@@ -55,6 +56,7 @@ def finish_header_text(
     responsive_ranges: dict[str, tuple[int, int]],
     variable_ranges: Sequence[VariableBlockRange],
     page_section: ResponsiveAgentPageSection | None,
+    queue_section: ResponsiveQueueSection | None,
     wait_section: ResponsiveWaitSection | None,
     turn_section: ResponsiveTurnSection | None,
     context_sections: HeaderContextSections,
@@ -120,6 +122,7 @@ def finish_header_text(
         identity_sections = _assemble_responsive_sections(
             identity_ranges,
             page_section,
+            queue_section,
             wait_section,
             turn_section,
             HeaderContextSections(),
@@ -136,6 +139,7 @@ def finish_header_text(
             compact=build_agent_compact_lines(
                 agent=agent,
                 summary=summary,
+                queue_section=queue_section,
                 wait_section=wait_section,
                 turn_section=turn_section,
                 fold_level=resolved_lane_fold_level
@@ -154,6 +158,7 @@ def finish_header_text(
         }
         body_sections = _assemble_responsive_sections(
             shifted_ranges,
+            None,
             None,
             None,
             None,
@@ -181,6 +186,7 @@ def finish_header_text(
     responsive_sections = _assemble_responsive_sections(
         responsive_ranges,
         page_section,
+        queue_section,
         wait_section,
         turn_section,
         context_sections,
@@ -194,6 +200,7 @@ def finish_header_text(
 def _assemble_responsive_sections(
     responsive_ranges: dict[str, tuple[int, int]],
     page_section: ResponsiveAgentPageSection | None,
+    queue_section: ResponsiveQueueSection | None,
     wait_section: ResponsiveWaitSection | None,
     turn_section: ResponsiveTurnSection | None,
     context: HeaderContextSections,
@@ -203,6 +210,12 @@ def _assemble_responsive_sections(
     responsive_sections: list[tuple[int, int, ResponsiveHeaderSection]] = [
         *variable_ranges
     ]
+    if queue_section is not None:
+        from ._agent_queue_field import QUEUE_FIELD_SECTION_ID
+
+        if QUEUE_FIELD_SECTION_ID in responsive_ranges:
+            start, end = responsive_ranges[QUEUE_FIELD_SECTION_ID]
+            responsive_sections.append((start, end, queue_section))
     for key, section in (
         (AGENT_PAGE_SECTION_ID, page_section),
         (WAIT_SECTION_ID, wait_section),

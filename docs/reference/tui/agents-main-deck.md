@@ -358,7 +358,7 @@ from that preserved position.
   children while attributing each call to the child that made it.
 - **Wait state**: For a `WAITING` agent gated by `%wait`, a duration wait, or an
   absolute-time wait, the detail view shows a tagged `Wait:` block with one lane per
-  active dimension: `[agents]`, `[beads]`, `[time]`, then `[capacity]`. Present tags
+  active dimension: `[agents]`, `[tribes]`, `[beads]`, `[hoods]`, then `[time]`. Present tags
   occupy a padded gutter, so every value begins in one aligned column and long
   dependency lists wrap with a hanging indent beneath that value column. The `[agents]`
   lane lists named dependencies and artifact-identity targets, adds per-target status
@@ -387,12 +387,11 @@ from that preserved position.
   (`▶1 ◐2`, `✓1 ●1`); unmatched bead tokens trail in bead order. Unknown targets can
   render as adjacent independent counts (`?1 ?2`). Timed-only
   and capacity-only waits do not receive those markers. Timed waits add compact
-  duration, target time, and countdown text when available. An authored capacity on a
-  `QUEUED` row shows as the same `cN` badge used elsewhere, and its detail context
-  reports occupied capacity against that row's own admission budget. A `QUEUED` detail
-  uses a separate `Queue:` line led by its rank and elapsed time since
-  `slot_requested_at`, followed by cap context. It deliberately suppresses the marker's
-  stale dependency, bead, and time-wait fields.
+  duration, target time, and countdown text when available. A `QUEUED` agent has no
+  `Wait:` block, because its dependency, bead, and time waits are over. The
+  [`Queue:` field](../runner-slots.md#queue-field) under its name gives its place and the
+  reason it has not started, and the collapsed header keeps both in one chip
+  (`Queue #5/5 · waiting for 11 units`).
 - **QUESTIONS**: Every `/sase_questions` round in the selected session, on the Context
   card immediately before OUTPUT VARIABLES. Each round shows its member label (`gate`,
   `gate-0`, …), a status word (`QUESTION`, `ANSWERED`, `QUESTION TIMED OUT`, `QUESTION

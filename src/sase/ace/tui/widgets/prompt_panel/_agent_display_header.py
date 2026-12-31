@@ -224,9 +224,7 @@ def build_header_text(
             cached_bead_display=cached_bead_display,
             clan_wait_member_statuses=clan_wait_member_statuses,
             tribe_wait_bindings=tribe_wait_bindings,
-            runner_queue_ahead_count=(
-                queue_selection.ahead_count if queue_selection is not None else None
-            ),
+            queue_selection=queue_selection,
             responsive_ranges=identity_ranges,
             detach_identity=True,
             context_text=header_text,
@@ -274,9 +272,7 @@ def build_header_text(
             cached_bead_display=cached_bead_display,
             clan_wait_member_statuses=clan_wait_member_statuses,
             tribe_wait_bindings=tribe_wait_bindings,
-            runner_queue_ahead_count=(
-                queue_selection.ahead_count if queue_selection is not None else None
-            ),
+            queue_selection=queue_selection,
             responsive_ranges=responsive_ranges,
             session_model_summary=session_model_summary,
             session_turn_rows=session_turn_rows,
@@ -288,6 +284,7 @@ def build_header_text(
             header_text.append("\n")
     meta_fields = metadata.meta_fields
     page_section = metadata.page_section
+    queue_section = metadata.queue_section
     wait_section = metadata.wait_section
     turn_section = metadata.turn_section
 
@@ -310,7 +307,7 @@ def build_header_text(
                 jump_number=None,
             )
 
-    append_runner_queue_section(header_text, agent, queue_selection)
+    append_runner_queue_section(header_text, queue_selection)
 
     if agent_session_fold_enabled and not detach_identity:
         append_fold_header_line(
@@ -504,6 +501,7 @@ def build_header_text(
         responsive_ranges=responsive_ranges,
         variable_ranges=variable_ranges,
         page_section=page_section,
+        queue_section=queue_section,
         wait_section=wait_section,
         turn_section=turn_section,
         context_sections=context_sections,

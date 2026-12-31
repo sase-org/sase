@@ -16,7 +16,6 @@ from ...models.agent import Agent, wait_display_agent
 from ...models.agent_runner_slots import (
     RunnerCapacitySnapshot,
     RunnerQueueEntry,
-    format_capacity_value,
     format_queue_weight_badge_value,
 )
 from ...models.agent_time import queued_for_label
@@ -27,22 +26,45 @@ from .._queue_weight_badge import (
     queue_budget_badge,
 )
 from ._helpers import append_section_heading
+from ._queue_reason import (
+    entry_has_own_limit,
+    entry_reason_facts,
+    format_amount,
+    format_units,
+    queue_reason,
+    usable_limit,
+)
 
 _QUEUE_RULE = "━" * 50
 _QUEUE_SECTION_ID = "queue"
 _QUEUE_NAME_WIDTH = 18
-_PARKED_COLOR = "#AF87FF"
+_BLOCKED_COLOR = "#AF87FF"
 
 
 @dataclass(frozen=True, slots=True)
-class _RunnerQueueSelection:
-    """Selected waiter's immutable position and admission context."""
+class RunnerQueueSelection:
+    """Selected waiter's immutable position and admission context.
+
+    ``queue`` holds only waiters whose rows are loaded, so ``index`` finds the
+    selected entry while ``rank`` and ``total`` count every waiter. ``now`` is the
+    one render time behind every age that is drawn from this selection.
+    """
 
     queue: tuple[RunnerQueueEntry, ...]
     index: int
-    ahead_count: int
+    total: int
+    blocked_count: int | None
     occupied_capacity: float | None
     effective_limit: float
+    now: datetime
+
+    @property
+    def entry(self) -> RunnerQueueEntry:
+        return self.queue[self.index]
+
+    @property
+    def rank(self) -> int:
+        return _entry_rank(self.queue, self.index)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +77,7 @@ class _QueueWindowRow:
 def runner_queue_selection(
     agent: Agent,
     capacity: RunnerCapacitySnapshot | None,
-) -> _RunnerQueueSelection | None:
+) -> RunnerQueueSelection | None:
     """Resolve *agent* against the one preordered queue used for its rank."""
     wait_agent = wait_display_agent(agent)
     if capacity is None or wait_agent.runner_slot_queue_position is None:
@@ -70,25 +92,34 @@ def runner_queue_selection(
     )
     if selected_index is None:
         return None
-    return _RunnerQueueSelection(
+    return RunnerQueueSelection(
         queue=capacity.queue,
         index=selected_index,
-        ahead_count=selected_index,
+        total=max(
+            capacity.queued_count,
+            len(capacity.queue),
+            _entry_rank(capacity.queue, len(capacity.queue) - 1),
+        ),
+        blocked_count=capacity.blocked_count,
         occupied_capacity=capacity.occupied_capacity,
         effective_limit=capacity.effective_limit,
+        now=local_now(),
     )
+
+
+def _entry_rank(queue: tuple[RunnerQueueEntry, ...], index: int) -> int:
+    """Return the entry's place among all waiters, loaded or not."""
+    return queue[index].queue_position or index + 1
 
 
 def append_runner_queue_section(
     text: Text,
-    agent: Agent,
-    selection: _RunnerQueueSelection | None,
+    selection: RunnerQueueSelection | None,
 ) -> None:
     """Append the selected waiter's bounded queue ladder, when available."""
     if selection is None:
         return
 
-    wait_agent = wait_display_agent(agent)
     queue = selection.queue
     text.append("\n")
     text.append(_QUEUE_RULE + "\n", style=f"bold {QUEUED_STATUS_COLOR}")
@@ -98,21 +129,14 @@ def append_runner_queue_section(
         "QUEUE",
         style=f"bold {QUEUED_STATUS_COLOR} underline",
     )
-    heading.append(f" · {len(queue)} waiting", style="dim")
-    parked_count = sum(entry.parked for entry in queue)
-    if parked_count:
-        heading.append(f" · {parked_count} parked", style=_PARKED_COLOR)
-    if selection.effective_limit > 0:
+    heading.append(f" · {selection.total} waiting", style="dim")
+    if selection.blocked_count:
+        heading.append(f" · {selection.blocked_count} blocked", style=_BLOCKED_COLOR)
+    machine_limit = usable_limit(selection.effective_limit)
+    if machine_limit is not None and selection.occupied_capacity is not None:
         heading.append(
-            (
-                f" · {format_capacity_value(selection.occupied_capacity)}/"
-                f"{format_capacity_value(selection.effective_limit)} capacity"
-            ),
-            style="dim",
-        )
-    elif wait_agent.runner_slots_in_use is not None:
-        heading.append(
-            f" · {wait_agent.runner_slots_in_use} running",
+            f" · {format_amount(selection.occupied_capacity)} of "
+            f"{format_units(machine_limit)} in use",
             style="dim",
         )
     append_section_heading(text, heading, section_id=_QUEUE_SECTION_ID)
@@ -121,7 +145,7 @@ def append_runner_queue_section(
         (
             _queue_entry_capacity_badge_width(entry, selection.effective_limit)
             for entry in queue
-            if entry.wait_runners_explicit or _entry_has_authored_multiplier(entry)
+            if entry.wait_runners_explicit or entry_has_own_limit(entry)
         ),
         default=0,
     )
@@ -147,8 +171,7 @@ def append_runner_queue_section(
         ),
         default=0,
     )
-    now = local_now()
-    for row in _queue_window(queue, selection.index):
+    for row in _queue_window(queue, selection.index, total=selection.total):
         if row.entry is None or row.rank is None:
             text.append(f"   … +{row.hidden_count} more\n", style="dim italic")
             continue
@@ -156,44 +179,42 @@ def append_runner_queue_section(
             text,
             row.entry,
             rank=row.rank,
-            queue_size=len(queue),
-            selected_index=selection.index,
+            selection=selection,
             capacity_width=capacity_width,
             priority_width=priority_width,
             weight_width=weight_width,
-            effective_limit=selection.effective_limit,
-            now=now,
         )
 
 
 def _queue_window(
     queue: tuple[RunnerQueueEntry, ...],
     selected_index: int,
+    *,
+    total: int,
 ) -> tuple[_QueueWindowRow, ...]:
-    if len(queue) <= 7:
-        return tuple(
-            _QueueWindowRow(rank=index + 1, entry=entry)
-            for index, entry in enumerate(queue)
-        )
+    """Return the entries to draw, with a count in every gap between their ranks.
 
-    visible = {0}
-    visible.update(
-        range(
-            max(0, selected_index - 2),
-            min(len(queue), selected_index + 3),
+    A gap can hide entries that do not fit and waiters whose rows are not loaded.
+    """
+    visible = set(range(len(queue)))
+    if len(queue) > 7:
+        visible = {0}
+        visible.update(
+            range(
+                max(0, selected_index - 2),
+                min(len(queue), selected_index + 3),
+            )
         )
-    )
     rows: list[_QueueWindowRow] = []
-    previous_index = -1
+    previous_rank = 0
     for index in sorted(visible):
-        hidden_count = index - previous_index - 1
-        if hidden_count:
-            rows.append(_QueueWindowRow(hidden_count=hidden_count))
-        rows.append(_QueueWindowRow(rank=index + 1, entry=queue[index]))
-        previous_index = index
-    hidden_count = len(queue) - previous_index - 1
-    if hidden_count:
-        rows.append(_QueueWindowRow(hidden_count=hidden_count))
+        rank = _entry_rank(queue, index)
+        if rank - previous_rank > 1:
+            rows.append(_QueueWindowRow(hidden_count=rank - previous_rank - 1))
+        rows.append(_QueueWindowRow(rank=rank, entry=queue[index]))
+        previous_rank = rank
+    if total > previous_rank:
+        rows.append(_QueueWindowRow(hidden_count=total - previous_rank))
     return tuple(rows)
 
 
@@ -202,18 +223,15 @@ def _append_queue_entry(
     entry: RunnerQueueEntry,
     *,
     rank: int,
-    queue_size: int,
-    selected_index: int,
+    selection: RunnerQueueSelection,
     capacity_width: int,
     priority_width: int,
     weight_width: int,
-    effective_limit: float,
-    now: datetime,
 ) -> None:
-    index = rank - 1
+    effective_limit = selection.effective_limit
     rank_label = f"#{rank}"
-    rank_width = cell_len(f"#{queue_size}")
-    if index == selected_index:
+    rank_width = cell_len(f"#{selection.total}")
+    if entry is selection.entry:
         text.append(
             f" {rank_label.rjust(rank_width)} ",
             style=f"bold black on {QUEUED_STATUS_COLOR}",
@@ -222,8 +240,8 @@ def _append_queue_entry(
     else:
         text.append("   ")
         if entry.parked:
-            rank_style = _PARKED_COLOR
-        elif index < selected_index:
+            rank_style = _BLOCKED_COLOR
+        elif rank < selection.rank:
             rank_style = QUEUED_STATUS_COLOR
         else:
             rank_style = "dim"
@@ -281,78 +299,26 @@ def _append_queue_entry(
         )
     text.append(" ")
     text.append(
-        _queue_duration(entry.slot_requested_at, now),
+        _queue_duration(entry.slot_requested_at, selection.now),
         style="dim",
     )
-    detail = _queue_entry_capacity_detail(entry)
-    if detail:
+    reason = queue_reason(
+        entry_reason_facts(
+            entry,
+            machine_limit=usable_limit(effective_limit),
+            in_use=selection.occupied_capacity,
+        )
+    )
+    if reason is not None:
         text.append(" · ", style="dim")
-        text.append(detail, style="dim #AF87FF" if entry.parked else "dim")
+        text.append(
+            reason.short, style=f"dim {_BLOCKED_COLOR}" if entry.parked else "dim"
+        )
     text.append("\n")
 
 
 def _queue_duration(requested_at: str | None, now: datetime) -> str:
     return queued_for_label(requested_at, now=now) or "?"
-
-
-def _queue_entry_capacity_detail(entry: RunnerQueueEntry) -> str:
-    labels: list[str] = []
-    capacity_parts = _queue_entry_capacity_parts(entry)
-    if capacity_parts:
-        labels.append(" · ".join(capacity_parts))
-    for blocker in entry.blockers:
-        code = blocker.get("code")
-        if code in {
-            None,
-            "queue-order",
-            "insufficient-capacity",
-            "capacity-condition",
-        }:
-            continue
-        if code == "weight-exceeds-limit":
-            labels.append("weight exceeds admission limit")
-        elif code == "invalid-request-weight":
-            labels.append("invalid weight")
-        elif code == "deference-window":
-            labels.append("priority deference")
-        elif isinstance(blocker.get("message"), str):
-            labels.append(str(blocker["message"]))
-    return " · ".join(dict.fromkeys(labels))
-
-
-def _entry_has_authored_multiplier(entry: RunnerQueueEntry) -> bool:
-    """Return whether a valid multiplier stands in for absent integer capacity."""
-    if entry.threshold is not None or entry.capacity_multiplier is None:
-        return False
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-
-    return format_queue_capacity_multiplier(entry.capacity_multiplier) is not None
-
-
-def _queue_entry_capacity_parts(entry: RunnerQueueEntry) -> tuple[str, ...]:
-    free = _queue_entry_free_capacity(entry)
-    capacity_budget = (
-        entry.wait_runners_explicit or _entry_has_authored_multiplier(entry)
-    ) and free is not None
-    if format_queue_weight_badge_value(
-        entry.requested_weight,
-        explicit=entry.requested_weight_explicit,
-    ) is None and not (capacity_budget or _has_capacity_blocker(entry)):
-        return ()
-    parts = [f"needs {format_capacity_value(entry.requested_weight)}"]
-    if free is not None:
-        parts.append(f"{format_capacity_value(free)} free")
-    return tuple(parts)
-
-
-def _queue_entry_free_capacity(entry: RunnerQueueEntry) -> float | None:
-    for blocker in entry.blockers:
-        free = blocker.get("free_capacity")
-        if isinstance(free, (int, float)) and not isinstance(free, bool):
-            return max(float(free), 0.0)
-    if entry.occupied_capacity is not None and entry.admission_limit is not None:
-        return max(entry.admission_limit - entry.occupied_capacity, 0.0)
-    return None
 
 
 def _queue_entry_capacity_badge_width(
@@ -365,11 +331,3 @@ def _queue_entry_capacity_badge_width(
         multiplier=entry.capacity_multiplier,
     )
     return 0 if badge is None else cell_len(badge.plain)
-
-
-def _has_capacity_blocker(entry: RunnerQueueEntry) -> bool:
-    return any(
-        blocker.get("code")
-        not in {None, "queue-order", "capacity-condition", "deference-window"}
-        for blocker in entry.blockers
-    )

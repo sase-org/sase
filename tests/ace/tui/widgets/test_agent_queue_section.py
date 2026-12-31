@@ -73,6 +73,8 @@ def _entry(
     admission_limit: float | None = None,
     blockers: tuple[dict[str, object], ...] = (),
     parked: bool = False,
+    capacity_shortfall: float | None = None,
+    queue_position: int | None = None,
 ) -> RunnerQueueEntry:
     return RunnerQueueEntry(
         identity=(AgentType.RUNNING, name, name),
@@ -87,6 +89,8 @@ def _entry(
         admission_limit=admission_limit,
         blockers=blockers,
         parked=parked,
+        capacity_shortfall=capacity_shortfall,
+        queue_position=queue_position,
     )
 
 
@@ -96,6 +100,8 @@ def _header(
     *,
     occupied_capacity: float | None = 10.0,
     effective_limit: float = 10.0,
+    queued_count: int | None = None,
+    blocked_count: int | None = None,
 ) -> AgentHeader:
     header, _ = build_header_text(
         agent,
@@ -103,7 +109,8 @@ def _header(
         runner_capacity=RunnerCapacitySnapshot(
             effective_limit=effective_limit,
             slots_in_use=10,
-            queued_count=len(queue),
+            queued_count=len(queue) if queued_count is None else queued_count,
+            blocked_count=blocked_count,
             queue=queue,
             occupied_capacity=occupied_capacity,
         ),
@@ -121,17 +128,42 @@ def _style_at(text: AgentHeader, needle: str) -> str | None:
 
 def test_queue_window_renders_short_queue_whole_and_long_queue_with_gaps() -> None:
     short = tuple(_entry(f"agent-{index}") for index in range(7))
-    assert [row.rank for row in _queue_window(short, 3)] == list(range(1, 8))
-    assert all(row.hidden_count == 0 for row in _queue_window(short, 3))
+    assert [row.rank for row in _queue_window(short, 3, total=7)] == list(range(1, 8))
+    assert all(row.hidden_count == 0 for row in _queue_window(short, 3, total=7))
 
     long = tuple(_entry(f"agent-{index}") for index in range(10))
-    window = _queue_window(long, 5)
-    assert [
+    assert _drawn(_queue_window(long, 5, total=10)) == [1, "+2", 4, 5, 6, 7, 8, "+2"]
+
+
+def _drawn(window) -> list[object]:
+    return [
         row.rank if row.rank is not None else f"+{row.hidden_count}" for row in window
-    ] == [1, "+2", 4, 5, 6, 7, 8, "+2"]
+    ]
 
 
-def test_ahead_count_uses_selected_index_in_display_order() -> None:
+def test_queue_window_counts_waiters_whose_rows_are_not_loaded() -> None:
+    sparse = tuple(
+        _entry(f"agent-{position}", queue_position=position) for position in (2, 3, 6)
+    )
+    assert _drawn(_queue_window(sparse, 0, total=8)) == ["+1", 2, 3, "+2", 6, "+2"]
+
+    long = tuple(
+        _entry(f"agent-{index}", queue_position=index + 3) for index in range(10)
+    )
+    assert _drawn(_queue_window(long, 5, total=14)) == [
+        "+2",
+        3,
+        "+2",
+        6,
+        7,
+        8,
+        9,
+        10,
+        "+4",
+    ]
+
+
+def test_selection_ranks_an_entry_without_a_rust_position_by_its_index() -> None:
     queue = (
         _entry("drain", threshold=0),
         _entry("equal-a", threshold=5),
@@ -144,7 +176,7 @@ def test_ahead_count_uses_selected_index_in_display_order() -> None:
         RunnerCapacitySnapshot(queue=queue),
     )
     assert selection is not None
-    assert selection.ahead_count == 3
+    assert (selection.rank, selection.total) == (4, 4)
 
 
 def test_queue_field_renders_front_label_and_section_requires_real_position(
@@ -160,8 +192,9 @@ def test_queue_field_renders_front_label_and_section_requires_real_position(
     selected = _agent("selected", position=1, size=1)
     selected.slot_requested_at = "2026-07-25T12:02:30Z"
     header = _header(selected, (_entry("selected"),))
-    assert "Queue: #1 of 1 · at the front · 2m30s in queue" in header.plain
-    assert "❖ QUEUE · 1 waiting · 10.0/10.0 capacity" in header.plain
+    # The matched waiter's request time wins, so both ages agree.
+    assert "Queue: #1 of 1 · 5m in queue\n" in header.plain
+    assert "❖ QUEUE · 1 waiting · 10 of 10 units in use\n" in header.plain
 
     without_position = _agent("selected", position=None, size=None)
     no_queue = _header(without_position, (_entry("selected"),))
@@ -189,7 +222,7 @@ def test_queue_ladder_renders_duration_value(
     )
 
     queue_text = header.plain.split("❖ QUEUE", 1)[1]
-    assert "5m in queue" in header.plain
+    assert "1m30s in queue" in header.plain
     assert "1m30s" in queue_text
 
 
@@ -220,45 +253,11 @@ def test_explicit_capacity_waiter_gets_the_same_queue_ladder() -> None:
         occupied_capacity=1.0,
     )
 
-    assert (
-        "Wait: [capacity] needs 1.0 · 0.0 free · capacity budget 1 (runs alone)"
-        in header.plain
-    )
-    assert "❖ QUEUE · 1 waiting · 1 parked · 1.0/10.0 capacity" in header.plain
+    assert "       own limit 1\n" in header.plain
+    assert "Wait:" not in header.plain
+    assert "❖ QUEUE · 1 waiting · 1 of 10 units in use\n" in header.plain
     assert "c1" in header.plain
     assert "≤" not in header.plain
-
-
-def test_fractional_capacity_budget_one_waiter_does_not_claim_run_alone() -> None:
-    selected = _agent(
-        "shared-budget",
-        position=1,
-        size=1,
-        threshold=1,
-        explicit=True,
-        queue_weight=0.25,
-        occupied_capacity=0.25,
-        effective_limit=10.0,
-        admission_limit=1.0,
-    )
-    selected.status = "WAITING"
-    header = _header(
-        selected,
-        (
-            _entry(
-                "shared-budget",
-                threshold=1,
-                explicit=True,
-                requested_weight=0.25,
-                occupied_capacity=0.25,
-                admission_limit=1.0,
-            ),
-        ),
-        occupied_capacity=0.25,
-    )
-
-    assert "capacity budget 1" in header.plain
-    assert "capacity budget 1 (runs alone)" not in header.plain
 
 
 def test_queue_ladder_demotes_deeper_barrier_and_marks_selected_rank() -> None:
@@ -272,14 +271,15 @@ def test_queue_ladder_demotes_deeper_barrier_and_marks_selected_rank() -> None:
         queue,
     )
 
-    assert "Queue: #2 of 3 · 1 ahead · " in header.plain
+    assert "Queue: #2 of 3 · " in header.plain
+    assert " ahead" not in header.plain
     assert _style_at(header, "#1") == "#5F87FF"
     assert _style_at(header, "#2") == "bold black on #5F87FF"
     assert _style_at(header, "#3") == "#AF87FF"
     assert _style_at(header, "drain-barrier") == "dim #FFD700"
 
 
-def test_queue_heading_reports_parked_count_when_present() -> None:
+def test_queue_heading_reports_blocked_count_when_known() -> None:
     header = _header(
         _agent("selected", position=1, size=3),
         (
@@ -287,10 +287,14 @@ def test_queue_heading_reports_parked_count_when_present() -> None:
             _entry("near", threshold=4, explicit=True, parked=True),
             _entry("deep", threshold=0, explicit=True, parked=True),
         ),
+        queued_count=5,
+        blocked_count=4,
     )
 
-    assert "❖ QUEUE · 3 waiting · 2 parked · 10.0/10.0 capacity" in header.plain
-    position = header.plain.index("2 parked")
+    # Two waiters have no loaded row, and one of the blocked ones is among them.
+    assert "❖ QUEUE · 5 waiting · 4 blocked · 10 of 10 units in use\n" in header.plain
+    assert "   … +2 more\n" in header.plain
+    position = header.plain.index("4 blocked")
     assert any(
         span.start <= position < span.end and str(span.style) == "#AF87FF"
         for span in header.spans
@@ -350,6 +354,8 @@ def test_queue_ladder_renders_weight_badges_and_capacity_explanations() -> None:
                 "selected",
                 requested_weight=0.5,
                 blockers=blockers,
+                capacity_shortfall=0.25,
+                admission_limit=1.0,
                 parked=True,
             ),
         ),
@@ -357,14 +363,16 @@ def test_queue_ladder_renders_weight_badges_and_capacity_explanations() -> None:
         effective_limit=1.0,
     )
 
-    assert "Weight: 0.5 capacity units" in header.plain
-    assert "Wait: [capacity] needs 0.5 · 0.25 free · queue #2 of 2" in header.plain
-    assert "❖ QUEUE · 2 waiting · 1 parked · 0.75/1.0 capacity" in header.plain
+    assert (
+        "       waiting for 0.25 units to free up "
+        "(needs 0.5, 0.75 in use, machine limit 1)\n"
+    ) in header.plain
+    assert "❖ QUEUE · 2 waiting · 0.75 of 1 unit in use\n" in header.plain
     assert "light" in header.plain
     assert "w0.25" in header.plain
     assert "selected" in header.plain
     assert "w0.5" in header.plain
-    assert "needs 0.5 · 0.25 free" in header.plain
+    assert header.plain.rstrip("─\n").endswith(" · waiting for 0.25 units")
 
 
 def test_snapshot_queue_order_is_the_same_order_assigned_to_row_ranks() -> None:

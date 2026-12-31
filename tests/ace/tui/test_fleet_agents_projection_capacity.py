@@ -51,7 +51,7 @@ def test_project_fleet_agents_carries_remote_queue_weight_without_local_charge()
     header, _ = build_header_text(row, cheap=True)
     assert "w0.25 (RUNNING)" in left.plain
     assert "apollo.weighted" in left.plain
-    assert "Weight: 0.25 capacity units" in header.plain
+    assert "Queue: requested 0.25 units\n" in header.plain
 
     local = Agent(
         agent_type=AgentType.RUNNING,
@@ -89,7 +89,7 @@ def test_project_fleet_agents_carries_remote_explicit_zero_queue_weight() -> Non
     assert append_agent_queue_badges(text, row) is True
     assert "w0" in text.plain
     header, _ = build_header_text(row, cheap=True)
-    assert "Weight: 0.0 capacity units" in header.plain
+    assert "Queue: requested 0 units\n" in header.plain
 
     local = Agent(
         agent_type=AgentType.RUNNING,
@@ -129,7 +129,7 @@ def test_project_fleet_agents_carries_remote_queue_capacity_without_local_charge
     header, _ = build_header_text(row, cheap=True)
     assert "c100 (RUNNING)" in left.plain
     assert "apollo.capacitated" in left.plain
-    assert "Capacity: 100 capacity units" in header.plain
+    assert "Queue: own limit 100\n" in header.plain
 
     local = Agent(
         agent_type=AgentType.RUNNING,
@@ -184,7 +184,9 @@ def test_project_fleet_agents_carries_remote_explicit_zero_queue_capacity() -> N
     left, _, _ = format_agent_option(row, 0, is_selected=False)
     header, _ = build_header_text(row, cheap=True)
     assert "c0 (RUNNING)" in left.plain
-    assert "legacy 0" in header.plain
+    assert (
+        "Queue: own limit 0, so it starts only when nothing is in use\n" in header.plain
+    )
 
 
 def test_project_fleet_agents_keeps_absent_queue_capacity_quiet() -> None:
@@ -200,7 +202,7 @@ def test_project_fleet_agents_keeps_absent_queue_capacity_quiet() -> None:
     assert append_agent_queue_badges(text, row) is False
     assert text.plain == ""
     header, _ = build_header_text(row, cheap=True)
-    assert "Capacity:" not in header.plain
+    assert "Queue:" not in header.plain
 
 
 def test_project_fleet_agents_normalizes_legacy_owner_wait_runners_into_capacity() -> (
@@ -228,4 +230,6 @@ def test_project_fleet_agents_normalizes_legacy_owner_wait_runners_into_capacity
     assert row.wait_runners == 0
     assert row.wait_runners_explicit is True
     header, _ = build_header_text(row, cheap=True)
-    assert "legacy 0" in header.plain
+    assert (
+        "Queue: own limit 0, so it starts only when nothing is in use\n" in header.plain
+    )

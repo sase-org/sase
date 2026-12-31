@@ -32,6 +32,10 @@ class RunnerQueueEntry:
     blockers: tuple[dict[str, Any], ...] = ()
     parked: bool = False
     capacity_multiplier: float | None = None
+    # Rust's own answers. ``None`` means the snapshot did not say, which is
+    # never the same as zero units or first place.
+    capacity_shortfall: float | None = None
+    queue_position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,9 @@ class RunnerCapacitySnapshot:
     # Splits ``queued_count`` by budget, including waiters whose row is not in
     # ``queue`` because it has not loaded yet.
     queue_lanes: tuple[CapacityQueueLane, ...] = ()
+    # Waiters that something other than queue order or priority deference stops,
+    # counted before unloaded rows are skipped. ``None`` when nothing judged them.
+    blocked_count: int | None = None
 
 
 def format_capacity_value(value: object, *, minimum_decimal: bool = True) -> str:
