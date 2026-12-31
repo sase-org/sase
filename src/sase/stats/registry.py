@@ -226,7 +226,7 @@ USAGE_REPORT_LEGENDS: tuple[MetricLegend, ...] = (
     ),
     MetricLegend(
         "Outlook",
-        "whether what is left lasts until the reset at the recent rate: used up, idle, empty in a given time, or lasts to reset",
+        "projected outcome at the recent rate: used up, idle, empty in a given time, or ends with N% left at the reset",
     ),
     MetricLegend(
         "Resets",

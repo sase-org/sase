@@ -567,6 +567,7 @@ def _legend(ctx: RenderContext, charts: _ChartSection) -> Text:
             "windows remain independent",
             "Burn rate: share of the allowance used per day at each period's average",
             "~ rough (under 2% seen)",
+            "ends: % left at the reset",
             "amber or red empties before reset",
         )
     )

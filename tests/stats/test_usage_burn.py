@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from io import StringIO
 from typing import Any
 
@@ -14,9 +15,11 @@ from sase.stats.render.usage_burn import (
     burn_cell,
     burn_detail_lines,
     burn_rates_line,
+    burn_verdict,
     burn_verdict_text,
     burned_text,
 )
+from sase.stats.render.usage_charts import usage_left_style
 from tests.stats._usage_render_fixtures import (
     BURN_NOW,
     BURN_RATES,
@@ -31,7 +34,7 @@ _VERDICTS = {
     "used_up": "used up",
     "idle": "idle 8h",
     "runs_out": "empty in 3.4d",
-    "lasts": "lasts to reset",
+    "lasts": "ends 43% left",
     "unknown": "—",
 }
 
@@ -117,6 +120,80 @@ def test_burned_text() -> None:
     values = [None, 0.0, 0.4, 36.0, 249.6, 1234.0]
     expected = ["0%", "0%", "<1%", "36%", "250%", "1,234%"]
     assert [burned_text(value) for value in values] == expected
+
+
+@pytest.mark.parametrize(
+    ("used_at_reset", "coarse", "expected"),
+    [
+        (57.0, False, "ends 43% left"),
+        (57.0, True, "ends ~43% left"),
+        (99.5, False, "ends <1% left"),
+        (100.0, False, "ends 0% left"),
+        (0.1, True, "ends ~99% left"),
+    ],
+)
+def test_lasts_verdict_formats_projected_balance(
+    used_at_reset: float, coarse: bool, expected: str
+) -> None:
+    burn = usage_burn("lasts", rates=((24, 11.0, coarse),))
+    burn["outlook"]["projected_used_at_reset"] = used_at_reset
+    verdict = burn_verdict({"burn": burn}, now_ts=BURN_NOW)
+    assert verdict.plain == expected
+    assert verdict.style == usage_left_style(65.0)
+    assert len(verdict.plain) <= 14
+
+
+def test_lasts_verdict_separates_zero_use_from_missing_projection() -> None:
+    zero_used = usage_burn("lasts", rates=((24, 0.0, False),))
+    zero_used["outlook"]["projected_used_at_reset"] = 0.0
+    zero_verdict = burn_verdict({"burn": zero_used}, now_ts=BURN_NOW)
+    assert zero_verdict.plain == "ends 100% left"
+    assert zero_verdict.style == usage_left_style(65.0)
+    assert len(zero_verdict.plain) <= 14
+
+    missing = usage_burn("lasts")
+    missing["outlook"]["projected_used_at_reset"] = None
+    for unicode, marker in ((True, "—"), (False, "-")):
+        verdict = burn_verdict({"burn": missing}, now_ts=BURN_NOW, unicode=unicode)
+        assert verdict.plain == marker
+        assert verdict.style == "dim"
+    assert _details(missing)[1] == "Outlook: —"
+
+
+@pytest.mark.parametrize(
+    ("basis_hours", "expected_label", "expected_balance"),
+    [(1, "1h", "~43% left"), (24, "24h", "43% left")],
+)
+def test_basis_rate_controls_rough_projection_across_renderers(
+    basis_hours: int, expected_label: str, expected_balance: str
+) -> None:
+    burn = usage_burn("lasts", rates=((1, 4.0, True), (24, 11.0, False)))
+    burn["outlook"]["basis_period_seconds"] = basis_hours * 3_600.0
+    burn["outlook"]["projected_used_at_reset"] = 57.0
+    view = burn_view({"claude": burn})
+    expected_verdict = f"ends {expected_balance}"
+
+    wide = _render(view, 120)
+    assert "Allowance" in wide
+    assert expected_verdict in wide
+    assert "ends: % left at the reset" in wide
+
+    stacked = _render(view, 60)
+    assert "Allowance" not in stacked
+    assert expected_verdict in stacked
+
+    markdown = render_usage_stats_markdown(
+        view, command_line="sase", versions={}, ctx=render_context(120)
+    )
+    assert f"| {expected_verdict} |" in markdown
+    assert "ends: % left at the reset" in markdown
+
+    expected_outlook = (
+        f"Outlook: at the {expected_label} rate, {expected_balance} at the reset"
+    )
+    assert _details(burn)[1] == f"{expected_outlook} (<when>)"
+    drilldown = _render(replace(view, drilldown_provider="claude"), 120)
+    assert expected_outlook in drilldown
 
 
 @pytest.mark.parametrize("state", BURN_RATES)

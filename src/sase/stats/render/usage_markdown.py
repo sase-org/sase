@@ -134,7 +134,8 @@ def _overview(view: UsageStatsView, ctx: RenderContext) -> list[str]:
         [
             "",
             "Legend: Left/Low are remaining capacity; overlapping windows are independent. "
-            "Burned is a share of one full allowance; Burn rate is the share used per day at each period's average (~ rough, under 2% seen).",
+            "Burned is a share of one full allowance; Burn rate is the share used per day at each period's average (~ rough, under 2% seen); "
+            "ends: % left at the reset.",
         ]
     )
     return lines

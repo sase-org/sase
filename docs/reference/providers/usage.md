@@ -293,19 +293,20 @@ is used per day.
   shortened to them, so `-r 7d` can end in `4d`. Hourly rollups feed range totals but
   never rates.
 - **`~`:** a rough rate, measured from less than 2% of burn. Most providers report whole
-  percentages, so one step in an hour already reads as `~24%/day`.
+  percentages, so one step in an hour already reads as `~24%/day`. A balance projected
+  from a rough rate carries the same mark, such as `ends ~91% left`.
 - **`—`:** no two readings lie close enough to both ends of the period, each within a
   quarter of its length.
 
 The first line of the cell is the outlook, tested in this order:
 
-| Outlook          | Meaning                                                                  |
-| ---------------- | ------------------------------------------------------------------------ |
-| `used up`        | The window is 100% used, or the provider rejects requests.               |
-| `idle 8h`        | Nothing burned for 6 hours, or for 1 hour in windows shorter than a day. |
-| `empty in 3.4d`  | The projected rate empties the window before its reset.                  |
-| `lasts to reset` | The projected rate does not.                                             |
-| `—`              | There is no current balance or no measured rate to project from.         |
+| Outlook         | Meaning                                                                  |
+| --------------- | ------------------------------------------------------------------------ |
+| `used up`       | The window is 100% used, or the provider rejects requests.               |
+| `idle 8h`       | Nothing burned for 6 hours, or for 1 hour in windows shorter than a day. |
+| `empty in 3.4d` | The projected rate empties the window before its reset.                  |
+| `ends 18% left` | The projected rate leaves this much at the reset.                        |
+| `—`             | There is no current balance or no measured rate to project from.         |
 
 The projection uses the longest shown period up to 36 hours, normally 24h so that it
 averages day and night. Windows shorter than a day use their shortest period. The

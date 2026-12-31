@@ -22,7 +22,7 @@ from sase.stats.usage.models import UsageStatsView
 _HOUR = 3_600.0
 _DAY = 86_400.0
 _WEEK = 7 * _DAY
-# "lasts to reset", the longest verdict, sets the width every cell shares.
+# "ends ~18% left", the widest usual verdict, sets the width every cell shares.
 _CELL_WIDTH = 14
 _AMBER_RATIO = 1.5
 _RATIO_EPSILON = 1e-9
@@ -163,8 +163,20 @@ def _verdict(burn: Mapping[str, Any], *, now_ts: float, unicode: bool) -> Text:
         style = _rate_style(_basis_rate(burn))
         return Text(f"empty in {time_left_text(empty_ts - now_ts)}", style=style)
     if state == "lasts":
-        return Text("lasts to reset", style=_GREEN)
+        balance = _projected_balance_text(burn)
+        if balance is not None:
+            return Text(f"ends {balance}", style=_GREEN)
     return Text(_unknown(unicode), style=_DIM)
+
+
+def _projected_balance_text(burn: Mapping[str, Any]) -> str | None:
+    used_at_reset = _number(
+        _mapping(burn.get("outlook")).get("projected_used_at_reset")
+    )
+    if used_at_reset is None:
+        return None
+    balance = usage_left_text(used_at_reset)
+    return f"~{balance}" if _basis_rate(burn).get("coarse") else balance
 
 
 def _outlook_sentence(
@@ -183,16 +195,16 @@ def _outlook_sentence(
 
     projection: str | None = None
     empty_ts = _number(outlook.get("projected_exhaustion_ts"))
-    used_at_reset = _number(outlook.get("projected_used_at_reset"))
     if empty_ts is not None:
         projection = (
             f"empty in {time_left_text(empty_ts - now_ts)} ({format_ts(empty_ts)})"
         )
         if reset_ts is not None:
             projection += f", before the reset ({format_ts(reset_ts)})"
-    elif used_at_reset is not None and reset_ts is not None:
-        left = usage_left_text(used_at_reset)
-        projection = f"{left} at the reset ({format_ts(reset_ts)})"
+    elif reset_ts is not None:
+        balance = _projected_balance_text(burn)
+        if balance is not None:
+            projection = f"{balance} at the reset ({format_ts(reset_ts)})"
 
     basis = _basis_rate(burn)
     basis_label = _period_label(outlook.get("basis_period_seconds"))
