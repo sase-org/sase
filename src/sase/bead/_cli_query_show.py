@@ -191,6 +191,8 @@ def _run_bead_view_inner(
             )
         if is_show and args.format == "full":
             batch = _with_delivery(batch, getattr(view, "beads_dir", None))
+        if args.format != "compact":
+            batch = _with_followers(batch, getattr(view, "beads_dir", None))
         quote_sections_as_data = audited_reason is not None
         if args.format == "full":
             document = build_show_batch_document(
@@ -261,6 +263,22 @@ def _with_delivery(batch: ShowBatch, local_beads_dir: Path | None) -> ShowBatch:
         beads_dir = local_beads_dir if entry.origin is None else entry.origin.beads_dir
         if beads_dir is not None:
             entry = replace(entry, delivery=load_bead_delivery(beads_dir, entry.issue))
+        entries.append(entry)
+    return replace(batch, entries=tuple(entries))
+
+
+def _with_followers(batch: ShowBatch, local_beads_dir: Path | None) -> ShowBatch:
+    """Attach who follows each bead, as the agent or person reading may see it."""
+    from sase.bead.changes.session import current_change_session
+    from sase.bead.followers import load_followers
+
+    viewer = current_change_session()
+    entries = []
+    for entry in batch.entries:
+        beads_dir = local_beads_dir if entry.origin is None else entry.origin.beads_dir
+        if beads_dir is not None:
+            followers = load_followers(entry.issue, viewer, beads_dir=beads_dir)
+            entry = replace(entry, followers=followers)
         entries.append(entry)
     return replace(batch, entries=tuple(entries))
 

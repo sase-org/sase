@@ -35,6 +35,7 @@ from sase.bead.cli_detail_sections import (
     render_close_history_lines,
     render_creation_reason_lines,
     render_flag_lines,
+    render_follower_lines,
     render_plus_one_evidence_lines,
     render_return_lines,
     render_run_lines,
@@ -45,6 +46,7 @@ from sase.bead.cli_detail_sections import (
 )
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
 from sase.bead.flag_fields import flag_fields
+from sase.bead.followers import BeadFollowerView
 from sase.bead.model import BeadTier, IssueType, Status
 from sase.bead.plus_one_presentation import (
     PLUS_ONE_CLI_STYLE,
@@ -80,6 +82,7 @@ def render_issue_detail(
     images_mode: str = "never",
     quote_sections_as_data: bool = False,
     delivery: BeadDelivery | None = None,
+    followers: BeadFollowerView | None = None,
 ) -> str:
     """Render the established human-readable bead detail block."""
     issue = detail.issue
@@ -217,6 +220,8 @@ def render_issue_detail(
                 wrap=wrap,
             )
         )
+
+    lines.extend(render_follower_lines(followers, palette=palette))
 
     if flag_fields(issue) is not None:
         lines.extend(render_flag_lines(issue, palette=palette))

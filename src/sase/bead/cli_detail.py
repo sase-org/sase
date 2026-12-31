@@ -27,6 +27,7 @@ from sase.bead.cli_detail_resolution import (
     resolve_issue_detail,
 )
 from sase.bead.cli_detail_style import DetailStyle
+from sase.bead.followers import BeadFollowerView
 from sase.core.agent_identity_facade import present_agent_name
 
 
@@ -45,6 +46,7 @@ def render_issue_detail(
     images_mode: str = "never",
     quote_sections_as_data: bool = False,
     delivery: BeadDelivery | None = None,
+    followers: BeadFollowerView | None = None,
 ) -> str:
     """Render the established human-readable bead detail block.
 
@@ -67,6 +69,7 @@ def render_issue_detail(
         images_mode=images_mode,
         quote_sections_as_data=quote_sections_as_data,
         delivery=delivery,
+        followers=followers,
     )
 
 

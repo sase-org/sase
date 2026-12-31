@@ -49,6 +49,9 @@ An agent has one bead to read at a time: the one assigned to it, or else the fir
 it follows. A follower that takes the bead over with `sase bob claim` becomes its owner.
 Later turns, retries, and restarts of a follower keep following.
 
+`sase bead show` lists
+[each follower's state and results](bead-cli-inspection.md#followers).
+
 ### From launch
 
 For a [task launch](bead-work.md#task-launches), SASE records the bead's event IDs

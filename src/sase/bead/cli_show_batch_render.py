@@ -21,6 +21,7 @@ from sase.bead._cli_show_batch_shared import (
 from sase.bead.cli_detail import render_issue_detail
 from sase.bead.cli_detail_json import issue_detail_wire_dict
 from sase.bead.cli_detail_resolution import IssueDetail
+from sase.bead.cli_detail_sections import follower_intro
 from sase.bead.cli_detail_style import DetailPalette, DetailStyle
 from sase.bead.cli_query_render import render_list_compact
 from sase.bead.cli_show_batch_context import default_show_render_context_resolver
@@ -170,6 +171,8 @@ def _render_json_batch(
             envelope["changes_since_last_read"] = [
                 change.to_wire() for change in entry.changes_since_read
             ]
+        if entry.followers is not None and entry.followers.followers:
+            envelope["followers"] = entry.followers.to_wire()
         envelopes.append(envelope)
     payload: object = envelopes if batch.multi_requested else envelopes[0]
     return json.dumps(payload, indent=2) + "\n"
@@ -258,6 +261,7 @@ def _show_batch_sections(
                 images_mode=images_mode,
                 quote_sections_as_data=quote_sections_as_data,
                 delivery=entry.delivery,
+                followers=entry.followers,
             )
         if entry.changes_since_read:
             heading = DetailPalette.for_style(style).section(
@@ -265,6 +269,8 @@ def _show_batch_sections(
             )
             lines = [heading, *render_change_lines(entry.changes_since_read)]
             body = "\n".join(lines) + f"\n\n{body}"
+        if intro := follower_intro(entry.followers):
+            body = f"{intro}\n\n{body}"
         section = PagerSection(
             identity=subject_ref,
             title=f"{issue.id} · {issue.title}",

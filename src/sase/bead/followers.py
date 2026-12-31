@@ -1,0 +1,596 @@
+"""Who follows a bead, and what each follower did.
+
+The change records of :mod:`sase.bead.changes` say who follows the bead and what
+each agent has read. State, model and times come from the run records, and
+references from the code behind ``wait.results``. All of these are local, so
+followers that ran on another machine are not listed.
+
+Integrations ask here instead of parsing ``sase bead show``::
+
+    load_followers(issue, viewer=None).to_wire()
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from sase.bead.changes.followers import BeadFollowers, bead_readers
+from sase.bead.changes.session import (
+    OTHER_AGENTS_MUST_READ,
+    BeadChangeSession,
+    change_session_id,
+    change_session_name,
+    owning_beads_dir,
+)
+from sase.bead.model import BeadNote, Issue
+from sase.core import time as core_time
+from sase.core.bead_changes_facade import BeadChange, query_bead_changes
+
+if TYPE_CHECKING:
+    from sase.core.agent_scan_wire import AgentArtifactRecordWire
+
+_logger = logging.getLogger(__name__)
+
+FollowerState = Literal[
+    "done",
+    "failed",
+    "stopped",
+    "working",
+    "asking",  # Waiting for a person's answer.
+    "waiting",  # Its first turn has not started.
+    "elsewhere",  # On another machine.
+    "unknown",  # Its run record is gone.
+]
+
+_ENDED_STATES = frozenset({"done", "failed", "stopped"})
+_MAX_REFS = 12
+_MAX_REASON_CHARS = 100
+_SHA_CHARS = 12
+_REF_RE = re.compile(r"[a-z][a-z0-9_-]*:[^\s:/][^\s]*")
+_DIED = "ended without finishing"
+
+
+@dataclass(frozen=True)
+class BeadFollower:
+    """One follower of a bead. All tries of a retried agent count as one."""
+
+    name: str
+    """The full name this machine shows for the agent."""
+
+    state: FollowerState
+    model: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    tries: int = 1
+
+    waits_for: tuple[str, ...] = ()
+    """Agents it was launched to wait for, whether or not they have finished."""
+
+    pending_waits: tuple[str, ...] = ()
+    """The agents in *waits_for* that have not finished."""
+
+    summary: str | None = None
+    """What the agent says it contributed. Nothing records one yet."""
+
+    reason: str | None = None
+    """Why it failed."""
+
+    refs: tuple[str, ...] = ()
+    """Its reports, commits and saved diffs, at most 12."""
+
+    more_refs: int = 0
+    """How many references *refs* leaves out."""
+
+    unread: tuple[str, ...] = ()
+    """IDs of the changes it has to read and has not read."""
+
+    finished_before: tuple[str, ...] = ()
+    """IDs of the changes that came too late for it."""
+
+    results_hidden: bool = False
+    """Whether the viewer must not see the summary, reason and references yet."""
+
+    @property
+    def ended(self) -> bool:
+        return self.state in _ENDED_STATES
+
+    def to_wire(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "state": self.state,
+            "model": self.model,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "outcome": self.state if self.ended else None,
+            "tries": self.tries,
+            "waits_for": list(self.waits_for),
+            "summary": self.summary,
+            "reason": self.reason,
+            "refs": list(self.refs),
+            "more_refs": self.more_refs,
+            "unread": list(self.unread),
+            "finished_before": list(self.finished_before),
+            "results_hidden": self.results_hidden,
+        }
+
+
+@dataclass(frozen=True)
+class BeadFollowerView:
+    """The followers of one bead as one viewer may see them, in launch order."""
+
+    bead_id: str
+    followers: tuple[BeadFollower, ...] = ()
+
+    owner: str = ""
+    """The agent that returns the bead, or an empty string when none is known."""
+
+    viewer_follows: bool = False
+    """Whether the viewer is an agent that follows this bead."""
+
+    change_labels: Mapping[str, str] = field(default_factory=dict)
+    """What to call each change, such as ``note 2``, by change ID."""
+
+    def to_wire(self) -> list[dict[str, Any]]:
+        return [follower.to_wire() for follower in self.followers]
+
+
+def load_followers(
+    issue: Issue,
+    viewer: BeadChangeSession | None,
+    *,
+    beads_dir: Path | str | None = None,
+) -> BeadFollowerView:
+    """Return the followers of *issue* as *viewer* may see them.
+
+    *viewer* is the agent that looks, or ``None`` for a person. A follower that
+    is still working gets only the results of the agents it waits for, directly
+    or not, so that the members of a swarm reach their findings independently.
+    Everyone else sees everything.
+
+    *beads_dir* is the store *issue* came from; without it, the store is looked
+    up. Records that cannot be read are logged and leave the list empty.
+    """
+    follows = viewer is not None and not viewer.is_owner and viewer.bead_id == issue.id
+    owner = ""
+    try:
+        readers = bead_readers(issue.id)
+        owner = _owner_name(issue, readers)
+        if all(record.role == "owner" for _, record in readers.records):
+            return BeadFollowerView(issue.id, owner=owner, viewer_follows=follows)
+        reader = (
+            change_session_name(viewer.session_id)
+            if follows and viewer is not None
+            else None
+        )
+        found = query_bead_changes(
+            owning_beads_dir(issue.id) if beads_dir is None else beads_dir,
+            issue.id,
+            other_agents=OTHER_AGENTS_MUST_READ,
+        )
+        return BeadFollowerView(
+            issue.id,
+            followers=_followers(issue, readers, found.changes, reader),
+            owner=owner,
+            viewer_follows=follows,
+            change_labels=_change_labels(found.changes, issue.notes),
+        )
+    except Exception as exc:  # noqa: BLE001 - the bead itself still shows.
+        _logger.warning("Could not list who follows bead %s: %s", issue.id, exc)
+        return BeadFollowerView(issue.id, owner=owner, viewer_follows=follows)
+
+
+def _owner_name(issue: Issue, readers: BeadFollowers) -> str:
+    assignee = issue.assignee.strip()
+    if assignee and "@" not in assignee:
+        return change_session_name(change_session_id(assignee))
+    owners = [name for name, record in readers.records if record.role == "owner"]
+    return owners[0] if len(owners) == 1 else ""
+
+
+@dataclass(frozen=True)
+class _Try:
+    """One run of an agent, under its own name."""
+
+    name: str
+    turns: tuple[AgentArtifactRecordWire, ...]
+
+
+@dataclass(frozen=True)
+class _Member:
+    """One agent of the swarm with all its tries, oldest first."""
+
+    name: str
+    tries: tuple[_Try, ...]
+    state: FollowerState
+    reason: str | None
+
+    @property
+    def turns(self) -> tuple[AgentArtifactRecordWire, ...]:
+        return tuple(turn for run in self.tries for turn in run.turns)
+
+    @property
+    def launch_order(self) -> tuple[bool, str, str]:
+        turns = self.turns
+        return not turns, turns[0].timestamp if turns else "", self.name
+
+
+def _followers(
+    issue: Issue,
+    readers: BeadFollowers,
+    changes: Sequence[BeadChange],
+    reader: str | None,
+) -> tuple[BeadFollower, ...]:
+    records = dict(readers.records)
+    # The reader's own record can be missing; what it waits for still counts.
+    names = {*records, *([reader] if reader else [])}
+    roots = {name: _first_try(name, names) for name in names}
+    members = _members(issue, readers, roots)
+    owners = {roots[name] for name, record in records.items() if record.role == "owner"}
+    waits = _waits(members, roots)
+    visible = None if reader is None else _reachable(roots[reader], waits)
+    missed = _missed_changes(readers, changes)
+
+    listed = [
+        member
+        for member in sorted(members.values(), key=lambda item: item.launch_order)
+        if member.name not in owners
+        and any(run.name in records for run in member.tries)
+    ]
+    found = _refs(
+        member for member in listed if visible is None or member.name in visible
+    )
+
+    followers = []
+    for member in listed:
+        hidden = visible is not None and member.name not in visible
+        refs = found.get(member.name, [])
+        finished_at = _finished_at(member)
+        # Reading the bead is what this agent is doing right now.
+        reading = reader is not None and roots[reader] == member.name
+        unread, too_late = (
+            ((), ())
+            if reading
+            else _split_missed(missed.get(member.tries[-1].name, ()), finished_at)
+        )
+        followers.append(
+            BeadFollower(
+                name=member.name,
+                state=member.state,
+                model=_model(member),
+                started_at=_started_at(member),
+                finished_at=finished_at,
+                tries=len(member.tries),
+                waits_for=waits[member.name],
+                pending_waits=tuple(
+                    name
+                    for name in waits[member.name]
+                    if name not in members or members[name].state not in _ENDED_STATES
+                ),
+                reason=None if hidden else member.reason,
+                refs=tuple(refs[:_MAX_REFS]),
+                more_refs=max(0, len(refs) - _MAX_REFS),
+                unread=unread,
+                finished_before=too_late,
+                results_hidden=hidden,
+            )
+        )
+    return tuple(followers)
+
+
+def _first_try(name: str, names: Iterable[str]) -> str:
+    """Return the agent that *name* retries, or *name* when it is no retry."""
+    from sase.agent.names import retry_source_name
+
+    first = source = name
+    while (previous := retry_source_name(source)) is not None:
+        source = previous
+        if source in names:
+            first = source
+    return first
+
+
+def _members(
+    issue: Issue, readers: BeadFollowers, roots: Mapping[str, str]
+) -> dict[str, _Member]:
+    from sase.bead.changes.outlook import may_work_on, session_turns
+
+    found = session_turns(set(roots)) or {}
+    grouped: dict[str, list[_Try]] = {}
+    for name, root in roots.items():
+        turns = tuple(
+            turn for turn in found.get(name, ()) if may_work_on(turn, issue.id)
+        )
+        grouped.setdefault(root, []).append(_Try(name, turns))
+    records = dict(readers.records)
+    members = {}
+    for root, tries in grouped.items():
+        # A try whose run is gone says nothing about when it ran.
+        tries.sort(
+            key=lambda run: (run.turns[0].timestamp if run.turns else "", run.name)
+        )
+        last = tries[-1]
+        state, reason = _state(issue, last, records.get(last.name))
+        members[root] = _Member(root, tuple(tries), state, reason)
+    return members
+
+
+def _state(issue: Issue, run: _Try, record: Any) -> tuple[FollowerState, str | None]:
+    """Return what a try is doing now, and why it failed if it did."""
+    from sase.bead._stranded_facts_members import member_facts
+    from sase.bead.changes.outlook import agent_outlook
+
+    if not run.turns:
+        return "unknown", None
+    outlook = agent_outlook(issue, run.name, run.turns, record)
+    match outlook.state:
+        case "asking":
+            return "asking", None
+        case "elsewhere":
+            return "elsewhere", None
+        case "working" | "monitoring":
+            return "working", None
+        case "starting":
+            started = any(
+                turn.agent_meta is not None and turn.agent_meta.run_started_at
+                for turn in run.turns
+            )
+            return "working" if started else "waiting", None
+    last = run.turns[-1]
+    facts = member_facts(last)
+    match facts["lifecycle"]:
+        case "asking":
+            return "asking", None
+        case "done":
+            return "done", None
+        case "stopped":
+            return "stopped", None
+        case "failed":
+            error = None if last.done is None else last.done.error
+            return "failed", _first_line(error)
+    if facts["process_live"]:
+        # It has declared its result and is only wrapping up.
+        return "working", None
+    return "failed", _DIED
+
+
+def _waits(
+    members: Mapping[str, _Member], roots: Mapping[str, str]
+) -> dict[str, tuple[str, ...]]:
+    """Return the agents each member was launched to wait for."""
+    from sase.axe.run_agent_wait_results import recorded_wait_targets
+
+    by_dir = {
+        Path(turn.artifact_dir).resolve(strict=False): member.name
+        for member in members.values()
+        for turn in member.turns
+    }
+    waits = {}
+    for member in members.values():
+        names: dict[str, None] = {}
+        for turn in member.turns:
+            for target in recorded_wait_targets(turn.artifact_dir):
+                name = (
+                    by_dir.get(target)
+                    if isinstance(target, Path)
+                    else _wait_name(target, roots)
+                )
+                if name is not None and name != member.name:
+                    names[name] = None
+        waits[member.name] = tuple(names)
+    return waits
+
+
+def _wait_name(target: str, roots: Mapping[str, str]) -> str:
+    try:
+        name = change_session_name(change_session_id(target))
+    except Exception:  # noqa: BLE001 - show an unusual name as it was given.
+        return target
+    return roots.get(name, name)
+
+
+def _reachable(start: str, waits: Mapping[str, Sequence[str]]) -> set[str]:
+    seen = {start}
+    pending = [start]
+    while pending:
+        for name in waits.get(pending.pop(), ()):
+            if name not in seen:
+                seen.add(name)
+                pending.append(name)
+    return seen
+
+
+def _missed_changes(
+    readers: BeadFollowers, changes: Sequence[BeadChange]
+) -> dict[str, list[tuple[BeadChange, bool | None]]]:
+    """Return the changes each agent has not read, and which came too late.
+
+    ``None`` means that the agent never said it was finishing, so its record
+    cannot tell.
+    """
+    finishing = {name for name, record in readers.records if record.has_cutoff}
+    missed: dict[str, list[tuple[BeadChange, bool | None]]] = {}
+    for change in changes:
+        for delivery in readers.delivery_of(change).agents:
+            if delivery.step == "read":
+                continue
+            late = delivery.step == "too_late" if delivery.agent in finishing else None
+            missed.setdefault(delivery.agent, []).append((change, late))
+    return missed
+
+
+def _split_missed(
+    missed: Iterable[tuple[BeadChange, bool | None]], finished_at: str | None
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split change IDs into those still unread and those that came too late.
+
+    For an agent that was killed, only the times can tell.
+    """
+    ended = core_time.parse_local(finished_at)
+    unread: list[str] = []
+    too_late: list[str] = []
+    for change, late in missed:
+        if late is None:
+            changed = core_time.parse_local(change.timestamp)
+            late = ended is not None and changed is not None and changed > ended
+        (too_late if late else unread).append(change.event_id)
+    return tuple(unread), tuple(too_late)
+
+
+def _started_at(member: _Member) -> str | None:
+    for turn in member.turns:
+        if turn.agent_meta is not None and turn.agent_meta.run_started_at:
+            return _instant(turn.agent_meta.run_started_at)
+    return None
+
+
+def _finished_at(member: _Member) -> str | None:
+    if member.state not in _ENDED_STATES:
+        return None
+    last = member.turns[-1]
+    ended = None if last.done is None else last.done.finished_at
+    stopped = None if last.agent_meta is None else last.agent_meta.stopped_at
+    return _instant(ended) or _instant(stopped)
+
+
+def _instant(value: str | float | None) -> str | None:
+    moment = core_time.parse_local(value)
+    return None if moment is None else moment.isoformat()
+
+
+def _model(member: _Member) -> str | None:
+    for turn in reversed(member.turns):
+        if turn.agent_meta is not None and turn.agent_meta.model:
+            return turn.agent_meta.model
+    return None
+
+
+def _refs(members: Iterable[_Member]) -> dict[str, list[str]]:
+    """Return what each member produced, the latest try first."""
+    from sase.axe.run_agent_wait_results import run_results
+
+    tries = {member.name: tuple(reversed(member.tries)) for member in members}
+    results = run_results(
+        {
+            run.name: [turn.artifact_dir for turn in run.turns]
+            for runs in tries.values()
+            for run in runs
+        },
+        warn=lambda problem: _logger.warning("Follower results: %s", problem),
+    )
+    return {
+        name: list(
+            dict.fromkeys(
+                ref
+                for run in runs
+                if run.name in results
+                for ref in _result_refs(results[run.name])
+            )
+        )
+        for name, runs in tries.items()
+    }
+
+
+def _result_refs(result: Mapping[str, Any]) -> list[str]:
+    """Return references to reports, then commits, then saved diffs.
+
+    The commit that only stores a listed report is left out.
+    """
+    from sase.core.continuation_retention import CONTINUATION_PORTABLE_LABEL_PREFIX
+
+    reports = [
+        artifact
+        for artifact in result["artifacts"]
+        if artifact.get("explicit")
+        and not str(artifact.get("label") or "").startswith(
+            CONTINUATION_PORTABLE_LABEL_PREFIX
+        )
+    ]
+    report_repos = {_sidecar_repo(artifact.get("source_path")) for artifact in reports}
+    return [
+        *(_report_ref(artifact) for artifact in reports),
+        *(
+            _commit_ref(commit)
+            for commit in result["commits"]
+            if commit["repo"] not in report_repos
+        ),
+        *(f"file:{_home_relative(diff['path'])}" for diff in result["diffs"]),
+    ]
+
+
+def _report_ref(artifact: Mapping[str, Any]) -> str:
+    """Prefer the label an agent registered, such as ``research:202612/x.md``."""
+    label = str(artifact.get("label") or "").strip()
+    return label if _REF_RE.fullmatch(label) else str(artifact["ref"])
+
+
+def _commit_ref(commit: Mapping[str, str]) -> str:
+    sha = commit["sha"][:_SHA_CHARS]
+    repo = commit["repo"]
+    # The host calls the project's own repository "main".
+    return f"stitch:{sha}" if repo in {"", "main"} else f"stitch:{repo}@{sha}"
+
+
+def _sidecar_repo(source_path: object) -> str | None:
+    """Return the sidecar repository a report was written in, if any."""
+    if not isinstance(source_path, str):
+        return None
+    _, found, inside = source_path.rpartition("/sase/repos/")
+    return inside.partition("/")[0] if found else None
+
+
+def _home_relative(path: str) -> str:
+    try:
+        return f"~/{Path(path).relative_to(Path.home())}"
+    except ValueError:
+        return path
+
+
+def _first_line(text: str | None) -> str | None:
+    line = next(
+        (line.strip() for line in (text or "").splitlines() if line.strip()), ""
+    )
+    if len(line) > _MAX_REASON_CHARS:
+        line = f"{line[: _MAX_REASON_CHARS - 1].rstrip()}…"
+    return line or None
+
+
+def _change_labels(
+    changes: Sequence[BeadChange], notes: Sequence[BeadNote]
+) -> dict[str, str]:
+    """Name each change the way the bead shows it."""
+    added = {note.id: f"note {number}" for number, note in enumerate(notes, 1)}
+    edited = {
+        note.edited_at: f"the edit of note {number}"
+        for number, note in enumerate(notes, 1)
+        if note.edited_at
+    }
+    labels = {}
+    for change in changes:
+        match change.kind:
+            case "note_added":
+                label = added.get(change.event_id, "a removed note")
+            case "note_edited":
+                label = edited.get(change.timestamp, "a note edit")
+            case "note_removed":
+                label = "a note removal"
+            case "fields_edited":
+                fields = ", ".join(change.fields).replace("_", " ") or "text"
+                label = f"the {fields} edit"
+            case "closed":
+                label = "the close"
+            case "canceled":
+                label = "the cancel"
+            case "reopened":
+                label = "the reopening"
+            case _:
+                label = "a change"
+        labels[change.event_id] = label
+    return labels
+
+
+__all__ = ["BeadFollower", "BeadFollowerView", "FollowerState", "load_followers"]

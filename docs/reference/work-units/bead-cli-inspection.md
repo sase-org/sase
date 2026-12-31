@@ -102,6 +102,9 @@ changes as [read](bead-changes.md#delivery-steps) once SASE writes the output. C
 output records the audit entry but leaves changes unread. If a published change could
 not be fetched, SASE names it on stderr and leaves it unread too.
 
+For an agent that [follows the bead](bead-changes.md#followers), full output opens by
+naming the agent that returns it: `You follow <id>. <owner> returns it.`
+
 Inside a SASE agent run with an identity, the command also queues one
 `agent:<name> -read-> bead:<id>` graph-edge row per bead; outside an agent run it prints
 the one-line "not recorded as a graph edge" note on stderr instead. Link queueing is
@@ -362,6 +365,50 @@ that supports these fields.
 | `issue.return`                                        | The latest record, including `outcome`, `summary`, `verify`, `recorded_by`, `recorded_at`, and optional `run`. Omitted until recorded. |
 | `issue.return.evidence` or `issue.return.no_evidence` | An array of references or a reason for providing none. Exactly one appears.                                                            |
 | `issue.return.answer_digest`                          | The answer receipt: a `sha256:` digest, never the answer's text.                                                                       |
+
+### Followers {#followers}
+
+If agents on this machine [follow the bead](bead-changes.md#followers), `show` and
+`read` list them below **RETURN**, in launch order:
+
+```text
+FOLLOWERS (4)   2 done · 1 working · 1 waiting
+  ✓ cdx     gpt    6m   (no summary)
+                        research:202612/demo/demo__cdx.md
+  ✓ cld     opus  13m   (no summary) · 2 tries
+                        research:202612/demo/demo__cld.md
+  ● final   opus   4m   has not read note 2
+  ○ image               waits for final
+  Finished before note 2: cdx
+```
+
+Names leave out the bead's ID. The time runs from the agent's first start to its end, or
+to now. A retried agent is one row. A failed one shows `✗` and its error. Below each
+agent are up to four references: the reports it registered, then its commits and saved
+diffs. A commit to the repository that holds a listed report is left out. The last lines
+name the followers that finished before a change, or without reading it.
+
+A follower that is still working sees every agent's name and state, but only the results
+of the agents it waits for, directly or not. Other rows say `(hidden while you work)`.
+This keeps the members of a swarm from steering each other. The owner, later agents, and
+people see everything.
+
+JSON lists the same agents in `followers`, and omits the key when there are none:
+
+| Field                       | Meaning                                                                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`                      | The agent's full name on this machine                                                                                                                                    |
+| `state`                     | `done`, `failed`, `stopped`, `working`, `asking` (waits for a person), `waiting` (has not started), `elsewhere` (another machine), or `unknown` (its run record is gone) |
+| `outcome`                   | `done`, `failed`, or `stopped`; `null` until the agent ends                                                                                                              |
+| `model`, `tries`            | The model of the latest run, and how many runs the agent took                                                                                                            |
+| `started_at`, `finished_at` | When it first started and when it ended, or `null`                                                                                                                       |
+| `waits_for`                 | Full names of the agents it was launched to wait for                                                                                                                     |
+| `summary`, `reason`         | What it says it contributed, and why it failed, or `null`                                                                                                                |
+| `refs`, `more_refs`         | Up to 12 references, and how many were left out                                                                                                                          |
+| `unread`, `finished_before` | IDs of the changes it has not read, and of those that came too late for it                                                                                               |
+| `results_hidden`            | `true` if `summary`, `reason`, and `refs` are withheld from the follower that is reading                                                                                 |
+
+### Notes and other JSON fields
 
 `issue.notes` is a breaking change from earlier releases: it is the list of structured
 note records (`id`, `timestamp`, `author`, `text`, `edited_at`, `edited_by`), not a

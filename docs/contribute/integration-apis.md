@@ -279,7 +279,21 @@ to read. The records are local, so ask on the machine that runs the agent. A fin
 agent stays listed. Unlike `sase bead show`, the call raises when the store or the
 records cannot be read, so a failed look is never mistaken for an unread change.
 
-Source: `src/sase/bead/changes/followers.py`
+To list who follows a bead and what each agent did, use the view behind
+`sase bead show`:
+
+```python
+from sase.bead.followers import load_followers
+
+view = load_followers(project.show(bead_id), viewer=None, beads_dir=beads_dir)
+rows = view.to_wire()
+```
+
+`viewer=None` stands for a person and hides nothing. The rows have the fields listed
+under [Followers](../reference/work-units/bead-cli-inspection.md#followers). This call
+does not raise for unreadable records: it logs the problem and returns no rows.
+
+Source: `src/sase/bead/changes/followers.py` and `src/sase/bead/followers.py`
 
 ## Swarm Owner Check
 

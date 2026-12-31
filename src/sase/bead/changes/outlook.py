@@ -296,13 +296,13 @@ def _bead_agent_outlooks(
         issue.id: tuple(dict.fromkeys((*_assigned_agent(issue), *records[issue.id])))
         for issue in issues
     }
-    members = _session_members({name for found in names.values() for name in found})
+    members = session_turns({name for found in names.values() for name in found})
     if members is None:
         return None
     outlooks = {}
     for issue in issues:
         found = [
-            _agent_outlook(issue, name, members[name], records[issue.id].get(name))
+            agent_outlook(issue, name, members[name], records[issue.id].get(name))
             for name in names[issue.id]
         ]
         active = [item for item in found if item.state not in _ENDED_STATES]
@@ -318,10 +318,13 @@ def _assigned_agent(issue: Issue) -> tuple[str, ...]:
     return (change_session_name(change_session_id(assignee)),)
 
 
-def _session_members(
+def session_turns(
     names: set[str],
 ) -> dict[str, list[AgentArtifactRecordWire]] | None:
-    """Return every recorded turn of each session, oldest first."""
+    """Return every recorded turn of each session, oldest first.
+
+    ``None`` means this machine has no agent index to ask.
+    """
     if not names:
         return {}
     from sase.bead._stranded_facts_snapshot import record_matches_assignee
@@ -368,18 +371,19 @@ def _session_members(
     }
 
 
-def _agent_outlook(
+def agent_outlook(
     issue: Issue,
     name: str,
     members: Sequence[AgentArtifactRecordWire],
     record: BeadSessionRecord | None,
 ) -> _AgentOutlook:
+    """Return what the agent behind *members*, its turns oldest first, is doing."""
     from sase.agent._running_listing_common import record_is_live
     from sase.bead._stranded_facts_members import member_facts, record_is_remote
     from sase.monitor.models import MonitorRecord, is_monitor_member_record
 
     tracked = record is not None and record.baseline is not None
-    turns = [turn for turn in members if _may_work_on(turn, issue.id)]
+    turns = [turn for turn in members if may_work_on(turn, issue.id)]
     if not turns:
         # Only an agent this machine never ran leaves no trace at all.
         worked = issue.status in _WORKED_STATUSES and record is None
@@ -424,7 +428,7 @@ def _agent_outlook(
     return _AgentOutlook("finished" if last["lifecycle"] == "done" else "none", name)
 
 
-def _may_work_on(turn: AgentArtifactRecordWire, bead_id: str) -> bool:
+def may_work_on(turn: AgentArtifactRecordWire, bead_id: str) -> bool:
     """Return whether *turn* works on the bead; some turns name no bead."""
     meta = turn.agent_meta
     return meta is not None and meta.bead_id in {None, "", bead_id}
@@ -434,8 +438,11 @@ __all__ = [
     "AgentState",
     "NoteOutlook",
     "PersonChangeWatch",
+    "agent_outlook",
+    "may_work_on",
     "monitor_age",
     "note_outlook",
     "print_replies",
+    "session_turns",
     "watch_person_changes",
 ]

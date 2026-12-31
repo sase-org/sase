@@ -1,5 +1,8 @@
 """Build ``wait.results``: one record per agent the reader depends on.
 
+:func:`run_results` gives the same records for agents whose run directories
+the caller already knows.
+
 Everything here reads durable run records. A record that is missing or
 unreadable leaves its field empty, so a prompt can always be rendered.
 """
@@ -25,6 +28,12 @@ _PROPOSAL_METHOD = "create_proposal"
 _PRIMARY_REPO = "main"
 
 
+def _print_warning(message: str) -> None:
+    from sase.output import print_status
+
+    print_status(f"wait.results: {message}", "warning")
+
+
 @dataclass(frozen=True)
 class _Turn:
     """One artifact directory of a dependency."""
@@ -43,10 +52,16 @@ class _Dependency:
 
     name: str
     turns: tuple[_Turn, ...]
+    warn: Callable[[str], None] = _print_warning
+    """Where to report a record that cannot be read."""
 
     @property
     def artifact_dirs(self) -> frozenset[Path]:
         return frozenset(turn.artifacts_dir for turn in self.turns)
+
+    @property
+    def answered(self) -> list[_Turn]:
+        return [turn for turn in self.turns if turn.has_answer]
 
     @property
     def launch_order(self) -> tuple[str, str]:
@@ -71,6 +86,33 @@ def build_wait_results(
         _result(dependency)
         for dependency in _collect_dependencies(wait_names, reader_artifacts_dir)
     ]
+
+
+def run_results(
+    runs: Mapping[str, Sequence[str | Path]], *, warn: Callable[[str], None]
+) -> dict[str, dict[str, Any]]:
+    """Describe each agent in *runs* from its turns' directories, oldest first.
+
+    Needs no name lookup, and prints nothing: *warn* gets each problem. Every
+    artifact query loads the whole index, so all agents share one.
+    """
+    agents = [
+        _Dependency(name, tuple(_turn_for_dir(_resolved(path)) for path in paths), warn)
+        for name, paths in runs.items()
+        if paths
+    ]
+    artifacts: dict[str, list[dict[str, Any]]] = {agent.name: [] for agent in agents}
+    try:
+        for row in _query_artifacts(agents):
+            artifacts[row["wait_name"]].append(row)
+    except Exception as exc:  # noqa: BLE001 - an unreadable index is empty.
+        warn(f"cannot read artifacts ({exc})")
+    return {agent.name: _result(agent, artifacts[agent.name]) for agent in agents}
+
+
+def recorded_wait_targets(artifacts_dir: str | Path) -> list[str | Path]:
+    """Return the agents one run waited for, by name or artifact directory."""
+    return list(_recorded_targets(_read_meta(_resolved(artifacts_dir))))
 
 
 def _collect_dependencies(
@@ -237,30 +279,35 @@ def _dependency_for_dir(
     artifacts_dir: Path, *, name: str | None = None, outcome: str | None = None
 ) -> _Dependency:
     from sase.agent.names import find_agent_session_by_member_artifact_dir
+    from sase.core.agent_identity_facade import present_agent_name
+
+    turn = _turn_for_dir(artifacts_dir, outcome)
+    if _session_name(turn.meta) is not None:
+        located = find_agent_session_by_member_artifact_dir(artifacts_dir)
+        if located is not None:
+            return _session_dependency(located[0].base_name, located[0].members)
+    resolved_name = _text(turn.meta.get("name")) or name or artifacts_dir.name
+    return _Dependency(present_agent_name(resolved_name), (turn,))
+
+
+def _turn_for_dir(artifacts_dir: Path, outcome: str | None = None) -> _Turn:
+    """Read one turn; *outcome* stands in when its directory records none."""
     from sase.agent.names._lookup_artifacts import (
         done_outcome,
         is_success_outcome,
         strand_stood_down,
     )
-    from sase.core.agent_identity_facade import present_agent_name
 
-    meta = _read_meta(artifacts_dir)
-    if _session_name(meta) is not None:
-        located = find_agent_session_by_member_artifact_dir(artifacts_dir)
-        if located is not None:
-            return _session_dependency(located[0].base_name, located[0].members)
-    resolved_name = _text(meta.get("name")) or name or artifacts_dir.name
     resolved_outcome = done_outcome(artifacts_dir) or outcome
     stood_down = strand_stood_down(artifacts_dir)
-    turn = _Turn(
+    return _Turn(
         artifacts_dir=artifacts_dir,
         timestamp=artifacts_dir.name,
         outcome=resolved_outcome,
         has_answer=is_success_outcome(resolved_outcome) and not stood_down,
         stood_down=stood_down,
-        meta=meta,
+        meta=_read_meta(artifacts_dir),
     )
-    return _Dependency(present_agent_name(resolved_name), (turn,))
 
 
 def _session_dependency(base_name: str, members: Iterable[Any]) -> _Dependency:
@@ -281,7 +328,10 @@ def _session_dependency(base_name: str, members: Iterable[Any]) -> _Dependency:
     return _Dependency(present_agent_name(base_name), tuple(turns))
 
 
-def _result(dependency: _Dependency) -> dict[str, Any]:
+def _result(
+    dependency: _Dependency, artifacts: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Describe *dependency*, looking up its *artifacts* unless they are given."""
     from sase.core.dismissed_agent_completion import GATE_OUTCOME, MONITOR_OUTCOME
 
     ended = [
@@ -291,14 +341,16 @@ def _result(dependency: _Dependency) -> dict[str, Any]:
         and not turn.stood_down
         and turn.outcome not in {GATE_OUTCOME, MONITOR_OUTCOME}
     ]
-    answered = [turn for turn in dependency.turns if turn.has_answer]
+    answered = dependency.answered
     # A failed agent may still have left a reply worth reading.
     final = (answered or ended or list(dependency.turns))[-1]
     variables: dict[str, Any] = _field(
         dependency, "vars", lambda: _variables(dependency), dict
     )
-    artifacts: list[dict[str, Any]] = _field(
-        dependency, "artifacts", lambda: _artifacts(dependency.name, answered), list
+    found: list[dict[str, Any]] = (
+        _field(dependency, "artifacts", lambda: _query_artifacts([dependency]), list)
+        if artifacts is None
+        else artifacts
     )
     return {
         "name": dependency.name,
@@ -307,13 +359,13 @@ def _result(dependency: _Dependency) -> dict[str, Any]:
         "reply_path": _field(
             dependency, "reply_path", lambda: _reply_path(final.artifacts_dir), str
         ),
-        "artifacts": artifacts,
+        "artifacts": found,
         "commits": _field(dependency, "commits", lambda: _commits(dependency), list),
         "diffs": _field(dependency, "diffs", lambda: _diffs(dependency), list),
         "plan_file": _field(
             dependency,
             "plan_file",
-            lambda: _plan_file(dependency, variables, artifacts),
+            lambda: _plan_file(dependency, variables, found),
             str,
         ),
         "vars": variables,
@@ -323,15 +375,10 @@ def _result(dependency: _Dependency) -> dict[str, Any]:
 def _field[T](
     dependency: _Dependency, field: str, read: Callable[[], T], empty: Callable[[], T]
 ) -> T:
-    from sase.output import print_status
-
     try:
         return read()
     except Exception as exc:  # noqa: BLE001 - an unreadable record is empty.
-        print_status(
-            f"wait.results: cannot read {field} of '{dependency.name}' ({exc})",
-            "warning",
-        )
+        dependency.warn(f"cannot read {field} of '{dependency.name}' ({exc})")
         return empty()
 
 
@@ -341,16 +388,21 @@ def _reply_path(artifacts_dir: Path) -> str:
     return os.path.expanduser(path) if path else ""
 
 
-def _artifacts(name: str, answered: Sequence[_Turn]) -> list[dict[str, Any]]:
-    if not answered:
-        return []
+def _query_artifacts(agents: Sequence[_Dependency]) -> list[dict[str, Any]]:
+    """Return what the agents' answered turns registered, in one query."""
     from sase.core.artifact_context_query_facade import (
         ArtifactContextProducerGroup,
         query_artifact_context,
     )
 
-    dirs = tuple(str(turn.artifacts_dir) for turn in answered)
-    return query_artifact_context([ArtifactContextProducerGroup(name, dirs)])
+    groups = [
+        ArtifactContextProducerGroup(
+            agent.name, tuple(str(turn.artifacts_dir) for turn in agent.answered)
+        )
+        for agent in agents
+        if agent.answered
+    ]
+    return query_artifact_context(groups) if groups else []
 
 
 def _variables(dependency: _Dependency) -> dict[str, Any]:
@@ -417,8 +469,6 @@ def _commits(dependency: _Dependency) -> list[dict[str, str]]:
 
 def _diffs(dependency: _Dependency) -> list[dict[str, Any]]:
     """Return saved diffs whose bytes still match what the host recorded."""
-    from sase.output import print_status
-
     diffs: dict[tuple[str, str], dict[str, Any]] = {}
     for turn, marker in _commit_markers(dependency):
         if marker.get("method") != _PROPOSAL_METHOD:
@@ -430,15 +480,12 @@ def _diffs(dependency: _Dependency) -> list[dict[str, Any]]:
         try:
             content = path.read_bytes()
         except OSError as exc:
-            print_status(f"wait.results: saved diff is unreadable ({exc})", "warning")
+            dependency.warn(f"saved diff is unreadable ({exc})")
             continue
         digest = hashlib.sha256(content).hexdigest()
         expected = _text(marker.get("diff_sha256"))
         if expected is not None and expected != digest:
-            print_status(
-                f"wait.results: saved diff changed after it was recorded: {path}",
-                "warning",
-            )
+            dependency.warn(f"saved diff changed after it was recorded: {path}")
             continue
         repo = _repository(marker, turn.meta)
         added, removed = _changed_line_counts(content)
@@ -523,4 +570,4 @@ def _text(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-__all__ = ["build_wait_results"]
+__all__ = ["build_wait_results", "recorded_wait_targets", "run_results"]

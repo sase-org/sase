@@ -16,6 +16,7 @@ from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.cli_detail_resolution import IssueDetail
 from sase.bead.cli_show_router import RoutedShowStore
+from sase.bead.followers import BeadFollowerView
 from sase.bead.model import Issue
 from sase.core.bead_changes_facade import BeadChange
 
@@ -44,6 +45,9 @@ class ShowEntry:
 
     delivery: BeadDelivery | None = None
     """How far each change got with its agents, for a person looking at the bead."""
+
+    followers: BeadFollowerView | None = None
+    """Who follows the bead, as the agent or person looking at it may see them."""
 
 
 @dataclass(frozen=True)

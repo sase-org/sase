@@ -9,6 +9,7 @@ siblings. Patch the module that defines a helper, not this facade:
   sections, and description
 - :mod:`sase.bead._cli_detail_sections_lifecycle` — snooze, return, flag, and
   close history
+- :mod:`sase.bead._cli_detail_sections_followers` — FOLLOWERS and its first line
 - :mod:`sase.bead._cli_detail_sections_notes` — notes, changes, and +1 evidence
 - :mod:`sase.bead._cli_detail_sections_fields` — single-field values
 - :mod:`sase.bead._cli_detail_sections_prose` — the prose layout they share
@@ -27,6 +28,10 @@ from sase.bead._cli_detail_sections_fields import (
     phase_size_field,
     task_type_field,
 )
+from sase.bead._cli_detail_sections_followers import (
+    follower_intro,
+    render_follower_lines,
+)
 from sase.bead._cli_detail_sections_lifecycle import (
     render_close_history_lines,
     render_flag_lines,
@@ -44,6 +49,7 @@ from sase.bead._cli_detail_sections_runs import render_run_lines, render_works_o
 __all__ = [
     "description_and_task_type_lines",
     "display_design_path",
+    "follower_intro",
     "lineage_kind",
     "phase_size_field",
     "render_artifact_link_section_lines",
@@ -52,6 +58,7 @@ __all__ = [
     "render_close_history_lines",
     "render_creation_reason_lines",
     "render_flag_lines",
+    "render_follower_lines",
     "render_plus_one_evidence_lines",
     "render_return_lines",
     "render_run_lines",
