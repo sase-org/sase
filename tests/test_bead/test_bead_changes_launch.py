@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from sase.bead.changes.origin import bead_event_origin
-from sase.bead.changes.followers import AgentDelivery, bead_followers
+from sase.bead.changes.followers import AgentDelivery, bead_followers, bead_readers
 from sase.bead.changes.reminder import pending_change_reminder
 from sase.bead.changes.session import (
     LaunchBeadBaseline,
@@ -113,17 +113,26 @@ def test_edit_before_a_waiting_owner_starts_stays_unread(
     result = cli.launch()
     assert result.launched and result.agent_name == owner
 
-    # Only the launched owner tracks the bead yet; helpers wait for `follow`.
-    records = list_session_records(task)
-    assert [record.session_id for record in records] == [change_session_id(owner)]
-    assert records[0].baseline is not None
+    # Every launched agent tracks the bead from here, and only one owns it.
+    [call] = cli.calls
+    roles = {record.session_id: record.role for record in list_session_records(task)}
+    assert roles == {
+        change_session_id(name): "owner" if name == owner else "follower"
+        for name in call["expected_names"]
+    }
+    assert all(record.baseline for record in list_session_records(task))
 
     # A person edits the task while the owner is still waiting to start.
     note_id = _add_person_note(cli.project_dir, task, "Keep the old output format.")
 
     with BeadProject(cli.project_dir) as proj:
         deliveries = bead_followers(task).deliveries(proj.beads_dir, [note_id])
+        everyone = bead_readers(task).deliveries(proj.beads_dir, [note_id])
     assert deliveries[note_id].agents == (AgentDelivery(owner, "saved"),)
+    assert everyone[note_id].agents == tuple(
+        AgentDelivery(name, "saved", role="owner" if name == owner else "follower")
+        for name in sorted(call["expected_names"])
+    )
 
     # Starting the owner's first turn must not swallow the mid-wait edit.
     _start_owner_turn(monkeypatch, cli.project_dir, owner, task)
@@ -155,7 +164,7 @@ def test_earliest_launch_stamp_wins_when_the_agent_starts_first(
     assert session is not None
     assert unread_bead_changes(session, cwd=project_dir) == ()
 
-    seed_launch_baselines(baseline, [task])
+    seed_launch_baselines(baseline, {task: "owner"})
 
     unread = unread_bead_changes(session, cwd=project_dir)
     assert [change.event_id for change in unread] == [note_id]

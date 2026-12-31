@@ -166,7 +166,7 @@ def format_context_pretty(payload: Mapping[str, Any]) -> str:
 
 
 def _bead_change_lines(section: object) -> list[str]:
-    """Render what is unread on the assigned bead and what this turn has read."""
+    """Render what is unread on the tracked bead and what this turn has read."""
 
     if not isinstance(section, Mapping):
         return []
@@ -174,6 +174,7 @@ def _bead_change_lines(section: object) -> list[str]:
     from sase.core.bead_changes_facade import BeadChange
 
     bead_id = str(section.get("bead_id"))
+    role = section.get("role", "owner")
     unread = [BeadChange.from_wire(item) for item in section.get("unread") or ()]
     read = [BeadChange.from_wire(item) for item in section.get("read_this_turn") or ()]
     lines: list[str] = []
@@ -181,7 +182,7 @@ def _bead_change_lines(section: object) -> list[str]:
         lines.extend(["", f"Changes read this turn on {bead_id}:"])
         lines.extend(render_change_lines(read))
     if unread:
-        lines.extend(["", *render_change_notice(bead_id, unread)])
+        lines.extend(["", *render_change_notice(bead_id, unread, role=role)])
     return lines
 
 

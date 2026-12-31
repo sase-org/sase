@@ -35,6 +35,11 @@ class BeadChange:
     timestamp: str
     fields: tuple[str, ...] = ()
 
+    @property
+    def by_person(self) -> bool:
+        """Whether a person made the change, here or through an integration."""
+        return self.origin in {"human", "bridge"}
+
     @classmethod
     def from_wire(cls, payload: Mapping[str, Any]) -> BeadChange:
         """Build from a core change or a ledger signal event."""

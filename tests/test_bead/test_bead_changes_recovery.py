@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from rich.console import Console
 
+from sase.agent.bead_binding import bind_turn_bead
 from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.agent.staged_handoff import build_plan_staged_record, write_staged_handoff
 from sase.bead.changes import bead_event_origin
@@ -612,6 +613,124 @@ def test_finishing_again_does_not_ask_again(agent: FinishingAgent) -> None:
 
     assert len(agent.prompts) == 1
     assert len(agent.would_fail) == 2
+
+
+@pytest.fixture
+def follower(agent: FinishingAgent) -> FinishingAgent:
+    """The same agent, but it follows the bead instead of being assigned to it."""
+
+    def act() -> None:
+        agent.artifacts = agent.world.as_follower()
+        agent.world.monkeypatch.setenv("SASE_AGENT", "1")
+
+    agent.world.start_following()
+    agent.world.monkeypatch.setattr(agent, "act", act)
+    act()
+    agent.plan()
+    return agent
+
+
+@pytest.mark.parametrize("enforcement", ["observe", "enforce"])
+def test_a_follower_that_ignores_a_change_still_succeeds(
+    follower: FinishingAgent, enforcement: BeadChangeEnforcement
+) -> None:
+    follower.enforce(enforcement)
+    follower.person_notes()
+
+    follower.finish()
+
+    [prompt] = follower.prompts
+    assert prompt.startswith("The bead you follow changed, and your turn ended")
+    assert f"{follower.world.bead_id} (the bead you follow) · 1 unread" in prompt
+    assert follower.result()["status"] == "success"
+    [entry] = follower.would_fail
+    assert entry["role"] == "follower"
+    assert [change["event_id"] for change in entry["changes"]] == follower.unread_ids
+
+
+@pytest.mark.parametrize("reads", [False, True])
+def test_a_follower_survives_an_extra_turn_that_broke(
+    follower: FinishingAgent, reads: bool
+) -> None:
+    follower.enforce("enforce")
+    follower.person_notes()
+
+    def turn(prompt: str) -> None:
+        if reads:
+            follower.world.read()
+        _crash(prompt)
+
+    follower.turn = turn
+
+    follower.finish()
+
+    assert follower.result()["status"] == "success"
+    assert len(follower.would_fail) == int(not reads)
+
+
+@pytest.mark.parametrize("started", ["edited", "stopped"])
+def test_a_follower_that_broke_with_work_open_fails_like_an_owner(
+    follower: FinishingAgent, started: str
+) -> None:
+    follower.plan(commit=True)
+    follower.dirty()
+    follower.declare()
+    follower.person_notes()
+
+    def turn(prompt: str) -> None:
+        if started == "stopped":
+            write_user_kill_intent(follower.artifacts, pid=1, source="test")
+        else:
+            follower.world.monkeypatch.setattr(
+                "sase.finalizers.declaration_store.dirty_path_fingerprints",
+                lambda _path: {"src/app.py": ("M", "half done")},
+            )
+        _crash(prompt)
+
+    follower.turn = turn
+
+    with pytest.raises(RuntimeError, match="provider failed"):
+        follower.finish()
+
+    assert follower.commits == []
+
+
+def test_another_agents_note_costs_a_follower_no_extra_turn(
+    follower: FinishingAgent,
+) -> None:
+    follower.world.as_agent("other")
+    follower.world.run("note", follower.world.bead_id, NOTE)
+
+    follower.finish()
+
+    assert follower.prompts == follower.would_fail == []
+
+
+def test_a_canceled_follower_gets_no_extra_turn(follower: FinishingAgent) -> None:
+    follower.enforce("enforce")
+    follower.world.as_person()
+    follower.world.run("close", follower.world.bead_id, "-R", "canceled", "-r", "No")
+    follower.world.monkeypatch.setattr(
+        "sase.finalizers.bead_change_recovery.canceled_start", lambda _dir: object()
+    )
+
+    follower.finish()
+
+    assert follower.prompts == follower.would_fail == []
+
+
+def test_a_follower_that_took_the_bead_over_answers_as_its_owner(
+    follower: FinishingAgent,
+) -> None:
+    follower.enforce("enforce")
+    follower.person_notes()
+    bind_turn_bead(follower.artifacts, follower.world.bead_id, env={})
+
+    with pytest.raises(FinalizerControllerError) as failure:
+        follower.finish()
+
+    assert failure.value.code == "bead_changes_unread"
+    assert follower.prompts[0].startswith("Your bead changed")
 
 
 @pytest.mark.parametrize(

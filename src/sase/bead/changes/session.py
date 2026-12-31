@@ -1,4 +1,7 @@
-"""The agent session whose view of its assigned bead is being tracked."""
+"""The agent session whose view of its bead is being tracked.
+
+That is the bead assigned to it, or else one it follows.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sase.core.agent_identity_facade import (
     AgentIdentitySnapshot,
@@ -15,8 +19,10 @@ from sase.core.agent_identity_facade import (
     normalize_owned_agent_name,
 )
 from sase.core.bead_changes_facade import (
+    BeadChange,
     BeadChanges,
     BeadSessionRecord,
+    BeadSessionRole,
     query_bead_changes,
     read_session_record,
     update_session_record,
@@ -25,13 +31,15 @@ from sase.env_contracts import SASE_AGENT_TURN_SESSION_ENV
 
 _logger = logging.getLogger(__name__)
 
-#: An agent must also read what other agents write on its bead.
+#: The owner of a bead must also read what other agents write on it. A follower
+#: only reads what people change, so that the members of a swarm neither wake
+#: each other nor see each other's findings.
 OTHER_AGENTS_MUST_READ = True
 
 
 @dataclass(frozen=True)
 class BeadChangeSession:
-    """One durable agent session and the bead assigned to it.
+    """One durable agent session and the bead it tracks.
 
     Every turn of a session shares ``session_id``, so a later turn continues
     from what an earlier one has seen.
@@ -44,6 +52,17 @@ class BeadChangeSession:
 
     identity: AgentIdentitySnapshot
 
+    role: BeadSessionRole = "owner"
+    """What the session is to the bead now. Its record can be behind this."""
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+    def must_read(self, change: BeadChange) -> bool:
+        """Return whether this session has to read a published *change*."""
+        return role_must_read(self.role, change)
+
     def record(self) -> BeadSessionRecord | None:
         """Return what this session has seen, or ``None`` when it has no record."""
         return read_session_record(self.session_id, self.bead_id)
@@ -51,6 +70,10 @@ class BeadChangeSession:
     def update(self, *, at: str | None = None, **steps: object) -> None:
         """Merge one step into this session's record."""
         update_session_record(self.session_id, self.bead_id, at=at, **steps)
+
+    def start(self, event_ids: Iterable[str]) -> None:
+        """Record *event_ids* as what the bead held when this session started."""
+        self.update(baseline_event_ids=list(event_ids), role=self.role)
 
 
 @dataclass(frozen=True)
@@ -65,6 +88,11 @@ class LaunchBeadBaseline:
     bead_id: str
     event_ids: tuple[str, ...]
     at: str
+
+
+def role_must_read(role: BeadSessionRole, change: BeadChange) -> bool:
+    """Return whether an agent with *role* has to read a published *change*."""
+    return change.by_person or (role == "owner" and OTHER_AGENTS_MUST_READ)
 
 
 def current_change_session(
@@ -91,15 +119,15 @@ def _change_session(
     env: Mapping[str, str], artifacts_dir: Path | str | None
 ) -> BeadChangeSession | None:
     from sase.agent.identity import discover_agent_identity
-    from sase.bead.assigned_bead import resolve_assigned_bead_id
+    from sase.assigned_bead import resolve_tracked_bead
     from sase.sase_agent import sase_agent_ref_for_turn
 
     try:
         identity = discover_agent_identity(env)
         if identity is None:
             return None
-        bead_id = resolve_assigned_bead_id(env=env, artifacts_dir=artifacts_dir)
-        if bead_id is None:
+        tracked = resolve_tracked_bead(env=env, artifacts_dir=artifacts_dir)
+        if tracked is None:
             return None
         snapshot = local_identity()
         agent = sase_agent_ref_for_turn(identity.name, snapshot)
@@ -108,9 +136,10 @@ def _change_session(
         return None
     return BeadChangeSession(
         session_id=agent.global_name,
-        bead_id=bead_id,
+        bead_id=tracked.bead_id,
         member_names=tuple(dict.fromkeys((identity.name, agent.local_name))),
         identity=snapshot,
+        role=tracked.role,
     )
 
 
@@ -169,15 +198,22 @@ def session_bead_changes(
     session: BeadChangeSession,
     beads_dir: Path | str,
     seen: frozenset[str] = frozenset(),
+    *,
+    other_agents: bool | None = None,
 ) -> BeadChanges:
     """Return the changes *session* has to read, from one store snapshot.
 
-    Raises ``ValueError`` when the store does not have the bead.
+    *other_agents* says whether other agents' changes count, which otherwise
+    follows from the session's role. Raises ``ValueError`` when the store does not
+    have the bead.
     """
     from sase.core.bead_touch_index_facade import (
         TouchQueryMember,
         touch_member_query_payload,
     )
+
+    if other_agents is None:
+        other_agents = session.is_owner and OTHER_AGENTS_MUST_READ
 
     def query(names: tuple[str, ...]) -> BeadChanges:
         return query_bead_changes(
@@ -193,7 +229,7 @@ def session_bead_changes(
                 ],
                 session.identity,
             ),
-            other_agents=OTHER_AGENTS_MUST_READ,
+            other_agents=other_agents,
         )
 
     found = query(session.member_names)
@@ -212,7 +248,11 @@ def session_bead_changes(
 def own_event_ids(
     session: BeadChangeSession, beads_dir: Path | str, seen: frozenset[str]
 ) -> list[str]:
-    """Return the must-read events *session* wrote itself, outside *seen*."""
+    """Return the must-read events *session* wrote itself, outside *seen*.
+
+    A follower's count too, although it need not read any agent's changes: it
+    may take the bead over later, and must not be told about its own then.
+    """
     everything = query_bead_changes(
         beads_dir,
         session.bead_id,
@@ -221,7 +261,9 @@ def own_event_ids(
     )
     if not any(change.origin == "agent" for change in everything.changes):
         return []
-    unread = session_bead_changes(session, beads_dir, seen)
+    unread = session_bead_changes(
+        session, beads_dir, seen, other_agents=OTHER_AGENTS_MUST_READ
+    )
     others = {change.event_id for change in unread.changes}
     return [
         change.event_id
@@ -261,9 +303,11 @@ def read_launch_baseline(
 
 def seed_launch_baselines(
     baseline: LaunchBeadBaseline | None,
-    agent_names: Iterable[str],
+    agents: Mapping[str, BeadSessionRole],
 ) -> None:
     """Write *baseline* as the starting point of each launched agent.
+
+    *agents* gives the role of each one by name.
 
     Uses :attr:`LaunchBeadBaseline.at` so the earliest stamp wins if an agent
     already started its first turn. Clears a finishing cutoff left by an
@@ -273,7 +317,7 @@ def seed_launch_baselines(
     if baseline is None:
         return
     event_ids = list(baseline.event_ids)
-    for agent_name in dict.fromkeys(agent_names):
+    for agent_name, role in agents.items():
         try:
             session_id = change_session_id(agent_name)
             existing = read_session_record(session_id, baseline.bead_id)
@@ -282,6 +326,7 @@ def seed_launch_baselines(
                 baseline.bead_id,
                 at=baseline.at,
                 baseline_event_ids=event_ids,
+                role=role,
                 clear_cutoff=existing is not None and existing.has_cutoff,
             )
         except Exception as exc:  # noqa: BLE001 - tracking never fails a launch.
@@ -308,16 +353,40 @@ def start_change_session(
     try:
         record = session.record()
         if record is not None and record.baseline is not None:
+            steps: dict[str, Any] = {}
             if record.has_cutoff:
                 # The session is working again, so nothing is too late yet.
-                session.update(clear_cutoff=True)
+                steps["clear_cutoff"] = True
+            if session.role != record.role and session.is_owner:
+                steps["role"] = session.role
+            if steps:
+                session.update(**steps)
             return
         beads_dir = owning_beads_dir(session.bead_id, Path(workspace_dir))
         snapshot = session_bead_changes(session, beads_dir)
-        session.update(baseline_event_ids=list(snapshot.event_ids))
+        session.start(snapshot.event_ids)
     except Exception as exc:  # noqa: BLE001 - an untracked agent still runs.
         _logger.warning(
             "Could not start tracking changes on bead %s: %s", session.bead_id, exc
+        )
+
+
+def record_takeover(artifacts_dir: Path | str) -> None:
+    """Count the run in *artifacts_dir* as the owner of a bead it followed.
+
+    Call this when a run takes on a bead while it works. A run that did not
+    follow the bead has nothing to correct.
+    """
+    session = run_change_session(artifacts_dir)
+    if session is None or not session.is_owner:
+        return
+    try:
+        record = session.record()
+        if record is not None and record.role != session.role:
+            session.update(role=session.role)
+    except Exception as exc:  # noqa: BLE001 - its next turn corrects this too.
+        _logger.warning(
+            "Could not record the new owner of bead %s: %s", session.bead_id, exc
         )
 
 
@@ -350,6 +419,8 @@ __all__ = [
     "own_event_ids",
     "owning_beads_dir",
     "read_launch_baseline",
+    "record_takeover",
+    "role_must_read",
     "run_change_session",
     "seed_launch_baselines",
     "session_bead_changes",

@@ -6,7 +6,9 @@ only they can hold the run back, and a later change is too late for it.
 
 ``bead.changes.enforcement`` decides what happens to a run that still ignores
 them after its extra turn. ``observe`` logs a ``would_fail`` record and lets the
-run finish; ``enforce`` fails it before anything is committed.
+run finish; ``enforce`` fails it before anything is committed. An agent that only
+follows the bead is always treated as under ``observe``: one failed member would
+stop its whole swarm.
 """
 
 from __future__ import annotations
@@ -121,12 +123,14 @@ def settle_bead_changes(
         )
         if failure is not None:
             if (
-                not changes
+                (not changes and session.is_owner)
                 or has_user_kill_intent(artifacts_dir)
                 or not _declaration_is_current(artifacts_dir)
             ):
                 # The user stopped the agent, or it got to work before it
-                # broke. Finishing now could commit half-done edits.
+                # broke. Finishing now could commit half-done edits. A follower
+                # whose repositories still match its declaration has none, and
+                # what it delivered before this turn stands.
                 raise failure
             _logger.warning("The bead-change recovery turn failed: %s", failure)
     if not changes:
@@ -143,7 +147,7 @@ def _settle_ignored_changes(
         f"the agent did not read {len(changes)} change"
         f"{'' if len(changes) == 1 else 's'} to bead {session.bead_id} ({event_ids})"
     )
-    if get_bead_change_enforcement() == "enforce":
+    if session.is_owner and get_bead_change_enforcement() == "enforce":
         # Failed-run recovery saves the work listed in the latest context.
         _publish_context(artifacts_dir)
         raise FinalizerControllerError(
@@ -156,6 +160,7 @@ def _settle_ignored_changes(
         session_id=session.session_id,
         bead_id=session.bead_id,
         changes=changes,
+        role=session.role,
     )
     return FinalizerDiagnosticWire(
         code=BEAD_CHANGES_UNREAD_CODE,
@@ -194,7 +199,7 @@ def _run_recovery_turn(
         )
     )
     prompt = _recovery_prompt(
-        session.bead_id, changes, evidence, declaration_missing=declaration_missing
+        session, changes, evidence, declaration_missing=declaration_missing
     )
     if declaration_missing:
         # This turn is the declaration's one retry too, so spend that as well.
@@ -243,16 +248,17 @@ def _mark_shown(session: BeadChangeSession, changes: Sequence[BeadChange]) -> No
 
 
 def _recovery_prompt(
-    bead_id: str,
+    session: BeadChangeSession,
     changes: Sequence[BeadChange],
     evidence: str,
     *,
     declaration_missing: bool,
 ) -> str:
+    subject = "Your bead" if session.is_owner else "The bead you follow"
     parts = [
-        "Your bead changed, and your turn ended before you read the change.",
+        f"{subject} changed, and your turn ended before you read the change.",
         "",
-        *render_change_notice(bead_id, changes),
+        *render_change_notice(session.bead_id, changes, role=session.role),
         "",
         "This is the single bead-change recovery turn. SASE does not ask again. "
         "In this turn:",

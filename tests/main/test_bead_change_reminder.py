@@ -51,8 +51,10 @@ entry.main()
 RunCommand = Callable[..., subprocess.CompletedProcess[str]]
 
 
-def _change(event_id: str, kind: str = "note_added") -> BeadChange:
-    return BeadChange(event_id, kind, "human", "owner", "2026-08-01T10:12:00Z")
+def _change(
+    event_id: str, kind: str = "note_added", *, origin: str = "human"
+) -> BeadChange:
+    return BeadChange(event_id, kind, origin, "owner", "2026-08-01T10:12:00Z")
 
 
 def _publish(*changes: BeadChange) -> None:
@@ -187,6 +189,24 @@ def test_a_helper_sase_cannot_recognize_leaves_the_parent_a_reminder(
 
     assert "+ note from the user" in helper.stderr
     assert parent.stderr == f"{HEADING}1 unread change · {READ_COMMAND}\n"
+
+
+def test_a_follower_hears_people_and_not_other_agents(
+    run: RunCommand, tmp_path: Path
+) -> None:
+    (tmp_path / "agent_meta.json").write_text(
+        json.dumps({"launch_bead_id": BEAD, "follows": [BEAD]}), encoding="utf-8"
+    )
+    env = {"SASE_BEAD_ID": "", "SASE_ARTIFACTS_DIR": str(tmp_path)}
+    _publish(_change("e1", origin="agent"))
+    assert run(**env).stderr == ""
+
+    _publish(_change("e2", origin="bridge"))
+
+    heading = f"◈ BEAD CHANGED · {BEAD} (the bead you follow) · 1 unread change"
+    assert run(**env).stderr.startswith(f"{heading}\n  + note from the user ")
+    assert run(**env).stderr == f"{heading} · {READ_COMMAND}\n"
+    assert _shown() == {"e2"}
 
 
 def test_a_new_change_brings_back_the_full_notice(run: RunCommand) -> None:

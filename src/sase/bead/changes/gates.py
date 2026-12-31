@@ -12,7 +12,7 @@ import sys
 from collections.abc import Collection, Sequence
 
 from sase.bead.changes.origin import resolve_bead_event_origin
-from sase.bead.changes.render import render_change_notice
+from sase.bead.changes.render import bead_label, render_change_notice
 from sase.bead.changes.session import BeadChangeSession, current_change_session
 from sase.bead.changes.unread import unread_bead_changes
 from sase.core.bead_changes_facade import BeadChange
@@ -26,7 +26,7 @@ def refuse_unread_changes(
     """Print why *command* is refused and return ``True``, or return ``False``.
 
     Call this before *command* changes anything. *closing* names the beads it
-    would close; only the agent's own assigned bead is held back.
+    would close; only the bead the agent tracks is held back.
     """
     if resolve_bead_event_origin() != "agent" or os.environ.get("SASE_TOOL_RUN_ID"):
         # A process inside a tool run is not the agent, so nobody would see why.
@@ -39,7 +39,8 @@ def refuse_unread_changes(
         return False
     print(
         f"{command}: refused, and nothing was changed. "
-        f"Someone changed {session.bead_id} and you have not read it.",
+        f"Someone changed {bead_label(session.bead_id, session.role)} "
+        "and you have not read it.",
         file=sys.stderr,
     )
     _print_notice(session, changes)
@@ -49,7 +50,7 @@ def refuse_unread_changes(
 def _print_notice(session: BeadChangeSession, changes: Sequence[BeadChange]) -> None:
     """Print the notice, then record which changes it showed."""
     print(
-        *render_change_notice(session.bead_id, changes),
+        *render_change_notice(session.bead_id, changes, role=session.role),
         sep="\n",
         file=sys.stderr,
         flush=True,

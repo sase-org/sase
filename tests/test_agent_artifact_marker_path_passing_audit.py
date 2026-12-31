@@ -93,7 +93,7 @@ _REVIEWED_PATH_PASSING_CONTEXTS: dict[str, PathPassingReview] = {
             "its result untouched."
         ),
     ),
-    "src/sase/llm_provider/_claude_bead_change_hook.py:_assigned_bead_id": PathPassingReview(
+    "src/sase/llm_provider/_claude_bead_change_hook.py:_tracked_bead": PathPassingReview(
         exemption=(
             "Read-only hook check: agent_meta.json is read only to learn which "
             "bead the running agent is assigned."

@@ -120,6 +120,10 @@ def bind_turn_bead(
                     raise BeadBindingError(
                         f"could not write agent metadata: {exc}"
                     ) from exc
+                from sase.bead.changes.session import record_takeover
+
+                # A swarm member may have followed the bead until now.
+                record_takeover(directory)
                 return BindTurnBeadResult(bead_id=requested, changed=True)
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.assigned_bead import resolve_assigned_bead_id
+from sase.assigned_bead import TrackedBead, resolve_tracked_bead
 from sase.env_contracts import SASE_AGENT_TURN_SESSION_ENV
 from sase.footprint.paths import sase_home
 
@@ -57,12 +57,14 @@ def remind_of_bead_changes(outcome: int | BaseException) -> None:
     """
     try:
         session_id = os.environ[SASE_AGENT_TURN_SESSION_ENV]
-        bead_id = resolve_assigned_bead_id()
-        if bead_id is None or not _has_unread_changes(session_id, bead_id):
+        tracked = resolve_tracked_bead()
+        if tracked is None or not _has_unread_changes(session_id, tracked):
             return
         from sase.bead.changes.reminder import pending_change_reminder
 
-        reminder = pending_change_reminder(session_id, bead_id)
+        reminder = pending_change_reminder(
+            session_id, tracked.bead_id, role=tracked.role
+        )
         if reminder is None:
             return
         if _interpreter_reports(outcome):
@@ -73,12 +75,12 @@ def remind_of_bead_changes(outcome: int | BaseException) -> None:
         import logging
 
         logging.getLogger(__name__).warning(
-            "Could not check the assigned bead for changes: %s", exc
+            "Could not check the agent's bead for changes: %s", exc
         )
 
 
-def _has_unread_changes(session_id: str, bead_id: str) -> bool:
-    signal_path, record_path = _ledger_paths(session_id, bead_id)
+def _has_unread_changes(session_id: str, tracked: TrackedBead) -> bool:
+    signal_path, record_path = _ledger_paths(session_id, tracked.bead_id)
     signal = _load(signal_path)
     if signal is None:
         return False
@@ -86,7 +88,12 @@ def _has_unread_changes(session_id: str, bead_id: str) -> bool:
     if record is None or record["baseline"] is None:
         return False
     seen = {*record["baseline"]["event_ids"], *record["read"], *record["written"]}
-    return any(event["event_id"] not in seen for event in signal["events"])
+    return any(
+        event["event_id"] not in seen
+        # A follower only has to read what people change.
+        and (tracked.role == "owner" or event["origin"] in {"human", "bridge"})
+        for event in signal["events"]
+    )
 
 
 def _ledger_paths(session_id: str, bead_id: str) -> tuple[Path, Path]:

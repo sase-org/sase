@@ -12,7 +12,12 @@ bead's cancel stops (``bead/cancel`` in ``sase-core``):
 For a planned task swarm, ``swarm_owner`` travels with those fields. It names
 the member that can return the launch bead, even on retries and later turns.
 
-``sase bead work``, launch admission and strand recovery settle both when the
+``follows`` lists the beads whose changes the turn hears about without being
+assigned to them (``sase.assigned_bead``). A swarm launch sets it for every
+member except the owner. It is recorded and never inferred: a coder also has a
+launch bead without an assigned one, and it works for the owner.
+
+``sase bead work``, launch admission and strand recovery settle them when the
 launch begins and pass them to the runner in the environment. The runner takes
 them out again at boot, so an agent it launches for other work never inherits
 them, and every later turn of the same session copies them from the turn before
@@ -28,21 +33,29 @@ from collections.abc import Iterable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
+from sase.assigned_bead import FOLLOWS_FIELD, followed_bead_ids
+
 LAUNCH_BEAD_ID_FIELD = "launch_bead_id"
 LAUNCH_BEAD_CLOSE_EVENT_FIELD = "launch_bead_close_event"
 SWARM_OWNER_FIELD = "swarm_owner"
 SASE_LAUNCH_BEAD_ID_ENV = "SASE_LAUNCH_BEAD_ID"
 SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV = "SASE_LAUNCH_BEAD_CLOSE_EVENT"
 _SWARM_OWNER_ENV = "SASE_SWARM_OWNER"
+#: Comma-separated. Bead IDs never contain a comma.
+_FOLLOWS_ENV = "SASE_LAUNCH_FOLLOWS"
 
 _logger = logging.getLogger(__name__)
 
 
 def launch_bead_env(
-    bead_id: str, close_event: str | None = None, *, swarm_owner: str | None = None
+    bead_id: str,
+    close_event: str | None = None,
+    *,
+    swarm_owner: str | None = None,
+    follows: Iterable[str] = (),
 ) -> dict[str, str]:
     """Return the environment that tells a runner which bead it was launched for."""
-    return _env(_fields(bead_id, close_event, swarm_owner))
+    return _env(_fields(bead_id, close_event, swarm_owner, list(follows)))
 
 
 def continued_launch_bead_env(
@@ -142,12 +155,13 @@ def launch_close_events(
         return {}
 
 
-def launch_bead_fields_from_env(env: Mapping[str, str]) -> dict[str, str]:
+def launch_bead_fields_from_env(env: Mapping[str, str]) -> dict[str, Any]:
     """Return the launch-bead fields a runner booted with *env* would record."""
     return _fields(
         env.get(SASE_LAUNCH_BEAD_ID_ENV),
         env.get(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV),
         env.get(_SWARM_OWNER_ENV),
+        env.get(_FOLLOWS_ENV, "").split(","),
     )
 
 
@@ -159,12 +173,13 @@ def known_close_event(artifacts_dir: Path | str) -> str | None:
     return _recorded_fields(meta).get(LAUNCH_BEAD_CLOSE_EVENT_FIELD)
 
 
-def consume_launch_bead_env() -> dict[str, str]:
+def consume_launch_bead_env() -> dict[str, Any]:
     """Take the launch-bead fields out of this process's environment."""
     return _fields(
         os.environ.pop(SASE_LAUNCH_BEAD_ID_ENV, None),
         os.environ.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None),
         os.environ.pop(_SWARM_OWNER_ENV, None),
+        os.environ.pop(_FOLLOWS_ENV, "").split(","),
     )
 
 
@@ -173,39 +188,50 @@ def scrub_launch_bead_env(env: MutableMapping[str, str]) -> None:
     env.pop(SASE_LAUNCH_BEAD_ID_ENV, None)
     env.pop(SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV, None)
     env.pop(_SWARM_OWNER_ENV, None)
+    env.pop(_FOLLOWS_ENV, None)
 
 
-def _recorded_fields(meta: Mapping[str, Any]) -> dict[str, str]:
+def _recorded_fields(meta: Mapping[str, Any]) -> dict[str, Any]:
     """Return the launch-bead fields *meta* has, or nothing without a bead."""
     return _fields(
         meta.get(LAUNCH_BEAD_ID_FIELD),
         meta.get(LAUNCH_BEAD_CLOSE_EVENT_FIELD),
         meta.get(SWARM_OWNER_FIELD),
+        meta.get(FOLLOWS_FIELD),
     )
 
 
 def _fields(
-    bead_id: object, close_event: object, swarm_owner: object = None
-) -> dict[str, str]:
+    bead_id: object,
+    close_event: object,
+    swarm_owner: object = None,
+    follows: object = None,
+) -> dict[str, Any]:
     bead = _clean(bead_id)
     if bead is None:
         return {}
     event = _clean(close_event)
     owner = _clean(swarm_owner)
+    followed = followed_bead_ids(follows)
     return {
         LAUNCH_BEAD_ID_FIELD: bead,
         **({LAUNCH_BEAD_CLOSE_EVENT_FIELD: event} if event else {}),
         **({SWARM_OWNER_FIELD: owner} if owner else {}),
+        **({FOLLOWS_FIELD: followed} if followed else {}),
     }
 
 
-def _env(fields: Mapping[str, str]) -> dict[str, str]:
+def _env(fields: Mapping[str, Any]) -> dict[str, str]:
     names = {
         LAUNCH_BEAD_ID_FIELD: SASE_LAUNCH_BEAD_ID_ENV,
         LAUNCH_BEAD_CLOSE_EVENT_FIELD: SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV,
         SWARM_OWNER_FIELD: _SWARM_OWNER_ENV,
+        FOLLOWS_FIELD: _FOLLOWS_ENV,
     }
-    return {names[field]: value for field, value in fields.items()}
+    return {
+        names[field]: value if isinstance(value, str) else ",".join(value)
+        for field, value in fields.items()
+    }
 
 
 def _clean(value: object) -> str | None:

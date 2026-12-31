@@ -133,10 +133,11 @@ The clan's [launch-time summary](../agents/agent-clans.md#launch-time-clan-summa
 a card of the task: its title, request, notes, attachments, and page link.
 
 **Swarm owner.** One member owns the task: its assignee, and the only one with
-`SASE_BEAD_ID`. The macro chooses it by binding the bead in that member's `%id`.
-`#research_swarm` names its clan after the task, dots included, so the owner is the
-lead, `<task-id>.final`, or the planner, `<task-id>.plan`, when `plan=true`. An epic the
-planner proposes then nests under the task as `<task-id>.1`, which makes its agents
+`SASE_BEAD_ID`. The others [follow the bead](bead-changes.md#followers). The macro
+chooses the owner by binding the bead in that member's `%id`. `#research_swarm` names
+its clan after the task, dots included, so the owner is the lead, `<task-id>.final`, or
+the planner, `<task-id>.plan`, when `plan=true`. An epic the planner proposes then nests
+under the task as `<task-id>.1`, which makes its agents
 [neighbors](../agents/agent-sessions.md) of the swarm, and an approved tale's coder
 inherits it. When a retry finds the task still assigned to the lead of an earlier
 planning swarm, it moves the task to the planner. If that lead, its linker, or its

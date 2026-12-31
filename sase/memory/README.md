@@ -124,7 +124,7 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Kind: memory web descriptor
 - Description: No description set.
 - Lines: 42
-- Approx. tokens: 596
+- Approx. tokens: 602
 
 ### `sase/memory/task_types.md`
 
@@ -294,7 +294,7 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Reference notes: 17
 - Web descriptor notes: 3
 - Total lines: 1803
-- Total approx. tokens: 25427
+- Total approx. tokens: 25433
 
 ## Commands
 

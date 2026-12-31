@@ -11,8 +11,10 @@ import logging
 from dataclasses import dataclass
 
 from sase.bead.changes.render import render_change_notice, render_short_change_notice
+from sase.bead.changes.session import role_must_read
 from sase.core.bead_changes_facade import (
     BeadChange,
+    BeadSessionRole,
     read_change_signal,
     read_session_record,
     update_session_record,
@@ -31,16 +33,22 @@ class BeadChangeReminder:
     repeated: bool
     """Whether an earlier reminder already listed every one of the changes."""
 
+    role: BeadSessionRole = "owner"
+
     @property
     def notice(self) -> str:
         """Every change, and the command that reads them."""
-        return "\n".join(render_change_notice(self.bead_id, self.changes))
+        return "\n".join(
+            render_change_notice(self.bead_id, self.changes, role=self.role)
+        )
 
     @property
     def text(self) -> str:
         """The full notice the first time, then one line until the bead is read."""
         if self.repeated:
-            return render_short_change_notice(self.bead_id, self.changes)
+            return render_short_change_notice(
+                self.bead_id, self.changes, role=self.role
+            )
         return self.notice
 
     def mark_shown(self) -> None:
@@ -59,15 +67,23 @@ class BeadChangeReminder:
             )
 
 
-def pending_change_reminder(session_id: str, bead_id: str) -> BeadChangeReminder | None:
-    """Return the reminder *session_id* is due for *bead_id*, if any."""
+def pending_change_reminder(
+    session_id: str, bead_id: str, *, role: BeadSessionRole = "owner"
+) -> BeadChangeReminder | None:
+    """Return the reminder *session_id* is due for *bead_id*, if any.
+
+    *role* is what the session is to the bead now. It decides which changes
+    count.
+    """
     record = read_session_record(session_id, bead_id)
     if record is None or record.baseline is None:
         # Without a starting point there is nothing to compare with.
         return None
     seen = record.seen
     changes = tuple(
-        change for change in read_change_signal(bead_id) if change.event_id not in seen
+        change
+        for change in read_change_signal(bead_id)
+        if change.event_id not in seen and role_must_read(role, change)
     )
     if not changes:
         return None
@@ -76,6 +92,7 @@ def pending_change_reminder(session_id: str, bead_id: str) -> BeadChangeReminder
         bead_id=bead_id,
         changes=changes,
         repeated=all(change.event_id in record.shown for change in changes),
+        role=role,
     )
 
 

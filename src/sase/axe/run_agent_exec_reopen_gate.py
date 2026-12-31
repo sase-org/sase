@@ -145,6 +145,7 @@ def reopen_gate(
                             "launch_bead_id",
                             "launch_bead_close_event",
                             "swarm_owner",
+                            "follows",
                         )
                         if k in meta
                     },

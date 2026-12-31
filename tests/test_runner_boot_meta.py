@@ -44,6 +44,7 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
                 "launch_bead_id": "sase-9",
                 "launch_bead_close_event": "sase-9:000002:issue_closed",
                 "swarm_owner": "sase-9.pick",
+                "follows": ["sase-9"],
                 "launch_unit": "req/unit-1/abc",
                 "runner_start_id": "0123abcd",
             }
@@ -58,6 +59,7 @@ def test_preserved_agent_metadata_keeps_runner_boot_keys(tmp_path: Path) -> None
     assert preserved["runner_capabilities"] == ["hijack"]
     assert preserved["launch_scratch_key"] == "agent-ws3-fixture"
     assert preserved["swarm_owner"] == "sase-9.pick"
+    assert preserved["follows"] == ["sase-9"]
     assert preserved["escalation_lineage"]["to_rung"] == "@xlarge"
 
 
@@ -66,7 +68,9 @@ def test_bootstrap_then_directive_extract_keeps_runner_boot_keys(
 ) -> None:
     monkeypatch.setenv(SASE_LAUNCH_SCRATCH_KEY_ENV, "agent-ws3-invariant")
     launch_env = {
-        **launch_bead_env("sase-9", "event-1", swarm_owner="sase-9.pick"),
+        **launch_bead_env(
+            "sase-9", "event-1", swarm_owner="sase-9.pick", follows=["sase-9"]
+        ),
         **launch_unit_env("req", "unit-1", "abc"),
         RUNNER_START_ID_ENV: "0123abcd",
     }

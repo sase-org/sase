@@ -67,10 +67,9 @@ $ sase bead close <id> -R canceled -r "Not needed"
 
 SASE records which bead each agent was launched for. Cancellation follows that link
 through [automatic follow-ups](../agents/agent-sessions.md#sequential-agent-sessions),
-monitors, and gates. In a [task swarm](bead-work.md#task-launches), only the assigned
-member receives [change notices](bead-changes.md), but cancellation covers the whole
-swarm, including members waiting to start. A canceled queue entry shows `STOPPED` and
-triggers no retry or escalation.
+monitors, and gates. In a [task swarm](bead-work.md#task-launches), cancellation covers
+the whole swarm, including members waiting to start. A canceled queue entry shows
+`STOPPED` and triggers no retry or escalation.
 
 An agent with no bead assignment can acquire one during its run. That bead then
 determines which cancellation can stop it. An existing assignment cannot be replaced

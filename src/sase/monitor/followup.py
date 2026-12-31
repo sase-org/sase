@@ -585,14 +585,16 @@ def _pending_bead_change_reminder(
     supervisor's environment never does.
     """
     try:
-        from sase.bead.assigned_bead import resolve_assigned_bead_id
+        from sase.assigned_bead import resolve_tracked_bead
         from sase.bead.changes.reminder import pending_change_reminder
         from sase.bead.changes.session import change_session_id
 
-        bead_id = resolve_assigned_bead_id(env={}, artifacts_dir=artifacts_dir)
-        if bead_id is None:
+        tracked = resolve_tracked_bead(env={}, artifacts_dir=artifacts_dir)
+        if tracked is None:
             return None
-        return pending_change_reminder(change_session_id(lane), bead_id)
+        return pending_change_reminder(
+            change_session_id(lane), tracked.bead_id, role=tracked.role
+        )
     except Exception as exc:  # noqa: BLE001 - the follow-up still launches.
         _logger.warning("Could not check the monitor's bead for changes: %s", exc)
         return None

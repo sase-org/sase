@@ -142,14 +142,15 @@ for checkpoint and retry behavior.
 ### Unread bead changes
 
 Before it checks the declaration, the host looks for
-[changes to the assigned bead](../work-units/bead-changes.md) that the agent has not
+[changes to the agent's bead](../work-units/bead-changes.md) that the agent has not
 read. If there are any, the agent gets one recovery turn to read them, act on them, and
 declare again. When the declaration is missing too, that turn is also its only retry.
 [`bead.changes.enforcement`](../work-units/bead-changes.md#enforcement) decides whether
 a run that still ignores them finishes with a `would_fail` entry or fails with
-`bead_changes_unread` before anything is committed. `sase final context` lists the
-unread changes and the ones read this turn, so a root agent learns what its helpers
-read.
+`bead_changes_unread` before anything is committed. A
+[follower](../work-units/bead-changes.md#followers) never fails for this.
+`sase final context` lists the unread changes and the ones read this turn, so a root
+agent learns what its helpers read.
 
 ### Finalizer records
 

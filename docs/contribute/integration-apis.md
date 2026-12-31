@@ -252,7 +252,8 @@ may not notice the change.
 
 `bead_readers(bead_id)` includes every tracked owner and follower on this machine. Its
 `records` are pairs of `(name, record)` sorted by name. Each `record.role` is `owner` or
-`follower`. Older records count as owners.
+`follower`. Older records count as owners. A follower only has to read changes made by
+people, so it is not listed for a change that another agent made.
 
 `deliveries()` takes bead event IDs, such as a new note's ID, and returns one
 `ChangeDelivery` per ID.

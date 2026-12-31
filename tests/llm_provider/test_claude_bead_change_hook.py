@@ -41,8 +41,10 @@ ROOT_PAYLOAD = {
 RunHook = Callable[..., subprocess.CompletedProcess[str]]
 
 
-def _change(event_id: str, kind: str = "note_added") -> BeadChange:
-    return BeadChange(event_id, kind, "human", "owner", "2026-08-01T10:12:00Z")
+def _change(
+    event_id: str, kind: str = "note_added", *, origin: str = "human"
+) -> BeadChange:
+    return BeadChange(event_id, kind, origin, "owner", "2026-08-01T10:12:00Z")
 
 
 def _publish(*changes: BeadChange) -> None:
@@ -207,6 +209,41 @@ def test_the_bead_can_come_from_the_runs_metadata(run: RunHook, tmp_path: Path) 
     result = run(SASE_BEAD_ID="", SASE_ARTIFACTS_DIR=str(tmp_path))
 
     assert BEAD in _context(result)
+
+
+def test_a_follower_hears_people_and_not_other_agents(
+    run: RunHook, tmp_path: Path
+) -> None:
+    (tmp_path / "agent_meta.json").write_text(
+        json.dumps({"launch_bead_id": BEAD, "follows": [BEAD]}), encoding="utf-8"
+    )
+    env = {"SASE_BEAD_ID": "", "SASE_ARTIFACTS_DIR": str(tmp_path)}
+    _publish(_change("e1", origin="agent"))
+    assert run(**env).stdout == ""
+
+    changes = [_change("e2"), _change("e3", origin="bridge")]
+    _publish(*changes)
+
+    notice = _context(run(**env))
+    assert notice == "\n".join(render_change_notice(BEAD, changes, role="follower"))
+    assert _shown() == {"e2", "e3"}
+    assert run(**env).stdout == ""
+    # The owner hears about all three.
+    assert "3 unread changes" in _context(run())
+
+
+@pytest.mark.parametrize(
+    "meta", [{"launch_bead_id": BEAD}, {"follows": BEAD}, {"follows": [None, " "]}]
+)
+def test_a_launch_bead_alone_is_not_followed(
+    run: RunHook, tmp_path: Path, meta: dict[str, object]
+) -> None:
+    _publish(_change("e1"))
+    (tmp_path / "agent_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    result = run(SASE_BEAD_ID="", SASE_ARTIFACTS_DIR=str(tmp_path))
+
+    assert (result.stdout, result.stderr) == ("", "")
 
 
 def test_a_phase_bead_wins_over_a_general_one(run: RunHook) -> None:

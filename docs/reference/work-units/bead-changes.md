@@ -18,8 +18,10 @@ To stop the monitor now, add -i to a note.
 
 ## What the agent has to read
 
-An agent follows the bead assigned to it. Changes made by its own session never count,
-and neither does anything SASE writes for its own bookkeeping.
+An agent hears about the bead assigned to it, which it owns. In a
+[task swarm](bead-work.md#task-launches), every other member follows the task's bead and
+hears about it too. Changes made by the agent's own session never count, and neither
+does anything SASE writes for its own bookkeeping.
 
 | The agent has to read                                  | The agent is not told about                         |
 | ------------------------------------------------------ | --------------------------------------------------- |
@@ -27,15 +29,33 @@ and neither does anything SASE writes for its own bookkeeping.
 | An edited title, description, design, or task field    | Assignee, claim, size, model, tier, and ready marks |
 | The bead closed, canceled, or reopened by someone else | `+1` reports, snoozes, and returns                  |
 
-Notes from other agents count the same as notes from people. A note on an epic reaches
-the agent assigned to the epic, usually its land agent. Phase agents follow their own
-phase beads. In a [task swarm](bead-work.md#task-launches), the designated owner gets
-the notice. Other members can see the note when they read the task.
+For an owner, notes from other agents count the same as notes from people. A note on an
+epic reaches the agent assigned to the epic, usually its land agent. Phase agents own
+their phase beads, and do not follow the task that the epic came from.
+
+### Followers {#followers}
+
+A follower gets the same notices and refusals as the owner, and the same extra turn. Its
+notices say `the bead you follow`. Three things differ:
+
+- Only changes made by people count, including those an integration carries in. Members
+  of a swarm do not wake each other with their notes.
+- A follower never fails over a change it missed, whatever
+  [`bead.changes.enforcement`](#enforcement) says. One failed member would stop the
+  whole swarm.
+- Following grants no right to return, answer, keep, or close the bead.
+
+An agent has one bead to read at a time: the one assigned to it, or else the first one
+it follows. A follower that takes the bead over with `sase bob claim` becomes its owner.
+Later turns, retries, and restarts of a follower keep following.
+
+### From launch
 
 For a [task launch](bead-work.md#task-launches), SASE records the bead's event IDs
 before reading the text that goes into the prompt, so an edit made after launch still
-reaches a waiting owner or single-agent worker. Epic phase and land agents read their
-bead when they start, so their tracking begins on their first turn.
+reaches a single-agent worker, or a swarm member that is waiting to start. Epic phase
+and land agents read their bead when they start, so their tracking begins on their first
+turn.
 
 ## How the agent is told
 
@@ -60,14 +80,14 @@ agent sees only when it reads the bead.
   [a person's cancel stops the bead's agents](bead-lifecycles.md#canceling-a-bead).
 
 Only a full or JSON [`sase bead read`](bead-cli-inspection.md#sase-bead-read-id-id2)
-that includes the assigned bead clears pending changes. SASE takes a snapshot before
+that includes the agent's bead clears pending changes. SASE takes a snapshot before
 rendering and marks those changes read after writing the output. A change that arrives
 during rendering stays unread, even if it appears in the text.
 
 ## Delivery steps
 
 `sase bead show` and the TUI's bead detail show the furthest step each note or edit
-reached. When several agents follow the bead, each one gets its own line.
+reached. When several agents have to read it, each one gets its own line.
 
 | Step           | Meaning                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -86,8 +106,8 @@ the owner's read status.
 
 While a change is unread, these commands refuse, print the notice, and change nothing:
 `sase final submit`, `sase final prepare`, `sase final defer`, `sase monitor start`,
-`sase plan propose`, and closing the agent's own bead. Reading the bead clears the
-refusal. People are never refused.
+`sase plan propose`, and closing the bead the agent hears about. Reading the bead clears
+the refusal. People are never refused.
 
 A [prepared completion](../automation/monitors.md#prepared-host-completion) checks as
 well. If a change is unread, the host commits nothing and starts the follow-up agent.
@@ -100,7 +120,7 @@ back; the next turn in the session inherits the change as unread.
 ### Enforcement {#enforcement}
 
 `bead.changes.enforcement` decides what happens to a run that ignores a change even in
-its extra turn.
+its extra turn. A [follower](#followers) is always treated as under `observe`.
 
 | Value               | Result                                                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,8 +128,9 @@ its extra turn.
 | `enforce`           | The run fails with the code `bead_changes_unread`. Nothing is committed, the bead stays open, and the workspace is held for its recovery. |
 
 To turn enforcement on, first look through the log for runs that `enforce` would have
-failed without good reason. Entries hold event IDs, authors, and times, never note text.
-Then set the value in `sase.yml`:
+failed without good reason. Skip entries whose `role` is `follower`: `enforce` does not
+fail those runs. Entries hold event IDs, authors, and times, never note text. Then set
+the value in `sase.yml`:
 
 ```yaml
 bead:

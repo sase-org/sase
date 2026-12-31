@@ -210,6 +210,20 @@ and never binds one), and the special `@file`; artifact repos add document kinds
 Plugin. Every ref expands to prompt text, is recorded against the agent that used it,
 and publishes as a `[@kind:arg][N]` link.
 
+## Bead Follower {#bead-follower}
+
+_Also known as: follower._
+
+An agent that is told when people change a bead, without being assigned to it. When a
+swarm ([Swarm](#swarm), [Macro Swarm](#macro-swarm), [Agent Clan](#agent-clan)) is
+launched for a bead, every member ([Sase Agent Session](#sase-agent-session)) except its
+owner follows that bead, starting at launch.
+
+A follower can leave one _contribution_: a sentence, plus the commits, diffs and reports
+that SASE collects when it finishes. Following gives no right to return, answer, keep or
+close the bead. A bead has one owner and any number of followers. The phase workers of
+an epic do not follow the task that the epic came from.
+
 ## Clan Wave {#clan-wave}
 
 A clan wave is a dependency layer of direct members in one generation of an agent clan.

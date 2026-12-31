@@ -24,6 +24,7 @@ RUNNER_BOOT_META_KEYS: tuple[str, ...] = (
     "launch_bead_id",
     "launch_bead_close_event",
     "swarm_owner",
+    "follows",
     "launch_unit",
     "runner_start_id",
 )
@@ -64,7 +65,7 @@ def _copy_boot_meta_key(
     source: Mapping[str, Any], dest: dict[str, Any], key: str
 ) -> None:
     value = source.get(key)
-    if key == "runner_capabilities":
+    if key in {"runner_capabilities", "follows"}:
         if isinstance(value, list) and all(
             isinstance(item, str) and item for item in value
         ):

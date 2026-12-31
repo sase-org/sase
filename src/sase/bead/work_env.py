@@ -138,7 +138,8 @@ def research_task_work_segment_env(
     Only the bead-bound member *lead_name* gets ``SASE_BEAD_ID``: the planner
     when the swarm plans, otherwise the ``.final`` lead. Every other segment
     stays unbound from the bead but still records it as its launch bead, so
-    canceling the bead reaches the whole swarm. No member stamps a
+    canceling the bead reaches the whole swarm, and follows it, so the member
+    hears what people change on it. No member stamps a
     project-checkout commit expectation: reports commit to the ``research``
     repository and register as explicit SASE artifacts, and a planner's
     approved plan stamps its own coder. *extra_env* goes to every member.
@@ -154,6 +155,7 @@ def research_task_work_segment_env(
                 bead_id,
                 (close_events or {}).get(bead_id),
                 swarm_owner=None if declared else lead_name,
+                follows=() if name == lead_name else (bead_id,),
             ),
             **(extra_env or {}),
         }

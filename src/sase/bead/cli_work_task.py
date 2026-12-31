@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from sase.bead.project import BeadProject
     from sase.bead.task_swarm_types import TaskSwarmPlan
     from sase.bead.work_types import ResearchPromptPlan
+    from sase.core.bead_changes_facade import BeadSessionRole
 
 
 type TaskLaunchState = Literal[
@@ -805,7 +806,7 @@ def launch_task_bead_work(
 
         seed_launch_baselines(
             launch_baseline,
-            _launched_tracked_agents(task_id, launched_names, segment_extra_env),
+            _launched_readers(task_id, launched_names, segment_extra_env),
         )
 
         lead_result = next(
@@ -837,19 +838,22 @@ def launch_task_bead_work(
         )
 
 
-def _launched_tracked_agents(
+def _launched_readers(
     task_id: str,
     launched_names: Sequence[str],
     segment_extra_env: Sequence[Mapping[str, str]],
-) -> tuple[str, ...]:
-    """Return launched agents whose segment environment tracks *task_id*."""
-    from sase.bead.work_types import SASE_BEAD_ID_ENV
+) -> dict[str, BeadSessionRole]:
+    """Return the launched agents that own or follow *task_id*, by name."""
+    from sase.agent.launch_bead import launch_bead_fields_from_env
+    from sase.assigned_bead import FOLLOWS_FIELD, SASE_BEAD_ID_ENV
 
-    return tuple(
-        name
-        for name, env in zip(launched_names, segment_extra_env, strict=True)
-        if env.get(SASE_BEAD_ID_ENV) == task_id
-    )
+    readers: dict[str, BeadSessionRole] = {}
+    for name, env in zip(launched_names, segment_extra_env, strict=True):
+        if env.get(SASE_BEAD_ID_ENV) == task_id:
+            readers[name] = "owner"
+        elif task_id in launch_bead_fields_from_env(env).get(FOLLOWS_FIELD, ()):
+            readers[name] = "follower"
+    return readers
 
 
 def _confirm_task_cleanup() -> None:

@@ -54,6 +54,17 @@ def test_a_persons_cancel_forbids_the_next_turn(
     assert canceled.reason == f"bead {task} was canceled, so nothing new starts for it"
 
 
+def test_a_persons_cancel_stops_a_follower_from_starting(world: CancelWorld) -> None:
+    task = world.task()
+    env = launch_bead_env(task, follows=[task])
+    refuse_canceled_spawn(PROJECT, env, None)
+
+    world.cancel(task, origin="human")
+
+    with pytest.raises(BeadCanceledError):
+        refuse_canceled_spawn(PROJECT, env, None)
+
+
 @pytest.mark.parametrize("origin", ["agent", "host"])
 def test_nobody_elses_cancel_does(world: CancelWorld, origin: BeadEventOrigin) -> None:
     task = world.task()

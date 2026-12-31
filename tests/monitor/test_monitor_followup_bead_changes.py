@@ -100,6 +100,26 @@ def test_the_follow_up_leads_with_the_change(
     assert "e1" not in _record().seen
 
 
+@pytest.mark.parametrize("origin", ["human", "agent"])
+def test_a_followers_follow_up_leads_with_what_people_changed(
+    monitor_dir: str, monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    meta_path = Path(monitor_dir) / "agent_meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    del meta["bead_id"]
+    meta_path.write_text(json.dumps({**meta, "follows": [BEAD]}), encoding="utf-8")
+    publish_change_signal(
+        BEAD,
+        [BeadChange("e2", "note_added", origin, "x", "2026-08-12T14:11:00Z")],
+    )
+
+    launched, prompt = _launch(monitor_dir, monkeypatch)
+
+    assert launched
+    count = "1 unread change" if origin == "agent" else "2 unread changes"
+    assert f"◈ BEAD CHANGED · {BEAD} (the bead you follow) · {count}\n" in prompt
+
+
 def test_a_change_the_session_already_read_is_left_out(
     monitor_dir: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

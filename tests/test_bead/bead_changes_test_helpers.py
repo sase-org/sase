@@ -63,6 +63,25 @@ class BeadChangesWorld:
         self.monkeypatch.setenv("SASE_AGENT_NAME", name)
         self.monkeypatch.setenv("SASE_BEAD_ID", bead_id or self.bead_id)
 
+    def as_follower(self, name: str = "helper", **meta: object) -> Path:
+        """Act as a swarm member that follows the bead; return its run directory."""
+        self.as_agent(name)
+        self.monkeypatch.delenv("SASE_BEAD_ID")
+        artifacts = self.tmp_path / f"run-{name}"
+        artifacts.mkdir(exist_ok=True)
+        path = artifacts / "agent_meta.json"
+        if not path.exists():
+            launch = {"launch_bead_id": self.bead_id, "follows": [self.bead_id]}
+            path.write_text(json.dumps({"name": name, **launch, **meta}), "utf-8")
+        self.monkeypatch.setenv("SASE_ARTIFACTS_DIR", str(artifacts))
+        return artifacts
+
+    def start_following(self, name: str = "helper") -> Path:
+        """Do what the runner does before a follower's prompt."""
+        artifacts = self.as_follower(name)
+        start_change_session(artifacts_dir=artifacts, workspace_dir=self.agent_store)
+        return artifacts
+
     def start_turn(self, name: str = AGENT) -> None:
         """Do what the runner does before a turn's prompt."""
         self.as_agent(name)

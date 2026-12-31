@@ -32,7 +32,7 @@ _PUBLISHED_HEAD_MARKER = "sase-bead-changes.head"
 
 
 def record_own_changes(beads_dir: Path, bead_ids: Iterable[str]) -> None:
-    """Record what the current session just wrote on its own bead.
+    """Record what the current session just wrote on the bead it tracks.
 
     Call this before anything publishes the write, or the agent's own change
     looks unread until it is recorded.

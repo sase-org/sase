@@ -51,6 +51,7 @@ def bead_changes_context() -> dict[str, Any] | None:
         started = _turn_started_at()
         return {
             "bead_id": session.bead_id,
+            **({} if session.is_owner else {"role": session.role}),
             "unread": [
                 change.to_wire()
                 for change in found.changes

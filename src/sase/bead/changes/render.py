@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from sase.core import time as core_time
-from sase.core.bead_changes_facade import BeadChange
+from sase.core.bead_changes_facade import BeadChange, BeadSessionRole
 
 _MAX_NAME_CHARS = 80
 _FIELD_LABELS = {"task_type_fields": "task type fields"}
@@ -27,29 +27,38 @@ def render_change_lines(
     return [f"{indent}{summary:<{width}}   {time}".rstrip() for summary, time in rows]
 
 
-def render_change_notice(bead_id: str, changes: Sequence[BeadChange]) -> list[str]:
+def render_change_notice(
+    bead_id: str, changes: Sequence[BeadChange], *, role: BeadSessionRole = "owner"
+) -> list[str]:
     """Return the full notice: each unread change, and the command to read them."""
     them = "it" if len(changes) == 1 else "them"
     return [
-        _heading(bead_id, changes),
+        _heading(bead_id, changes, role),
         *render_change_lines(changes),
         f"  Read {them} before you continue:",
         f"    {change_read_command(bead_id)}",
     ]
 
 
-def render_short_change_notice(bead_id: str, changes: Sequence[BeadChange]) -> str:
+def render_short_change_notice(
+    bead_id: str, changes: Sequence[BeadChange], *, role: BeadSessionRole = "owner"
+) -> str:
     """Return the one-line notice for changes the full notice already listed."""
-    return f"{_heading(bead_id, changes)} · {change_read_command(bead_id)}"
+    return f"{_heading(bead_id, changes, role)} · {change_read_command(bead_id)}"
 
 
-def _heading(bead_id: str, changes: Sequence[BeadChange]) -> str:
+def _heading(bead_id: str, changes: Sequence[BeadChange], role: BeadSessionRole) -> str:
     # Changes come oldest first, so a bead reopened since is not canceled.
     statuses = [change.kind for change in changes if change.kind in _STATUS_GLYPHS]
     event = "CANCELED" if statuses and statuses[-1] == "canceled" else "CHANGED"
     count = len(changes)
     noun = "unread change" if count == 1 else "unread changes"
-    return f"◈ BEAD {event} · {bead_id} · {count} {noun}"
+    return f"◈ BEAD {event} · {bead_label(bead_id, role)} · {count} {noun}"
+
+
+def bead_label(bead_id: str, role: BeadSessionRole) -> str:
+    """Return the bead's ID, and tell a follower why it hears about it."""
+    return bead_id if role == "owner" else f"{bead_id} (the bead you follow)"
 
 
 def change_read_command(bead_id: str) -> str:
@@ -59,7 +68,7 @@ def change_read_command(bead_id: str) -> str:
 
 def _summary(change: BeadChange) -> str:
     who = _writer(change)
-    by_other = "" if change.origin in {"human", "bridge"} else f" by {who}"
+    by_other = "" if change.by_person else f" by {who}"
     edited = ", ".join(_FIELD_LABELS.get(field, field) for field in change.fields)
     match change.kind:
         case "note_added":
@@ -80,7 +89,7 @@ def _summary(change: BeadChange) -> str:
 
 
 def _writer(change: BeadChange) -> str:
-    if change.origin in {"human", "bridge"}:
+    if change.by_person:
         return "the user"
     return printable(change.actor) or "another agent"
 
@@ -100,6 +109,7 @@ def change_time_label(timestamp: str) -> str:
 
 
 __all__ = [
+    "bead_label",
     "change_read_command",
     "change_time_label",
     "printable",

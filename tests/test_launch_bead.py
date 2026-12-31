@@ -45,10 +45,15 @@ from sase.main.plan_direct_approval_types import CoderPlacement
 from sase.monitor.member import create_monitor_member
 from tests._queue_role_weight_helpers import RELAUNCHED_ROLES
 
-LAUNCH = {LAUNCH_BEAD_ID_FIELD: "sase-9", LAUNCH_BEAD_CLOSE_EVENT_FIELD: "event-1"}
+LAUNCH: dict[str, Any] = {
+    LAUNCH_BEAD_ID_FIELD: "sase-9",
+    LAUNCH_BEAD_CLOSE_EVENT_FIELD: "event-1",
+    "follows": ["sase-9"],
+}
 LAUNCH_ENV = {
     SASE_LAUNCH_BEAD_ID_ENV: "sase-9",
     SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV: "event-1",
+    "SASE_LAUNCH_FOLLOWS": "sase-9",
 }
 
 
@@ -91,7 +96,13 @@ def test_every_swarm_member_records_the_bead_only_one_is_assigned_to() -> None:
     envs = research_task_work_segment_env(
         "sase-9", names, lead_name=names[-1], close_events={"sase-9": "event-1"}
     )
-    assert [_launch_env(env) for env in envs] == [LAUNCH_ENV] * 4
+    owner_env = {
+        name: value
+        for name, value in LAUNCH_ENV.items()
+        if name != "SASE_LAUNCH_FOLLOWS"
+    }
+    # The owner is told as the owner, so it is the one that does not follow.
+    assert [_launch_env(env) for env in envs] == [LAUNCH_ENV] * 3 + [owner_env]
     assert ["SASE_BEAD_ID" in env for env in envs] == [False, False, False, True]
 
 

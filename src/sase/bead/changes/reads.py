@@ -1,4 +1,4 @@
-"""Track which changes one ``sase bead read`` showed the assigned agent.
+"""Track which changes one ``sase bead read`` showed the agent.
 
 The order matters. The set of events is taken before the bead is rendered, so
 an event that lands in between stays unread even if the text already shows it.
@@ -85,7 +85,7 @@ class _BeadChangeRead:
         event_ids = self.snapshot.event_ids
         try:
             if self.record is None or self.record.baseline is None:
-                self.session.update(baseline_event_ids=list(event_ids))
+                self.session.start(event_ids)
                 return
             seen = self.record.seen
             unseen = [event_id for event_id in event_ids if event_id not in seen]
@@ -100,7 +100,7 @@ class _BeadChangeRead:
 def begin_change_read(
     requested_ids: Sequence[str], *, local_beads_dir: Path | None
 ) -> _BeadChangeRead | None:
-    """Snapshot the assigned bead's changes before it is rendered.
+    """Snapshot the tracked bead's changes before it is rendered.
 
     Returns ``None`` when the caller is no agent with a bead, or when the
     request cannot include that bead. Fetches first when another clone has
@@ -148,7 +148,7 @@ def _may_name(requested: str, bead_id: str) -> bool:
 def show_changes(
     batch: ShowBatch, read: _BeadChangeRead | None, *, local_beads_dir: Path | None
 ) -> tuple[ShowBatch, _BeadChangeRead | None]:
-    """Attach what changed to the assigned bead's entry in *batch*.
+    """Attach what changed to the tracked bead's entry in *batch*.
 
     The returned read is ``None`` when the batch does not show that bead from
     the store the snapshot came from, so nothing unseen is recorded as read.

@@ -24,6 +24,7 @@ from sase.bead.changes.session import (
     OTHER_AGENTS_MUST_READ,
     change_session_id,
     change_session_name,
+    role_must_read,
 )
 from sase.core.bead_changes_facade import (
     BeadChange,
@@ -66,6 +67,7 @@ class ChangeDelivery:
 
     Empty when nobody has to: no agent tracks the bead yet, the change is one
     agents are not told about, or every agent wrote it or started with it.
+    Followers are only told about changes that people make.
     """
 
     started_with: tuple[str, ...] = ()
@@ -87,7 +89,7 @@ class BeadFollowers:
         agents = []
         started_with = []
         for name, record in self.records:
-            if record.session_id == author:
+            if record.session_id == author or not role_must_read(record.role, change):
                 continue
             delivery = _agent_delivery(name, change.event_id, record)
             if delivery is not None:

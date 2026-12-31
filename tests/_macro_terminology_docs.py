@@ -155,15 +155,15 @@ _MACRO_DOCS_ALLOWLIST: set[tuple[str, str]] = {
     ("mkdocs.yml", "'xprompt.md': 'macros.md'"),
     (
         "sase/memory/glossary.md",
-        "Manifest (instruction manifest); Job (Chop); LLM Calls; Machine Tab; Macro (xprompt);",
+        "Tab; Macro (xprompt); Macro Invocation (smack, macro reference, macro ref); Macro Memory",
     ),
     (
         "AGENTS.md",
-        "Manifest (instruction manifest); Job (Chop); LLM Calls; Machine Tab; Macro (xprompt);",
+        "Tab; Macro (xprompt); Macro Invocation (smack, macro reference, macro ref); Macro Memory",
     ),
     (
         "CLAUDE.md",
-        "Manifest (instruction manifest); Job (Chop); LLM Calls; Machine Tab; Macro (xprompt);",
+        "Tab; Macro (xprompt); Macro Invocation (smack, macro reference, macro ref); Macro Memory",
     ),
     ("sase/memory/glossary/macro.md", "- xprompt"),
     (

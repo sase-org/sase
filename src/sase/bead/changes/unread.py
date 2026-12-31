@@ -1,4 +1,4 @@
-"""What an agent session still has to read on its bead.
+"""What an agent session still has to read on the bead it tracks.
 
 Only a change the bead store confirms counts. A published change that this clone
 cannot fetch does not: reading the bead could not clear it, so an agent held to
@@ -152,7 +152,7 @@ def _missing(
     return tuple(
         change
         for change in read_change_signal(session.bead_id)
-        if change.event_id not in known
+        if change.event_id not in known and session.must_read(change)
     )
 
 

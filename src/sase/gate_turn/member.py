@@ -18,6 +18,7 @@ _GATE_INHERITED_METADATA_FIELDS = (
     "launch_bead_id",
     "launch_bead_close_event",
     "swarm_owner",
+    "follows",
 )
 
 
