@@ -17,8 +17,8 @@ from sase.axe.queue_weight_stamp import RUNNER_CLAIM_OWNER_KEY
 from sase.axe.runner_boot_meta import copy_runner_boot_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
 from sase.core.runner_slots import (
-    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
-    QUEUE_WEIGHT_ROLE_KEY,
+    AGENT_ROLE_KEY,
+    recorded_agent_role,
     valid_queue_weight,
 )
 from sase.plan_chain import (
@@ -71,13 +71,14 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
         "reasoning_effort",
         "model_alias",
         "model_alias_origin",
-        QUEUE_WEIGHT_ROLE_KEY,
-        QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
         RUNNER_CLAIM_OWNER_KEY,
     ):
         value = existing_meta.get(key)
         if isinstance(value, str) and value:
             preserved[key] = value
+    role = recorded_agent_role(existing_meta)
+    if role:
+        preserved[AGENT_ROLE_KEY] = role
     model_alias_trail = existing_meta.get("model_alias_trail")
     if isinstance(model_alias_trail, list) and all(
         isinstance(item, str) and item for item in model_alias_trail

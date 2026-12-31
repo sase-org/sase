@@ -367,11 +367,11 @@ def create_followup_artifacts(
         turn_role=turn_role,
         prompt_weight=prompt_queue_weight,
         same_process=stamp_creating_process,
+        project=project_name,
     )
     stamp_turn_queue_weight(
         followup_meta,
         queue_weight,
-        turn_role=turn_role,
         predecessor=weight_predecessor,
         own_claim_key=os.path.basename(new_artifacts_dir.rstrip("/")),
     )

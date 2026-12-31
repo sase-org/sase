@@ -202,7 +202,7 @@ def format_queue_capacity_multiplier(value: object) -> str | None:
     return str(formatted) if formatted else None
 
 
-def validate_queue_capacity(value: object) -> int:
+def _validate_queue_capacity(value: object) -> int:
     """Validate a capacity budget through the Rust queue contract.
 
     Rejects booleans and invalid numeric input without coercing them to a
@@ -250,7 +250,7 @@ def validate_queue_capacity_or_multiplier(value: object) -> QueueCapacity:
         multiplier = parsed.get("queue_capacity_multiplier")
         if multiplier is not None:
             return QueueCapacityMultiplier(float(multiplier))
-    return validate_queue_capacity(value)
+    return _validate_queue_capacity(value)
 
 
 def queue_capacity_json_fields(

@@ -265,6 +265,8 @@ def launch_epic_bead_work(
     )
     from sase.macro.queue_directive import QueueCapacityMultiplier
 
+    launch_context = vcs_context or patch_context
+    project = macro_project or (launch_context.project_name if launch_context else None)
     with timer.stage("queue_capacity_preflight"):
         try:
             queue_capacities = resolve_epic_queue_capacities(
@@ -273,6 +275,7 @@ def launch_epic_bead_work(
                 land_epic_macro,
                 capacity,
                 weight=weight,
+                project=project,
             )
         except EpicQueueCapacityConflictError as e:
             raise BeadWorkError(str(e)) from e

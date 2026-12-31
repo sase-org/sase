@@ -21,9 +21,7 @@ from sase.axe.run_agent_directive_metadata_inputs import (
 from sase.axe.run_agent_directive_metadata_preserved import session_root_tab
 from sase.core.process_identity import process_identity_token
 from sase.core.runner_slots import (
-    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
-    QUEUE_WEIGHT_ROLE_KEY,
-    queue_weight_role,
+    AGENT_ROLE_KEY,
     resolve_turn_queue_weight,
 )
 from sase.plan_chain import (
@@ -411,9 +409,14 @@ def _apply_queue_weight(
 ) -> None:
     """Stamp the turn's weight, weight role, and claim after role selection."""
     preserved = inputs.preserved
-    if preserved.get(QUEUE_WEIGHT_ROLE_KEY) and prompt_weight in (
-        None,
-        preserved.get("queue_weight"),
+    if (
+        preserved.get(AGENT_ROLE_KEY)
+        and "queue_weight" in preserved
+        and prompt_weight
+        in (
+            None,
+            preserved.get("queue_weight"),
+        )
     ):
         # A re-exec continues a turn whose weight is settled.
         return
@@ -425,8 +428,8 @@ def _apply_queue_weight(
         and getattr(agent_session_attach_plan, "host_composed", False)
     )
     turn_role = (
-        inputs.queue_weight_role
-        or queue_weight_role(preserved.get(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY))
+        inputs.agent_role
+        or preserved.get(AGENT_ROLE_KEY)
         or session_weight_role(agent_session_role_value(agent_meta))
     )
     if turn_role is None and agent_session_attach_plan is None:
@@ -445,14 +448,18 @@ def _apply_queue_weight(
         predecessor=predecessor,
         turn_role=turn_role,
         prompt_weight=prompt_weight,
+        project=inputs.project_name,
     )
+    if resolved.source == "default" and not turn_role and "queue_weight" in preserved:
+        # Upgrading an already queued turn without a role keeps its request.
+        agent_meta[AGENT_ROLE_KEY] = resolved.role
+        return
     # A person who attaches to a running session with another weight still gets
     # the conflict from admission. The host has no one to show it to.
     may_own_claim = host_composed or resolved.source == "role"
     stamp_turn_queue_weight(
         agent_meta,
         resolved,
-        turn_role=turn_role,
         predecessor=predecessor,
         own_claim_key=inputs.artifacts_timestamp if may_own_claim else None,
     )

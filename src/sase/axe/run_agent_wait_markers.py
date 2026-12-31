@@ -54,6 +54,36 @@ def queue_capacity_marker_fields(
     return fields
 
 
+def slot_marker_with_capacity(
+    previous: dict[str, Any] | None,
+    capacity: int | None,
+    explicit: bool,
+    multiplier: float | None,
+    from_role: bool,
+) -> dict[str, Any]:
+    """Replace the old budget as a unit, including when a multiplier disappears."""
+    marker = dict(previous or {})
+    for key in (
+        "queue_capacity",
+        "queue_capacity_multiplier",
+        "queue_capacity_explicit",
+        "wait_runners",
+        "wait_runners_explicit",
+        "queue_capacity_from_role",
+    ):
+        marker.pop(key, None)
+    marker.update(
+        queue_capacity_marker_fields(
+            capacity if capacity is not None or multiplier is not None else 0,
+            explicit=explicit,
+            queue_capacity_multiplier=multiplier,
+        )
+    )
+    if from_role:
+        marker["queue_capacity_from_role"] = True
+    return marker
+
+
 def hold_marker_fields(blockers: object) -> dict[str, Any]:
     """Return ``waiting.json`` hold fields for the active hold-barrier blocker.
 

@@ -56,5 +56,6 @@ class AgentMetadataInputs:
     bare_wait: dict[str, Any] | None = None
     commit_expectation_request: CommitExpectationRequest | None = None
     # Role named by the launcher, and the claim key a turn of its own weight uses.
-    queue_weight_role: str | None = None
+    agent_role: str | None = None
+    project_name: str | None = None
     artifacts_timestamp: str | None = None

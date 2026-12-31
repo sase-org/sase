@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 import pytest
 
-from sase.axe import _run_agent_runner_admission as admission
 from sase.axe.queue_weight_stamp import (
     SASE_QUEUE_WEIGHT_ROLE_ENV,
     consume_queue_weight_role_env,
@@ -61,7 +60,7 @@ def _stamp(path: Path | str) -> tuple[Any, ...]:
     return (
         meta.get("queue_weight"),
         meta.get("queue_weight_explicit"),
-        meta.get("queue_weight_role"),
+        meta.get("agent_role"),
         meta.get("runner_claim_owner_key"),
     )
 
@@ -83,32 +82,32 @@ def _phase(home: Path, timestamp: str, *, expect_commit: bool = True) -> Path:
 # -- turns in their own process ----------------------------------------------
 
 
-def test_without_role_weights_every_launch_keeps_its_weight_and_claim(
+def test_an_unconfigured_worker_takes_the_default_weight(
     home: Path,
 ) -> None:
     root = planner(home, queue_weight=2.0)
     with role_weights({}):
-        assert _stamp(boot_turn(home, LATER)) == (1.0, False, None, None)
+        assert _stamp(boot_turn(home, LATER)) == (1.0, False, "default", None)
         assert _stamp(_phase(home, "20261229120300")) == (
             1.0,
-            False,
-            None,
+            True,
+            "worker",
             None,
         )
-        assert _stamp(_coder(home, root)) == (2.0, False, None, ROOT)
+        assert _stamp(_coder(home, root)) == (1.0, True, "worker", CODER)
 
 
 @pytest.mark.parametrize("expect_commit", [True, False])
 def test_a_direct_phase_starts_its_role(home: Path, expect_commit: bool) -> None:
-    with role_weights({"epic_phase": 4}):
+    with role_weights({"worker": 4}):
         path = _phase(home, CODER, expect_commit=expect_commit)
-    assert _stamp(path) == (4.0, True, "epic_phase", None)
+    assert _stamp(path) == (4.0, True, "worker", None)
 
 
 def test_a_lander_starts_its_role(home: Path) -> None:
-    with role_weights({"epic_land": 4}):
+    with role_weights({"worker": 4}):
         path = boot_turn(home, CODER, epic_work=LANDER)
-    assert _stamp(path) == (4.0, True, "epic_land", None)
+    assert _stamp(path) == (4.0, True, "worker", None)
 
 
 def test_a_phase_that_plans_first_weighs_what_a_planner_does(home: Path) -> None:
@@ -116,34 +115,14 @@ def test_a_phase_that_plans_first_weighs_what_a_planner_does(home: Path) -> None
         # The second boot is a re-exec, which has used up the launch values.
         for epic_work in (PHASE, None):
             path = boot_turn(home, ROOT, epic_work=epic_work)
-            assert _stamp(path) == (1.0, False, None, None)
-            assert "queue_weight_role_candidate" not in read_turn(path)
+            assert _stamp(path) == (1.0, False, "default", None)
             assert read_turn(path)["phase_bead_id"] == "sase-9.1"
         with machine(5):
             assert try_admit(path)
             coder = _coder(home, path)
-            assert _stamp(coder) == (4.0, True, "coder", CODER)
+            assert _stamp(coder) == (4.0, True, "worker", CODER)
             assert try_admit(coder)
     assert occupied() == {ROOT: 1.0, CODER: 4.0}
-
-
-def test_a_waiting_planner_phase_stays_light_when_the_setting_is_newer(
-    home: Path,
-) -> None:
-    with role_weights({}):
-        path = boot_turn(home, ROOT, epic_work=PHASE)
-    meta = read_turn(path)
-    bootstrap = SimpleNamespace(
-        info=SimpleNamespace(queue_weight=1.0, queue_weight_explicit=False),
-        agent_meta=meta,
-    )
-    with role_weights(ROLE_WEIGHTS):
-        request = admission._admission_queue_weight(
-            SimpleNamespace(artifacts_dir=str(path)),  # type: ignore[arg-type]
-            bootstrap,  # type: ignore[arg-type]
-        )
-    assert request == (1.0, False)
-    assert _stamp(path) == (1.0, False, None, None)
 
 
 def test_copied_bead_ids_do_not_start_a_role(home: Path) -> None:
@@ -151,7 +130,7 @@ def test_copied_bead_ids_do_not_start_a_role(home: Path) -> None:
     with role_weights(ROLE_WEIGHTS):
         path = boot_turn(home, LATER, plan=attach_plan(root, role="1"))
     assert read_turn(path)["phase_bead_id"] == "sase-9.1"
-    assert _stamp(path) == (1.0, False, None, ROOT)
+    assert _stamp(path) == (1.0, False, "default", ROOT)
 
 
 def test_a_coder_starts_beside_a_gate_that_still_holds_the_planner(
@@ -160,7 +139,7 @@ def test_a_coder_starts_beside_a_gate_that_still_holds_the_planner(
     root = planner(home)
     with role_weights(ROLE_WEIGHTS):
         coder = _coder(home, root)
-    assert _stamp(coder) == (4.0, True, "coder", CODER)
+    assert _stamp(coder) == (4.0, True, "worker", CODER)
 
     with machine(4):
         assert not try_admit(coder)
@@ -195,7 +174,7 @@ def test_the_coders_later_turns_keep_its_weight_and_claim(
             plan=attach_plan(root, coder, role="code"),
             prompt=f"{prefix}Continue",
         )
-    assert _stamp(later) == (4.0, True, "coder", CODER)
+    assert _stamp(later) == (4.0, True, "worker", CODER)
     with machine(5):
         assert try_admit(later)
         assert occupied() == {ROOT: 1.0, CODER: 4.0}
@@ -212,9 +191,9 @@ def test_a_prompt_weight_beats_the_role_and_its_followups_keep_it(home: Path) ->
             plan=attach_plan(root, later, role="2"),
             prompt="%q(w=3)\nContinue",
         )
-    assert _stamp(coder) == (2.0, True, "coder", CODER)
-    assert _stamp(later) == (2.0, True, "coder", CODER)
-    assert _stamp(heavier) == (3.0, True, "coder", "20261229120300")
+    assert _stamp(coder) == (2.0, True, "worker", CODER)
+    assert _stamp(later) == (2.0, True, "worker", CODER)
+    assert _stamp(heavier) == (3.0, True, "worker", "20261229120300")
 
 
 def test_an_unreadable_predecessor_falls_back_to_the_attach_parent(
@@ -224,7 +203,7 @@ def test_an_unreadable_predecessor_falls_back_to_the_attach_parent(
     gone = turn_dir(home, "20261229115900")
     with role_weights({}):
         path = boot_turn(home, LATER, plan=attach_plan(root, gone, role="1"))
-    assert _stamp(path) == (2.0, False, None, ROOT)
+    assert _stamp(path) == (2.0, False, "default", ROOT)
 
 
 def test_a_re_exec_keeps_the_settled_weight_and_claim(home: Path) -> None:
@@ -233,10 +212,10 @@ def test_a_re_exec_keeps_the_settled_weight_and_claim(home: Path) -> None:
         before = _stamp(_coder(home, root))
         phase = _phase(home, LATER)
     # The setting changed and the launch values are used up by the second boot.
-    with role_weights({"coder": 7, "epic_phase": 7}):
+    with role_weights({"worker": 7}):
         assert _stamp(_coder(home, root)) == before
         assert _stamp(boot_turn(home, LATER)) == _stamp(phase)
-    assert _stamp(phase) == (4.0, True, "epic_phase", None)
+    assert _stamp(phase) == (4.0, True, "worker", None)
 
 
 def test_a_person_joining_a_session_keeps_its_claim(home: Path) -> None:
@@ -244,7 +223,7 @@ def test_a_person_joining_a_session_keeps_its_claim(home: Path) -> None:
     plan = attach_plan(root, role="1", host_composed=False)
     with role_weights(ROLE_WEIGHTS):
         path = boot_turn(home, LATER, plan=plan, prompt="%q(w=3)\nHelp")
-    assert _stamp(path) == (3.0, True, None, ROOT)
+    assert _stamp(path) == (3.0, True, "default", ROOT)
 
 
 @pytest.mark.parametrize("expect_commit", [True, False])
@@ -261,13 +240,13 @@ def test_a_standalone_coder_is_still_a_coder(
         _tale(tmp_path, expect_commit=expect_commit), plan_ref=TALE_REF
     )
     role = consume_queue_weight_role_env(env)
-    assert role == "coder"
+    assert role == "worker"
     assert SASE_QUEUE_WEIGHT_ROLE_ENV not in env
 
     planner(home)
     with role_weights(ROLE_WEIGHTS):
         coder = boot_turn(home, CODER, role=role)
-    assert _stamp(coder) == (4.0, True, "coder", None)
+    assert _stamp(coder) == (4.0, True, "worker", None)
     with machine(5):
         assert try_admit(coder)
     assert occupied() == {ROOT: 1.0, CODER: 4.0}
@@ -276,7 +255,7 @@ def test_a_standalone_coder_is_still_a_coder(
 def test_a_budget_of_one_runs_a_heavy_coder_alone(home: Path) -> None:
     small = planner(home, queue_weight=0.25)
     with role_weights(ROLE_WEIGHTS):
-        coder = boot_turn(home, CODER, prompt="%q:1\nImplement", role="coder")
+        coder = boot_turn(home, CODER, prompt="%q:1\nImplement", role="worker")
     with machine(2):
         assert not try_admit(coder, capacity=1)
         finish(small)
@@ -291,70 +270,11 @@ def test_a_new_attempt_is_told_its_role(home: Path, case: str) -> None:
     with role_weights(ROLE_WEIGHTS):
         # Nothing but the role says what the new attempt is.
         told = consume_queue_weight_role_env(env)
-        assert _stamp(boot_turn(home, CODER, role=told))[0] == (4.0 if role else 1.0)
+        assert _stamp(boot_turn(home, CODER, role=told))[0] == (
+            4.0 if role == "worker" else 1.0
+        )
         light = boot_turn(home, LATER, role=told, prompt="%q(w=0.5)\nGo")
     assert _stamp(light)[0] == 0.5
-
-
-# -- a setting that is newer than the launch ---------------------------------
-
-
-@pytest.mark.parametrize("refreshed", [False, True])
-@pytest.mark.parametrize("requested", [False, True])
-def test_a_waiting_phase_takes_the_weight_when_it_asks_for_capacity(
-    home: Path, refreshed: bool, requested: bool
-) -> None:
-    with role_weights({}):
-        path = _phase(home, CODER)
-    marker = path / "waiting.json"
-    if requested:
-        marker.write_text(json.dumps({"slot_requested_at": STARTED}), "utf-8")
-    with role_weights(ROLE_WEIGHTS):
-        if refreshed:
-            boot_turn(home, CODER)
-        meta = read_turn(path)
-        bootstrap = SimpleNamespace(
-            info=SimpleNamespace(
-                queue_weight=meta["queue_weight"],
-                queue_weight_explicit=meta["queue_weight_explicit"],
-            ),
-            agent_meta=dict(meta),
-        )
-        request = admission._admission_queue_weight(
-            SimpleNamespace(artifacts_dir=str(path)),  # type: ignore[arg-type]
-            bootstrap,  # type: ignore[arg-type]
-        )
-    if requested and not refreshed:
-        assert request == (1.0, False)
-        assert _stamp(path) == (1.0, False, None, None)
-        return
-    assert request == (4.0, True)
-    assert _stamp(path) == (4.0, True, "epic_phase", None)
-    assert bootstrap.agent_meta["queue_weight_role"] == "epic_phase"
-
-    if not requested:
-        planner(home)
-        with machine(4):
-            assert not try_admit(path)
-        assert json.loads(marker.read_text("utf-8"))["queue_weight"] == 4.0
-
-
-def test_a_late_coder_weight_leaves_the_planners_claim(home: Path) -> None:
-    root = planner(home)
-    with role_weights({}):
-        coder = _coder(home, root)
-    assert _stamp(coder) == (1.0, False, None, ROOT)
-    meta = read_turn(coder)
-    bootstrap = SimpleNamespace(
-        info=SimpleNamespace(queue_weight=1.0, queue_weight_explicit=False),
-        agent_meta=meta,
-    )
-    with role_weights(ROLE_WEIGHTS):
-        admission._admission_queue_weight(
-            SimpleNamespace(artifacts_dir=str(coder)),  # type: ignore[arg-type]
-            bootstrap,  # type: ignore[arg-type]
-        )
-    assert _stamp(coder) == (4.0, True, "coder", CODER)
 
 
 # -- successors in the same process ------------------------------------------
@@ -384,7 +304,7 @@ def test_a_planner_phases_coder_takes_a_claim_in_the_same_process(home: Path) ->
     with role_weights(ROLE_WEIGHTS):
         coder = _successor(phase)
     own_key = Path(coder).name
-    assert _stamp(coder) == (4.0, True, "coder", own_key)
+    assert _stamp(coder) == (4.0, True, "worker", own_key)
     ctx, state = _loop(phase, coder)
     with machine(4):
         admit_inprocess_successor(ctx, state)
@@ -397,12 +317,12 @@ def test_a_phases_coder_keeps_the_claim_in_the_same_process(home: Path) -> None:
         home,
         queue_weight=4.0,
         queue_weight_explicit=True,
-        queue_weight_role="epic_phase",
+        queue_weight_role="worker",
         **own_process_fields(),
     )
     with role_weights(ROLE_WEIGHTS):
         coder = _successor(phase)
-    assert _stamp(coder) == (4.0, True, "epic_phase", ROOT)
+    assert _stamp(coder) == (4.0, True, "worker", ROOT)
     assert read_turn(coder)["run_started_at"]
     assert occupied() == {ROOT: 4.0}
 
@@ -416,7 +336,7 @@ def test_a_lighter_successor_starts_at_once(
     root = planner(home, **own_process_fields())
     with role_weights(ROLE_WEIGHTS):
         coder = _successor(root, prompt=prompt)
-    assert _stamp(coder) == (weight, True, "coder", ROOT)
+    assert _stamp(coder) == (weight, True, "worker", ROOT)
     assert read_turn(coder)["run_started_at"]
 
 
@@ -425,7 +345,7 @@ def test_a_heavier_successor_is_admitted_and_counted_once(home: Path) -> None:
     with role_weights(ROLE_WEIGHTS):
         coder = _successor(root)
     own_key = Path(coder).name
-    assert _stamp(coder) == (4.0, True, "coder", own_key)
+    assert _stamp(coder) == (4.0, True, "worker", own_key)
     assert "run_started_at" not in read_turn(coder)
 
     ctx, state = _loop(root, coder)
@@ -442,7 +362,7 @@ def test_a_heavier_successor_is_admitted_and_counted_once(home: Path) -> None:
     # The coder's next turn in the loop continues the coder, not the planner.
     with role_weights(ROLE_WEIGHTS):
         later = _successor(Path(coder), suffix="--1")
-    assert _stamp(later) == (4.0, True, "coder", own_key)
+    assert _stamp(later) == (4.0, True, "worker", own_key)
     assert read_turn(later)["run_started_at"]
 
 
@@ -543,7 +463,7 @@ def test_gate_and_monitor_members_carry_the_role(home: Path) -> None:
             "agent_session_role": "code",
             "queue_weight": 4.0,
             "queue_weight_explicit": True,
-            "queue_weight_role": "coder",
+            "agent_role": "worker",
             "runner_claim_owner_key": CODER,
         },
     )
@@ -562,7 +482,7 @@ def test_gate_and_monitor_members_carry_the_role(home: Path) -> None:
             agent_session_role=kind,
             inherited_metadata_fields=fields,
         )
-        assert _stamp(member) == (4.0, True, "coder", CODER)
+        assert _stamp(member) == (4.0, True, "worker", CODER)
 
 
 @pytest.mark.parametrize("ending", ["admitted", "killed", "canceled"])
@@ -607,3 +527,87 @@ def test_the_loop_admits_a_turn_before_its_provider_runs(
     assert json.loads(done.read_text("utf-8"))["outcome"] == (
         "completed" if ending == "admitted" else "stopped"
     )
+
+
+@pytest.mark.parametrize(("capacity", "share"), [("0.75x", 0.75), ("5/8", 0.625)])
+def test_queued_worker_refreshes_only_its_role_budget(
+    home: Path, capacity: str, share: float
+) -> None:
+    from sase.core.runner_slots import (
+        collect_runner_slot_records,
+        runner_capacity_snapshot,
+    )
+
+    settings = {"worker": {"weight": 4, "capacity": capacity}}
+    with (
+        patch(
+            "sase.core.runner_slots._queue_weight._role_config", return_value=settings
+        ),
+        machine(2),
+    ):
+        worker = _phase(home, CODER)
+        assert not try_admit(worker)
+        marker = worker / "waiting.json"
+        parked = json.loads(marker.read_text())
+        assert parked["queue_capacity_from_role"]
+        assert parked["queue_capacity_multiplier"] == share
+        # A second runner scanning the parked worker sees the same cap.
+        snapshot = runner_capacity_snapshot(
+            collect_runner_slot_records(), lambda _: True, effective_limit=2
+        )
+        assert snapshot["waiters"][0]["admission_limit"] == 2
+        settings["worker"] = {"weight": 1, "capacity": 8}
+        assert not try_admit(worker)
+        updated = json.loads(marker.read_text())
+        assert "queue_capacity_multiplier" not in updated
+        assert updated["queue_capacity"] == 8
+        assert updated["slot_requested_at"] == parked["slot_requested_at"]
+        assert updated["queue_weight"] == 4
+        settings["worker"] = {"weight": 1}
+        assert not try_admit(worker)
+        assert "queue_capacity_from_role" not in json.loads(marker.read_text())
+    with machine(4):
+        assert try_admit(worker)
+        assert occupied() == {CODER: 4.0}
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_inprocess_worker_admission_uses_the_live_role_unless_typed(
+    home: Path, typed: bool
+) -> None:
+    from sase.axe.run_agent_wait_slots import try_claim_runner_slot_without_parking
+
+    root = planner(home, **own_process_fields())
+    # The other agent must not be among the planner's released process records.
+    planner(
+        home,
+        LATER,
+        queue_weight=12.0,
+        pid=os.getppid(),
+        runner_claim_owner_key=LATER,
+        agent_session="other",
+        name="other",
+    )
+    prompt = "%q:20 Implement" if typed else "Implement"
+    settings = {"worker": {"weight": 4, "capacity": "0.75x"}}
+    with (
+        patch(
+            "sase.core.runner_slots._queue_weight._role_config", return_value=settings
+        ),
+        machine(20),
+    ):
+        coder = _successor(root, prompt=prompt)
+        ctx, state = _loop(root, coder, prompt)
+
+        def wait(*args: Any, **kwargs: Any) -> str:
+            started = try_claim_runner_slot_without_parking(*args, **kwargs)
+            if not typed:
+                assert started is None
+                settings["worker"]["capacity"] = "0.8x"
+                started = try_claim_runner_slot_without_parking(*args, **kwargs)
+            assert started is not None
+            return started
+
+        with patch("sase.axe.run_agent_successor_admission.wait_for_runner_slot", wait):
+            admit_inprocess_successor(ctx, state)
+    assert occupied() == {LATER: 12.0, Path(coder).name: 4.0}

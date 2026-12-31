@@ -288,19 +288,18 @@ def launch_proposal(
     return proposal
 
 
-def with_coder_weight(prompt: str) -> str:
-    """Prefix *prompt* with ``%queue(weight=...)`` from ``queue.role_weights.coder``.
+def with_coder_weight(prompt: str, *, project: str | None = None) -> str:
+    """Prefix the configured worker weight for jobs that opt in."""
 
-    Returns *prompt* unchanged when no coder role weight is configured.
-    """
-
-    from sase.core.runner_slots import queue_role_weights
+    from sase.core.runner_slots import WORKER_ROLE, resolve_turn_queue_weight
     from sase.macro.queue_directive import format_queue_directive
 
-    weight = queue_role_weights().get("coder")
-    if weight is None:
+    worker = resolve_turn_queue_weight(
+        predecessor=None, turn_role=WORKER_ROLE, project=project
+    )
+    if worker.source != "role":
         return prompt
-    directive = format_queue_directive(weight=weight)
+    directive = format_queue_directive(weight=worker.weight)
     if directive is None:
         return prompt
     return f"{directive}\n{prompt}"

@@ -3,6 +3,8 @@ commit_hooks:
   after_rebase: "./.venv/bin/python tools/check_rebase_imports"
   after_rebase_timeout_seconds: 10
 is_sase_managed: true
+roles:
+  worker: { weight: 4 }
 memory:
   h1_title: "Structured Agentic Software Engineering (SASE) - Agent Instructions"
 

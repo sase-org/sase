@@ -557,17 +557,8 @@ async def test_p_key_preserves_capacity_in_edit_prompt(
 @pytest.mark.parametrize(
     ("roles", "coder", "epic"),
     [
-        ({}, "same as the planner", "1"),
-        (
-            {"coder": 4, "epic_phase": 4, "epic_land": 4},
-            "4 (coder)",
-            "4 (phases and lander)",
-        ),
-        (
-            {"coder": 4, "epic_phase": 4, "epic_land": 2},
-            "4 (coder)",
-            "phases 4, lander 2",
-        ),
+        ({}, "1 (worker)", "1 (worker)"),
+        ({"worker": 4}, "4 (worker)", "4 (worker)"),
     ],
 )
 async def test_blank_weight_tracks_the_selected_action(
@@ -604,28 +595,22 @@ def _multi_phase_plan(tmp_path: Path, sizes: tuple[str, ...], tier: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("sizes", "roles", "expected", "alone"),
+    ("sizes", "worker", "expected", "alone"),
     [
-        (("small", "medium"), (4, 4), "4 (phases and lander)", True),
-        (("small", "large"), (4, 4), "phases 4, large phases 1, lander 4", True),
-        (("small", "large"), (0.5, 4), "phases 0.5, large phases 1, lander 4", False),
-        (("large", "xlarge"), (4, 4), "large phases 1, lander 4", True),
-        (("large",), (4, 0.5), "large phases 1, lander 0.5", False),
-        (("small", "large"), (None, None), "1", True),
-        # Two xlarge phases make it a legend.
-        (("xlarge", "xlarge"), (4, 4), "large phases 1, lander 4", True),
-        (
-            ("small", "xlarge", "xlarge"),
-            (4, 4),
-            "phases 4, large phases 1, lander 4",
-            True,
-        ),
+        (("small", "medium"), 4, "4 (worker)", True),
+        (("small", "large"), 4, "4 (worker), large phases 1", True),
+        (("small", "large"), 0.5, "0.5 (worker), large phases 1", False),
+        (("large", "xlarge"), 4, "4 (worker), large phases 1", True),
+        (("large",), 0.5, "0.5 (worker), large phases 1", False),
+        (("small", "large"), None, "1 (worker)", True),
+        (("xlarge", "xlarge"), 4, "4 (worker), large phases 1", True),
+        (("small", "xlarge", "xlarge"), 4, "4 (worker), large phases 1", True),
     ],
 )
 async def test_blank_epic_weight_names_the_phases_that_plan_first(
     tmp_path: Path,
     sizes: tuple[str, ...],
-    roles: tuple[float | None, float | None],
+    worker: float | None,
     expected: str,
     alone: bool,
 ) -> None:
@@ -634,7 +619,7 @@ async def test_blank_epic_weight_names_the_phases_that_plan_first(
     tier = "legend" if sizes.count("xlarge") > 1 else "epic"
     plan_file = _multi_phase_plan(tmp_path, sizes, tier)
     async with ApproveOptionsApp().run_test() as pilot:
-        with role_weights({"epic_phase": roles[0], "epic_land": roles[1]}):
+        with role_weights({"worker": worker}):
             modal = ApproveOptionsModal(choice="epic", capacity=1, plan_file=plan_file)
             await pilot.app.push_screen(modal)
             await pilot.app.workers.wait_for_complete()
@@ -654,18 +639,18 @@ async def test_an_unreadable_plan_keeps_the_plain_epic_weight(
     if content is not None:
         plan_file.write_text(content, encoding="utf-8")
     async with ApproveOptionsApp().run_test() as pilot:
-        with role_weights({"epic_phase": 4, "epic_land": 2}):
+        with role_weights({"worker": 4}):
             modal = ApproveOptionsModal(choice="epic", plan_file=str(plan_file))
             await pilot.app.push_screen(modal)
             await pilot.app.workers.wait_for_complete()
             weight = modal.query_one("#approval-weight-display", Static)
-            assert str(weight.render()) == "Default · phases 4, lander 2"
+            assert str(weight.render()) == "Default · 4 (worker)"
 
 
 @pytest.mark.parametrize(
     ("prompt", "expected"),
     [
-        ("", "0.5 (phase)"),
+        ("", "0.5 (worker)"),
         ("%q(w=0.25)", "0.25 (Additional prompt)"),
     ],
 )
@@ -676,7 +661,7 @@ async def test_phase_and_edited_prompt_weight_beat_coder_setting(
 
     phase = planner(tmp_path, queue_weight=0.5, queue_weight_role="epic_phase")
     async with ApproveOptionsApp().run_test() as pilot:
-        with role_weights({"coder": 4}):
+        with role_weights({"worker": 4}):
             modal = ApproveOptionsModal(
                 coder_prompt=prompt,
                 capacity=1,

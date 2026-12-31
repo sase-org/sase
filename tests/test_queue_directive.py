@@ -24,7 +24,7 @@ from sase.macro.queue_directive import (
     collect_queue_fields,
     format_queue_capacity_multiplier,
     format_queue_directive,
-    validate_queue_capacity,
+    _validate_queue_capacity,
     validate_queue_capacity_or_multiplier,
 )
 from sase.macro.queue_units import queue_multiplier_units
@@ -304,22 +304,22 @@ def test_typed_launch_dispatch_prompt_carries_zero_weight() -> None:
 
 
 def test_validate_queue_capacity_rejects_booleans_and_invalid_numbers() -> None:
-    assert validate_queue_capacity("3") == 3
-    assert validate_queue_capacity(4294967295) == 4294967295
+    assert _validate_queue_capacity("3") == 3
+    assert _validate_queue_capacity(4294967295) == 4294967295
     with pytest.raises(ValueError, match="at least 1|positive"):
-        validate_queue_capacity(0)
+        _validate_queue_capacity(0)
     with pytest.raises(ValueError, match="boolean"):
-        validate_queue_capacity(True)
+        _validate_queue_capacity(True)
     with pytest.raises(ValueError, match="boolean"):
-        validate_queue_capacity(False)
+        _validate_queue_capacity(False)
     with pytest.raises(ValueError, match="positive integer"):
-        validate_queue_capacity(1.5)
+        _validate_queue_capacity(1.5)
     with pytest.raises(ValueError, match="positive integer"):
-        validate_queue_capacity(-1)
+        _validate_queue_capacity(-1)
     with pytest.raises(ValueError):
-        validate_queue_capacity("4294967296")
+        _validate_queue_capacity("4294967296")
     with pytest.raises(ValueError):
-        validate_queue_capacity("true")
+        _validate_queue_capacity("true")
 
 
 @pytest.mark.parametrize(
@@ -400,7 +400,7 @@ def test_an_invalid_capacity_or_multiplier_is_rejected(raw: object) -> None:
 @pytest.mark.parametrize("raw", ["1.5x", "3/4"])
 def test_the_integer_validator_still_rejects_a_multiplier(raw: str) -> None:
     with pytest.raises(ValueError, match="positive integer"):
-        validate_queue_capacity(raw)
+        _validate_queue_capacity(raw)
 
 
 @pytest.mark.parametrize("value", [0.0, -1.0, 1.0001, math.nan, math.inf, True])

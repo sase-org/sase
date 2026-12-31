@@ -291,6 +291,8 @@ def capacity_record_from_scan(
             "eligible_since": None if waiting is None else waiting.eligible_since,
         }
     )
+    if waiting and waiting.queue_capacity_from_role:
+        payload["queue_capacity_from_role"] = True
     attach_hold_identity_scratch_from_meta(
         payload,
         cl_name=None if meta is None else meta.cl_name,

@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -24,20 +27,29 @@ MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY = "monitor_queue_weight_overridden"
 MONITOR_INHERITED_QUEUE_WEIGHT_KEY = "monitor_inherited_queue_weight"
 MONITOR_INHERITED_QUEUE_WEIGHT_EXPLICIT_KEY = "monitor_inherited_queue_weight_explicit"
 
-# The role that gave this session its weight. Every later turn carries it.
-QUEUE_WEIGHT_ROLE_KEY = "queue_weight_role"
-# The role that this turn started without any weight for it. Admission reads the
-# setting once more for such a turn.
-QUEUE_WEIGHT_ROLE_CANDIDATE_KEY = "queue_weight_role_candidate"
+WORKER_ROLE = "worker"
+AGENT_ROLE_KEY = "agent_role"
 
-CODER_WEIGHT_ROLE = "coder"
-EPIC_PHASE_WEIGHT_ROLE = "epic_phase"
-EPIC_LAND_WEIGHT_ROLE = "epic_land"
-QUEUE_WEIGHT_ROLES = (
-    CODER_WEIGHT_ROLE,
-    EPIC_PHASE_WEIGHT_ROLE,
-    EPIC_LAND_WEIGHT_ROLE,
-)
+
+def agent_role_name(value: object) -> str | None:
+    """Accept built-in and custom role names."""
+    return (
+        value
+        if isinstance(value, str) and re.fullmatch("[a-z][a-z0-9_]*", value)
+        else None
+    )
+
+
+def recorded_agent_role(meta: Mapping[str, Any]) -> str | None:
+    """Translate old live records without reserving their names as new roles."""
+    role = agent_role_name(meta.get(AGENT_ROLE_KEY))
+    if role is None and meta.get("queue_weight_role") in (
+        "coder",
+        "epic_phase",
+        "epic_land",
+    ):
+        return WORKER_ROLE
+    return role
 
 
 def valid_queue_weight(value: object, *, explicit: bool) -> float | None:
@@ -91,104 +103,134 @@ def _inheritable_from_stored(
     return weight, False
 
 
-def queue_role_weights() -> dict[str, float]:
-    """Return the configured ``queue.role_weights``, without the unset roles.
+def _role_config(project: str | None) -> object:
+    """Read the target project's primary checkout even in a multi-project host."""
+    from sase.bead.workspace import resolve_primary_workspace_for_project
+    from sase.config.core import config_source_identity, stat_token
+    from sase.content_layout import resolve_project_config_read_path
+    from sase.project_aliases import resolve_project_alias_ref
 
-    ``null`` means "no role weight". Anything that is not a positive finite
-    number is ignored with a warning.
-    """
+    primary = None
+    if project:
+        primary = resolve_primary_workspace_for_project(
+            resolve_project_alias_ref(project)
+        )
+    local = resolve_project_config_read_path(primary) if primary else None
+    local_token = stat_token(local) if local else None
+    return _roles_for_sources(local, config_source_identity(), local_token)
+
+
+@lru_cache(maxsize=32)
+def _roles_for_sources(
+    local: Path | None, _sources: tuple[Any, ...], _local_token: tuple[Any, ...] | None
+) -> object:
+    """Re-merge only when a poll observes a change to a config source."""
+    from sase.config.core import load_merged_config_for_local_path
+
+    return load_merged_config_for_local_path(local).get("roles", {})
+
+
+def project_roles(project: str | None) -> dict[str, dict[str, Any]]:
+    """Validate the merged settings without materializing inherited fields."""
+    from sase.macro.queue_directive import (
+        queue_capacity_json_fields,
+        validate_queue_capacity_or_multiplier,
+    )
+
+    roles: dict[str, dict[str, Any]] = {
+        name: {} for name in ("default", WORKER_ROLE, "planner", "researcher")
+    }
     try:
-        from sase.config import load_merged_config
-
-        merged: object = load_merged_config()
-    except Exception:
-        return {}
-    queue = merged.get("queue") if isinstance(merged, dict) else None
-    configured = queue.get("role_weights") if isinstance(queue, dict) else None
+        configured = _role_config(project)
+    except (OSError, ValueError) as exc:
+        log.warning("Cannot load roles for %s: %s", project, exc)
+        return roles
     if not isinstance(configured, dict):
-        return {}
-    weights: dict[str, float] = {}
-    for role in QUEUE_WEIGHT_ROLES:
-        raw = configured.get(role)
-        if raw is None:
+        log.warning("Ignoring invalid roles mapping: %r", configured)
+        return roles
+    for name, settings in configured.items():
+        if agent_role_name(name) is None or not isinstance(settings, dict):
+            log.warning("Ignoring invalid roles.%s: %r", name, settings)
             continue
-        weight = valid_queue_weight(raw, explicit=False)
-        if weight is None:
-            log.warning(
-                "queue.role_weights.%s: ignoring %r (expected a positive number)",
-                role,
-                raw,
-            )
-            continue
-        weights[role] = weight
-    return weights
-
-
-def queue_weight_role(value: object) -> str | None:
-    """Return *value* when it names a role that can have a weight."""
-    return value if isinstance(value, str) and value in QUEUE_WEIGHT_ROLES else None
+        role = roles.setdefault(name, {})
+        for key, value in settings.items():
+            if value is None:
+                continue
+            if key == "weight":
+                weight = valid_queue_weight(value, explicit=False)
+                if weight is not None:
+                    role[key] = weight
+                    continue
+            elif key == "description" and isinstance(value, str):
+                role[key] = value
+                continue
+            elif key == "capacity":
+                try:
+                    budget = validate_queue_capacity_or_multiplier(value)
+                except ValueError:
+                    pass
+                else:
+                    role.update(queue_capacity_json_fields(budget))
+                    continue
+            log.warning("Ignoring invalid roles.%s.%s: %r", name, key, value)
+    return roles
 
 
 @dataclass(frozen=True)
 class TurnQueueWeight:
-    """One turn's resolved weight and what it does with the claim before it."""
+    """A turn's claim decision and its role's current capacity default."""
 
     weight: float
     explicit: bool
     source: str
-    role: str | None
+    role: str
     starts_role: bool
     acquires_claim: bool
+    capacity: int | None
+    capacity_multiplier: float | None
+    description: str | None
 
 
 def resolve_turn_queue_weight(
     *,
     predecessor: Mapping[str, Any] | None,
     turn_role: str | None,
+    project: str | None = None,
     prompt_weight: float | None = None,
     panel_weight: float | None = None,
     same_process: bool = False,
 ) -> TurnQueueWeight:
-    """Resolve one turn's weight through the shared Rust precedence rule.
-
-    *predecessor* is the ``agent_meta.json`` of the turn before, or ``None`` for
-    a launch that continues nothing. A monitor's temporary zero never reaches
-    the rule, because :func:`inheritable_queue_weight` reads past it.
-    """
+    """Ask core to choose the role, weight and claim for this turn."""
     from sase.core.rust import require_rust_binding
+    from sase.plan_chain import agent_session_role_value
 
     request: dict[str, Any] = {
         "panel_weight": panel_weight,
         "prompt_weight": prompt_weight,
         "turn_role": turn_role,
-        "role_weights": queue_role_weights() if turn_role else {},
+        "roles": project_roles(project),
         "same_process": same_process,
     }
     if predecessor is not None:
         weight, explicit = inheritable_queue_weight(predecessor)
+        previous_role = recorded_agent_role(predecessor)
+        if previous_role is None and agent_session_role_value(predecessor) == "code":
+            previous_role = WORKER_ROLE
         request["predecessor"] = {
             "weight": weight,
-            "weight_explicit": explicit,
-            "queue_weight_role": queue_weight_role(
-                predecessor.get(QUEUE_WEIGHT_ROLE_KEY)
-            ),
-            "is_coder": _is_coder_turn(predecessor),
+            "weight_explicit": explicit
+            or predecessor.get("queue_weight_explicit") is True,
+            "agent_role": previous_role,
         }
     resolved = require_rust_binding("resolve_turn_queue_weight")(request)
     return TurnQueueWeight(
         weight=float(resolved["weight"]),
         explicit=resolved["explicit"] is True,
         source=str(resolved["source"]),
-        role=resolved.get("queue_weight_role"),
+        role=resolved["agent_role"],
         starts_role=resolved["starts_role"] is True,
         acquires_claim=resolved["claim_action"] == "acquire",
-    )
-
-
-def _is_coder_turn(meta: Mapping[str, Any]) -> bool:
-    from sase.plan_chain import agent_session_role_value
-
-    return (
-        agent_session_role_value(meta) == "code"
-        or meta.get(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY) == CODER_WEIGHT_ROLE
+        capacity=resolved.get("capacity"),
+        capacity_multiplier=resolved.get("capacity_multiplier"),
+        description=resolved.get("description"),
     )

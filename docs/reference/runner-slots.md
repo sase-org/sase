@@ -223,30 +223,21 @@ an own limit below the agent's weight reads
 
 ## Which weight a turn claims
 
-A turn takes the first weight that applies:
+An approval panel weight takes precedence over the turn's own `%q(w=...)`. Otherwise, a
+turn that continues in the same role or names no role keeps the previous turn's role,
+weight and claim. This includes an approval override across questions, gates, pipes and
+monitors.
 
-| Order | Weight from                                                                                                                                                               |
-| :---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|   1   | `%queue(weight=...)` / `%q(w=...)` in this turn's own prompt                                                                                                              |
-|   2   | [`queue.role_weights`](config/agents-and-runners.md#queuerole_weights), when the session first becomes a coder, an epic phase agent that implements directly, or a lander |
-|   3   | The turn before it                                                                                                                                                        |
-|   4   | `1.0`                                                                                                                                                                     |
+A new role takes its [configured weight](config/agents-and-runners.md#roles). For
+example, a phase that plans first switches to `worker` when its coder starts. A heavier
+coder in the same process releases the planner's capacity before queuing for its own.
+Each turn records `agent_role` in `agent_meta.json`. Restarts, retries and edited
+relaunches keep the role.
 
-- **The weight lasts for the session.** The turn that starts a role records it as
-  `queue_weight_role` in `agent_meta.json`. Its later turns, such as those after a
-  question, a gate, a pipe, or a monitor, keep that weight and claim.
-- **A session starts one role.** A `large` or `xlarge` phase plans first, so it has no
-  role and weighs `1.0` like any planner. Its coder starts the `coder` role. A planner's
-  own `%q(w=...)` does not reach its coder once the `coder` role has a weight.
-- **A new attempt keeps the role.** Restarts, retries, and an edited relaunch start with
-  the role of the agent they replace. A `%q(w=...)` in the relaunched prompt still wins.
-- **A turn that changes the weight takes a claim of its own.** A heavier coder never
-  collides with an approval gate that still holds the planner's claim. When both run in
-  one process, the planner's capacity is released first, and the coder is `QUEUED` until
-  its own weight fits.
-- **A role weight set after launch still counts.** A phase that waits on dependencies
-  reads the setting again when it asks for capacity. A launch that is already queued
-  keeps the weight in its `waiting.json`.
+The queue keeps the requested weight and checks the role's capacity on each poll. A role
+budget rises to the worker's weight when needed, up to the machine limit. An explicit
+capacity on the approval panel or in the prompt takes precedence and can exceed the
+machine limit.
 
 ## What holds capacity
 

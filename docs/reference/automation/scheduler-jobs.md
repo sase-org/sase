@@ -498,9 +498,9 @@ axe:
 
 The builtin's update and polish prompts are strictly docs-only: agents document current
 behavior and report suspected code bugs instead of editing code, tests, or build files.
-When [`queue.role_weights.coder`](../config/agents-and-runners.md#queuerole_weights) is
-set, both default prompts prepend it via `with_coder_weight`. Non-blank `vars.prompt`
-and `vars.polish_prompt` override the defaults; replacements must supply their own scope
+When [`roles.worker.weight`](../config/agents-and-runners.md#roles) is set, both default
+prompts prepend it via `with_coder_weight`. Non-blank `vars.prompt` and
+`vars.polish_prompt` override the defaults; replacements must supply their own scope
 rules and `%q(w=...)` weight. The script only proposes work; it never calls `sase run`
 or updates marker files.
 

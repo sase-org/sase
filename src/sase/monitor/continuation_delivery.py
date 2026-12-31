@@ -16,7 +16,7 @@ from sase.monitor.delivery import (
     delivery_key,
     load_delivery_record,
 )
-from sase.core.runner_slots import inheritable_queue_weight
+from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT, inheritable_queue_weight
 from sase.macro.queue_directive import (
     format_queue_directive,
     reauthor_capacity_for_prefix,
@@ -288,6 +288,10 @@ def queue_launch_prefix(meta: Mapping[str, Any]) -> str:
     """Return a live ``%queue`` prefix carrying parent weight/priority/capacity."""
 
     weight, _explicit = inheritable_queue_weight(meta)
+    # Every turn now records its weight. Keep the ordinary implicit default
+    # out of the prompt so it does not become an authored override.
+    if weight == DEFAULT_QUEUE_WEIGHT and meta.get("queue_weight_explicit") is not True:
+        weight = None
     priority = _optional_int(_first_present(meta, "wait_priority", "queue_priority"))
     authored, explicit = resolve_authored_queue_capacity(meta)
     capacity = reauthor_capacity_for_prefix(

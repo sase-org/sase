@@ -13,7 +13,7 @@ from typing import Any
 
 
 from sase.axe.run_agent_wait_markers import (
-    queue_capacity_marker_fields,
+    slot_marker_with_capacity,
     remove_waiting_marker,
     write_waiting_marker,
 )
@@ -57,6 +57,7 @@ def park_for_unavailable_limit(
     queue_capacity_explicit: bool,
     queue_capacity_multiplier: float | None,
     error: Exception,
+    queue_capacity_from_role: bool = False,
 ) -> tuple[None, bool]:
     """Republish the queue marker when the runner limit cannot be read."""
     requested_at = (
@@ -64,19 +65,18 @@ def park_for_unavailable_limit(
     )
     if not isinstance(requested_at, str) or not requested_at:
         requested_at = datetime.now(UTC).isoformat()
-    marker = dict(waiting_data or {})
+    marker = slot_marker_with_capacity(
+        waiting_data,
+        queue_capacity,
+        queue_capacity_explicit,
+        queue_capacity_multiplier,
+        queue_capacity_from_role,
+    )
     marker.update(
         {
             "patch_name": cl_name,
             "cl_name": cl_name,
             "timestamp": timestamp,
-            **queue_capacity_marker_fields(
-                queue_capacity
-                if queue_capacity is not None
-                else (None if queue_capacity_multiplier is not None else 0),
-                explicit=queue_capacity_explicit,
-                queue_capacity_multiplier=queue_capacity_multiplier,
-            ),
             "wait_priority": priority,
             "wait_priority_explicit": priority_explicit,
             "queue_weight": queue_weight,

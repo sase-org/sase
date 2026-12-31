@@ -367,8 +367,8 @@ def test_with_coder_weight_prepends_configured_weight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.config.load_merged_config",
-        lambda: {"queue": {"role_weights": {"coder": 4}}},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4}},
     )
     assert with_coder_weight("Do work.") == "%queue(weight=4)\nDo work."
 
@@ -377,8 +377,8 @@ def test_with_coder_weight_formats_fractional_weight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.config.load_merged_config",
-        lambda: {"queue": {"role_weights": {"coder": 2.5}}},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 2.5}},
     )
     assert with_coder_weight("Do work.") == "%queue(weight=2.5)\nDo work."
 
@@ -387,14 +387,16 @@ def test_with_coder_weight_formats_fractional_weight(
     "config",
     [
         {},
-        {"queue": {"role_weights": {"coder": None, "epic_phase": 4}}},
+        {"worker": {"weight": None}, "planner": {"weight": 4}},
     ],
 )
 def test_with_coder_weight_leaves_prompt_unchanged_without_coder_weight(
     config: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("sase.config.load_merged_config", lambda: config)
+    monkeypatch.setattr(
+        "sase.core.runner_slots._queue_weight._role_config", lambda project: config
+    )
     assert with_coder_weight("Do work.") == "Do work."
 
 

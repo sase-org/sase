@@ -370,7 +370,7 @@ def test_override_survives_the_coder_and_its_next_claim(
     home = gate_home / ".sase"
     monkeypatch.setenv("SASE_HOME", str(home))
     root = planner(home)
-    with role_weights({"coder": 4}):
+    with role_weights({"worker": 4}):
         prompt = _approved_coder_prompt(
             gate_home, {"weight": 2, "coder_prompt": "%q(w=8)"}
         )

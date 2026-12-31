@@ -441,6 +441,16 @@ def merge_config_sources(
             )
             result = _deep_merge(result, contribution)
 
+            # Only roles let the user override the project. Reapply just
+            # those fields so user nulls also mask local values.
+            if "roles" in contribution:
+                for layer in layer_inputs:
+                    if (
+                        layer["kind"] in ("user", "overlay")
+                        and "roles" in layer["value"]
+                    ):
+                        result = _deep_merge(result, {"roles": layer["value"]["roles"]})
+
     result = without_retired_sdd_selectors(result)
     result = _with_rust_normalized_axe(result, layer_inputs)
     if selected_identity is not None:

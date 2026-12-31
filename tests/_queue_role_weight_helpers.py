@@ -27,7 +27,7 @@ from sase.core.process_identity import process_identity_token
 from sase.core.runner_slots import collect_runner_slot_records
 from sase.macro.directives import extract_prompt_directives
 
-ROLE_WEIGHTS = {"coder": 4.0, "epic_phase": 4.0, "epic_land": 4.0}
+ROLE_WEIGHTS = {"worker": 4.0}
 STARTED = "2026-12-29T12:00:00+00:00"
 PHASE = {"epic_bead_id": "sase-9", "phase_bead_id": "sase-9.1"}
 LANDER = {"epic_bead_id": "sase-9"}
@@ -42,25 +42,21 @@ _LATER_TURN = {"parent_timestamp": "20261229120000"}
 
 #: What an agent recorded, and the role that a new attempt at its work starts.
 RELAUNCHED_ROLES: dict[str, tuple[dict[str, Any], str | None]] = {
-    "phase": ({**PHASE, **STAMP, "queue_weight_role": "epic_phase"}, "epic_phase"),
-    "phase-candidate": (
-        {**PHASE, **STAMP, "queue_weight_role_candidate": "epic_phase"},
-        "epic_phase",
-    ),
-    "old-phase": ({**PHASE, **STAMP}, "epic_phase"),
+    "phase": ({**PHASE, **STAMP, "agent_role": "worker"}, "worker"),
+    "custom": ({"agent_role": "review_2"}, "review_2"),
+    "old-phase": ({**PHASE, **STAMP}, "worker"),
     "phase-planner": (PHASE, None),
-    "lander": ({**LANDER, "queue_weight_role": "epic_land"}, "epic_land"),
-    "old-lander": (LANDER, "epic_land"),
+    "lander": ({**LANDER, "agent_role": "worker"}, "worker"),
+    "old-lander": (LANDER, "worker"),
     "coder": (
-        {
-            **PHASE,
-            **_LATER_TURN,
-            "agent_session_role": "code",
-            "queue_weight_role": "coder",
-        },
-        "coder",
+        {**PHASE, **_LATER_TURN, "agent_session_role": "code", "agent_role": "worker"},
+        "worker",
     ),
-    "old-coder": ({**PHASE, **_LATER_TURN, "agent_session_role": "code"}, "coder"),
+    "old-coder": ({**PHASE, **_LATER_TURN, "agent_session_role": "code"}, "worker"),
+    **{
+        f"legacy-{role}": ({"queue_weight_role": role}, "worker")
+        for role in ("coder", "epic_land", "epic_phase")
+    },
     "old-later-turn": ({**PHASE, **STAMP, **_LATER_TURN}, None),
     "plain": ({"queue_weight": 4.0}, None),
 }
@@ -79,10 +75,10 @@ def direct_phase_request(*, expect_commit: bool = True) -> CommitExpectationRequ
 
 @contextmanager
 def role_weights(weights: Mapping[str, object]) -> Iterator[None]:
-    """Merge *weights* as ``queue.role_weights``."""
+    """Configure just the weight of each given role."""
     with patch(
-        "sase.config.load_merged_config",
-        return_value={"queue": {"role_weights": dict(weights)}},
+        "sase.core.runner_slots._queue_weight._role_config",
+        return_value={role: {"weight": weight} for role, weight in weights.items()},
     ):
         yield
 
@@ -202,7 +198,8 @@ def boot_turn(
         preserved=preserved,
         epic_work=epic_work or {},
         cl_name=None,
-        queue_weight_role=role,
+        agent_role=role,
+        project_name="proj",
         commit_expectation_request=commit_request,
         artifacts_timestamp=timestamp,
     )

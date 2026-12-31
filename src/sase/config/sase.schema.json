@@ -5895,35 +5895,37 @@
       "minimum": 1,
       "default": 8
     },
-    "queue": {
+    "roles": {
       "type": "object",
-      "description": "Defaults for the capacity that queued agents claim.",
-      "additionalProperties": false,
-      "properties": {
-        "role_weights": {
-          "type": "object",
-          "description": "Capacity units a session claims from the turn where it first takes a role. null means no role weight.",
-          "additionalProperties": false,
-          "properties": {
-            "coder": {
-              "type": ["number", "null"],
-              "exclusiveMinimum": 0,
-              "default": null,
-              "description": "Queue weight of the coder of an approved plan and of agents of jobs that use with_coder_weight (such as refresh_docs)."
-            },
-            "epic_phase": {
-              "type": ["number", "null"],
-              "exclusiveMinimum": 0,
-              "default": null,
-              "description": "Queue weight of an epic phase agent that implements directly and of the turns that continue it. Large and xlarge phases plan first and weigh 1.0."
-            },
-            "epic_land": {
-              "type": ["number", "null"],
-              "exclusiveMinimum": 0,
-              "default": null,
-              "description": "Queue weight of an epic land agent and of the turns that continue it."
-            }
-          }
+      "description": "Named agent roles. Workers include coders, direct epic phases and landers. Each field prefers user and machine settings over the project. Missing or null settings inherit from default.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "description": "Settings for one role. Names start with a lowercase letter and may include lowercase letters, digits and underscores.",
+        "additionalProperties": false,
+        "properties": {
+          "weight": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "description": "Capacity units held by a turn. Defaults to 1."
+          },
+          "capacity": {
+            "description": "Queue budget in units, as a multiplier (0.75x), or as a fraction (5/8), capped at the machine limit. An explicit queue directive takes precedence.",
+            "oneOf": [
+              { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              {
+                "type": "string",
+                "pattern": "^(?:0*[1-9][0-9]*|(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})x)$",
+                "not": { "pattern": "^0*(?:[.]0+)?x$" }
+              },
+              {
+                "type": "string",
+                "pattern": "^0*(?:[1-9][0-9]{0,2}|1000)/0*(?:[1-9][0-9]{0,2}|1000)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "description": { "type": ["string", "null"], "description": "What agents with this role do." }
         }
       }
     },

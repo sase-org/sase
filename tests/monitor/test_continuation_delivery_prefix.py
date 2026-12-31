@@ -40,6 +40,19 @@ def test_queue_launch_prefix_prefers_canonical_capacity() -> None:
     assert prefix == "%queue(capacity=3, priority=0, weight=0.25)\n"
 
 
+def test_queue_launch_prefix_omits_only_the_implicit_default_weight() -> None:
+    meta = {
+        "agent_role": "default",
+        "queue_weight": 1.0,
+        "queue_weight_explicit": False,
+    }
+    assert queue_launch_prefix(meta) == ""
+    assert (
+        queue_launch_prefix({**meta, "queue_weight_explicit": True})
+        == "%queue(weight=1)\n"
+    )
+
+
 def test_queue_launch_prefix_omits_legacy_zero() -> None:
     prefix = queue_launch_prefix(
         {

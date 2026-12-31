@@ -12,7 +12,7 @@ This module probes only the queue-relevant macro text (never ``%id``,
 ``%clan``, ``%w``, ``%model``, or VCS prefixes) to report which agents run on
 more than the requested budget. For an integer budget, an authored integer
 weight is also written into the segment.
-A fractional weight, or one from ``queue.role_weights``, is not: rounding would
+A fractional weight, or one from a role, is not: rounding would
 let the agent start beside load it has to wait for, and the setting can change
 before the agent starts. An explicit weight applies uniformly. A macro that already
 sets an overridden field fails preflight before any agent launches.
@@ -28,9 +28,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from sase.bead.work import EpicWorkPlan, phase_requires_plan
 from sase.config.core import get_max_running_agents
 from sase.core.runner_slots import (
-    EPIC_LAND_WEIGHT_ROLE,
-    EPIC_PHASE_WEIGHT_ROLE,
-    queue_role_weights,
+    WORKER_ROLE,
+    resolve_turn_queue_weight,
 )
 from sase.macro._exceptions import MacroError
 from sase.macro.directives import extract_prompt_directives
@@ -50,8 +49,6 @@ from sase.macro.workflow_models import Workflow
 if TYPE_CHECKING:
     from sase.macro._directive_types import PromptDirectives
     from sase.macro.models import Macro
-
-_DEFAULT_QUEUE_WEIGHT = 1.0
 
 
 class _RaisedQueueCapacity(NamedTuple):
@@ -181,6 +178,7 @@ def resolve_epic_queue_capacities(
     capacity: QueueCapacity | None,
     *,
     weight: float | None = None,
+    project: str | None = None,
     extra_macros: Mapping[str, Macro] | None = None,
 ) -> _EpicQueueCapacityResolution:
     """Probe each segment and return per-agent capacities to author.
@@ -203,7 +201,7 @@ def resolve_epic_queue_capacities(
     else:
         requested_units = capacity
 
-    role_weights = queue_role_weights()
+    role_weights: dict[str | None, float] = {}
     probe_cache: dict[str, PromptDirectives] = {}
     authored_by_shape: dict[tuple[str, bool], _AuthoredQueueFields] = {}
     composed_ok: set[tuple[str, bool, QueueCapacity | None]] = set()
@@ -244,11 +242,11 @@ def resolve_epic_queue_capacities(
         rendered = capacity
         effective_weight = weight if weight is not None else authored.weight
         if effective_weight is None:
-            effective_weight = (
-                role_weights.get(role, _DEFAULT_QUEUE_WEIGHT)
-                if role is not None
-                else _DEFAULT_QUEUE_WEIGHT
-            )
+            if role not in role_weights:
+                role_weights[role] = resolve_turn_queue_weight(
+                    predecessor=None, turn_role=role, project=project
+                ).weight
+            effective_weight = role_weights[role]
         elif isinstance(capacity, int):
             rendered = raise_capacity_to_weight(capacity, effective_weight)
         composed_key = (macro_name, include_plan, rendered)
@@ -302,7 +300,7 @@ def _segment_specs(
     for wave in plan.waves:
         for assignment in wave:
             refs = [f"#{work_phase_macro.name}:{assignment.bead_id}"]
-            role: str | None = EPIC_PHASE_WEIGHT_ROLE
+            role: str | None = WORKER_ROLE
             if phase_requires_plan(assignment.size):
                 refs.append("#plan")
                 role = None
@@ -319,7 +317,7 @@ def _segment_specs(
             plan.land_agent_name,
             land_epic_macro.name,
             (f"#{land_epic_macro.name}:{plan.epic_id}",),
-            EPIC_LAND_WEIGHT_ROLE,
+            WORKER_ROLE,
         )
     )
     return tuple(specs)

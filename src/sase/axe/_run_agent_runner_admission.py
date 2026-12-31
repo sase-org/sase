@@ -7,17 +7,13 @@ its repeat slot or hands it to the launch phase.
 from __future__ import annotations
 
 import logging
-import os
 import signal
 import time
 from dataclasses import asdict
-from pathlib import Path
 
-from sase.axe.agent_meta import overlay_live_auto_keys, read_live_agent_meta
-from sase.axe.queue_weight_stamp import late_role_weight_fields
+from sase.axe.agent_meta import overlay_live_auto_keys
 from sase.axe.run_agent_directives_flow import select_runner_model
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
-from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.axe.run_agent_phases import (
     record_run_started_at,
     wait_for_dependencies,
@@ -37,13 +33,11 @@ from sase.axe.run_agent_runner_setup import (
 )
 from sase.axe.run_agent_runner_state import RunnerRunState
 from sase.axe.run_agent_runner_strand import end_unneeded_recovery
-from sase.axe.run_agent_wait_markers import read_json_dict
 from sase.axe.run_agent_wait_progress import has_unfinished_wait
 from sase.axe.runner_signals import was_killed
 from sase.core.agent_output_variables import set_agent_output_variables
 from sase.core.runner_slots import (
     HOLD_ARMER_WAIT_PRIORITY,
-    QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,
 )
 
 
@@ -220,37 +214,6 @@ def _finalize_paced_model(state: RunnerRunState, bootstrap: RunnerBootstrap) -> 
     state.agent_llm_provider = selection.llm_provider
 
 
-def _admission_queue_weight(
-    state: RunnerRunState, bootstrap: RunnerBootstrap
-) -> tuple[float, bool]:
-    """Return the weight for the first slot request.
-
-    A phase is stamped at launch but can wait for days. When its role had no
-    weight then, read the setting again. A slot request that is already on
-    record keeps the weight it was made with.
-    """
-    info = bootstrap.info
-    authored = (info.queue_weight, info.queue_weight_explicit)
-    if not bootstrap.agent_meta.get(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY):
-        return authored
-    marker = read_json_dict(Path(state.artifacts_dir) / "waiting.json") or {}
-    live = read_live_agent_meta(state.artifacts_dir)
-    if marker.get("slot_requested_at") or live.get("queue_weight_explicit") is True:
-        return authored
-    fields = late_role_weight_fields(
-        bootstrap.agent_meta,
-        own_claim_key=os.path.basename(state.artifacts_dir.rstrip("/")),
-    )
-    if fields is None:
-        return authored
-    bootstrap.agent_meta.pop(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY, None)
-    bootstrap.agent_meta.update(fields)
-    update_meta_fields(
-        state.artifacts_dir, fields, remove_keys=(QUEUE_WEIGHT_ROLE_CANDIDATE_KEY,)
-    )
-    return fields["queue_weight"], fields["queue_weight_explicit"]
-
-
 def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None:
     """Claim a runner slot for this run and hand off to the launch phase."""
     if end_canceled_start(state, bootstrap) or end_unneeded_recovery(state, bootstrap):
@@ -267,7 +230,6 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
         continuation_segments=state.launch_continuation_segments,
     )
 
-    queue_weight, queue_weight_explicit = _admission_queue_weight(state, bootstrap)
     hold = getattr(bootstrap.info, "hold", None)
     slot_wait_started_at = time.time()
     state.run_started_at = wait_for_runner_slot(
@@ -283,8 +245,8 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
             if hold is not None and bootstrap.info.wait_priority is None
             else None
         ),
-        queue_weight=queue_weight,
-        queue_weight_explicit=queue_weight_explicit,
+        queue_weight=bootstrap.info.queue_weight,
+        queue_weight_explicit=bootstrap.info.queue_weight_explicit,
         claim=lambda: record_run_started_at(
             state.artifacts_dir,
             bootstrap.agent_meta,

@@ -16,6 +16,7 @@ from tests._axe_run_agent_exec_plan_followup_prompt_helpers import (
     write_plan_file,
 )
 from tests._axe_run_agent_exec_plan_helpers import make_ctx, make_state
+from tests._queue_role_weight_helpers import role_weights
 
 pytestmark = pytest.mark.usefixtures(
     patch_plan_deps.__name__,
@@ -237,10 +238,7 @@ class TestPlanFollowupCoderCapacity:
 
     @pytest.mark.parametrize("existing", ["%q:7", "%q(1.5x)"])
     def test_heavy_coder_keeps_the_multiplier(self, tmp_path, existing: str) -> None:
-        with patch(
-            "sase.core.runner_slots._queue_weight.queue_role_weights",
-            return_value={"coder": 8.0},
-        ):
+        with role_weights({"worker": 8.0}):
             prompt = _approve_coder_prompt(
                 tmp_path,
                 capacity=QueueCapacityMultiplier(0.6),
@@ -250,19 +248,16 @@ class TestPlanFollowupCoderCapacity:
         assert prompt.count("%q") == 1
         assert "ship it" in prompt
 
-    def test_capacity_fits_implicit_session_weight(self, tmp_path) -> None:
+    def test_new_worker_does_not_inherit_planner_weight(self, tmp_path) -> None:
         prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=2)
-        assert prompt.startswith("%queue(capacity=2)\n")
+        assert prompt.startswith("%queue(capacity=1)\n")
         assert prompt.count("%q") == 1
         _assert_coder_prompt_refs(prompt)
 
     def test_capacity_uses_the_coder_weight_not_the_planner_weight(
         self, tmp_path
     ) -> None:
-        with patch(
-            "sase.core.runner_slots._queue_weight.queue_role_weights",
-            return_value={"coder": 4.0},
-        ):
+        with role_weights({"worker": 4.0}):
             prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=8)
         assert prompt.startswith("%queue(capacity=4)\n")
 

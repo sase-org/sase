@@ -76,7 +76,8 @@ def _target_label(runtime: BuiltinChopRuntime) -> str:
 def _prompt_var(runtime: BuiltinChopRuntime, name: str, default: str) -> str:
     value = (runtime.context.vars or {}).get(name)
     if value is None:
-        return with_coder_weight(default.format(project=_target_label(runtime)).strip())
+        target = _target_label(runtime)
+        return with_coder_weight(default.format(project=target).strip(), project=target)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"vars.{name} must be a non-blank string")
     return value.strip()

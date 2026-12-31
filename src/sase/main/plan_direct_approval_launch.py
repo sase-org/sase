@@ -98,7 +98,7 @@ def launch_coder_once(
 
     from sase.axe.commit_expectation_plan import tale_coder_commit_expectation_env
     from sase.axe.queue_weight_stamp import queue_weight_role_env
-    from sase.core.runner_slots import CODER_WEIGHT_ROLE
+    from sase.core.runner_slots import WORKER_ROLE
 
     extra_env: dict[str, str] = {
         "SASE_PLAN": str(local_plan),
@@ -108,7 +108,7 @@ def launch_coder_once(
         # only the approved tale's ``expect_commit: false`` makes it optional.
         **tale_coder_commit_expectation_env(local_plan, plan_ref=plan_ref),
         # The plan's opt-out replaces the source above, so the role is separate.
-        **queue_weight_role_env(CODER_WEIGHT_ROLE),
+        **queue_weight_role_env(WORKER_ROLE),
     }
     if project_name is not None and placement is not None:
         extra_env.update(

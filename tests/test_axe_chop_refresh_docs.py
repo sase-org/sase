@@ -166,8 +166,8 @@ def test_refresh_docs_accepts_prompt_overrides(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.config.load_merged_config",
-        lambda: {"queue": {"role_weights": {"coder": 4}}},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4}},
     )
     result = _run_refresh_docs(
         tmp_path,
@@ -191,8 +191,8 @@ def test_refresh_docs_weighs_default_prompts_like_coders(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.config.load_merged_config",
-        lambda: {"queue": {"role_weights": {"coder": 4}}},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4}},
     )
     result = _run_refresh_docs(
         tmp_path,
@@ -228,7 +228,7 @@ def test_refresh_docs_weighs_default_prompts_like_coders(
     "config",
     [
         {},
-        {"queue": {"role_weights": {"coder": None, "epic_phase": 4}}},
+        {"worker": {"weight": None}, "planner": {"weight": 4}},
     ],
 )
 def test_refresh_docs_without_role_weights_keeps_default_prompts(
@@ -236,7 +236,9 @@ def test_refresh_docs_without_role_weights_keeps_default_prompts(
     config: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("sase.config.load_merged_config", lambda: config)
+    monkeypatch.setattr(
+        "sase.core.runner_slots._queue_weight._role_config", lambda project: config
+    )
     result = _run_refresh_docs(
         tmp_path,
         target={"name": "sase", "workspace": "gh:sase-org/sase"},

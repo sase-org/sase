@@ -64,6 +64,8 @@ def extract_directives_and_write_meta(
 
     Returns AgentInfo with all extracted info.
     """
+    from sase.turns.settlement import project_name_from_artifacts_dir
+
     launch_environment = dict(os.environ)
     preserved_metadata = preserved_agent_metadata(artifacts_dir)
     epic_clan_summary_script = consume_epic_clan_summary_script_from_env()
@@ -231,7 +233,8 @@ def extract_directives_and_write_meta(
         wait_for_epics_of=wait_for_epics_of,
         bare_wait=bare_wait_for_meta,
         commit_expectation_request=commit_expectation_request,
-        queue_weight_role=requested_queue_weight_role,
+        agent_role=requested_queue_weight_role,
+        project_name=project_name_from_artifacts_dir(artifacts_dir),
         artifacts_timestamp=os.path.basename(artifacts_dir.rstrip("/")) or None,
     )
     identity = resolve_agent_identity(

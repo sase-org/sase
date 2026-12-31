@@ -390,6 +390,7 @@ def _write_waiting_marker(
             existing.pop("queue_capacity", None)
             existing.pop("queue_capacity_explicit", None)
             existing.pop("queue_capacity_multiplier", None)
+            existing.pop("queue_capacity_from_role", None)
             existing.pop("wait_runners", None)
             existing.pop("wait_runners_explicit", None)
             existing.update(

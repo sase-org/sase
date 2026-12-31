@@ -77,9 +77,9 @@ Source: `src/sase/default_config.yml`, `src/sase/autonomy/roles.py`
 The configured global runner-capacity budget across all projects. The key remains an
 integer and the packaged default remains `10`, but the value is interpreted as capacity
 units. A normal launch claims `1.0`, and a coder, direct epic phase agent, or lander
-claims its [role weight](#queuerole_weights) if one is set; `%queue(weight=...)` /
-`%q(w=...)` can request a non-negative finite weight (`%q(w=0)` adds no load but still
-takes its queue turn).
+claims its [role weight](#roles) if one is set; `%queue(weight=...)` / `%q(w=...)` can
+request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
+turn).
 
 A standalone agent owns one claim of its effective weight. A live serial session shares
 one claim across its agent, monitor, and serial successor turns; serial continuations
@@ -149,38 +149,33 @@ not per host, so it is unrelated to the concurrency cap in
 Source: `src/sase/default_config.yml`, `src/sase/config/core.py`,
 `src/sase/main/pipe_handler.py`
 
-<a id="queuerole_weights"></a>
+## roles
 
-## queue.role_weights
-
-The capacity units that a session claims from the turn where it first becomes a `coder`,
-an `epic_phase` agent, or an `epic_land` agent. Its later turns keep that weight.
-`epic_phase` covers the phases that implement directly. A `large` or `xlarge` phase
-plans first, so it weighs `1.0` like any planner, and its coder takes `coder`. Each
-value is a positive number, or `null` for no role weight, which is the default for all
-three.
+Coders, epic phases that implement directly, and landers use `worker`. A `large` or
+`xlarge` phase plans first and takes the worker weight when its coder starts. The other
+built-in names are `default`, `planner` and `researcher`. Custom names start with a
+lowercase letter and contain only lowercase letters, digits and underscores.
 
 ```yaml
-queue:
-  role_weights:
-    coder: 4
-    epic_phase: 4
-    epic_land: 4
+roles:
+  worker:
+    weight: 4
+    capacity: 0.75x
+    description: Build and test changes
 ```
 
-With [`max_running_agents`](#maxrunningagents) at `20`, this runs five coders at once,
-or twenty planners. Keep the limit at or above the largest role weight: an agent heavier
-than the limit never starts unless its launch authors a budget.
+Each field is independent. Machine and user settings override the project's settings for
+`roles` alone. An absent field inherits the built-in value, then the corresponding field
+of `default`. Set a field to `null` to skip a lower layer and use `default`. Invalid
+settings produce a warning. The shipped default holds one unit and can start under the
+whole machine limit.
 
-A `%q(w=...)` in the turn's own prompt wins over the role weight, and
-[Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims) lists the
-full order. The `coder` weight also applies to agents of jobs that use
-`with_coder_weight`, such as `refresh_docs`. An invalid value logs a warning and counts
-as `null`.
+With [the machine limit](#maxrunningagents) at 20, these workers can start when their
+four units fit within 15 units of total load. At a limit of 4 a worker runs alone. At 2
+it waits. An explicit `%q:20` instead uses a budget of 20. See
+[Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims).
 
-[Generated reference for `queue`](agents.md#queue)
-
-Source: `src/sase/default_config.yml`, `src/sase/core/runner_slots/_queue_weight.py`
+[Generated reference for `roles`](agents.md#roles)
 
 <a id="runnerslots"></a>
 

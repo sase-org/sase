@@ -256,12 +256,12 @@ def test_an_agent_keeps_its_role_but_not_its_bead_outside_the_clan(
     _member(world, CLD, world.task(), **PHASE, **STAMP)
     [env] = relaunch(prompt) or [None]
     assert env is not None
-    assert env[SASE_QUEUE_WEIGHT_ROLE_ENV] == "epic_phase"
+    assert env[SASE_QUEUE_WEIGHT_ROLE_ENV] == "worker"
     assert launch_bead_fields_from_env(env) == {}
 
 
 @pytest.mark.parametrize(
-    ("root", "role"), [(PHASE, None), ({**PHASE, **STAMP}, "epic_phase")]
+    ("root", "role"), [(PHASE, None), ({**PHASE, **STAMP}, "worker")]
 )
 def test_a_relaunched_session_starts_over_as_its_first_turn(
     world: CancelWorld, relaunch: Relaunch, root: dict[str, Any], role: str | None
@@ -309,7 +309,7 @@ def test_a_relaunched_coder_is_still_a_coder(
         agent_session_name=name,
         role_suffix="--code",
     )
-    assert relaunch(prompt) == [_role_env("coder")]
+    assert relaunch(prompt) == [_role_env("worker")]
 
 
 def test_a_failing_lookup_is_logged_and_does_not_stop_the_launch(

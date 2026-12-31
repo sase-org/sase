@@ -23,7 +23,7 @@ from typing import Any
 from sase.agent.names import is_process_alive
 from sase.axe.run_agent_wait_markers import (
     hold_marker_fields,
-    queue_capacity_marker_fields,
+    slot_marker_with_capacity,
     read_json_dict,
     remove_waiting_marker,
     write_waiting_marker,
@@ -72,6 +72,8 @@ from sase.core.runner_slots import (
     deference_window_seconds,
     load_or_refresh_runner_slot_scan,
     notify_runner_slot_state_changed,
+    recorded_agent_role,
+    resolve_turn_queue_weight,
     runner_capacity_snapshot,
     runner_slot_admission_lock,
     runner_slot_candidate_record,
@@ -160,6 +162,24 @@ def _try_claim_runner_slot(
     publication. Lifecycle and deadlock notifications are sent after the
     lock is released.
     """
+    # Both new processes and in-process successors pass through here. Read
+    # the role outside the machine-wide lock on every poll. Only the budget
+    # tracks edits, never the weight already requested.
+    role = recorded_agent_role(agent_meta or {})
+    role_defaults = None
+    if (
+        role
+        and directive_threshold is None
+        and directive_queue_capacity_multiplier is None
+    ):
+        from sase.turns.settlement import project_name_from_artifacts_dir
+
+        role_defaults = resolve_turn_queue_weight(
+            predecessor=None,
+            turn_role=role,
+            project=project_name_from_artifacts_dir(artifacts_dir),
+        )
+
     holds_after: list[dict[str, Any]] = []
     holds_pruned: list[dict[str, Any]] = []
     hold_now: datetime | None = None
@@ -181,18 +201,35 @@ def _try_claim_runner_slot(
             directive_queue_weight,
             directive_queue_weight_explicit,
         )
+        # A saved role default is a snapshot for the other waiters. An
+        # explicit edit clears its origin and wins over subsequent polls.
+        budget_marker = waiting_data
+        if waiting_data and waiting_data.get("queue_capacity_from_role"):
+            budget_marker = None
+        from_role = False
         queue_capacity: int | None = None
         queue_capacity_explicit = False
         queue_capacity_multiplier: float | None = None
         try:
             queue_capacity, queue_capacity_explicit = marker_runner_condition_state(
-                waiting_data, directive_threshold
+                budget_marker, directive_threshold
             )
             queue_capacity_multiplier = marker_queue_capacity_multiplier_state(
-                waiting_data,
+                budget_marker,
                 directive_queue_capacity_multiplier,
                 integer_capacity=queue_capacity,
             )
+            if (
+                queue_capacity is None
+                and queue_capacity_multiplier is None
+                and role_defaults
+            ):
+                queue_capacity = role_defaults.capacity
+                queue_capacity_explicit = queue_capacity is not None
+                queue_capacity_multiplier = role_defaults.capacity_multiplier
+                from_role = (
+                    queue_capacity_explicit or queue_capacity_multiplier is not None
+                )
             effective_limit = float(get_max_running_agents())
         except Exception as error:  # noqa: BLE001 - admission fails closed.
             if not park_on_block:
@@ -209,6 +246,7 @@ def _try_claim_runner_slot(
                 queue_capacity=queue_capacity,
                 queue_capacity_explicit=queue_capacity_explicit,
                 queue_capacity_multiplier=queue_capacity_multiplier,
+                queue_capacity_from_role=from_role,
                 error=error,
             )
         requested_at = (
@@ -245,6 +283,8 @@ def _try_claim_runner_slot(
             clan_tribe=_agent_meta_str(agent_meta, "clan_tribe"),
             parent_timestamp=_agent_meta_str(agent_meta, "parent_timestamp"),
         )
+        if from_role:
+            candidate["queue_capacity_from_role"] = True
         records = scan_runner_slot_records()
         queue_weight_error = candidate_scan_queue_weight_error(
             records,
@@ -315,7 +355,13 @@ def _try_claim_runner_slot(
                     marker_eligible_since,
                     hold_now,
                 )
-            marker = dict(waiting_data or {})
+            marker = slot_marker_with_capacity(
+                waiting_data,
+                queue_capacity,
+                queue_capacity_explicit,
+                queue_capacity_multiplier,
+                from_role,
+            )
             marker.pop("runner_limit_unavailable", None)
             if eligible_since is None:
                 marker.pop("eligible_since", None)
@@ -328,13 +374,6 @@ def _try_claim_runner_slot(
                     "patch_name": cl_name,
                     "cl_name": cl_name,
                     "timestamp": timestamp,
-                    **queue_capacity_marker_fields(
-                        queue_capacity
-                        if queue_capacity is not None
-                        else (None if queue_capacity_multiplier is not None else 0),
-                        explicit=queue_capacity_explicit,
-                        queue_capacity_multiplier=queue_capacity_multiplier,
-                    ),
                     "wait_priority": priority,
                     "wait_priority_explicit": priority_explicit,
                     "queue_weight": queue_weight,

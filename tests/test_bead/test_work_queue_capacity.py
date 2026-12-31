@@ -149,8 +149,8 @@ def test_role_weight_is_reported_and_not_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.work_queue_capacity.queue_role_weights",
-        lambda: {"epic_phase": 4.0, "epic_land": 2.0},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4.0}},
     )
     extras = _land_macro("%q(w=1)\nLand the epic.")
 
@@ -162,8 +162,8 @@ def test_role_weight_is_reported_and_not_written(
 
 def test_a_large_phase_counts_as_a_planner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.bead.work_queue_capacity.queue_role_weights",
-        lambda: {"epic_phase": 4.0, "epic_land": 4.0},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4.0}},
     )
     result = _resolve(1, large_phase=True)
     assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 1, 4.0, 4.0),)
@@ -206,8 +206,8 @@ def test_large_phase_probe_includes_plan() -> None:
     specs = _segment_specs(_plan(large_phase=True), _PHASE, _LAND)
     _phase_name, phase_macro, phase_refs, phase_role = specs[0]
     _land_name, land_macro, land_refs, land_role = specs[1]
-    assert (phase_role, land_role) == (None, "epic_land")
-    assert _segment_specs(_plan(), _PHASE, _LAND)[0][3] == "epic_phase"
+    assert (phase_role, land_role) == (None, "worker")
+    assert _segment_specs(_plan(), _PHASE, _LAND)[0][3] == "worker"
     assert phase_macro == "bd/work_phase_bead"
     assert phase_refs == ("#bd/work_phase_bead:sase-zp.1", "#plan")
     assert land_macro == "bd/land_epic"
@@ -276,9 +276,10 @@ def test_a_multiplier_reports_a_raise_without_writing_it(
     extras = None
     if source == "role":
         agent = "sase-zp.1"
+        extras = _land_macro("%q(w=1)\nLand the epic.")
         monkeypatch.setattr(
-            "sase.bead.work_queue_capacity.queue_role_weights",
-            lambda: {"epic_phase": 4.0},
+            "sase.core.runner_slots._queue_weight._role_config",
+            lambda project: {"worker": {"weight": 4.0}},
         )
     else:
         agent = "sase-zp.land"

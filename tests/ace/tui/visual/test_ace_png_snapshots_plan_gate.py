@@ -164,7 +164,7 @@ async def test_epic_plan_gate_action_png_snapshot(
 @pytest.mark.parametrize(
     ("keys", "name", "sentinel"),
     [
-        (("c",), "weight", "phases 4, lander 2"),
+        (("c",), "weight", "4 (worker)"),
         (("c", "c"), "capacity_editor", "Units, such as 3"),
         (("c", "W"), "weight_editor", "Units this launch holds"),
     ],
@@ -178,8 +178,8 @@ async def test_custom_approval_weight_png_snapshot(
     sentinel: str,
 ) -> None:
     monkeypatch.setattr(
-        "sase.core.runner_slots._queue_weight.queue_role_weights",
-        lambda: {"epic_phase": 4.0, "epic_land": 2.0},
+        "sase.core.runner_slots._queue_weight._role_config",
+        lambda project: {"worker": {"weight": 4.0}},
     )
     await _snapshot_plan_gate(
         ace_png_visual,
