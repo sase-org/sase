@@ -223,7 +223,13 @@ def handle_bead_update(args: argparse.Namespace) -> None:
     warn_if_assigned_near_miss([*args.ids, *issue_ids])
     if args.status == Status.CLOSED.value:
         from sase.bead.cli_crud_lifecycle import refuse_unread_close
+        from sase.bead.swarm_owner import swarm_owner_refusal
 
+        for target_id in issue_ids:
+            refusal = swarm_owner_refusal(target_id)
+            if refusal is not None:
+                print(f"Error: {refusal}", file=sys.stderr)
+                sys.exit(1)
         refuse_unread_close("sase bead update --status closed", issue_ids)
     with bead_store_mutation(
         auto_commit_bead_store,
@@ -316,6 +322,13 @@ def handle_bead_update(args: argparse.Namespace) -> None:
                 closing_issues = [
                     proj.show(raw_id) for raw_id in dict.fromkeys(issue_ids)
                 ]
+                from sase.bead.swarm_owner import swarm_owner_refusal
+
+                for closing_issue in closing_issues:
+                    refusal = swarm_owner_refusal(closing_issue.id)
+                    if refusal is not None:
+                        print(f"Error: {refusal}", file=sys.stderr)
+                        sys.exit(1)
                 scan_start, scan_source = (
                     symbol_scan_start_detail_for_operation_context(bead_context)
                 )

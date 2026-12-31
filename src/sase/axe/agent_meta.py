@@ -100,7 +100,8 @@ def _overlay_live_turn_keys(
         agent_meta["bead_id"] = live_bead_id
         if disk_meta.get("launch_bead_id"):
             agent_meta.pop("launch_bead_close_event", None)
-            for key in ("launch_bead_id", "launch_bead_close_event"):
+            agent_meta.pop("swarm_owner", None)
+            for key in ("launch_bead_id", "launch_bead_close_event", "swarm_owner"):
                 if key in disk_meta:
                     agent_meta[key] = disk_meta[key]
     return agent_meta

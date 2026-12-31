@@ -30,6 +30,7 @@ from typing import Any
 
 LAUNCH_BEAD_ID_FIELD = "launch_bead_id"
 LAUNCH_BEAD_CLOSE_EVENT_FIELD = "launch_bead_close_event"
+SWARM_OWNER_FIELD = "swarm_owner"
 SASE_LAUNCH_BEAD_ID_ENV = "SASE_LAUNCH_BEAD_ID"
 SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV = "SASE_LAUNCH_BEAD_CLOSE_EVENT"
 _SWARM_OWNER_ENV = "SASE_SWARM_OWNER"
@@ -44,9 +45,14 @@ def launch_bead_env(
     return _env(_fields(bead_id, close_event, swarm_owner))
 
 
-def continued_launch_bead_env(meta: Mapping[str, Any]) -> dict[str, str]:
+def continued_launch_bead_env(
+    meta: Mapping[str, Any], *, include_swarm_owner: bool = True
+) -> dict[str, str]:
     """Return the environment for a process that continues *meta*'s turn."""
-    return _env(_recorded_fields(meta))
+    fields = _recorded_fields(meta)
+    if not include_swarm_owner:
+        fields.pop(SWARM_OWNER_FIELD, None)
+    return _env(fields)
 
 
 def relaunched_launch_bead_env(meta: Mapping[str, Any], project: str) -> dict[str, str]:
@@ -174,7 +180,7 @@ def _recorded_fields(meta: Mapping[str, Any]) -> dict[str, str]:
     return _fields(
         meta.get(LAUNCH_BEAD_ID_FIELD),
         meta.get(LAUNCH_BEAD_CLOSE_EVENT_FIELD),
-        meta.get("swarm_owner"),
+        meta.get(SWARM_OWNER_FIELD),
     )
 
 
@@ -189,7 +195,7 @@ def _fields(
     return {
         LAUNCH_BEAD_ID_FIELD: bead,
         **({LAUNCH_BEAD_CLOSE_EVENT_FIELD: event} if event else {}),
-        **({"swarm_owner": owner} if owner else {}),
+        **({SWARM_OWNER_FIELD: owner} if owner else {}),
     }
 
 
@@ -197,7 +203,7 @@ def _env(fields: Mapping[str, str]) -> dict[str, str]:
     names = {
         LAUNCH_BEAD_ID_FIELD: SASE_LAUNCH_BEAD_ID_ENV,
         LAUNCH_BEAD_CLOSE_EVENT_FIELD: SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV,
-        "swarm_owner": _SWARM_OWNER_ENV,
+        SWARM_OWNER_FIELD: _SWARM_OWNER_ENV,
     }
     return {names[field]: value for field, value in fields.items()}
 
@@ -211,6 +217,7 @@ __all__ = [
     "LAUNCH_BEAD_ID_FIELD",
     "SASE_LAUNCH_BEAD_CLOSE_EVENT_ENV",
     "SASE_LAUNCH_BEAD_ID_ENV",
+    "SWARM_OWNER_FIELD",
     "assigned_launch_bead_fields",
     "consume_launch_bead_env",
     "continued_launch_bead_env",

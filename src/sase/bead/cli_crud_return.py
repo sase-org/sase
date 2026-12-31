@@ -21,6 +21,12 @@ def handle_bead_return(args: argparse.Namespace) -> None:
     evidence = list(getattr(args, "evidence", None) or [])
     no_evidence = getattr(args, "no_evidence", None)
     bead_context = resolve_bead_operation_context([args.id], for_write=True)
+    from sase.bead.swarm_owner import swarm_owner_refusal
+
+    refusal = swarm_owner_refusal(bead_context.resolved_ids[0])
+    if refusal is not None:
+        print(f"Error: {refusal}", file=sys.stderr)
+        sys.exit(1)
     with bead_store_mutation(
         auto_commit_bead_store,
         bead_context=bead_context,
@@ -33,6 +39,10 @@ def handle_bead_return(args: argparse.Namespace) -> None:
             sys.exit(1)
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
+        refusal = swarm_owner_refusal(issue.id)
+        if refusal is not None:
+            print(f"Error: {refusal}", file=sys.stderr)
             sys.exit(1)
         try:
             recorded = proj.record_return(

@@ -42,14 +42,26 @@ def _host_composed_attach_env(
     planner's launch bead.
     """
     if placement.mode != "session":
-        from sase.agent.launch_bead import continued_launch_bead_env
+        from sase.agent.launch_bead import (
+            LAUNCH_BEAD_ID_FIELD,
+            continued_launch_bead_env,
+        )
         from sase.axe.agent_meta import read_live_agent_meta
+        from sase.bead.swarm_owner import swarm_owner_refusal
 
         planner_dir = placement.planner_artifacts_dir
-        return (
-            continued_launch_bead_env(read_live_agent_meta(planner_dir))
-            if planner_dir
-            else {}
+        if not planner_dir:
+            return {}
+        planner_meta = read_live_agent_meta(planner_dir)
+        launch_bead = planner_meta.get(LAUNCH_BEAD_ID_FIELD)
+        planner_owns_bead = not (
+            isinstance(launch_bead, str)
+            and launch_bead.strip()
+            and swarm_owner_refusal(launch_bead, artifacts_dir=planner_dir) is not None
+        )
+        return continued_launch_bead_env(
+            planner_meta,
+            include_swarm_owner=not planner_owns_bead,
         )
     from dataclasses import replace as _replace
 

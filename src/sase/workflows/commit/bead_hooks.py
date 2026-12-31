@@ -236,6 +236,12 @@ def _bead_action_decision(
     if "bead_action" in payload:
         request["bead_action"] = bead_action
     if bead_action == "close":
+        if bead_id:
+            from sase.bead.swarm_owner import swarm_owner_refusal
+
+            refusal = swarm_owner_refusal(bead_id)
+            if refusal is not None:
+                raise BeadActionPolicyError(refusal)
         request.update(bead_close_facts(bead_id, cwd).policy_fields())
     return decide_bead_action(request)
 

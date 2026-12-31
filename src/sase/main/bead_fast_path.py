@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
@@ -71,7 +72,9 @@ def try_handle_bead_fast_path(argv: list[str]) -> int | None:
     if argv[0] in {"close", "create", "epic-symbols", "open", "task-type"}:
         return None
     if argv[0] == "update" and (
-        _update_uses_python_note_surface(argv) or _is_agent_write()
+        _update_uses_python_note_surface(argv)
+        or _is_agent_write()
+        or _has_calling_run_artifacts_dir()
     ):
         return None
     # Audience flags need the Python authoring service (decision, scan,
@@ -257,6 +260,14 @@ def _is_agent_write() -> bool:
     from sase.bead.changes.origin import resolve_bead_event_origin
 
     return resolve_bead_event_origin() == "agent"
+
+
+def _has_calling_run_artifacts_dir() -> bool:
+    """Defer ``update`` when run metadata could restrict a bead close."""
+    return bool(
+        (os.environ.get("SASE_CLOSE_RECOVERY_ARTIFACTS_DIR") or "").strip()
+        or (os.environ.get("SASE_ARTIFACTS_DIR") or "").strip()
+    )
 
 
 def _is_mutating_verb(argv: list[str]) -> bool:

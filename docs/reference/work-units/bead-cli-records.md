@@ -189,7 +189,10 @@ with the `sase bead return` remedy and write nothing. When assigned work is fini
 record a return before closing — see the worker example in
 [`sase bead return`](#sase-bead-return-id). A bead that
 [requires an answer](beads.md#required-answers) is refused the same way until it is
-answered, and the refusal points to the answer command in its description.
+answered, and the refusal points to the answer command in its description. In a planned
+task swarm, closing the task bead is also refused for non-owner members through the same
+recorded-owner check used by [`sase bead return`](#sase-bead-return-id) (including
+`sase bead update --status closed`, `apply-status`, and `bead_action: close`).
 
 When a close changes the store, SASE commits it and then publishes it according to
 `sdd.push_after_commit` (default: `async`), followed by the
@@ -369,6 +372,11 @@ evidence references have links to a specific revision.
 [requires an answer](beads.md#required-answers) needs. The answer command in the bead's
 description normally records it for you. A later return without a receipt keeps the
 earlier one, so a land agent's return does not erase it.
+
+In a planned task swarm, a member whose run metadata names that bead and a different
+`swarm_owner` is refused before writing, with an error naming the owner. People, the
+owner's later turns and retries, the coder of the owner's plan, a child epic's land
+agent, takeover workers, and `#research_swarm` members are unaffected.
 
 See [`sase bead return`](../cli/bead.md#sase-bead-return) for field limits.
 

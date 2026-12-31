@@ -67,6 +67,7 @@ def prepare_conditional_completion(
         context,
         envelope,
         host_records=host_records,
+        artifacts_dir=root,
     )
     # Resolve through the public facade so monkeypatching
     # ``sase.finalizers.prepare.observe_completion_repositories`` keeps working.

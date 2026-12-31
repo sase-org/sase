@@ -64,6 +64,20 @@ def _run_apply_status(
     else:
         bead_id = bead_context.resolved_ids[0]
 
+    from sase.bead.model import Status
+
+    if args.status == Status.CLOSED.value:
+        from sase.bead.swarm_owner import swarm_owner_refusal
+
+        refusal = swarm_owner_refusal(bead_id)
+        if refusal is not None:
+            return OperationCommandResult(
+                success=False,
+                message=refusal,
+                payload={"bead_id": bead_id, "status": args.status},
+                exit_code=1,
+            )
+
     if bead_context is not None:
         mutation_context = bead_store_mutation(
             auto_commit_bead_store,
@@ -72,6 +86,24 @@ def _run_apply_status(
     else:
         mutation_context = bead_store_mutation(auto_commit_bead_store)
     with mutation_context as mutation:
+        if args.status == Status.CLOSED.value:
+            from sase.bead.swarm_owner import swarm_owner_refusal
+
+            resolve_id = getattr(mutation.project, "resolve_id", None)
+            try:
+                canonical_id = (
+                    str(resolve_id(bead_id)) if callable(resolve_id) else bead_id
+                )
+            except KeyError:
+                canonical_id = bead_id
+            refusal = swarm_owner_refusal(canonical_id)
+            if refusal is not None:
+                return OperationCommandResult(
+                    success=False,
+                    message=refusal,
+                    payload={"bead_id": canonical_id, "status": args.status},
+                    exit_code=1,
+                )
         try:
             updated = mutation.project.update(bead_id, status=args.status)
         except DoneCloseRefusedError as exc:

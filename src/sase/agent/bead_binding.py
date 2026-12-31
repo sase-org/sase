@@ -53,6 +53,7 @@ def bind_turn_bead(
     from sase.agent.launch_bead import (
         LAUNCH_BEAD_CLOSE_EVENT_FIELD,
         LAUNCH_BEAD_ID_FIELD,
+        SWARM_OWNER_FIELD,
     )
     from sase.bead.work_types import (
         SASE_BEAD_ID_ENV,
@@ -108,8 +109,9 @@ def bind_turn_bead(
                 meta["bead_id"] = requested
                 if launched_for != requested:
                     meta[LAUNCH_BEAD_ID_FIELD] = requested
-                    # It named a close of the bead that this one replaces.
+                    # They named the bead that this one replaces.
                     meta.pop(LAUNCH_BEAD_CLOSE_EVENT_FIELD, None)
+                    meta.pop(SWARM_OWNER_FIELD, None)
                 try:
                     from sase.axe.agent_meta import write_agent_meta_atomic
 

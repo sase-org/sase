@@ -230,7 +230,9 @@ Recommend one option and explain why.
 
 Each agent gets its own step, the quoted task brief and its model or the task default.
 Omit `#bd/work_task` and `#bob`. Supply required macro inputs explicitly. Members report
-to the owner. Only the owner gets the bead binding, return instructions and the
+to the owner; `sase bead return`, bead closes, and `bead_action: close` refuse any
+member whose run metadata records a different `swarm_owner`. Only the owner gets the
+bead binding, return instructions and the
 [results of its dependencies](../macros/templating.md#wait-results).
 
 **Land agent.** `<task-id>.land` waits for the agents that finish last and runs the

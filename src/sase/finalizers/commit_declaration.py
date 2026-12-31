@@ -82,7 +82,11 @@ def load_accepted_commit_declaration(
         validate_finalizer_submission(plan, context, envelope)
         host_records = finalizer_declaration.load_accepted_host_repositories(root)
         finalizer_declaration.validate_provider_payloads(
-            plan, context, envelope, host_records=host_records
+            plan,
+            context,
+            envelope,
+            host_records=host_records,
+            artifacts_dir=root,
         )
         raw_deferrals = submission.get("accepted_deferrals")
         accepted_deferrals = (

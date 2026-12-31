@@ -131,7 +131,9 @@ it [requires a return](../work-units/beads.md#per-type-triage-bar) or
 preparing the decision. This check also applies to an already closed bead, which needs
 no further close once validation passes. An unreadable bead record blocks `close`. The
 host checks again when executing or resuming the stitch. A manifest cannot supply
-`return_required`, `return_present`, `answer_required`, or `answer_present`.
+`return_required`, `return_present`, `answer_required`, or `answer_present`. In a
+planned task swarm, `bead_action: close` is also refused for any member whose run
+metadata records a different `swarm_owner`.
 
 See
 [Explicit bead action](../../contribute/commit-workflow-orchestrator.md#explicit-bead-action)

@@ -208,6 +208,17 @@ def _author_close_note(
         sys.exit(1)
 
 
+def _refuse_non_owner_swarm_close(bead_ids: Sequence[str]) -> None:
+    """Exit non-zero when a non-owner swarm member tries to close its bead."""
+    from sase.bead.swarm_owner import swarm_owner_refusal
+
+    for target_id in bead_ids:
+        refusal = swarm_owner_refusal(target_id)
+        if refusal is not None:
+            print(f"Error: {refusal}", file=sys.stderr)
+            sys.exit(1)
+
+
 def refuse_unread_close(
     command: str, bead_ids: list[str], phases: list[str] | None = None
 ) -> None:
@@ -272,6 +283,8 @@ def handle_bead_close(args: argparse.Namespace) -> None:
     from sase.bead.assigned_near_miss import refuse_if_assigned_near_miss
 
     refuse_if_assigned_near_miss([*args.ids, *routed_ids])
+    if phases is None:
+        _refuse_non_owner_swarm_close(routed_ids)
     refuse_unread_close("sase bead close", routed_ids, phases)
     echo_rows: list[str] = []
     placement = "skip"
@@ -293,6 +306,7 @@ def handle_bead_close(args: argparse.Namespace) -> None:
             pre_close_issues = [
                 mutation.project.show(raw_id) for raw_id in dict.fromkeys(resolved_ids)
             ]
+            _refuse_non_owner_swarm_close([issue.id for issue in pre_close_issues])
             scan_start, scan_source = _owner_symbol_scan_detail(bead_context)
             refuse_leftover_epic_symbols(
                 pre_close_issues,

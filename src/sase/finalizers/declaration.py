@@ -271,7 +271,11 @@ def submit_final_manifest(
                 )
             validation = validate_finalizer_submission(plan, context, envelope)
             validate_provider_payloads(
-                plan, context, envelope, host_records=host_records
+                plan,
+                context,
+                envelope,
+                host_records=host_records,
+                artifacts_dir=root,
             )
         except FinalizerDeclarationError as exc:
             exc = _with_no_submission_guidance(exc, context, envelope)
@@ -458,7 +462,11 @@ def final_submission_is_current(*, artifacts_dir: str | None = None) -> bool:
             validate_finalizer_submission(plan, context, envelope)
             host_records = load_accepted_host_repositories(root)
             validate_provider_payloads(
-                plan, context, envelope, host_records=host_records
+                plan,
+                context,
+                envelope,
+                host_records=host_records,
+                artifacts_dir=root,
             )
             adjudicate_commit_deferrals(
                 plan,
@@ -497,7 +505,13 @@ def load_accepted_current_final_submission(
         envelope = normalize_submission_envelope(submission["submission"])
         validation = validate_finalizer_submission(plan, context, envelope)
         host_records = load_accepted_host_repositories(root)
-        validate_provider_payloads(plan, context, envelope, host_records=host_records)
+        validate_provider_payloads(
+            plan,
+            context,
+            envelope,
+            host_records=host_records,
+            artifacts_dir=root,
+        )
         adjudicate_commit_deferrals(
             plan,
             context,

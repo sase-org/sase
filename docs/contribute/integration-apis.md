@@ -280,6 +280,28 @@ records cannot be read, so a failed look is never mistaken for an unread change.
 
 Source: `src/sase/bead/changes/followers.py`
 
+## Swarm Owner Check
+
+Plugins that record a task return or answer on a bead (such as `sase bob answer`) can
+reuse SASE's recorded-owner guard through `sase.bead.swarm_owner.swarm_owner_refusal()`:
+
+```python
+from sase.bead.swarm_owner import swarm_owner_refusal
+
+refusal = swarm_owner_refusal(bead_id)
+if refusal is not None:
+    raise RuntimeError(refusal)
+```
+
+The helper reads only the calling run's own `agent_meta.json` (resolved from
+`artifacts_dir`, `SASE_CLOSE_RECOVERY_ARTIFACTS_DIR`, or `SASE_ARTIFACTS_DIR`). It
+returns `None` when the caller is allowed — outside a run, without a recorded
+`swarm_owner`, launched for a different bead, or running as the recorded owner
+(including its later session turns and retries) — and returns the exact refusal sentence
+naming the caller, bead, and owner otherwise.
+
+Source: `src/sase/bead/swarm_owner.py`
+
 ## Durable Procs
 
 Plugins and host integrations can submit supervised work through `sase.procs`. Use

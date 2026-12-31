@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from sase.commit_methods import proposal_requested
@@ -95,6 +96,7 @@ def validate_provider_payloads(
     envelope: Mapping[str, Any],
     *,
     host_records: Sequence[HostRepositoryRecord],
+    artifacts_dir: Path | str | None = None,
 ) -> None:
     entries = {entry.instance_id: entry for entry in plan.entries}
     payloads = envelope.get("payloads", [])
@@ -120,7 +122,12 @@ def validate_provider_payloads(
                 code="unknown_instance",
             )
         if entry.provider_ref == "builtin@commit":
-            _validate_commit_payload(context, payload, host_records=host_records)
+            _validate_commit_payload(
+                context,
+                payload,
+                host_records=host_records,
+                artifacts_dir=artifacts_dir,
+            )
         elif entry.provider_ref != "builtin@command":
             from sase.finalizers.executor import (
                 FinalizerExecutionError,
@@ -148,6 +155,7 @@ def validate_commit_bead_decisions_for_prepare(
     envelope: Mapping[str, Any],
     *,
     host_records: Sequence[HostRepositoryRecord],
+    artifacts_dir: Path | str | None = None,
 ) -> None:
     """Validate only bead actions in builtin commit payloads before sealing."""
 
@@ -179,6 +187,7 @@ def validate_commit_bead_decisions_for_prepare(
                 repo_id,
                 decision,
                 host_records=host_records,
+                artifacts_dir=artifacts_dir,
             )
 
 
@@ -187,6 +196,7 @@ def _validate_commit_payload(
     payload: Any,
     *,
     host_records: Sequence[HostRepositoryRecord],
+    artifacts_dir: Path | str | None = None,
 ) -> None:
     if not isinstance(payload, Mapping):
         raise FinalizerDeclarationError(
@@ -227,7 +237,11 @@ def _validate_commit_payload(
         action = decision.get("action")
         if action == "commit":
             _validate_commit_decision(
-                context, repo_id, decision, host_records=host_records
+                context,
+                repo_id,
+                decision,
+                host_records=host_records,
+                artifacts_dir=artifacts_dir,
             )
         elif action == "carry":
             _validate_carry_decision(context, repo_id, decision)
@@ -454,6 +468,7 @@ def _validate_commit_decision(
     decision: Mapping[str, Any],
     *,
     host_records: Sequence[HostRepositoryRecord],
+    artifacts_dir: Path | str | None = None,
 ) -> None:
     _reject_extra_keys(decision, _COMMIT_DECISION_KEYS, "commit")
     message = decision.get("message")
@@ -484,6 +499,7 @@ def _validate_commit_decision(
         repo_id,
         decision,
         host_records=host_records,
+        artifacts_dir=artifacts_dir,
     )
 
 
@@ -493,6 +509,7 @@ def _validate_commit_bead_decision(
     decision: Mapping[str, Any],
     *,
     host_records: Sequence[HostRepositoryRecord],
+    artifacts_dir: Path | str | None = None,
 ) -> None:
     """Validate the bead-specific part of a commit decision with live facts."""
 
@@ -521,6 +538,25 @@ def _validate_commit_bead_decision(
             "bead_action is required when a bead is assigned; use keep or close",
             code="commit_bead_action_invalid",
         )
+    if decision.get("bead_action") == "close":
+        close_bead_id = (
+            assigned.bead_id
+            if assigned is not None
+            else (
+                decision.get("bead_id")
+                if isinstance(decision.get("bead_id"), str)
+                else None
+            )
+        )
+        if close_bead_id:
+            from sase.bead.swarm_owner import swarm_owner_refusal
+
+            refusal = swarm_owner_refusal(close_bead_id, artifacts_dir=artifacts_dir)
+            if refusal is not None:
+                raise FinalizerDeclarationError(
+                    refusal,
+                    code="commit_bead_action_invalid",
+                )
     bead_decision = {
         key: decision[key] for key in _BEAD_DECISION_KEYS if key in decision
     }
