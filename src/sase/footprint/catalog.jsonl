@@ -1,4 +1,4 @@
-{"count": 3926, "rev": "887229589a3f", "schema": "sase.footprint.catalog/1"}
+{"count": 3928, "rev": "fb7c8ced8758", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1781,10 +1781,12 @@
 {"area": "cli.revive-log", "id": "cli:revive-log#limit", "kind": "option", "label": "Option --limit of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
 {"area": "cli.revive-log", "id": "cli:revive-log#outcome", "kind": "option", "label": "Option --outcome of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
 {"area": "cli.revive-log", "id": "cli:revive-log#since", "kind": "option", "label": "Option --since of cli:revive-log", "ns": "cli", "parent": "cli:revive-log", "src": "sase/main/parser_commands.py:register_revive_log_parser"}
-{"area": "cli.role", "id": "cli:role", "kind": "command", "label": "Show the agent roles of a project", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role", "kind": "command", "label": "Show agent roles, or ask for one before heavy work", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
 {"area": "cli.role", "id": "cli:role.list", "kind": "command", "label": "List each role's weight and capacity, and where they are set", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
 {"area": "cli.role", "id": "cli:role.list#json", "kind": "option", "label": "Option --json of cli:role.list", "ns": "cli", "parent": "cli:role.list", "src": "sase/main/parser_role.py:register_role_parser"}
 {"area": "cli.role", "id": "cli:role.list#project", "kind": "option", "label": "Option --project of cli:role.list", "ns": "cli", "parent": "cli:role.list", "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role.request", "kind": "command", "label": "Ask for a role's units for the rest of this turn", "ns": "cli", "parent": null, "src": "sase/main/parser_role.py:register_role_parser"}
+{"area": "cli.role", "id": "cli:role.request#json", "kind": "option", "label": "Option --json of cli:role.request", "ns": "cli", "parent": "cli:role.request", "src": "sase/main/parser_role.py:register_role_parser"}
 {"area": "cli.run", "id": "cli:run", "kind": "command", "label": "Launch a detached background agent from a prompt or workflow", "ns": "cli", "parent": null, "src": "sase/main/parser_commands.py:register_run_parser"}
 {"area": "cli.run", "id": "cli:run#operation_request_path", "kind": "option", "label": "Option --operation_request_path of cli:run", "ns": "cli", "parent": "cli:run", "src": "sase/main/parser_commands.py:register_run_parser"}
 {"area": "cli.run", "id": "cli:run#operation_result_path", "kind": "option", "label": "Option --operation_result_path of cli:run", "ns": "cli", "parent": "cli:run", "src": "sase/main/parser_commands.py:register_run_parser"}

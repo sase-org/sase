@@ -26,6 +26,7 @@ from sase.axe._run_agent_exec_staged_shared import (
     StagedInlineContinuation,
     read_json_object,
 )
+from sase.axe.role_grant import end_role_grant
 from sase.axe.run_agent_exec_staged_adopters import STAGED_HANDOFF_ADOPTERS
 from sase.axe.run_agent_exec_staged_custody import (
     mark_custody_transferred,
@@ -239,6 +240,11 @@ def dispatch_completed_staged_handoff(
                 continuation=continuation,
             )
             return StagedHandoffDispatch(adopted=False, reason=refusal)
+
+        # The turn is over, so a role it was granted is too. A monitor shares the
+        # turn's claim and is not running yet, so the units wait for it here.
+        if staged_record.get("kind") != "monitor" and end_role_grant(artifacts_dir):
+            run_metadata = _read_run_metadata(artifacts_dir)
 
         # Settlement is proven: persist origin custody before any adopter
         # runs so a failed adoption leaves origin evidence intact. The

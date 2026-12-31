@@ -240,6 +240,39 @@ budget rises to the worker's weight when needed, up to the machine limit. An exp
 capacity on the approval panel or in the prompt takes precedence and can exceed the
 machine limit.
 
+## Ask for a role during a turn {#role-request}
+
+A light agent asks for a heavier role right before a build, a test suite, or another
+long CPU-heavy command:
+
+```bash
+sase role request worker 'Run cargo test to confirm the claim race, then finish the plan'
+```
+
+| Reply              | When                                                   | What happens                                               |
+| ------------------ | ------------------------------------------------------ | ---------------------------------------------------------- |
+| **Granted**        | The role's weight fits now                             | The turn holds the weight until it ends                    |
+| **Staged**         | It does not fit yet                                    | The turn ends without the command, and the next one queues |
+| **Already enough** | The turn holds that much already                       | Nothing changes                                            |
+| **Refused**        | It can never fit, or the role or the turn is not valid | Nothing changes, and the command exits with an error       |
+
+- **A request is checked against the whole machine,** not against the role's own
+  capacity. A queued agent that could start now goes first, and a matching
+  [hold](#held-agents) stops the extra units.
+- **A grant ends with the turn.** Later turns go back to the weight and role from before
+  it. A monitor that the turn starts keeps the units until its command is done, unless
+  it is a `-w 0` monitor.
+- **A staged next turn is named after the role,** such as `<session>--worker`. It keeps
+  the conversation, workspace and model, and waits as an ordinary queued agent. The turn
+  that asked holds nothing while it waits. It counts toward `max_agent_pipe_chain`.
+- **A retry** of a turn that grew starts at its old weight and can ask again. A turn
+  that started as the role starts as it again.
+
+`role_grant` in `agent_meta.json` records the role, the reason, and when it was asked
+for, granted and ended. A turn that holds less than the project's `worker` weight gets
+one line at the end of its prompt that names the command. The saved prompt leaves that
+line out.
+
 ## What holds capacity
 
 Run `sase agent load` to see this machine's capacity the way admission sees it. The
@@ -269,6 +302,7 @@ the stated amount to `occupied_capacity`, or nothing for the stated reason:
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
   weight. With a [role weight](#which-weight-a-turn-claims), a coder, direct phase
   agent, or lander adds that instead.
+- **A turn with a [granted role](#role-request)** adds that role's weight until it ends.
 - **A verify monitor** adds its starter's weight (usually `1.0`). Monitors inherit
   `queue_weight` unless started with an override.
 - **A `-w 0` wait or epic-launch monitor** adds `0`. The explicit zero weight is a real

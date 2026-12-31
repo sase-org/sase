@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
 import os
-from typing import Any, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from sase.axe._run_agent_directive_metadata_shared import (
     invalid_queue_weight_message,
 )
+from sase.axe.queue_weight_stamp import RUNNER_CLAIM_OWNER_KEY
 from sase.axe.run_agent_directive_metadata_inputs import (
     EPIC_WORK_ENV_METADATA_NAMES,
 )
-from sase.axe.queue_weight_stamp import RUNNER_CLAIM_OWNER_KEY
 from sase.axe.runner_boot_meta import copy_runner_boot_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
 from sase.core.runner_slots import (
     AGENT_ROLE_KEY,
     recorded_agent_role,
     valid_queue_weight,
+)
+from sase.core.runner_slots.role_grant import (
+    ROLE_GRANT_KEY,
+    queued_role_grant,
+    without_role_grant,
 )
 from sase.plan_chain import (
     AGENT_SESSION_KEY,
@@ -46,6 +51,13 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     if not isinstance(existing_meta, dict):
         return {}
     preserved: dict[str, Any] = {}
+    grant = queued_role_grant(existing_meta)
+    if grant is not None:
+        # This turn waits in the queue as the role, so it still starts as it.
+        preserved[ROLE_GRANT_KEY] = grant
+    else:
+        # A turn that grew before it was cut off starts again at its own weight.
+        existing_meta = without_role_grant(existing_meta)
     if isinstance(existing_meta.get("monitor_hijack_id"), str):
         for key in (
             "monitor_hijack_id",

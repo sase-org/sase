@@ -12,6 +12,9 @@ from sase.axe.run_agent_helpers import create_followup_artifacts
 from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
+from sase.core.runner_slots.role_grant import (
+    without_role_grant,
+)
 
 
 def create_agent_session_turn_member(
@@ -34,6 +37,8 @@ def create_agent_session_turn_member(
     Does not stamp this process's pid onto the member: a gate has no
     process, and a monitor's pid is the detached supervisor's.
     """
+    # A role granted to the turn before is not this member's to inherit.
+    base_meta = without_role_grant(base_meta)
     member_name = f"{agent_session}{suffix}"
     artifacts_dir = create_followup_artifacts(
         project_name,

@@ -543,6 +543,7 @@ HINT_PATH_OVERRIDES: Final[dict[tuple[tuple[str, ...], str], str]] = {
     (("macro", "types"), "type_name"): "text",
     (("project", "suggest"), "owner"): "text",
     (("reboot",), "wait"): "duration",
+    (("role", "request"), "role"): "text",
 }
 
 

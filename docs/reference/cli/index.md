@@ -76,7 +76,7 @@ Groups:
 | [`sase restore`](restore.md)           | Restore a reverted Patch by re-applying its diff and creating a new PR            |
 | [`sase revert`](revert.md)             | Revert a Patch by pruning its PR and archiving the diff                           |
 | [`sase revive-log`](revive-log.md)     | Show recent agent revive attempts from the audit log                              |
-| [`sase role`](role.md)                 | Show the agent roles of a project                                                 |
+| [`sase role`](role.md)                 | Show agent roles, or ask for one before heavy work                                |
 | [`sase run`](run.md)                   | Launch a detached background agent from a prompt or workflow                      |
 | [`sase scheduler`](scheduler.md)       | Control the SASE scheduler                                                        |
 | [`sase screenshot`](screenshot.md)     | Capture a PNG of a real live SASE TUI                                             |

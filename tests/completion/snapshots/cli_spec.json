@@ -38924,7 +38924,7 @@
       {
         "aliases": [],
         "default_child": "list",
-        "description_digest": "a34c68b6eaf5b8a1",
+        "description_digest": "b1263d5a575396ae",
         "hidden": false,
         "mutex_groups": [],
         "name": "role",
@@ -39015,6 +39015,78 @@
               "list"
             ],
             "positionals": [],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
+            "description_digest": "ec24da3f4f08a789",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "request",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "json",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-j",
+                  "--json"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "role",
+              "request"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "role",
+                "is_remainder": false,
+                "kind": null,
+                "metavar": "ROLE",
+                "nargs": null,
+                "required": true,
+                "value_hint": "text"
+              },
+              {
+                "choices": null,
+                "dest": "reason",
+                "is_remainder": false,
+                "kind": null,
+                "metavar": "REASON",
+                "nargs": null,
+                "required": true,
+                "value_hint": "text"
+              }
+            ],
             "run_policy": [],
             "stdin": false,
             "subcommands": [],

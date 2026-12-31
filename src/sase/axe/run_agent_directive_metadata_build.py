@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sase.axe._run_agent_directive_metadata_shared import (
     invalid_queue_weight_message,
@@ -16,14 +16,17 @@ from sase.axe.queue_weight_stamp import (
     stamp_turn_queue_weight,
 )
 from sase.axe.run_agent_directive_metadata_inputs import (
-    AgentMetadataInputs,
     DEFAULT_QUEUE_WEIGHT,
+    AgentMetadataInputs,
 )
 from sase.axe.run_agent_directive_metadata_preserved import session_root_tab
 from sase.core.process_identity import process_identity_token
 from sase.core.runner_slots import (
     AGENT_ROLE_KEY,
     resolve_turn_queue_weight,
+)
+from sase.core.runner_slots.role_grant import (
+    ROLE_GRANT_KEY,
 )
 from sase.plan_chain import (
     AGENT_SESSION_KEY,
@@ -32,8 +35,8 @@ from sase.plan_chain import (
 )
 
 if TYPE_CHECKING:
-    from sase.agent.clan_membership import ClanMembershipPlan
     from sase.agent.agent_session_attach import AgentSessionAttachLaunchPlan
+    from sase.agent.clan_membership import ClanMembershipPlan
     from sase.macro.directives import PromptDirectives
 
 
@@ -412,7 +415,11 @@ def _apply_queue_weight(
 ) -> None:
     """Stamp the turn's weight, weight role, and claim after role selection."""
     preserved = inputs.preserved
-    if (
+    grant = inputs.role_grant
+    if grant is not None:
+        agent_meta[ROLE_GRANT_KEY] = grant
+        prompt_weight = grant["weight"]
+    elif (
         preserved.get(AGENT_ROLE_KEY)
         and "queue_weight" in preserved
         and prompt_weight
@@ -440,6 +447,8 @@ def _apply_queue_weight(
         # continuation carries say what the work is for, not who does it.
         turn_role = epic_weight_role(agent_meta)
     turn_role = choose_turn_role(turn_role, prompt_role)
+    if grant is not None:
+        turn_role = grant["role"]
 
     predecessor = (
         _queue_weight_predecessor(
@@ -461,7 +470,9 @@ def _apply_queue_weight(
     # A person who attaches to a running session with another weight still gets
     # the conflict from admission. The host has no one to show it to.
     # Taking another role is not such a weight, even at the default one.
-    may_own_claim = host_composed or resolved.source in ("role", "default")
+    may_own_claim = (
+        host_composed or grant is not None or resolved.source in ("role", "default")
+    )
     stamp_turn_queue_weight(
         agent_meta,
         resolved,

@@ -72,6 +72,7 @@ ROOT_ONLY_FINAL_SUBCOMMANDS = frozenset({"context", "defer", "prepare", "submit"
 # - sase_monitor -> sase monitor start
 # - sase_plan -> sase plan propose
 # - sase_questions -> sase questions
+# - the host's capacity notice -> sase role request
 # - sase_run -> sase run / sase launch request
 # - sase_sudo -> sase sudo request
 ROOT_ONLY_ARGV_RULES: tuple[tuple[str, frozenset[str] | None], ...] = (
@@ -83,6 +84,7 @@ ROOT_ONLY_ARGV_RULES: tuple[tuple[str, frozenset[str] | None], ...] = (
     ("pipe", None),
     ("plan", frozenset({"propose"})),
     ("questions", None),
+    ("role", frozenset({"request"})),
     ("run", None),
     ("stitch", frozenset({"create"})),
     ("sudo", frozenset({"request"})),

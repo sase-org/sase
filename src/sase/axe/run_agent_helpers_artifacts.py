@@ -7,7 +7,6 @@ import logging
 import os
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sase.artifacts import create_artifacts_directory
@@ -32,7 +31,12 @@ from sase.core.agent_artifact_index_lifecycle import (
 )
 from sase.core.agent_launch_facade import reserve_launch_timestamp_batch
 from sase.core.process_identity import process_identity_token
-from sase.core.runner_slots import resolve_turn_queue_weight
+from sase.core.runner_slots import (
+    resolve_turn_queue_weight,
+)
+from sase.core.runner_slots.role_grant import (
+    queued_role_grant,
+)
 from sase.plan_chain import (
     PLAN_CHAIN_PARENT_TIMESTAMP_FIELD,
     agent_session_base,
@@ -365,6 +369,11 @@ def create_followup_artifacts(
     if stamp_creating_process and prev_artifacts_dir:
         weight_predecessor = current_turn_record(prev_artifacts_dir, base_meta)
     turn_role = choose_turn_role(session_weight_role(resolved_role), prompt_role)
+    grant = queued_role_grant(relationships)
+    if grant is not None:
+        # The turn before asked for this role, at this weight.
+        turn_role = grant["role"]
+        prompt_queue_weight = grant["weight"]
     queue_weight = resolve_turn_queue_weight(
         predecessor=weight_predecessor,
         turn_role=turn_role,

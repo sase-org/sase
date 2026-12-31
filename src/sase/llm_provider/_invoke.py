@@ -274,9 +274,13 @@ def invoke_agent(
         if artifacts_dir:
             from sase.axe.runner_lifecycle_phase import mark_lifecycle_phase
 
+        # Only the provider sees this line. The saved request, the finalizers,
+        # and the next turn keep the prompt as it was.
+        from sase.axe.role_grant import with_role_request_notice
+
         invoke_result = invoke_with_instructions(
             provider,
-            query,
+            with_role_request_notice(query, artifacts_dir),
             purpose="ordinary",
             artifacts_dir=artifacts_dir,
             provider_name=execution_provider_label,

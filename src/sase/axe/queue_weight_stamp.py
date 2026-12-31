@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Mapping, MutableMapping
 from typing import Any
@@ -12,17 +13,25 @@ from sase.axe.commit_expectation_stamp import (
     coerce_commit_expectation,
 )
 from sase.core.runner_slots import (
-    WORKER_ROLE,
     AGENT_ROLE_KEY,
+    WORKER_ROLE,
     TurnQueueWeight,
     agent_role_name,
     recorded_agent_role,
+)
+from sase.core.runner_slots.role_grant import (
+    ROLE_GRANT_KEY,
+    queued_role_grant,
+    role_grant_again,
+    without_role_grant,
 )
 from sase.plan_chain import agent_session_role_value
 
 #: Host-only launch value naming the role of a child that nothing else
 #: identifies, such as a coder that could not join its planner's session.
 SASE_QUEUE_WEIGHT_ROLE_ENV = "SASE_QUEUE_WEIGHT_ROLE"
+#: Host-only launch value for a new attempt at a turn that waited for its role.
+SASE_ROLE_GRANT_ENV = "SASE_ROLE_GRANT"
 RUNNER_CLAIM_OWNER_KEY = "runner_claim_owner_key"
 
 _CODER_AGENT_SESSION_ROLE = "code"
@@ -42,7 +51,14 @@ def relaunch_queue_weight_role_env(meta: Mapping[str, Any]) -> dict[str, str]:
     session that told the first attempt its role. An epic worker launched before
     roles existed recorded none, so its first turn is judged by what it was
     launched with.
+
+    A turn that started as a role it was granted starts as that role again, and
+    still gives it up when it ends. One that grew while it ran starts light.
     """
+    grant = queued_role_grant(meta)
+    if grant is not None:
+        return {SASE_ROLE_GRANT_ENV: json.dumps(role_grant_again(grant))}
+    meta = without_role_grant(meta)
     role = (
         recorded_agent_role(meta)
         or session_weight_role(agent_session_role_value(meta))
@@ -57,6 +73,16 @@ def consume_queue_weight_role_env(
     """Pop the launch value, so that no launch of this agent inherits it."""
     env = os.environ if environ is None else environ
     return agent_role_name(env.pop(SASE_QUEUE_WEIGHT_ROLE_ENV, None))
+
+
+def consume_role_grant_env() -> dict[str, Any] | None:
+    """Pop the granted role, so that no launch of this agent inherits it."""
+    raw = os.environ.pop(SASE_ROLE_GRANT_ENV, None)
+    try:
+        grant = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return queued_role_grant({ROLE_GRANT_KEY: grant})
 
 
 def session_weight_role(agent_session_role: object) -> str | None:
@@ -129,8 +155,10 @@ def stamp_turn_queue_weight(
 __all__ = [
     "RUNNER_CLAIM_OWNER_KEY",
     "SASE_QUEUE_WEIGHT_ROLE_ENV",
+    "SASE_ROLE_GRANT_ENV",
     "choose_turn_role",
     "consume_queue_weight_role_env",
+    "consume_role_grant_env",
     "current_turn_record",
     "epic_weight_role",
     "queue_weight_role_env",

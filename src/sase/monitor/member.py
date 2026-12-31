@@ -14,6 +14,10 @@ from sase.core.runner_slots import (
     MONITOR_INHERITED_QUEUE_WEIGHT_KEY,
     MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY,
 )
+from sase.core.runner_slots.role_grant import (
+    held_role_grant,
+    without_role_grant,
+)
 from sase.turns.member import create_agent_session_turn_member
 
 _MONITOR_INHERITED_METADATA_FIELDS = (
@@ -73,7 +77,8 @@ def create_monitor_member(
     ``queue_weight_override``, when given, replaces the inherited
     ``queue_weight`` with an explicitly authored value (host epic-launch
     supervision uses ``0`` so it starts without consuming weighted runner
-    capacity) instead of the parent's own weight.
+    capacity) instead of the parent's own weight. A role granted to the
+    parent works the same way, with the granted weight.
     """
     monitor_metadata: dict[str, Any] = {
         "monitor_id": monitor_id,
@@ -123,6 +128,13 @@ def create_monitor_member(
         ]
     if staged_id:
         monitor_metadata["monitor_staged_id"] = staged_id
+    grant = held_role_grant(base_meta)
+    if grant is not None:
+        # The monitor runs the heavy command, so it keeps the granted units. The
+        # turn after it starts from the weight and role before the grant.
+        base_meta = without_role_grant(base_meta)
+        if queue_weight_override is None:
+            queue_weight_override = grant["weight"]
     if queue_weight_override is not None:
         monitor_metadata[MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY] = True
         if "queue_weight" in base_meta:

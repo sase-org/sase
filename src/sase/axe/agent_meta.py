@@ -12,7 +12,6 @@ from typing import Any
 from sase.core.agent_tribe import canonicalize_agent_tribe_metadata
 from sase.core.patch_metadata import canonicalize_patch_metadata
 
-
 #: ``agent_meta.json`` keys owned by the ``A`` toggle's ``%auto`` state. The
 #: toggle adds/removes exactly these keys on disk; every runner write-back
 #: after initial directive extraction must let the on-disk values win so a
@@ -55,7 +54,7 @@ def overlay_live_auto_keys(
     *,
     disk_meta: Mapping[str, Any] | None = None,
 ) -> MutableMapping[str, Any]:
-    """Overlay live auto keys and a mid-turn bead binding onto runner metadata.
+    """Overlay live auto keys and other mid-turn changes onto runner metadata.
 
     The live ``agent_meta.json`` values of :data:`AUTO_STATE_KEYS` win,
     including their absence: a key the toggle removed from disk is removed
@@ -66,7 +65,8 @@ def overlay_live_auto_keys(
     passes through unchanged: there is no live state to win, and a corrupt
     file must not destroy the only good copy. A non-empty in-memory bead id
     remains authoritative; otherwise a live mid-turn bead binding is carried
-    forward.
+    forward. A role granted while the turn runs also wins, with the weight and
+    role that it set or put back.
     """
     live = disk_meta if disk_meta is not None else _read_disk_meta(artifacts_dir)
     if live is None:
@@ -76,6 +76,18 @@ def overlay_live_auto_keys(
             agent_meta[key] = live[key]
         else:
             agent_meta.pop(key, None)
+    # Deferred: the TUI imports this module at startup and never grants a role.
+    from sase.core.runner_slots.role_grant import (
+        ROLE_GRANT_LIVE_KEYS,
+        read_role_grant,
+    )
+
+    if read_role_grant(live) is not None:
+        for key in ROLE_GRANT_LIVE_KEYS:
+            if key in live:
+                agent_meta[key] = live[key]
+            else:
+                agent_meta.pop(key, None)
     _overlay_live_turn_keys(agent_meta, live)
     return agent_meta
 

@@ -28,6 +28,7 @@ from sase.axe.run_agent_exec_types import (
     AgentExecResult as _AgentExecResult,
     LoopState,
 )
+from sase.axe.role_grant import end_role_grant
 from sase.axe.run_agent_successor_admission import admit_inprocess_successor
 from sase.axe.run_agent_workspace_identity import (
     rebind_agent_workspace_identity_from_output,
@@ -49,6 +50,7 @@ from sase.axe.runner_kill_provenance import (
     record_kill_provenance,
 )
 from sase.agent.user_kill import has_hijack_intent, has_user_kill_intent
+from sase.core.runner_slots.role_grant import GRANTED_AT_ONCE
 from sase.history.chat import generate_chat_filename, get_chat_file_path
 from sase.history.chat import save_chat_history
 from sase.history.chat_extras import format_extra_sections
@@ -475,6 +477,9 @@ def _run_execution_loop_bound(
             if not was_killed():
                 if _dispatch_staged_on_workflow_error(ctx, state):
                     break
+                # A turn that grew may ask again. One that started as the role
+                # keeps it for a retry in this process.
+                end_role_grant(state.current_artifacts_dir, how=GRANTED_AT_ONCE)
                 try:
                     action = handle_workflow_error(wf_exc, tracker, ctx, state)
                 except StartRefusedError as refusal:
@@ -484,6 +489,7 @@ def _run_execution_loop_bound(
                     continue
                 if action == "break":
                     break
+                end_role_grant(state.current_artifacts_dir)
                 raise
             result = None
 
@@ -523,4 +529,6 @@ def _run_execution_loop_bound(
             state.loop_outcome = outcome
             break
 
+    # Every way out of the loop ends the turn, and a monitor is running by now.
+    end_role_grant(state.current_artifacts_dir)
     return _finalize_loop(ctx, state, tracker, result)

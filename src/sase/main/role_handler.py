@@ -61,7 +61,39 @@ class _RoleRow:
 
 def handle_role_command(args: argparse.Namespace) -> int:
     """Dispatch a parsed ``sase role ...`` command."""
+    if args.role_subcommand == "request":
+        return _handle_role_request(args.role, args.reason, json_output=args.json)
     return _handle_role_list(args)
+
+
+def _handle_role_request(role: str, reason: str, *, json_output: bool) -> int:
+    """Ask for *role* and print one of the four replies."""
+    from rich.text import Text
+
+    from sase.agent.role_request import REFUSED, REPLY_TITLES, request_role
+    from sase.output import console, error_console
+
+    reply = request_role(role, reason)
+    refused = reply.outcome == REFUSED
+    if json_output:
+        payload = {
+            "schema_version": _SCHEMA_VERSION,
+            "command": "role request",
+            "outcome": reply.outcome,
+            "role": role,
+            "reason": reason,
+            "weight": reply.weight,
+            "held_weight": reply.held_weight,
+            "machine_limit": reply.machine_limit,
+            "message": reply.message,
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        title, style = REPLY_TITLES[reply.outcome]
+        text = Text(f"{title}. ", style=f"bold {style}")
+        text.append(reply.message, style="default not bold")
+        (error_console if refused else console).print(text, soft_wrap=True)
+    return 1 if refused else 0
 
 
 def _handle_role_list(args: argparse.Namespace) -> int:

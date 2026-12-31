@@ -75,8 +75,12 @@ def inheritable_queue_weight(meta: Mapping[str, Any]) -> tuple[float | None, boo
     is inherited implicitly so lineage claim reuse still works. A host
     ``queue_weight_override`` (the epic-launch monitor's quiet zero) is not
     inherited: successors receive the pre-override values, or ``(None, False)``
-    when the starter had no weight.
+    when the starter had no weight. A role granted to the turn ends with it, so
+    a successor gets the weight from before the grant.
     """
+    from .role_grant import without_role_grant
+
+    meta = without_role_grant(meta)
     if meta.get(MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY) is True:
         if MONITOR_INHERITED_QUEUE_WEIGHT_KEY not in meta:
             return None, False
@@ -210,6 +214,8 @@ def resolve_turn_queue_weight(
     from sase.core.rust import require_rust_binding
     from sase.plan_chain import agent_session_role_value
 
+    from .role_grant import without_role_grant
+
     request: dict[str, Any] = {
         "panel_weight": panel_weight,
         "prompt_weight": prompt_weight,
@@ -218,6 +224,7 @@ def resolve_turn_queue_weight(
         "same_process": same_process,
     }
     if predecessor is not None:
+        predecessor = without_role_grant(predecessor)
         weight, explicit = inheritable_queue_weight(predecessor)
         previous_role = recorded_agent_role(predecessor)
         if previous_role is None and agent_session_role_value(predecessor) == "code":

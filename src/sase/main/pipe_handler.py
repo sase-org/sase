@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,18 +13,14 @@ from rich.panel import Panel
 from rich.text import Text
 
 from sase.agent.pending_handoff_write import PendingHandoffError, handoff_guard
+from sase.agent.pipe_stage import (
+    PipeStageError,
+    build_pipe_payload,
+    validate_pipe_name_token,
+    write_pipe_stage,
+)
 from sase.config import get_max_agent_pipe_chain
 from sase.output import console, error_console
-from sase.plan_chain import (
-    PLAN_CHAIN_CODER_SUFFIX,
-    PLAN_CHAIN_COMMIT_SUFFIX,
-    PLAN_CHAIN_EPIC_SUFFIX,
-    PLAN_CHAIN_ESCALATION_SUFFIX,
-    PLAN_CHAIN_GATE_SUFFIX,
-    PLAN_CHAIN_MONITOR_SUFFIX,
-    PLAN_CHAIN_PLAN_SUFFIX,
-    canonical_plan_chain_suffix,
-)
 
 _STAGED_MESSAGE = (
     "Staged pipe handoff. Nothing starts until this turn ends; "
@@ -33,18 +28,6 @@ _STAGED_MESSAGE = (
 )
 
 _PIPE_JSON_SCHEMA_VERSION = 1
-_PIPE_NAME_TOKEN_RE = re.compile(r"^[A-Za-z0-9_]+$")
-_RESERVED_PIPE_NAME_TOKENS = frozenset(
-    {
-        PLAN_CHAIN_PLAN_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_CODER_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_EPIC_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_COMMIT_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_MONITOR_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_GATE_SUFFIX.removeprefix("--"),
-        PLAN_CHAIN_ESCALATION_SUFFIX.removeprefix("--"),
-    }
-)
 _OUTSIDE_AGENT_MESSAGE = "`sase pipe` is only available inside a sase agent"
 _BORDER_STYLE = "#5FAFFF"
 _LITERAL_PROMPT_ADVICE = (
@@ -52,10 +35,6 @@ _LITERAL_PROMPT_ADVICE = (
     "directives in it do nothing. Route with --model, --name, and --fresh, write "
     "the instructions out directly, or put the token in backticks to mention it."
 )
-
-
-class _PipeCommandError(ValueError):
-    """Raised when ``sase pipe`` cannot start a hand-off."""
 
 
 @dataclass(frozen=True)
@@ -106,35 +85,6 @@ def _preview_named_successor(
     )
 
 
-def _validate_pipe_name_token(token: str) -> str:
-    """Return a validated role token, or raise :class:`_PipeCommandError`."""
-    cleaned = token.strip()
-    if not cleaned or not _PIPE_NAME_TOKEN_RE.fullmatch(cleaned):
-        raise _PipeCommandError(
-            f"invalid --name token {token!r}: use letters, digits, or underscore"
-        )
-    suffix = f"--{cleaned}"
-    canonical = canonical_plan_chain_suffix(suffix)
-    if canonical is None:
-        raise _PipeCommandError(f"invalid --name token {token!r}")
-    if cleaned in _RESERVED_PIPE_NAME_TOKENS:
-        reserved = ", ".join(sorted(_RESERVED_PIPE_NAME_TOKENS))
-        raise _PipeCommandError(
-            f"--name {cleaned!r} collides with a reserved suffix ({reserved})"
-        )
-    return cleaned
-
-
-def _pipe_depth_from_meta(meta: dict[str, Any] | None) -> int:
-    """Return the recorded ``pipe_depth``, treating a missing value as 0."""
-    if not meta:
-        return 0
-    raw = meta.get("pipe_depth")
-    if type(raw) is int and raw >= 0:
-        return raw
-    return 0
-
-
 def _read_agent_meta(artifacts_dir: str) -> dict[str, Any]:
     """Return ``agent_meta.json`` as a dict, or ``{}`` when unreadable."""
     path = Path(artifacts_dir) / "agent_meta.json"
@@ -143,26 +93,6 @@ def _read_agent_meta(artifacts_dir: str) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
-
-
-def _build_pipe_payload(
-    *,
-    prompt: str,
-    reason: str | None,
-    model: str | None,
-    name_token: str | None,
-    fresh: bool,
-    pipe_depth: int,
-) -> dict[str, Any]:
-    """Return the pending-marker payload (timestamp is stamped on write)."""
-    return {
-        "prompt": prompt,
-        "reason": reason,
-        "model": model,
-        "name_token": name_token,
-        "fresh": fresh,
-        "pipe_depth": pipe_depth,
-    }
 
 
 def _pipe_handoff_json(
@@ -388,32 +318,28 @@ def _handle_pipe_after_guard(
     name_token: str | None = None
     if name is not None and name.strip():
         try:
-            name_token = _validate_pipe_name_token(name)
-        except _PipeCommandError as exc:
+            name_token = validate_pipe_name_token(name)
+        except PipeStageError as exc:
             _fail(str(exc))
 
     meta = _read_agent_meta(artifacts_dir)
-    current_depth = _pipe_depth_from_meta(meta)
     max_chain = get_max_agent_pipe_chain()
-    next_depth = current_depth + 1
-    if next_depth > max_chain:
-        _fail(
-            f"next link would exceed max_agent_pipe_chain={max_chain} "
-            f"(chain length reached: {current_depth})"
-        )
-
     model_value = model.strip() if isinstance(model, str) and model.strip() else None
     reason_value = (
         reason.strip() if isinstance(reason, str) and reason.strip() else None
     )
-    payload = _build_pipe_payload(
-        prompt=prompt,
-        reason=reason_value,
-        model=model_value,
-        name_token=name_token,
-        fresh=bool(fresh),
-        pipe_depth=current_depth,
-    )
+    try:
+        payload = build_pipe_payload(
+            meta,
+            prompt=prompt,
+            max_chain=max_chain,
+            reason=reason_value,
+            model=model_value,
+            name_token=name_token,
+            fresh=bool(fresh),
+        )
+    except PipeStageError as exc:
+        _fail(str(exc))
     agent_name = meta.get("name") if isinstance(meta.get("name"), str) else None
     preview = (
         _preview_named_successor(name_token, meta=meta, artifacts_dir=artifacts_dir)
@@ -421,15 +347,11 @@ def _handle_pipe_after_guard(
         else None
     )
 
-    from sase.agent.staged_handoff import (
-        StagedHandoffError,
-        build_pipe_staged_record,
-        write_staged_handoff,
-    )
+    from sase.agent.staged_handoff import StagedHandoffError
 
     try:
-        write_staged_handoff(
-            build_pipe_staged_record(payload=payload),
+        write_pipe_stage(
+            payload,
             artifacts_dir=artifacts_dir,
             command="sase pipe",
             reservation_id=reservation_id,

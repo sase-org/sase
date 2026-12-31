@@ -166,6 +166,7 @@ def boot_turn(
     plan: AgentSessionAttachLaunchPlan | None = None,
     epic_work: dict[str, Any] | None = None,
     role: str | None = None,
+    role_grant: dict[str, Any] | None = None,
     commit_request: CommitExpectationRequest | None = None,
 ) -> Path:
     """Build and write one turn's metadata as its own process would.
@@ -199,6 +200,7 @@ def boot_turn(
         epic_work=epic_work or {},
         cl_name=None,
         agent_role=role,
+        role_grant=role_grant,
         project_name="proj",
         commit_expectation_request=commit_request,
         artifacts_timestamp=timestamp,

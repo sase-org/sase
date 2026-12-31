@@ -6,9 +6,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sase.axe.run_agent_helpers_artifacts import update_meta_field
+from sase.axe.run_agent_helpers_artifacts import update_meta_field, update_meta_fields
 from sase.continuation_capture.rollout import (
     monitor_continuation_records_enabled_for_meta,
+)
+from sase.core.runner_slots import (
+    MONITOR_INHERITED_QUEUE_WEIGHT_EXPLICIT_KEY,
+    MONITOR_INHERITED_QUEUE_WEIGHT_KEY,
+    MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY,
+    inheritable_queue_weight,
+    notify_runner_slot_state_changed,
 )
 from sase.turns.settlement import (
     TurnSettlementConfig,
@@ -131,6 +138,37 @@ def settle_claim_and_followup_under_lane_lock(
     )
 
 
+def _return_borrowed_units(artifacts_dir: str, meta: dict[str, Any]) -> None:
+    """Put a finished monitor back on the weight that its follow-up starts with.
+
+    A granted role ends with the monitor. The follow-up starts while the monitor
+    is still a live record and shares its claim, so it would keep those units.
+    A monitor that held nothing has nothing to return.
+    """
+    if meta.get(MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY) is not True or not meta.get(
+        "queue_weight"
+    ):
+        return
+    weight, explicit = inheritable_queue_weight(meta)
+    fields = (
+        {}
+        if weight is None
+        else {"queue_weight": weight, "queue_weight_explicit": explicit}
+    )
+    removed = (
+        "queue_weight",
+        "queue_weight_explicit",
+        MONITOR_QUEUE_WEIGHT_OVERRIDDEN_KEY,
+        MONITOR_INHERITED_QUEUE_WEIGHT_KEY,
+        MONITOR_INHERITED_QUEUE_WEIGHT_EXPLICIT_KEY,
+    )
+    for key in removed:
+        meta.pop(key, None)
+    meta.update(fields)
+    update_meta_fields(artifacts_dir, fields, remove_keys=removed)
+    notify_runner_slot_state_changed()
+
+
 def settle_claim_and_followup(
     artifacts_dir: str,
     meta: dict[str, Any],
@@ -163,6 +201,7 @@ def settle_claim_and_followup(
             hijack_id=hijack.hijack_id,
         )
 
+    _return_borrowed_units(artifacts_dir, meta)
     launcher = launch_followup or launch_followup_agent
     captured_launch_result: FollowupLaunchResult | None = None
 

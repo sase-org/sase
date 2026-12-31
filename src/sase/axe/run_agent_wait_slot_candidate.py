@@ -28,6 +28,7 @@ from sase.core.runner_slots import (
     capacity_session_keys_for_core,
     notify_runner_slot_state_changed,
 )
+from sase.core.runner_slots.role_grant import ROLE_GRANT_KEY, queued_role_grant
 from sase.plan_chain import (
     agent_session_value,
 )
@@ -491,11 +492,17 @@ def publish_claim_ownership(
     scans drop its done directory -- resolves this record's lineage from its
     own metadata instead of re-walking a live scan.
     """
-    fields = {
+    fields: dict[str, Any] = {
         "queue_weight": queue_weight,
         "queue_weight_explicit": queue_weight_explicit,
         "runner_claim_owner_key": runner_claim_owner_key,
     }
+    grant = queued_role_grant(agent_meta)
+    if grant is not None and not grant.get("granted_at"):
+        fields[ROLE_GRANT_KEY] = {
+            **grant,
+            "granted_at": datetime.now(UTC).isoformat(),
+        }
     if agent_meta is not None:
         agent_meta.update(fields)
         agent_meta.pop("queue_weight_invalid", None)

@@ -28,6 +28,10 @@ from sase.axe._run_agent_exec_pipe_shared import (
 from sase.axe.run_agent_exec_names import exec_session_name
 from sase.axe.run_agent_successor import FollowupModel
 from sase.core.agent_launch_facade import reserve_launch_timestamp_batch
+from sase.core.runner_slots.role_grant import (
+    ROLE_GRANT_KEY,
+    queued_role_grant,
+)
 from sase.llm_provider.config import format_model_directive_value
 from sase.plan_chain import (
     allocate_agent_session_child_suffix,
@@ -153,6 +157,9 @@ def prepare_staged_pipe_successor(
         "changespec_name": ctx.cl_name,
         "staged_handoff_id": staged_id,
     }
+    grant = queued_role_grant(pipe_data)
+    if grant is not None:
+        relationships[ROLE_GRANT_KEY] = grant
     timestamp = reserve_launch_timestamp_batch(1)[0]
     from sase.artifacts import (
         convert_timestamp_to_artifacts_format,

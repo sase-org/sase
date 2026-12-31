@@ -6,12 +6,10 @@ from collections.abc import Iterable, Mapping
 from importlib import import_module
 from typing import Any
 
-from sase.core.agent_scan_wire import AgentArtifactRecordWire
-
 from sase.core.agent_hold_identity import (
     apply_hold_identity_to_capacity_records,
-    strip_hold_identity_scratch_fields,
 )
+from sase.core.agent_scan_wire import AgentArtifactRecordWire
 
 from ._admission_capacity_records import (
     capacity_record_from_scan,
@@ -143,32 +141,25 @@ def runner_capacity_snapshot_from_capacity_records(
     active_holds: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Return the Rust capacity snapshot for already-projected record dicts."""
-    records_list = [
-        strip_hold_identity_scratch_fields(with_queue_capacity_alias(record))
-        for record in records
-    ]
-    candidate_record = (
-        None
-        if candidate is None
-        else strip_hold_identity_scratch_fields(with_queue_capacity_alias(candidate))
-    )
-    holds_list = [dict(hold) for hold in active_holds or ()]
-    request = {
-        "effective_limit": float(effective_limit),
-        "records": records_list,
-        "holds": holds_list,
-        "candidate": candidate_record,
-        "now": now,
-        "deference_seconds_per_step": int(deference_seconds_per_step),
-        "deference_max_seconds": int(deference_max_seconds),
-    }
-    from sase.macro.queue_directive import launch_feature_flag_keys
+    from ._capacity_request import capacity_request
 
-    request["feature_flags"] = launch_feature_flag_keys()
+    request = capacity_request(
+        records,
+        effective_limit=effective_limit,
+        now=now,
+        deference_seconds_per_step=deference_seconds_per_step,
+        deference_max_seconds=deference_max_seconds,
+        candidate=candidate,
+        active_holds=active_holds,
+    )
     snapshot = _core_runner_capacity_snapshot(request)
+    candidate_record = request["candidate"]
     _restore_waiter_thresholds(
         snapshot,
-        [*records_list, *([] if candidate_record is None else [candidate_record])],
+        [
+            *request["records"],
+            *([] if candidate_record is None else [candidate_record]),
+        ],
     )
     return snapshot
 

@@ -79,6 +79,7 @@ from sase.core.runner_slots import (
     runner_slot_candidate_record,
     runner_slot_state_token,
 )
+from sase.core.runner_slots.role_grant import queued_role_grant
 from sase.plan_chain import AGENT_SESSION_KEY, LEGACY_AGENT_FAMILY_KEY
 
 _META_KEY_FALLBACKS = {AGENT_SESSION_KEY: LEGACY_AGENT_FAMILY_KEY}
@@ -169,6 +170,8 @@ def _try_claim_runner_slot(
     role_defaults = None
     if (
         role
+        # A role that a light agent asked for may use the whole machine.
+        and queued_role_grant(agent_meta) is None
         and directive_threshold is None
         and directive_queue_capacity_multiplier is None
     ):
