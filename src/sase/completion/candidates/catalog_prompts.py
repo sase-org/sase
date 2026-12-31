@@ -36,6 +36,7 @@ _MACRO_TAGS: tuple[str, ...] = (
     "work_phase_bead",
     "work_task_bead",
     "land_epic",
+    "land_task",
 )
 
 

@@ -32,7 +32,7 @@ def _pinned_compiler_catalogs(monkeypatch: pytest.MonkeyPatch) -> None:
         ("$(printf '%%tab:review\\n')\nWork", "added or removed"),
         ("$(printf '%%wait:other\\n')\nWork", "added or removed"),
         ("#three_phase", "missing macro input `target`"),
-        ("#fork_macro", "add a last step with %wait"),
+        ("%{#plan %m:opus | %m:sonnet} Fix.", "`#plan` must cover a whole fork"),
         ("#bd/work_task:other-99\n---\n%wait Review.", "Remove `#bd/work_task`"),
         ("Review.\n---\n%wait #bob", "Remove `#bd/work_task`"),
         ("Draft.\n---\n#note:: Review\n%wait", "would join it"),

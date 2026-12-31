@@ -33,6 +33,7 @@ can override the CRS workflow by defining a higher-priority macro or workflow wi
 | `work_phase_bead`              | Per-phase agent prompt used by `sase bead work` (input: `bead_id`)                                                                      |
 | `work_task_bead`               | Task-agent prompt used by `sase bead work` (input: `bead_id`)                                                                           |
 | `land_epic`                    | Final land agent prompt used by `sase bead work`: verifies, integrates, and closes the epic                                             |
+| `land_task`                    | Prompt of the land agent that `sase bead work` adds to a task swarm when several agents finish last (input: `bead_id`)                  |
 
 ### Defining Tags
 

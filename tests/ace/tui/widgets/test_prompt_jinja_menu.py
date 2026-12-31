@@ -186,6 +186,7 @@ async def test_member_slot_gives_members() -> None:
     assert [candidate.name for candidate in result.candidates] == [
         "chats",
         "artifacts",
+        "results",
     ]
     kinds = CompletionPanelKinds.classify("jinja", result.candidates)
     assert completion_panel_title(kinds, result.prefix, result.candidates, "") == (

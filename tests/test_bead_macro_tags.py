@@ -11,6 +11,7 @@ from sase.bead.macros import (
     BeadMacroNotFoundError,
     _resolve_bead_macro,
     resolve_land_epic_macro,
+    resolve_land_task_macro,
     resolve_work_phase_macro,
     resolve_work_task_macro,
 )
@@ -52,6 +53,12 @@ def test_builtin_land_epic_resolves() -> None:
     wf = resolve_land_epic_macro()
     assert wf.name == "bd/land_epic"
     assert MacroTag.land_epic in wf.tags
+
+
+def test_builtin_land_task_resolves() -> None:
+    wf = resolve_land_task_macro()
+    assert wf.name == "bd/land_task"
+    assert MacroTag.land_task in wf.tags
 
 
 def test_builtin_work_task_resolves() -> None:
@@ -107,6 +114,10 @@ def _assert_no_wait_directives(name: str, task_instruction: str) -> None:
             "You are the land agent for epic bead {{ bead_id }}",
         ),
         (
+            "bd/land_task",
+            "You are the land agent for task bead {{ bead_id }}",
+        ),
+        (
             "bd/work_task",
             "Can you complete the work for task bead {{ bead_id }}",
         ),
@@ -121,7 +132,7 @@ def test_bead_worker_builtin_macros_do_not_author_wait_directives(
 
 @pytest.mark.parametrize(
     "name",
-    ["bd/work_phase_bead", "bd/land_epic", "bd/work_task"],
+    ["bd/work_phase_bead", "bd/land_epic", "bd/land_task", "bd/work_task"],
 )
 def test_bead_worker_macros_do_not_mention_autonomy(name: str) -> None:
     body = _builtin_prompt_body(name)
@@ -132,7 +143,7 @@ def test_bead_worker_macros_do_not_mention_autonomy(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["bd/work_phase_bead", "bd/land_epic", "bd/work_task"],
+    ["bd/work_phase_bead", "bd/land_epic", "bd/land_task", "bd/work_task"],
 )
 def test_bead_worker_macros_teach_the_change_reminder(name: str) -> None:
     assert (
@@ -262,6 +273,17 @@ def test_builtin_land_prompt_handles_delegated_task_parents() -> None:
     assert "sase bead return <parent-bead> -o done" in prose
     assert "delegated parent close can roll up the task in the same step" in prose
     assert "delegated rollup was withheld" in prose
+
+
+def test_builtin_land_task_prompt_decides_on_evidence_and_returns_once() -> None:
+    prose = _single_spaced(_builtin_prompt_body("bd/land_task"))
+
+    for kind in ("`diffs`", "`commits`", "`artifacts`", "`plan_file`", "Answers"):
+        assert kind in prose
+    assert "never average opinions" in prose
+    assert "Return `partial` and name the choice" in prose
+    assert "Say in the return which attempt won and why" in prose
+    assert "git commit" not in prose
 
 
 def test_builtin_task_prompt_omits_commit_deferral_line() -> None:

@@ -58,6 +58,7 @@ def test_parse_tags_all_values() -> None:
             "work_phase_bead",
             "work_task_bead",
             "land_epic",
+            "land_task",
         ]
     )
     assert result == frozenset(MacroTag)

@@ -18,6 +18,7 @@ from sase.macro.task_dispatch import TaskDispatch
 from sase.macro.workflow_models import Workflow
 from sase.project_tags.catalog import ProjectTagCatalog, ProjectTagTarget
 from tests.test_bead.cli_work_helpers import FakeLaunchResult
+from tests.test_bead.work_sase_block_helpers import builtin_land_task, to_macro
 
 _DISPATCH = TaskDispatch(
     prompt_input="prompt",
@@ -109,15 +110,25 @@ def install_swarm_fixture(monkeypatch: pytest.MonkeyPatch) -> Callable[[Macro], 
         description=worker.description,
     )
 
+    land = builtin_land_task()
+
     def _install(macro: Macro) -> None:
         workflow = macro_to_workflow(macro)
         monkeypatch.setattr(
             "sase.macro.loader.get_all_prompts",
-            lambda project=None: {macro.name: workflow, worker.name: worker},
+            lambda project=None: {
+                macro.name: workflow,
+                worker.name: worker,
+                land.name: land,
+            },
         )
         monkeypatch.setattr(
             "sase.macro.loader.get_all_macros",
-            lambda project=None: {macro.name: macro, worker.name: worker_macro},
+            lambda project=None: {
+                macro.name: macro,
+                worker.name: worker_macro,
+                land.name: to_macro(land),
+            },
         )
 
     monkeypatch.setattr("sase.project_tags.catalog.load_project_tag_catalog", _catalog)

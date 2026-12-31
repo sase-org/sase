@@ -1,4 +1,4 @@
-{"count": 3916, "rev": "e1c3664a4feb", "schema": "sase.footprint.catalog/1"}
+{"count": 3919, "rev": "a1b03f301827", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3006,6 +3006,9 @@
 {"area": "config.macros", "id": "config:macros.bd_land_epic.content", "kind": "config", "label": "Content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.macros", "id": "config:macros.bd_land_epic.input.bead_id", "kind": "config", "label": "Bead id", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.macros", "id": "config:macros.bd_land_epic.tags", "kind": "config", "label": "Tags", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.macros", "id": "config:macros.bd_land_task.content", "kind": "config", "label": "Content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.macros", "id": "config:macros.bd_land_task.input.bead_id", "kind": "config", "label": "Bead id", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.macros", "id": "config:macros.bd_land_task.tags", "kind": "config", "label": "Tags", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.macros", "id": "config:macros.bd_review_plan.content", "kind": "config", "label": "Content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.macros", "id": "config:macros.bd_review_plan.input.file_base", "kind": "config", "label": "File base", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.macros", "id": "config:macros.bd_review_prompt.content", "kind": "config", "label": "Content", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

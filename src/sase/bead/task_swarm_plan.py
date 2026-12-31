@@ -20,13 +20,30 @@ from sase.bead._work_sase_block_errors import (
     SaseBlockCompileError,
     diagnostic_compile_error,
 )
-from sase.bead._task_swarm_references import bind_step_references, step_saves_diff
+from sase.bead._task_swarm_land import (
+    PLANNING_MACROS,
+    plan_land_agent,
+    take_plan_calls,
+)
+from sase.bead._task_swarm_references import (
+    bind_step_references,
+    shown_model,
+    step_calls_propose,
+    step_saves_diff,
+)
+from sase.bead._task_swarm_refusals import (
+    ANALYZER_CODES,
+    SwarmRefused,
+    refuse_directives,
+)
 from sase.bead.task_swarm_types import (
+    LAND_AGENT_NAME,
     PlannedSwarmAgent,
     TaskSwarmPlan,
-    TaskSwarmRefusal,
     swarm_fingerprint,
 )
+from sase.bead.model import PhaseSize
+from sase.bead.work_prompt import phase_requires_plan
 from sase.bead.work_types import VCSLaunchContext
 from sase.core.agent_launch_wire import LaunchFanoutSlotWire
 from sase.core.rust import require_rust_binding
@@ -34,98 +51,7 @@ from sase.macro._exceptions import MacroError
 from sase.macro.directives import PromptDirectives, has_model_directive
 from sase.macro.sase_block import SaseBlockAnalysis, analyze_sase_block
 
-_LAND = "land"
 _NAME_RE = re.compile(r"[A-Za-z0-9_][\w-]*(\.[A-Za-z0-9_][\w-]*)*", re.ASCII)
-
-#: What to write instead, by refusal code. No message may quote the block.
-_MESSAGES = {
-    "several_projects": (
-        "A swarm runs in one project. Write one task per project, and name no "
-        "other project or Patch in a step."
-    ),
-    "project_position": "Name the project once, at the start of the block.",
-    "unknown_project": (
-        "The block names a project that isn't set up or enabled on this machine. "
-        "Remove it to use the task's own project."
-    ),
-    "repeat": "`%repeat` can't run in a block. Write each step out after `---`.",
-    "dispatch": "`%dispatch` can't run in a block. Remove it to run on this machine.",
-    "script_guard": (
-        "`%if::` can't run in a block. Use `%if(should_run=...)`, or let an agent "
-        "run the check."
-    ),
-    "proc": "`%proc` can't run in a block. Ask an agent to run the command.",
-    "own_identity": (
-        "SASE names a swarm's clan and sessions, so neither the block nor a macro "
-        "it calls can set `%clan`, `clan=` or `session=`. Name a step with "
-        "`%id:<name>`."
-    ),
-    "mixed_swarm": (
-        "A swarm macro that owns its task can't run with other agents. Give it a "
-        "task of its own."
-    ),
-    "standalone_workflow": (
-        "A standalone `#!workflow` can't run in a block. Call a macro with "
-        "`#<name>`, or start the workflow with `sase run`."
-    ),
-    "no_agents": "No agent is left to run. Change a `%if(should_run=...)`.",
-    "worker": (
-        "Remove `#bd/work_task` or `#bob` from the swarm. Each agent gets the "
-        "task brief and the owner returns the task."
-    ),
-    "nothing_before": (
-        "The first step has no step before it. Name an agent, as in "
-        "`%wait:<name>` or `#fork:<name>`, or remove the reference."
-    ),
-    "step_name": (
-        "A step's name can use letters, digits, `_`, `-` and `.`. Write "
-        "`%id:<name>`, such as `%id:impl`."
-    ),
-    "numbered_name": (
-        "A step can't have a number as its name, because child epics use those "
-        "names. Use a word, such as `%id:impl`."
-    ),
-    "branch_name": (
-        "One `%id` names every variant of a fork. Write it before the `%{ | }`, "
-        "or label the branches, as in `%{fast=... | slow=...}`."
-    ),
-    "land_name": (
-        "SASE adds an agent named `land` here, because several agents finish "
-        "last. Rename your step, or add a last step with `%wait`."
-    ),
-    "duplicate_name": "Two agents have the same name. Give each step its own `%id`.",
-    "later_step_wait": (
-        "A step waits for a later step. Move it after the step it waits for."
-    ),
-    "wait_cycle": "Some agents wait for each other. Remove one of the waits.",
-    "untrusted_macro": (
-        "The block calls a local macro that this machine doesn't trust. Run "
-        "`sase config trust allow` in that project after a review."
-    ),
-}
-
-#: Refusal codes by analyzer error, the most useful one first.
-_ANALYZER_CODES = {
-    "multiple_projects_in_sase_block": "several_projects",
-    "multiple_leading_overrides": "project_position",
-    "misplaced_project_override": "project_position",
-    "unresolved_project_override": "unknown_project",
-    "ambiguous_project_override": "unknown_project",
-    "disabled_project_override": "unknown_project",
-    "unsupported_repeat_directive": "repeat",
-    "unsupported_dispatch_directive": "dispatch",
-    "unsupported_if_directive": "script_guard",
-    "unsupported_proc_directive": "proc",
-    "user_identity_directive": "own_identity",
-}
-
-
-class _Refused(Exception):
-    """Stops planning with the reason to report."""
-
-    def __init__(self, code: str, detail: str = "", *, message: str = "") -> None:
-        super().__init__(code)
-        self.refusal = TaskSwarmRefusal(code, message or _MESSAGES[code], detail)
 
 
 @dataclass
@@ -138,18 +64,27 @@ class _Step:
     texts: list[str]
     """Each variant with its macros expanded, which shows every directive."""
     names: list[str] = field(default_factory=list)
+    plan_call: str = ""
+    """The step's call to a planning macro. A fork's is taken out of its text."""
 
     @property
     def label(self) -> str:
         return self.authored_name or f"s{self.number}"
 
 
-def plan_task_swarm(block: str, *, bead_id: str, project: str) -> TaskSwarmPlan | None:
+def plan_task_swarm(
+    block: str,
+    *,
+    bead_id: str,
+    project: str,
+    size: PhaseSize | str | None = None,
+) -> TaskSwarmPlan | None:
     """Return the swarm that *block* starts for the task *bead_id*.
 
     Returns ``None`` when the block takes the ordinary launch path: it starts one
     agent, or it is a single call to a swarm that declares its own owner. A block
-    that cannot run gets a plan with only a ``refusal``.
+    that cannot run gets a plan with only a ``refusal``. The owner of a task whose
+    *size* needs a plan proposes one, which leaves the fingerprint as it is.
 
     Runs no command, reserves no name and starts nothing.
     """
@@ -157,13 +92,17 @@ def plan_task_swarm(block: str, *, bead_id: str, project: str) -> TaskSwarmPlan 
 
     try:
         with read_only_expansion():
-            return _plan(block, bead_id=bead_id, project=project)
-    except _Refused as exc:
+            return _plan(block, bead_id=bead_id, project=project, size=size)
+    except SwarmRefused as exc:
         return TaskSwarmPlan(bead_id=bead_id, refusal=exc.refusal)
 
 
 def render_task_swarm(
-    block: str, plan: TaskSwarmPlan, *, project: str
+    block: str,
+    plan: TaskSwarmPlan,
+    *,
+    project: str,
+    size: PhaseSize | str | None = None,
 ) -> TaskSwarmPlan:
     """Run eligible substitutions once and require the very same launch graph."""
     from sase.macro.read_only import read_only_expansion
@@ -175,9 +114,13 @@ def render_task_swarm(
     try:
         with read_only_expansion():
             actual = _plan(
-                block, bead_id=plan.bead_id, project=project, rendered=rendered
+                block,
+                bead_id=plan.bead_id,
+                project=project,
+                size=size,
+                rendered=rendered,
             )
-    except _Refused:
+    except SwarmRefused:
         actual = None
     if actual is None or actual.fingerprint != plan.fingerprint:
         reason = "a command in the block changed the swarm"
@@ -186,7 +129,12 @@ def render_task_swarm(
 
 
 def _plan(
-    block: str, *, bead_id: str, project: str, rendered: str | None = None
+    block: str,
+    *,
+    bead_id: str,
+    project: str,
+    size: PhaseSize | str | None,
+    rendered: str | None = None,
 ) -> TaskSwarmPlan | None:
     authored = analyze_sase_block(block, project=project, allow_swarms=True)
     _refuse_unsupported(block, authored)
@@ -202,7 +150,7 @@ def _plan(
         try:
             check_local_macro_trust(authored, project=project)
         except SaseBlockCompileError as exc:
-            raise _Refused("untrusted_macro", str(exc)) from exc
+            raise SwarmRefused("untrusted_macro", str(exc)) from exc
         if rendered is None:
             rendered = _render(block, authored, bead_id=bead_id)
         analysis = analyze_sase_block(rendered, project=project, allow_swarms=True)
@@ -231,7 +179,7 @@ def _plan(
         _check_expanded_steps(steps, project_key)
         _name_agents(steps)
         agents = _agents(steps, bead_id=bead_id, skipped=skipped)
-    except _Refused as exc:
+    except SwarmRefused as exc:
         if several or exc.refusal.code == "no_agents":
             raise
         # The ordinary path explains what is wrong with a one-agent block.
@@ -244,7 +192,9 @@ def _plan(
         agents,
         steps,
         bead_id=bead_id,
+        project=project,
         project_key=project_key,
+        size=size,
         output_stores=authored.output_stores,
     )
 
@@ -266,44 +216,28 @@ def _refuse_unsupported(text: str, analysis: SaseBlockAnalysis) -> None:
         if analysis.worker_macros or any(
             call.name in {"bd/work_task", "bob"} for call in analysis.macros
         ):
-            raise _Refused("worker")
+            raise SwarmRefused("worker")
         for error in analysis.errors:
             if error.code == "missing_required_arg":
                 # Only the catalog's input name can go in a public refusal.
                 match = re.match(r"Missing required argument `([\w-]+)`", error.message)
                 if match:
-                    raise _Refused(
+                    raise SwarmRefused(
                         "invalid_block",
                         error.message,
                         message=f"Supply the missing macro input `{match[1]}`.",
                     )
-    for analyzer_code, code in _ANALYZER_CODES.items():
+    for analyzer_code, code in ANALYZER_CODES.items():
         if analyzer_code in found:
-            raise _Refused(code, found[analyzer_code])
+            raise SwarmRefused(code, found[analyzer_code])
     if analysis.dispatch_macros and "competing_workers" in found:
-        raise _Refused("mixed_swarm", found["competing_workers"])
+        raise SwarmRefused("mixed_swarm", found["competing_workers"])
     literal = literal_zone_ranges(text)
     for ref in iter_macro_references(text):
         if ref.is_standalone_marker and not any(
             ref.start < end and ref.end > start for start, end in literal
         ):
-            raise _Refused("standalone_workflow", ref.raw)
-
-
-def _refuse_directives(directives: PromptDirectives) -> None:
-    """Refuse a directive that only showed once a macro's template ran."""
-    checks = {
-        "repeat": directives.repeat_count,
-        "dispatch": directives.dispatch,
-        "script_guard": directives.if_code,
-        "proc": directives.proc_code,
-        "own_identity": directives.clan
-        or directives.agent_session_attach_parent
-        or directives.bead_id,
-    }
-    for code, value in checks.items():
-        if value is not None:
-            raise _Refused(code)
+            raise SwarmRefused("standalone_workflow", ref.raw)
 
 
 def _analyzer_error(analysis: SaseBlockAnalysis) -> SaseBlockCompileError:
@@ -313,16 +247,16 @@ def _analyzer_error(analysis: SaseBlockAnalysis) -> SaseBlockCompileError:
     )
 
 
-def _unplannable(exc: Exception, *, bead_id: str) -> _Refused:
+def _unplannable(exc: Exception, *, bead_id: str) -> SwarmRefused:
     if (
         isinstance(exc, SaseBlockCompileError)
         and exc.safe_reason != SaseBlockCompileError.safe_reason
     ):
         reason = exc.safe_reason
-        return _Refused(
+        return SwarmRefused(
             "invalid_block", str(exc), message=f"{reason[0].upper()}{reason[1:]}."
         )
-    return _Refused(
+    return SwarmRefused(
         "invalid_block",
         str(exc),
         message=(
@@ -340,7 +274,7 @@ def _check_project(analysis: SaseBlockAnalysis, *, bead_id: str, project: str) -
             vcs_context=VCSLaunchContext(vcs_workflow="", project_name=project),
         )
     except SaseBlockCompileError as exc:
-        raise _Refused("several_projects", str(exc)) from exc
+        raise SwarmRefused("several_projects", str(exc)) from exc
 
 
 def _check_expanded_steps(steps: Iterable[_Step], project_key: str) -> None:
@@ -354,10 +288,10 @@ def _check_expanded_steps(steps: Iterable[_Step], project_key: str) -> None:
                     text, include_macros=False, allow_swarms=True
                 )
                 if any(call.name in {"bd/work_task", "bob"} for call in syntax.macros):
-                    raise _Refused("worker")
+                    raise SwarmRefused("worker")
             ref, target = launch_target(text)
             if ref is not None and (target is None or target.key != project_key):
-                raise _Refused("several_projects", ref)
+                raise SwarmRefused("several_projects", ref)
 
 
 # --- Steps ---------------------------------------------------------------------
@@ -414,7 +348,9 @@ def _steps(rendered: str, *, bead_id: str, project: str) -> list[_Step]:
             text,
             catalog,
             preserve_segment_separators=True,
-            defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES | {"bob", "bd/work_task"},
+            defer_macro_names=LAUNCH_DEFERRED_MACRO_NAMES
+            | PLANNING_MACROS
+            | {"bob", "bd/work_task"},
             raise_on_error=True,
         )
 
@@ -438,16 +374,18 @@ def _steps(rendered: str, *, bead_id: str, project: str) -> list[_Step]:
                 # A macro forks inside a fork, which only the expanded text shows.
                 slots = plan_segment_slots(piece, sole=False)
                 texts = [slot.prompt for slot in slots]
+            slots, texts, plan_call = take_plan_calls(slots, texts)
             steps.append(
                 _Step(
                     number=len(steps) + 1,
                     authored_name=_step_name(piece, bead_id=bead_id),
                     slots=slots,
                     texts=texts,
+                    plan_call=plan_call,
                 )
             )
     if not steps:
-        raise _Refused("no_agents")
+        raise SwarmRefused("no_agents")
     return steps
 
 
@@ -461,14 +399,14 @@ def _step_name(expanded: str, *, bead_id: str) -> str | None:
     variants = split_prompt_for_alternatives(expanded) or [expanded]
     names = {_authored_name(variant, bead_id=bead_id) for variant in variants}
     if len(names) > 1:
-        raise _Refused("branch_name")
+        raise SwarmRefused("branch_name")
     name = names.pop()
     if name is None:
         return None
     if _NAME_RE.fullmatch(name) is None or "--" in name:
-        raise _Refused("step_name", name)
+        raise SwarmRefused("step_name", name)
     if name.split(".")[0].isdigit():
-        raise _Refused("numbered_name", name)
+        raise SwarmRefused("numbered_name", name)
     return name
 
 
@@ -555,7 +493,7 @@ def _agents(
     for step in steps:
         for slot, text, name in zip(step.slots, step.texts, step.names, strict=True):
             directives, wait_names = _directives_and_waits(text, previous)
-            _refuse_directives(directives)
+            refuse_directives(directives)
             waits: dict[str, None] = {}
             external: dict[str, None] = {}
             for wait_name in wait_names:
@@ -564,28 +502,31 @@ def _agents(
                     waits.update(dict.fromkeys(targets[local]))
                 elif local not in skipped:
                     external[wait_name] = None
+            is_fork = len(step.slots) > 1
+            prompt = bind_step_references(
+                slot.prompt,
+                text,
+                bead_id=bead_id,
+                previous=previous,
+                targets=targets,
+                skipped=skipped,
+            )
+            saves_diff = step_saves_diff(slot.prompt, text, is_fork=is_fork)
+            if saves_diff and not step_calls_propose(slot.prompt, text):
+                prompt = f"#propose\n{prompt}"
             agents.append(
                 PlannedSwarmAgent(
                     name=name,
                     full_name=f"{bead_id}.{name}",
                     step=step.number,
-                    model=_shown_model(directives),
+                    model=shown_model(directives),
                     effort_only=bool(
                         directives.reasoning_effort and not has_model_directive(text)
                     ),
                     waits_for=tuple(waits),
                     external_waits=tuple(external),
-                    saves_diff=step_saves_diff(
-                        slot.prompt, text, is_fork=len(step.slots) > 1
-                    ),
-                    prompt=bind_step_references(
-                        slot.prompt,
-                        text,
-                        bead_id=bead_id,
-                        previous=previous,
-                        targets=targets,
-                        skipped=skipped,
-                    ),
+                    saves_diff=saves_diff,
+                    prompt=prompt,
                 )
             )
         previous = targets[step.label]
@@ -611,27 +552,12 @@ def _directives_and_waits(
     bound = rewrite_bare_wait_directives(text, previous)
     bare_fork = has_bare_resume_reference(text)
     if non_explicit_wait_directive_spans(bound) or (bare_fork and not previous):
-        raise _Refused("nothing_before")
+        raise SwarmRefused("nothing_before")
     _, directives = extract_prompt_directives(bound)
     waits = [*directives.wait, *fork_agent_names(text)]
     if bare_fork:
         waits.append(previous[-1])
     return directives, waits
-
-
-def _shown_model(directives: PromptDirectives) -> str | None:
-    model = directives.model
-    if directives.model_alias:
-        model = f"@{directives.model_alias}"
-    if directives.model_alias_overrides:
-        pairs = ", ".join(
-            f"{alias}={target}"
-            for alias, target in sorted(directives.model_alias_overrides.items())
-        )
-        model = f"{model} ({pairs})" if model else f"({pairs})"
-    if directives.reasoning_effort:
-        model = f"{model or ''}@{directives.reasoning_effort}"
-    return model
 
 
 # --- Owner ---------------------------------------------------------------------
@@ -642,7 +568,9 @@ def _owned(
     steps: Sequence[_Step],
     *,
     bead_id: str,
+    project: str,
     project_key: str,
+    size: PhaseSize | str | None,
     output_stores: tuple[str, ...],
 ) -> TaskSwarmPlan:
     """Return the plan with its owner, adding a land agent when it has none."""
@@ -661,32 +589,68 @@ def _owned(
     problems = shape["problems"]
     assert isinstance(problems, list)
     if problems:
-        raise _Refused(str(problems[0]["code"]), str(problems[0]))
+        raise SwarmRefused(str(problems[0]["code"]), str(problems[0]))
     owner = shape["owner"]
+    agents, plan_call = _plan_once(agents, steps, owner=owner, size=size)
+    plans = bool(plan_call)
     if owner is None:
-        if any(_LAND in (step.label, *step.names) for step in steps):
-            raise _Refused("land_name")
+        if any(LAND_AGENT_NAME in (step.label, *step.names) for step in steps):
+            raise SwarmRefused("land_name")
         loose_ends = shape["loose_ends"]
         assert isinstance(loose_ends, list)
-        owner = f"{bead_id}.{_LAND}"
-        agents = [
-            *agents,
-            PlannedSwarmAgent(
-                name=_LAND,
-                full_name=owner,
-                step=steps[-1].number + 1,
-                model=None,
-                waits_for=tuple(loose_ends),
-            ),
-        ]
+        land, plans = plan_land_agent(
+            bead_id=bead_id,
+            project=project,
+            step=steps[-1].number + 1,
+            loose_ends=loose_ends,
+            plan_call=plan_call,
+        )
+        agents = [*agents, land]
     plan = TaskSwarmPlan(
         bead_id=bead_id,
         agents=tuple(agents),
-        owner=str(owner),
-        owner_added=shape["owner"] is None,
+        owner=agents[-1].full_name if owner is None else str(owner),
+        owner_added=owner is None,
+        plans=plans,
         output_stores=output_stores,
     )
-    return replace(plan, fingerprint=swarm_fingerprint(plan, project_key=project_key))
+    plan = replace(plan, fingerprint=swarm_fingerprint(plan, project_key=project_key))
+    if plans and "plans" not in output_stores:
+        # The size or a macro asks for this plan. The check that saved the
+        # fingerprint may not know the size, so the store stays out of it.
+        plan = replace(plan, output_stores=(*output_stores, "plans"))
+    return plan
+
+
+def _plan_once(
+    agents: list[PlannedSwarmAgent],
+    steps: Sequence[_Step],
+    *,
+    owner: object,
+    size: PhaseSize | str | None,
+) -> tuple[list[PlannedSwarmAgent], str]:
+    """Let only the owner propose a plan, and return the planning call it makes.
+
+    The variants of a last fork draft plans for it to compare.
+    """
+    last = steps[-1]
+    owned = next((agent.step for agent in agents if agent.full_name == owner), None)
+    drafting = last.number if owner is None and len(last.slots) > 1 else None
+    asked = {step.number: step.plan_call for step in steps if step.plan_call}
+    if asked.keys() - {drafting if owner is None else owned}:
+        raise SwarmRefused("plan_step")
+    call = next(iter(asked.values()), "#plan" if phase_requires_plan(size) else "")
+    if not call:
+        return agents, call
+    return [
+        replace(agent, drafts_plan=True)
+        if agent.step == drafting
+        # An owner that asks for a plan itself already has the call in its text.
+        else replace(agent, prompt=f"{call}\n{agent.prompt}")
+        if agent.full_name == owner and not asked
+        else agent
+        for agent in agents
+    ], call
 
 
 __all__ = ["plan_task_swarm", "render_task_swarm"]

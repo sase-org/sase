@@ -39,6 +39,7 @@ Common entries include:
 | `#bd/work_phase_bead` | Per-phase agent prompt used by `sase bead work`; uses the default queue priority                            |
 | `#bd/work_task`       | Task-agent prompt used by `sase bead work`; completes assigned task beads                                   |
 | `#bd/land_epic`       | Final lander; reviews all bead notes and routes distinct follow-ups through `/sase_new_task`                |
+| `#bd/land_task`       | Land agent of a task swarm; combines the agents' diffs, commits, reports, plan drafts or answers into one return |
 | `#bd/review/plan`     | Plan-review helper for an epic plan                                                                         |
 | `#bd/review/prompt`   | Prompt-review helper for an epic plan                                                                       |
 

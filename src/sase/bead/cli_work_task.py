@@ -187,8 +187,6 @@ def _preview_task_swarm(issue: Any, swarm: TaskSwarmPlan) -> TaskWorkResult:
             swarm.refusal.message,
             refusal=LaunchRefusal("recipe", swarm.refusal.message),
         )
-    if swarm.owner_added:
-        print("\nTo launch this block, add a last step with %wait.")
     return TaskWorkResult(
         task_id=issue.id,
         agent_name=swarm.owner or issue.id,
@@ -358,6 +356,7 @@ def launch_task_bead_work(
                 issue.task_type_fields["sase_block"],
                 bead_id=task_id,
                 project=project,
+                size=issue.size,
             )
     try:
         check_swarm_fingerprint(issue, swarm)

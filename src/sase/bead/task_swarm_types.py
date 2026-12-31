@@ -10,6 +10,9 @@ from dataclasses import dataclass, field
 #: Bump when the same swarm would get a different fingerprint.
 _FINGERPRINT_VERSION = 1
 
+#: The short name of the owner that SASE adds when several agents finish last.
+LAND_AGENT_NAME = "land"
+
 
 @dataclass(frozen=True, slots=True)
 class PlannedSwarmAgent:
@@ -26,8 +29,10 @@ class PlannedSwarmAgent:
     external_waits: tuple[str, ...] = ()
     """Other agents it waits for. They never make it the owner."""
     saves_diff: bool = False
+    drafts_plan: bool = False
+    """Whether it writes a plan for the owner to compare, and proposes none."""
     prompt: str = field(default="", repr=False)
-    """Its own text, as the launch planner split it. Empty for an added agent."""
+    """Its own text, after the macro calls that SASE adds to save or plan."""
     effort_only: bool = False
     """A standalone effort still needs the task's model."""
 
@@ -53,6 +58,8 @@ class TaskSwarmPlan:
     """The full name of the agent that returns the task."""
     owner_added: bool = False
     """Whether SASE added the owner, because several agents finish last."""
+    plans: bool = False
+    """Whether the owner proposes a plan before anyone does the work."""
     output_stores: tuple[str, ...] = ()
     fingerprint: str = ""
     refusal: TaskSwarmRefusal | None = None
@@ -118,10 +125,14 @@ def _shown_model(agent: PlannedSwarmAgent) -> str:
 def _role(plan: TaskSwarmPlan, agent: PlannedSwarmAgent, short: dict[str, str]) -> str:
     waits = [*(short[name] for name in agent.waits_for), *agent.external_waits]
     parts = [f"waits for {_joined(waits)}"] if waits else []
-    if agent.saves_diff:
+    if agent.drafts_plan:
+        parts.append("drafts a plan")
+    elif agent.saves_diff:
         parts.append("saves a diff")
     if agent.full_name == plan.owner:
-        if any(other.saves_diff for other in plan.agents):
+        if plan.plans:
+            parts.append("proposes a plan")
+        elif any(other.saves_diff for other in plan.agents):
             parts.append("commits")
         parts.append("returns the task")
     return ", ".join(parts)
@@ -134,6 +145,7 @@ def _joined(names: Sequence[str]) -> str:
 
 
 __all__ = [
+    "LAND_AGENT_NAME",
     "PlannedSwarmAgent",
     "TaskSwarmPlan",
     "TaskSwarmRefusal",

@@ -217,8 +217,9 @@ sase block · swarm · 3 agents · ✓ allowed
 ```
 
 **Owner.** If exactly one agent has nobody waiting for it, that agent owns the task.
-When several do, the preview shows an added `land` agent. For now, supply a last step
-with `%wait` before launching. Name every loose end if they span several steps.
+When several do, SASE adds a land agent. To choose how the results are combined, write
+the last step yourself, with a `%wait` for every agent that nobody else waits for. It
+then owns the task, and nothing is added.
 
 ```text
 %{%m:opus | %m:sonnet} Compare the options.
@@ -231,6 +232,16 @@ Each agent gets its own step, the quoted task brief and its model or the task de
 Omit `#bd/work_task` and `#bob`. Supply required macro inputs explicitly. Members report
 to the owner. Only the owner gets the bead binding, return instructions and the
 [results of its dependencies](../macros/templating.md#wait-results).
+
+**Land agent.** `<task-id>.land` waits for the agents that finish last and runs the
+macro tagged `land_task`, by default `#bd/land_task`. It applies or combines saved diffs
+so that one commit lands, checks that commits work together, and writes one report, plan
+or answer. If the agents conflict and the task doesn't settle it, the task returns
+`partial` with the choice to make. The agent uses the task's default model.
+
+To replace the macro, tag your own with `land_task`. It takes the task ID, may set a
+model, and must be one prompt without `---`, `%{ | }`, `%id`, `%wait` or `#fork`. Two
+tagged macros at the highest priority are an error.
 
 **Retry.** Run `sase bead work <task-id>` again after a partial launch or failed step.
 Only missing and failed agents start. A successful member, a running retry and an owner
@@ -252,8 +263,14 @@ A step can't have a number as its name, because child epics use those names.
 step means every variant of it. A bare `%wait` means every agent of the previous step,
 and a bare `#fork` continues the last one. A step can only wait for earlier steps.
 
-**Code changes.** The variants of a fork save their changes as diffs for the owner,
-unless they call `#commit` or `#pr`. A step that calls `#propose` also saves a diff.
+**Code changes.** SASE adds `#propose` to the variants of a fork, so they save their
+changes as diffs for the owner, unless they call `#commit` or `#pr`. Other steps commit
+as usual, because later steps build on their work.
+
+**Plans.** Only the owner proposes a plan. When `#plan` covers a whole fork in the last
+step, SASE moves it to the land agent: each variant drafts a plan, and you approve one.
+The owner of a `large` or `xlarge` task plans in the same way without `#plan`. A `#plan`
+in one branch of a fork, or in a step that doesn't own the task, is refused.
 
 **Project.** Every step runs in the task's project and calls its macros. The block can
 name that project once, at its start.
@@ -531,10 +548,10 @@ agent launches). Durable stage and summary events also append to
 `~/.sase/logs/tui_launch_timing.jsonl` (overridable with `SASE_TUI_LAUNCH_TIMING_PATH`).
 `--dry-run` does not create reservations or mutate agent/bead state.
 
-SASE selects the highest-priority macro tagged `work_phase_bead`, `work_task_bead`, or
-`land_epic` for each role. Project and user macros can override the built-ins. Two
-matches at the highest priority for one role cause an error. Dependency waves proceed
-without a separate human approval between waves.
+SASE selects the highest-priority macro tagged `work_phase_bead`, `work_task_bead`,
+`land_epic`, or `land_task` for each role. Project and user macros can override the
+built-ins. Two matches at the highest priority for one role cause an error. Dependency
+waves proceed without a separate human approval between waves.
 
 When the epic plan bead is attached to Patch metadata (`--patch`, `--changespec`, or
 `--bug-id`), `sase bead work` preserves the current project's VCS context in the

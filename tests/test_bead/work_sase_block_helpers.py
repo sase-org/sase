@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import cache
+
 import pytest
 
 from sase.bead.model import Issue, IssueType, PhaseSize, Status
@@ -72,6 +74,24 @@ def _catalog() -> ProjectTagCatalog:
                 state="enabled",
                 workspace_dir="dup_b",
             ),
+        )
+    )
+
+
+@cache
+def builtin_land_task() -> Workflow:
+    """Return the land macro that SASE ships."""
+    import importlib.resources
+
+    from sase.config.loading import load_default_config
+
+    entry = load_default_config(importlib.resources.files)["macros"]["bd/land_task"]
+    return macro_to_workflow(
+        Macro(
+            name="bd/land_task",
+            content=entry["content"],
+            inputs=[InputArg(name="bead_id", type=InputType.WORD)],
+            tags=frozenset({MacroTag(entry["tags"])}),
         )
     )
 
@@ -224,6 +244,7 @@ def sample_prompts() -> dict[str, Workflow]:
             epic,
             if_so_plan,
             work_task,
+            builtin_land_task(),
             custom_worker,
             bob,
             commit,

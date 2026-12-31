@@ -27,6 +27,7 @@ class MacroTag(Enum):
     work_phase_bead = "work_phase_bead"
     work_task_bead = "work_task_bead"
     land_epic = "land_epic"
+    land_task = "land_task"
 
 
 def parse_tags(raw: str | list[str] | None) -> frozenset[MacroTag]:

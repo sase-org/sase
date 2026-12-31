@@ -7,20 +7,45 @@ from collections.abc import Mapping, Sequence
 from sase.agent.multi_prompt_reference_directives import rewrite_bare_wait_directives
 from sase.agent.multi_prompt_reference_resume import rewrite_bare_resume_references
 from sase.macro._directive_edit_core import format_directive_arg
+from sase.macro.directives import PromptDirectives
 from sase.macro.sase_block import SaseBlockAnalysis, SaseBlockArg, analyze_sase_block
+
+
+def shown_model(directives: PromptDirectives) -> str | None:
+    """Return the model as written, with its effort and alias overrides."""
+    model = directives.model
+    if directives.model_alias:
+        model = f"@{directives.model_alias}"
+    if directives.model_alias_overrides:
+        pairs = ", ".join(
+            f"{alias}={target}"
+            for alias, target in sorted(directives.model_alias_overrides.items())
+        )
+        model = f"{model} ({pairs})" if model else f"({pairs})"
+    if directives.reasoning_effort:
+        model = f"{model or ''}@{directives.reasoning_effort}"
+    return model
 
 
 def step_saves_diff(prompt: str, expanded: str, *, is_fork: bool) -> bool:
     """A fork saves diffs unless it asks to commit, so variants cannot both land."""
+    called = _called_macros(prompt, expanded)
+    return "propose" in called or (is_fork and not called & {"commit", "pr"})
+
+
+def step_calls_propose(prompt: str, expanded: str) -> bool:
+    return "propose" in _called_macros(prompt, expanded)
+
+
+def _called_macros(*texts: str) -> set[str]:
     from sase.macro._parsing import iter_macro_references
     from sase.macro.processor import resolve_macro_aliases
 
-    called = {
+    return {
         ref.name
-        for text in (prompt, expanded)
+        for text in texts
         for ref in iter_macro_references(resolve_macro_aliases(text))
     }
-    return "propose" in called or (is_fork and not called & {"commit", "pr"})
 
 
 def bind_step_references(

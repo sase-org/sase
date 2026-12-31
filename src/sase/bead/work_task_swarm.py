@@ -20,7 +20,6 @@ from sase.macro.directive_edit import format_model_directive
 from sase.macro.effort import split_model_effort
 
 _CHANGED = "the swarm changed since it was checked"
-_LOOSE = "Several agents finish last. Please add a last step with %wait."
 
 
 def check_swarm_fingerprint(issue: Issue, plan: TaskSwarmPlan | None) -> None:
@@ -46,10 +45,8 @@ def compile_task_swarm(
     if plan.refusal is not None:
         reason = plan.refusal.message
         raise SaseBlockRecipeError(reason, safe_reason=reason)
-    if plan.owner_added:
-        raise SaseBlockRecipeError(_LOOSE, safe_reason=_LOOSE)
     plan = render_task_swarm(
-        issue.task_type_fields["sase_block"], plan, project=project
+        issue.task_type_fields["sase_block"], plan, project=project, size=issue.size
     )
     assert plan.owner is not None
     prefix = vcs_launch_prefix(vcs_context.vcs_workflow, vcs_context.project_name)
@@ -60,6 +57,7 @@ def compile_task_swarm(
             agent,
             task_id=issue.id,
             owner=plan.owner,
+            plans=plan.plans,
             prefix=prefix,
             default_model=default_model,
             brief=brief,
@@ -81,6 +79,7 @@ def _segment(
     *,
     task_id: str,
     owner: str,
+    plans: bool,
     prefix: str,
     default_model: str,
     brief: str,
@@ -109,7 +108,21 @@ def _segment(
             "-s '<summary>' -v '<how to verify>' -e '<evidence>'`. "
             "Use `-n '<reason>'` in place of `-e` when there is no evidence to cite."
         )
+        if plans:
+            lines.append(
+                "Propose one plan before you change anything. If another agent carries "
+                "out the approved plan, that agent records the return and closes the "
+                "task, so make these its last steps in the plan."
+            )
     else:
+        if agent.drafts_plan:
+            lines.append(
+                f"Draft a plan for the step below, and don't carry it out. Write the "
+                f"file as your `/sase_plan` skill describes and run `sase plan validate` "
+                f"on it. Then register it with `sase artifact create -k plan -m -p "
+                f"<file>`. Do not run `sase plan propose`: {owner} compares the drafts "
+                "and proposes one plan."
+            )
         lines.append(
             f"Report your result to {owner}. Do not return, answer or close task {task_id}."
         )

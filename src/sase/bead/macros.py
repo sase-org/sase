@@ -47,3 +47,8 @@ def resolve_work_task_macro(project: str | None = None) -> Workflow:
 def resolve_land_epic_macro(project: str | None = None) -> Workflow:
     """Resolve the macro tagged ``land_epic``."""
     return _resolve_bead_macro(MacroTag.land_epic, project=project)
+
+
+def resolve_land_task_macro(project: str | None = None) -> Workflow:
+    """Resolve the macro tagged ``land_task``."""
+    return _resolve_bead_macro(MacroTag.land_task, project=project)
