@@ -17,6 +17,7 @@ from sase.bead_pages.rendering_identity import (
     page_attachment_entries,
     render_attachments,
     render_close_history,
+    render_contributions,
     render_flag,
     render_identity,
     render_plus_one_evidence,
@@ -79,6 +80,7 @@ def _render_bead_page_from_detail(
             issue, plan_links=link_resolver, attachment_links=attachment_entries
         )
     )
+    rest.extend(render_contributions(issue, plan_links=link_resolver))
     rest.extend(render_references(issue, plan_links=link_resolver))
     if issue.id == bead_lineage_root(issue.id):
         rest.extend(render_phases(detail, association_index))

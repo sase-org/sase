@@ -31,6 +31,7 @@ EDITED_VERBS = frozenset(
         "linked",
         "ref",
         "+1",
+        "contributed",
     }
 )
 
@@ -49,6 +50,7 @@ TOUCH_VERB_ORDER = (
     "dep",
     "linked",
     "ref",
+    "contributed",
     "removed",
     "read",
     "viewed",

@@ -40,6 +40,14 @@ class ReturnOutcome(Enum):
     DECLINED = "declined"
 
 
+class ContributionOutcome(Enum):
+    """How a follower's run ended."""
+
+    DONE = "done"
+    FAILED = "failed"
+    STOPPED = "stopped"
+
+
 BEAD_RETURN_WIRE_SCHEMA_VERSION = 1
 
 
@@ -355,6 +363,30 @@ class BeadReturn:
             raise ValueError("bead return run cannot be empty or blank")
 
 
+@dataclass(frozen=True)
+class BeadContribution:
+    """What one follower of a bead did.
+
+    Mirrors ``BeadContributionWire`` in sase-core, which checks the limits. A
+    bead holds one per ``agent``. It can arrive after the bead closed, and it
+    is not a change that an agent has to read.
+    """
+
+    agent: str
+    outcome: ContributionOutcome
+    summary: str | None = None
+    model: str | None = None
+    # Absent when the agent was stopped before it started.
+    started_at: str | None = None
+    finished_at: str | None = None
+    tries: int = 1
+    refs: tuple[str, ...] = ()
+    # How many refs did not fit in ``refs``.
+    more_refs: int = 0
+    # Event IDs of the changes it was told about and never read.
+    unread: tuple[str, ...] = ()
+
+
 #: The named bead closes when the run closes ``done`` with a ``done`` return.
 WORKS_ON_CLOSE_WHEN_DONE = "when_done"
 #: The named bead stays open however the run ends.
@@ -488,6 +520,7 @@ class Issue:
     close_on_delegated_child: bool = False
     works_on: BeadWorksOn | None = None
     return_record: BeadReturn | None = None
+    contributions: list[BeadContribution] = field(default_factory=list)
 
     @property
     def patch_name(self) -> str:

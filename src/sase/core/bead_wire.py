@@ -9,6 +9,7 @@ from sase.bead.close_history_codec import (
     provenance_from_dict,
 )
 from sase.bead.completion_failure_codec import completion_failure_from_dict
+from sase.bead.contribution_codec import contributions_from_list
 from sase.bead.note_codec import attachments_from_list, notes_from_data
 from sase.bead.return_codec import return_from_dict
 from sase.bead.snooze_codec import snooze_from_dict
@@ -176,6 +177,7 @@ def issue_from_dict(data: dict[str, Any]) -> Issue:
         close_on_delegated_child=bool(data.get("close_on_delegated_child", False)),
         works_on=_works_on_from_data(data.get("works_on")),
         return_record=return_from_dict(data.get("return")),
+        contributions=contributions_from_list(data.get("contributions")),
         dependencies=[
             Dependency(
                 issue_id=str(dep["issue_id"]),

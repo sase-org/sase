@@ -48,6 +48,10 @@ When a task type declares
 one under its own heading above `## Description`. Long values are truncated like other
 page prose.
 
+When agents that follow a bead have saved contributions, the page lists them under
+`## Contributions`: each agent's outcome, model, summary, and references. They can
+appear after the bead has closed.
+
 A bead with [runs](beads.md#runs-on-a-bead) has a `## Runs` list with each run's state,
 and a run's identity block has `**For:** <bead>`. When a run's lineage is refreshed, the
 page of the bead it works on is refreshed too.

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 
+from sase.bead.contribution_presentation import contributions_search_text
 from sase.bead.flag_fields import is_flag_bead
 from sase.bead.note_presentation import bead_note_search_text
 from sase.bead.plus_one_presentation import plus_one_evidence_search_text
@@ -155,6 +156,7 @@ def _record(
             *issue.refs,
             plus_one_evidence_search_text(issue.plus_one_evidence),
             close_history_search_text(issue.close_history),
+            contributions_search_text(issue.contributions),
             issue.assignee,
             issue.owner,
             issue.created_by,

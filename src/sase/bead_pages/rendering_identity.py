@@ -14,6 +14,10 @@ from sase.agents_sync.rendering_markdown import (
 )
 from sase.bead.cli_common import status_icon
 from sase.bead.cli_detail import IssueDetail
+from sase.bead.contribution_presentation import (
+    CONTRIBUTIONS_SECTION_LABEL,
+    contribution_facts_label,
+)
 from sase.bead.flag_fields import flag_fields
 from sase.bead_flag_presentation import FLAG_GLYPH
 from sase.bead.model import Issue, IssueType, Status
@@ -420,6 +424,32 @@ def render_close_history(issue: Issue) -> list[str]:
     return lines
 
 
+def render_contributions(
+    issue: Issue,
+    *,
+    plan_links: PlanLinkResolver | None,
+) -> list[str]:
+    """Render what each follower did, one bullet per agent."""
+
+    if not issue.contributions:
+        return []
+    lines = ["", f"## {CONTRIBUTIONS_SECTION_LABEL}", ""]
+    for contribution in issue.contributions:
+        summary = contribution.summary or "no summary"
+        lines.append(
+            f"- `{md_code(contribution.agent)}`"
+            f" · {md_escape(contribution_facts_label(contribution))}"
+            f" · {md_escape(summary)}"
+        )
+        lines.extend(
+            f"  - {_reference_item(reference, plan_links)}"
+            for reference in contribution.refs
+        )
+        if contribution.more_refs:
+            lines.append(f"  - +{contribution.more_refs} more")
+    return lines
+
+
 def _breadcrumb(issue: Issue) -> str:
     root = bead_lineage_root(issue.id)
     if issue.id == root:
@@ -632,6 +662,7 @@ __all__ = [
     "render_attachments",
     "render_flag",
     "render_close_history",
+    "render_contributions",
     "render_identity",
     "render_plus_one_evidence",
     "render_prose_sections",

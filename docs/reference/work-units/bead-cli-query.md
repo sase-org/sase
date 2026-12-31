@@ -229,16 +229,17 @@ unanchored, and `^`/`$` anchor the whole field unless the pattern uses `(?m)`. A
 that starts with `-` needs the `--` separator, such as
 `sase bead search --regex -- '-x'`. Current indexed fields include ID, title,
 description, the filing reason (`creation_reason`), notes, design/plan path, artifact
-references, external issue reference, owner, assignee, model, phase/task size, Patch
-name/bug ID, status, type, tier, and typed field values (`task_type_fields`); timestamps
-are not searched. The `sase_block` field and fields whose names end in `_digest` are
-excluded from typed field search. Compact output prints a field-labeled snippet for
-matches outside the title, description, and typed fields when the renderer has that
-field's text. A match that hits only `creation_reason` still returns the bead, and
-`--format json` lists `creation_reason` in `matched_fields`, but the compact snippet
-line for that field is omitted. Unlike `sase bead list`, search includes `open`,
-`claimed`, `ready`, `snoozed`, `in_progress`, and `closed` beads by default, so it is
-the quickest way to recover older context.
+references, followers' contributions (agent, summary, and references), external issue
+reference, owner, assignee, model, phase/task size, Patch name/bug ID, status, type,
+tier, and typed field values (`task_type_fields`); timestamps are not searched. The
+`sase_block` field and fields whose names end in `_digest` are excluded from typed field
+search. Compact output prints a field-labeled snippet for matches outside the title,
+description, and typed fields when the renderer has that field's text. A match that hits
+only `creation_reason` still returns the bead, and `--format json` lists
+`creation_reason` in `matched_fields`, but the compact snippet line for that field is
+omitted. Unlike `sase bead list`, search includes `open`, `claimed`, `ready`, `snoozed`,
+`in_progress`, and `closed` beads by default, so it is the quickest way to recover older
+context.
 
 Compact output prints each matching bead with the same type/status/size gutter as
 `sase bead list`, followed by a short snippet. For multi-line fields such as
@@ -321,15 +322,18 @@ Each row leads with one glyph for its strongest verb, shared with the Agents-tab
 `Beads:` rows. The table lists glyphs from strongest to weakest, so a bead that was both
 viewed and removed shows `◇`:
 
-| Glyph | Verb(s)                                                              |
-| ----- | -------------------------------------------------------------------- |
-| `✚`   | `created`                                                            |
-| `✓`   | `closed`                                                             |
-| `↻`   | `reopened`                                                           |
-| `✎`   | `updated`, `noted`, `ready`, `snoozed`, `dep`, `linked`, `ref`, `+1` |
-| `←`   | `read`                                                               |
-| `◇`   | `viewed` (also an `own`-only panel row)                              |
-| `⌫`   | `removed`                                                            |
+| Glyph | Verb(s)                                                                             |
+| ----- | ----------------------------------------------------------------------------------- |
+| `✚`   | `created`                                                                           |
+| `✓`   | `closed`                                                                            |
+| `↻`   | `reopened`                                                                          |
+| `✎`   | `updated`, `noted`, `ready`, `snoozed`, `dep`, `linked`, `ref`, `+1`, `contributed` |
+| `←`   | `read`                                                                              |
+| `◇`   | `viewed` (also an `own`-only panel row)                                             |
+| `⌫`   | `removed`                                                                           |
+
+`contributed` marks a bead that the agent followed. It names the agent that did the
+work, also when another agent saved the contribution.
 
 Durable verbs come from a derived per-project touch index
 (`~/.sase/projects/<project>/agent_bead_touches.json`) that is rebuilt from the bead
