@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import PropertyMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from rich.columns import Columns
@@ -346,6 +348,35 @@ def test_footprint_card_stale_generation_is_dropped() -> None:
     pane._on_footprint_card_worker_state(current)
     assert pane._footprint_card_for == ("area", "tui.statistics")
     assert pane._footprint_card is not None
+
+
+async def test_footprint_card_uses_one_day_for_fall_back_yesterday(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sase.ace.tui.modals.statistics_pane_footprint as footprint_render
+    from sase.stats import ranges
+
+    eastern = ZoneInfo("America/New_York")
+    now = datetime(2026, 11, 2, 12, tzinfo=eastern)
+    monkeypatch.setattr(ranges, "get_timezone", lambda: eastern)
+    monkeypatch.setattr(ranges, "_configured_now", lambda now_arg: now)
+    windows: list[tuple[int | None, str]] = []
+
+    def fetch(target, *, actor, window_days, today):
+        windows.append((window_days, today))
+        return _area_card()
+
+    monkeypatch.setattr(footprint_render, "fetch_footprint_card", fetch)
+    _patch_center(monkeypatch, [])
+
+    async with AcePage() as page:
+        _, pane = await _open_statistics(page)
+        await page.press("T", "T")
+        assert pane._preset_key == "yesterday"
+        pane._set_view("footprint")
+        await _wait_statistics_settled(page, pane)
+        await page.wait_for(lambda _state: pane._footprint_card is not None)
+        assert windows[-1] == (1, "2026-11-01")
 
 
 async def test_footprint_card_reloads_after_row_move(

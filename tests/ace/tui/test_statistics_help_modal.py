@@ -90,6 +90,7 @@ def test_help_documents_every_statistics_binding_and_current_scope() -> None:
         else:
             assert description in controls
     assert "Last 7 days · exact range" in controls
+    assert "yesterday" in controls
     assert "Switch View — press v / 0 to open picker" in controls
     assert "digits 1-9 jump when empty" in controls
     assert "Enter selects, Esc cancels" in controls

@@ -88,6 +88,9 @@ async def test_reverse_range_cycles_backward_wraps_and_reenters_from_custom(
         assert pane._preset_key == "24h"
         assert pane._range.display_label == "Last 24 hours"
         pane.action_cycle_range_reverse()
+        assert pane._preset_key == "yesterday"
+        assert pane._range.display_label == "Yesterday"
+        pane.action_cycle_range_reverse()
         assert pane._preset_key == "today"
         pane.action_cycle_range_reverse()
         assert pane._preset_key == "all"
@@ -120,6 +123,26 @@ async def test_reverse_range_cycles_backward_wraps_and_reenters_from_custom(
         assert pane._preset_key == "today"
         assert pane._range.display_label == "Today"
         assert pane._custom_range_value is None
+
+
+async def test_typed_yesterday_rejoins_the_preset_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_center(monkeypatch, [])
+    async with AcePage() as page:
+        _, pane = await _open_statistics(page)
+        for key, expected in (("t", "24h"), ("T", "today")):
+            await page.press("c")
+            custom_input = pane.query_one("#statistics-custom-range", Input)
+            assert "yesterday" in custom_input.placeholder
+            custom_input.value = "yesterday"
+            await page.press("enter")
+            await _wait_statistics_settled(page, pane)
+            assert pane._preset_key == "yesterday"
+            assert pane._custom_range_value is None
+            assert pane._range.display_label == "Yesterday"
+            await page.press(key)
+            assert pane._preset_key == expected
 
 
 async def test_group_cycle_is_view_sensitive_and_projects_reuses_result(

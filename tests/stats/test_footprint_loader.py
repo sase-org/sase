@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
-from sase.stats import loader
+from sase.stats import loader, ranges
 from sase.stats.ranges import StatsRange
 
 
@@ -18,7 +19,7 @@ def test_footprint_loader_uses_day_window_actor_lens_and_area(monkeypatch) -> No
         requests.append(request)
         return request
 
-    monkeypatch.setattr(loader, "get_timezone", lambda: UTC)
+    monkeypatch.setattr(ranges, "get_timezone", lambda: UTC)
     monkeypatch.setattr(footprint_query, "build_report_request", build_request)
     monkeypatch.setattr(
         footprint_query,
@@ -58,11 +59,27 @@ def test_footprint_loader_uses_day_window_actor_lens_and_area(monkeypatch) -> No
     assert result.footprint == {"request": requests[0]}
 
 
+def test_footprint_loader_keeps_fall_back_day_together(monkeypatch) -> None:
+    import sase.footprint.query as footprint_query
+
+    eastern = ZoneInfo("America/New_York")
+    monkeypatch.setattr(ranges, "get_timezone", lambda: eastern)
+    monkeypatch.setattr(footprint_query, "fetch_report", lambda request: request)
+    yesterday = ranges.resolve_preset(
+        "yesterday", now=datetime(2026, 11, 2, 12, tzinfo=eastern)
+    )
+
+    result = loader.load_statistics_view("footprint", yesterday)
+    assert result.footprint is not None
+    assert result.footprint["window_days"] == 1
+    assert result.footprint["today"] == "2026-11-01"
+
+
 def test_footprint_loader_keeps_all_time_window_open(monkeypatch) -> None:
     import sase.footprint.query as footprint_query
 
     requests: list[dict[str, object]] = []
-    monkeypatch.setattr(loader, "get_timezone", lambda: UTC)
+    monkeypatch.setattr(ranges, "get_timezone", lambda: UTC)
     monkeypatch.setattr(
         footprint_query,
         "build_report_request",

@@ -10,7 +10,7 @@ window.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from sase.footprint.constants import (
     FORMATS,
     KEEP_REASONS,
     LENSES,
+    RANGE_FORMS,
 )
 
 _DEFAULT_REVIEW = {
@@ -36,38 +37,25 @@ _DEFAULT_REVIEW = {
 }
 
 
-def parse_range_days(value: str | None) -> int | None:
-    """Parse a ``--range`` value into window days (``None`` means all)."""
-    if value is None:
-        return 60
-    text = value.strip().lower()
+def parse_range_window(value: str | None) -> tuple[int | None, str]:
+    """Return the day count (None for all) and last day on the host calendar."""
+    today = date.today()
+    text = value.strip().lower() if value is not None else "60d"
+    if text == "yesterday":
+        return 1, (today - timedelta(days=1)).isoformat()
+    if text == "today":
+        return 1, today.isoformat()
     if text == "all":
-        return None
-    if text.endswith("d"):
-        number = text[:-1]
-        days = _parse_positive_int(number, value)
-        return days
-    if text.endswith("w"):
-        number = text[:-1]
-        weeks = _parse_positive_int(number, value)
-        return weeks * 7
-    raise ValueError(
-        f"invalid range {value!r}: expected Nd, Nw, or all (for example 60d)"
-    )
-
-
-def _parse_positive_int(number: str, original: str) -> int:
+        return None, today.isoformat()
+    error = f"invalid range {value!r}: expected {RANGE_FORMS} (for example 60d)"
     try:
-        parsed = int(number)
+        count = int(text[:-1])
     except ValueError:
-        raise ValueError(
-            f"invalid range {original!r}: expected Nd, Nw, or all (for example 60d)"
-        ) from None
-    if parsed <= 0:
-        raise ValueError(
-            f"invalid range {original!r}: expected Nd, Nw, or all (for example 60d)"
-        )
-    return parsed
+        raise ValueError(error) from None
+    if count <= 0 or not text.endswith(("d", "w")):
+        raise ValueError(error)
+    days = count * 7 if text.endswith("w") else count
+    return days, today.isoformat()
 
 
 def _review_settings() -> dict[str, int]:
@@ -232,6 +220,6 @@ __all__ = [
     "build_report_request",
     "fetch_card",
     "fetch_report",
-    "parse_range_days",
+    "parse_range_window",
     "record_decision",
 ]

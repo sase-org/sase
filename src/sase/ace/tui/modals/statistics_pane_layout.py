@@ -167,7 +167,7 @@ class StatisticsPaneLayoutMixin(StatisticsPanePresentationBase):
             )
         yield _CustomRangeInput(
             placeholder=(
-                "Custom range: 12h, 7d, 2w, YYYY-MM, "
+                "Custom range: yesterday, 12h, 7d, 2w, YYYY-MM, "
                 "YYYY-MM-DD..YYYY-MM-DD, or YYYY-MM-DD.."
             ),
             id="statistics-custom-range",

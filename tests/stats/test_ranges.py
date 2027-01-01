@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,6 +9,7 @@ from sase.stats.ranges import (
     PRESET_ORDER,
     StatsRange,
     bucket_seconds_for,
+    footprint_window,
     parse_custom_range,
     parse_stats_range,
     resolve_preset,
@@ -19,10 +20,11 @@ _NOW = datetime(2026, 7, 18, 14, 30, tzinfo=_EASTERN)
 
 
 def test_preset_order_and_default_match_product_design() -> None:
-    assert PRESET_ORDER == ("today", "24h", "7d", "30d", "90d", "all")
+    assert PRESET_ORDER == ("today", "yesterday", "24h", "7d", "30d", "90d", "all")
     assert DEFAULT_PRESET == "7d"
     assert [(preset.key, preset.label) for preset in PRESETS] == [
         ("today", "Today"),
+        ("yesterday", "Yesterday"),
         ("24h", "Last 24 hours"),
         ("7d", "Last 7 days"),
         ("30d", "Last 30 days"),
@@ -63,6 +65,48 @@ def test_today_uses_configured_timezone_midnight() -> None:
     )
     assert result.label == "2026-07-18 00:00 EDT – 2026-07-18 14:30 EDT"
     assert result.display_label == "Today"
+
+
+@pytest.mark.parametrize(
+    ("now", "day", "hours"),
+    [
+        (_NOW, "2026-07-17", 24),
+        (datetime(2026, 3, 9, 0, 1, tzinfo=_EASTERN), "2026-03-08", 23),
+        (datetime(2026, 11, 2, 12, tzinfo=_EASTERN), "2026-11-01", 25),
+        (datetime(2027, 1, 1, 0, 0, 1, tzinfo=_EASTERN), "2026-12-31", 24),
+        (datetime(2027, 1, 1, 2, tzinfo=UTC), "2026-12-30", 24),
+    ],
+)
+def test_yesterday_is_the_previous_local_calendar_day(
+    now: datetime, day: str, hours: int
+) -> None:
+    result = parse_stats_range("yesterday", now=now)
+    expected = parse_stats_range(day, now=now)
+
+    assert result == expected._replace(display_label="Yesterday")
+    assert result.end_ts - result.start_ts == hours * 3_600
+    assert result.label.startswith(f"{day} 00:00")
+    assert f" – {day} 23:59" in result.label
+
+
+@pytest.mark.parametrize(
+    ("value", "now", "days", "last_day"),
+    [
+        ("yesterday", "2026-11-02", 1, "2026-11-01"),
+        ("2026-11", "2026-12-01", 30, "2026-11-30"),
+        ("24h", "2026-03-08T12:00", 1, "2026-03-08"),
+        ("24h", "2026-11-01T12:00", 1, "2026-11-01"),
+        ("7d", "2026-03-08T12:00", 7, "2026-03-08"),
+        ("7d", "2026-11-01T12:00", 7, "2026-11-01"),
+        ("25h", "2026-11-01T12:00", 2, "2026-11-01"),
+        ("all", "2026-11-02", None, "2026-11-01"),
+    ],
+)
+def test_footprint_window_respects_elapsed_and_calendar_days(
+    value: str, now: str, days: int | None, last_day: str
+) -> None:
+    current = datetime.fromisoformat(now).replace(tzinfo=_EASTERN)
+    assert footprint_window(parse_stats_range(value, now=current)) == (days, last_day)
 
 
 def test_all_starts_at_unix_epoch() -> None:
@@ -245,7 +289,7 @@ def test_parse_stats_range_delegates_custom_forms() -> None:
 
 
 def test_parse_stats_range_errors_name_accepted_forms() -> None:
-    with pytest.raises(ValueError, match="Accepted: today, 24h, 7d"):
+    with pytest.raises(ValueError, match="Accepted: today, yesterday, 24h, 7d"):
         parse_stats_range("nope", now=_NOW)
     with pytest.raises(ValueError, match="Accepted:"):
         parse_stats_range("7m", now=_NOW)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from sase.completion.kinds import ValueKind, set_completion_kind
+from sase.stats.ranges import ACCEPTED_RANGE_FORMS
 from sase.stats.registry import (
     PROJECT_REPORT_GROUPINGS,
     PROJECT_REPORT_LEGENDS,
@@ -145,10 +146,7 @@ def _register_project_parser(stats_sub: argparse._SubParsersAction) -> None:
         "--range",
         default=None,
         metavar="RANGE",
-        help=(
-            "today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, "
-            "or START..END (default: 7d, the TUI default)"
-        ),
+        help=f"{ACCEPTED_RANGE_FORMS} (default: 7d, the TUI default)",
     )
 
 
@@ -204,10 +202,7 @@ def _register_usage_parser(stats_sub: argparse._SubParsersAction) -> None:
         "--range",
         default=None,
         metavar="RANGE",
-        help=(
-            "today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, "
-            "or START..END (default: 7d)"
-        ),
+        help=f"{ACCEPTED_RANGE_FORMS} (default: 7d)",
     )
     usage_parser.add_argument(
         "-w",
@@ -243,6 +238,7 @@ def _project_epilog() -> str:
             "",
             "examples:",
             "  sase stats project",
+            "  sase stats project -r yesterday",
             "  sase stats project -p sase -r all",
             "  sase stats project -p sase -g model -r 30d",
             "  sase stats project -p sase -g language",

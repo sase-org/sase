@@ -20015,7 +20015,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "700368f1f36b07ea",
+            "description_digest": "280713713b81808f",
             "hidden": false,
             "mutex_groups": [],
             "name": "list",
@@ -20198,7 +20198,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "41a96b4664ba5825",
+            "description_digest": "fe2daba91907707a",
             "hidden": false,
             "mutex_groups": [],
             "name": "show",
@@ -42535,7 +42535,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "a79a6ff575ff76b3",
+            "description_digest": "c45b481aa51da2bf",
             "hidden": false,
             "mutex_groups": [
               [
@@ -42713,7 +42713,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "34f437e2c7a47f79",
+            "description_digest": "412b07c1ce54e6a0",
             "hidden": false,
             "mutex_groups": [],
             "name": "usage",

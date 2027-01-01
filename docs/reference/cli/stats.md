@@ -52,7 +52,7 @@ Options:
 | `-j`, `--json`                       | Shorthand for --format json                                                                                                                                     | `false` |
 | `-N`, `--no-fetch`                   | Skip the origin check; count from local copies, however old                                                                                                     | `false` |
 | `-p PROJECT`, `--project PROJECT`    | Project name, alias, key, or +tag; repeatable (default: every enabled project)                                                                                  | —       |
-| `-r RANGE`, `--range RANGE`          | today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, or START..END (default: 7d, the TUI default)                                                      | —       |
+| `-r RANGE`, `--range RANGE`          | today, yesterday, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, START..END, or START.. (default: 7d, the TUI default)                                  | —       |
 
 ## `sase stats usage`
 
@@ -66,15 +66,15 @@ Show offline provider subscription allowance history. One -p selects a provider 
 
 Options:
 
-| Option                               | Description                                                                               | Default |
-| ------------------------------------ | ----------------------------------------------------------------------------------------- | ------- |
-| `-f FORMAT`, `--format FORMAT`       | Output format (default: rich) (choices: `json`, `markdown`, `rich`)                       | —       |
-| `-g GROUP_BY`, `--group-by GROUP_BY` | Overview lens: weekly, session, or all windows (choices: `all`, `session`, `weekly`)      | —       |
-| `-h`, `--help`                       | show this help message and exit                                                           | —       |
-| `-D`, `--include-disabled`           | Also include history for providers outside current eligibility                            | `false` |
-| `-j`, `--json`                       | Shorthand for --format json                                                               | `false` |
-| `-p PROVIDER`, `--provider PROVIDER` | Provider id; repeat to filter several providers                                           | —       |
-| `-r RANGE`, `--range RANGE`          | today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, or START..END (default: 7d) | —       |
-| `-w WINDOW`, `--window WINDOW`       | Window key; repeatable                                                                    | —       |
+| Option                               | Description                                                                                                   | Default |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------- |
+| `-f FORMAT`, `--format FORMAT`       | Output format (default: rich) (choices: `json`, `markdown`, `rich`)                                           | —       |
+| `-g GROUP_BY`, `--group-by GROUP_BY` | Overview lens: weekly, session, or all windows (choices: `all`, `session`, `weekly`)                          | —       |
+| `-h`, `--help`                       | show this help message and exit                                                                               | —       |
+| `-D`, `--include-disabled`           | Also include history for providers outside current eligibility                                                | `false` |
+| `-j`, `--json`                       | Shorthand for --format json                                                                                   | `false` |
+| `-p PROVIDER`, `--provider PROVIDER` | Provider id; repeat to filter several providers                                                               | —       |
+| `-r RANGE`, `--range RANGE`          | today, yesterday, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, START..END, or START.. (default: 7d) | —       |
+| `-w WINDOW`, `--window WINDOW`       | Window key; repeatable                                                                                        | —       |
 
 Related: [CLI command groups](index.md).

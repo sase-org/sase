@@ -15,7 +15,7 @@ from typing import Literal, NamedTuple
 
 from sase.core.time import get_timezone
 
-PresetKey = Literal["today", "24h", "7d", "30d", "90d", "all"]
+PresetKey = Literal["today", "yesterday", "24h", "7d", "30d", "90d", "all"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +37,7 @@ class StatsRange(NamedTuple):
 
 PRESETS: tuple[RangePreset, ...] = (
     RangePreset("today", "Today"),
+    RangePreset("yesterday", "Yesterday"),
     RangePreset("24h", "Last 24 hours"),
     RangePreset("7d", "Last 7 days"),
     RangePreset("30d", "Last 30 days"),
@@ -46,6 +47,9 @@ PRESETS: tuple[RangePreset, ...] = (
 PRESET_ORDER: tuple[PresetKey, ...] = tuple(preset.key for preset in PRESETS)
 _PRESET_LABELS: dict[PresetKey, str] = {preset.key: preset.label for preset in PRESETS}
 DEFAULT_PRESET: PresetKey = "7d"
+ACCEPTED_RANGE_FORMS = (
+    f"{', '.join(PRESET_ORDER)}, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, START..END, or START.."
+)
 
 _RELATIVE_RE = re.compile(r"(?P<count>[1-9]\d*)(?P<unit>[hdw])")
 _MONTH_RE = re.compile(r"\d{4}-\d{2}")
@@ -60,6 +64,11 @@ def resolve_preset(
 ) -> StatsRange:
     """Resolve a preset against *now* in the configured timezone."""
     current = _configured_now(now)
+    if key == "yesterday":
+        yesterday = current.date() - timedelta(days=1)
+        return _parse_single_day(yesterday.isoformat(), now=current)._replace(
+            display_label=_PRESET_LABELS[key]
+        )
     end_ts = _exclusive_now_ts(current)
     if key == "today":
         start = current.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -82,10 +91,19 @@ def resolve_preset(
     )
 
 
-_ACCEPTED_RANGE_FORMS = (
-    "today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM, YYYY-MM-DD, "
-    "START..END, or START.."
-)
+def footprint_window(selected_range: StatsRange) -> tuple[int | None, str]:
+    """Return Footprint's day count and inclusive last local date."""
+    timezone = get_timezone()
+    start_ts, end_ts = selected_range.start_ts, selected_range.end_ts
+    last_day = datetime.fromtimestamp(max(0, end_ts - 1), timezone).date()
+    if start_ts <= _ALL_TIME_START_TS:
+        return None, last_day.isoformat()
+
+    # Preserve rolling windows, but never let a 25-hour day add a calendar date.
+    start_day = datetime.fromtimestamp(start_ts, timezone).date()
+    calendar_days = (last_day - start_day).days + 1
+    elapsed_days = math.ceil((end_ts - start_ts) / 86_400)
+    return max(1, min(elapsed_days, calendar_days)), last_day.isoformat()
 
 
 def parse_stats_range(
@@ -107,7 +125,7 @@ def parse_stats_range(
         try:
             return _parse_single_day(stripped, now=now)
         except ValueError as exc:
-            raise ValueError(f"{exc}. Accepted: {_ACCEPTED_RANGE_FORMS}.") from None
+            raise ValueError(f"{exc}. Accepted: {ACCEPTED_RANGE_FORMS}") from None
     try:
         return parse_custom_range(text, now=now)
     except ValueError as exc:
@@ -115,10 +133,8 @@ def parse_stats_range(
         if message.startswith("Invalid custom range") or message == (
             "Custom range cannot be empty"
         ):
-            raise ValueError(
-                f"Invalid statistics range: {text!r}. Accepted: {_ACCEPTED_RANGE_FORMS}."
-            ) from None
-        raise ValueError(f"{message}. Accepted: {_ACCEPTED_RANGE_FORMS}.") from None
+            message = f"Invalid statistics range: {text!r}"
+        raise ValueError(f"{message}. Accepted: {ACCEPTED_RANGE_FORMS}") from None
 
 
 def parse_custom_range(
@@ -326,6 +342,7 @@ def _all_time_label(end_ts: int, timezone: tzinfo | None) -> str:
 
 
 __all__ = [
+    "ACCEPTED_RANGE_FORMS",
     "DEFAULT_PRESET",
     "PRESETS",
     "PRESET_ORDER",
@@ -333,6 +350,7 @@ __all__ = [
     "RangePreset",
     "StatsRange",
     "bucket_seconds_for",
+    "footprint_window",
     "parse_custom_range",
     "parse_stats_range",
     "resolve_preset",

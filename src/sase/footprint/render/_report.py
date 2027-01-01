@@ -54,12 +54,21 @@ def imported_pack_note(header: Mapping[str, Any] | dict[str, Any]) -> str | None
     return f"+{count} imported {noun}"
 
 
+def _window_label(header: Mapping[str, Any], *, all_time: str) -> str:
+    days = header.get("window_days")
+    if days is None:
+        return all_time
+    if days == 1 and header.get("window_end"):
+        return str(header["window_end"])
+    return f"last {days}d"
+
+
 def header_text(report: dict[str, Any]) -> Text:
     """Return the trust line for a report header."""
     header = dict(report.get("header", {}))
     actor = str(header.get("actor", "you"))
     window_days = header.get("window_days")
-    window_label = "all" if window_days is None else f"{window_days}d"
+    window_label = _window_label(header, all_time="last all")
     observed = header.get("observed_active_days", {})
     active = 0
     if isinstance(observed, dict):
@@ -70,7 +79,7 @@ def header_text(report: dict[str, Any]) -> Text:
     text = Text()
     text.append("FOOTPRINT", style="bold")
     text.append(f" · {actor}", style=MUTED_STYLE)
-    text.append(f" · last {window_label}", style=MUTED_STYLE)
+    text.append(f" · {window_label}", style=MUTED_STYLE)
     text.append(f" · {active} of {window_total} days active", style=MUTED_STYLE)
     text.append(f" · recording since {recording_since}", style=MUTED_STYLE)
     note = imported_pack_note(header)
@@ -283,8 +292,7 @@ def area_evidence_lines(
     total = max(0, int(summary.get("total", 0) or 0))
     used = max(0, int(summary.get("used", 0) or 0))
     pct = int(summary.get("used_pct", 0) or 0)
-    window_days = header.get("window_days")
-    window = "all recorded days" if window_days is None else f"last {window_days}d"
+    window = _window_label(header, all_time="all recorded days")
     observed = _observed_days(header, surface_for_ns(str(summary.get("ns", ""))))
     buckets = " · ".join(
         f"{label} {int(summary.get(key, 0) or 0)}"

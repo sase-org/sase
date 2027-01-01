@@ -170,7 +170,7 @@ Options:
 | `-f FORMAT`, `--format FORMAT` | Output format (default: rich) (choices: `json`, `markdown`, `rich`)                                                                     | `rich`  |
 | `-h`, `--help`                 | show this help message and exit                                                                                                         | —       |
 | `-l LENS`, `--lens LENS`       | Report lens (default: map) (choices: `agent-only`, `cold`, `coverage`, `dead-paths`, `decisions`, `fading`, `friction`, `hot`; +1 more) | `map`   |
-| `-r RANGE`, `--range RANGE`    | Window: Nd, Nw, or all (default: 60d)                                                                                                   | `60d`   |
+| `-r RANGE`, `--range RANGE`    | Window: today, yesterday, Nd, Nw, or all (default: 60d)                                                                                 | `60d`   |
 
 ## `sase footprint mode`
 
@@ -208,7 +208,7 @@ Options:
 | `-a ACTOR`, `--actor ACTOR`    | Actor scope (default: you) (choices: `agents`, `automation`, `everyone`, `you`) | `you`   |
 | `-f FORMAT`, `--format FORMAT` | Output format (default: rich) (choices: `json`, `markdown`, `rich`)             | `rich`  |
 | `-h`, `--help`                 | show this help message and exit                                                 | —       |
-| `-r RANGE`, `--range RANGE`    | Window: Nd, Nw, or all (default: 60d)                                           | `60d`   |
+| `-r RANGE`, `--range RANGE`    | Window: today, yesterday, Nd, Nw, or all (default: 60d)                         | `60d`   |
 
 Arguments:
 

@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from datetime import datetime
 from typing import Any
 
 from textual.containers import VerticalScroll
 from textual.worker import Worker, WorkerState
 
-from sase.core.time import get_timezone
+from sase.stats.ranges import footprint_window
+
 from .statistics_pane_actions_views import StatisticsPaneActionsViewsMixin
 
 
@@ -259,19 +258,6 @@ class StatisticsPaneActionsFootprintMixin(StatisticsPaneActionsViewsMixin):
         except Exception as exc:  # noqa: BLE001 - keep launch issues in the UI.
             self.notify(f"Could not launch Footprint review: {exc}", severity="error")
 
-    def _footprint_card_window(self) -> tuple[int | None, str]:
-        """Derive card window days and today exactly as the view loader does."""
-        selected_range = self._range
-        duration_seconds = max(1, selected_range.end_ts - selected_range.start_ts)
-        window_days = (
-            None
-            if selected_range.start_ts <= 0
-            else max(1, math.ceil(duration_seconds / 86_400))
-        )
-        end_ts = max(0, selected_range.end_ts - 1)
-        today = datetime.fromtimestamp(end_ts, tz=get_timezone()).date().isoformat()
-        return window_days, today
-
     def _schedule_footprint_card(self) -> None:
         """Debounce the evidence card fetch; the highlight already painted."""
         if self._view != "footprint":
@@ -298,7 +284,7 @@ class StatisticsPaneActionsFootprintMixin(StatisticsPaneActionsViewsMixin):
         self._footprint_card_generation += 1
         generation = self._footprint_card_generation
         actor = self._footprint_actor
-        window_days, today = self._footprint_card_window()
+        window_days, today = footprint_window(self._range)
         card_worker = self._footprint_card_worker
         if card_worker is not None and card_worker.state in (
             WorkerState.PENDING,

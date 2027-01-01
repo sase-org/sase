@@ -170,7 +170,7 @@ class StatisticsHelpContentMixin(StatisticsHelpModalState):
                 f"{self._selected_range.display_label} · {self._selected_range.label}"
             )
         if action == "custom_range":
-            return "enter a relative, calendar, or exact date range"
+            return "enter a preset like yesterday, a duration, or calendar dates"
         if action == "cycle_group":
             if self._current_view == "macros":
                 return f"Macros · {self._macros_group_label()}"

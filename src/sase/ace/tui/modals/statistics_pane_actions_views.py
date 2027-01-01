@@ -323,11 +323,11 @@ class StatisticsPaneActionsViewsMixin(StatisticsPaneLayoutMixin):
         self._set_view(resolved)
 
     def action_cycle_range(self) -> None:
-        """Cycle through Today, 24h, 7d, 30d, 90d, and All."""
+        """Cycle through Today, Yesterday, 24h, 7d, 30d, 90d, and All."""
         self._cycle_range(1)
 
     def action_cycle_range_reverse(self) -> None:
-        """Cycle backward through All, 90d, 30d, 7d, 24h, and Today."""
+        """Cycle backward through All, 90d, 30d, 7d, 24h, Yesterday, and Today."""
         self._cycle_range(-1)
 
     def _cycle_range(self, delta: int) -> None:

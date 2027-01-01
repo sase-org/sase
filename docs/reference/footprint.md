@@ -103,9 +103,14 @@ pending spool data first when the last fold is more than ten minutes old, so the
 never goes stale by more than one fold interval. Bare `sase footprint` delegates to
 `list`. Pick the lens with `-l/--lens`, the actor scope with `-a/--actor` (`you` shows
 your use, `agents` and `automation` show theirs, `everyone` shows all use), and the
-window with `-r/--range` (`Nd`, `Nw`, or `all`; the default is `60d`). Use
-`-f/--format json` for the report wire or `-f/--format markdown` for a compact,
-agent-ready table with the evidence sentence and IDs in backticks.
+window with `-r/--range` (`today`, `yesterday`, `Nd`, `Nw`, or `all`). The default is
+`60d`. Use `-f/--format json` for the report wire or `-f/--format markdown` for a
+compact, agent-ready table with the evidence sentence and IDs in backticks.
+
+Footprint commands use the host's local date, which can differ from the configured
+Statistics timezone. `today` is equivalent to `1d`. `yesterday` selects the previous
+calendar day. Both filter local daily records to the selected day. Imported packs
+contribute totals for each overlapping week, so their use cannot be isolated to one day.
 
 An area card (`sase footprint show cli.bead`) has no evidence state of its own. It
 reports how many of the area's features were used, by which actor, over which window,

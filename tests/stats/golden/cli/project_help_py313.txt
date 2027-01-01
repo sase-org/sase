@@ -23,9 +23,9 @@ options:
   -p, --project PROJECT
                         Project name, alias, key, or +tag; repeatable
                         (default: every enabled project)
-  -r, --range RANGE     today, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw, YYYY-MM,
-                        YYYY-MM-DD, or START..END (default: 7d, the TUI
-                        default)
+  -r, --range RANGE     today, yesterday, 24h, 7d, 30d, 90d, all, Nh/Nd/Nw,
+                        YYYY-MM, YYYY-MM-DD, START..END, or START.. (default:
+                        7d, the TUI default)
 
 definitions:
   Commits: default-branch commits in code repos, by committer time in range
@@ -52,6 +52,7 @@ definitions:
 
 examples:
   sase stats project
+  sase stats project -r yesterday
   sase stats project -p sase -r all
   sase stats project -p sase -g model -r 30d
   sase stats project -p sase -g language

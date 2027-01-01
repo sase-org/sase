@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 
+from sase.footprint.constants import RANGE_FORMS
 from sase.footprint.ids import NAMESPACES
 
 _FORMAT_CHOICES = ("rich", "json", "markdown")
@@ -339,7 +340,7 @@ def _register_list_parser(
         "--range",
         default="60d",
         metavar="RANGE",
-        help="Window: Nd, Nw, or all (default: 60d)",
+        help=f"Window: {RANGE_FORMS} (default: 60d)",
     )
 
 
@@ -384,7 +385,7 @@ def _register_show_parser(
         "--range",
         default="60d",
         metavar="RANGE",
-        help="Window: Nd, Nw, or all (default: 60d)",
+        help=f"Window: {RANGE_FORMS} (default: 60d)",
     )
 
 

@@ -460,7 +460,7 @@ def _handle_list(args: argparse.Namespace) -> int:
     from sase.footprint.query import (
         build_report_request,
         fetch_report,
-        parse_range_days,
+        parse_range_window,
     )
     from sase.footprint.render import report_markdown
 
@@ -468,7 +468,7 @@ def _handle_list(args: argparse.Namespace) -> int:
     lens = getattr(args, "lens", None) or "map"
     actor = getattr(args, "actor", None) or "you"
     try:
-        window_days = parse_range_days(getattr(args, "range", None) or "60d")
+        window_days, last_day = parse_range_window(getattr(args, "range", None))
     except ValueError as exc:
         print(f"sase footprint list: {exc}", file=sys.stderr)
         return 2
@@ -483,6 +483,7 @@ def _handle_list(args: argparse.Namespace) -> int:
                 lens=lens,
                 actor=actor,
                 window_days=window_days,
+                today=last_day,
                 area=getattr(args, "area", None),
             )
         )
@@ -506,7 +507,7 @@ def _handle_show(args: argparse.Namespace) -> int:
         build_report_request,
         fetch_card,
         fetch_report,
-        parse_range_days,
+        parse_range_window,
     )
     from sase.footprint.render import card_markdown
 
@@ -514,7 +515,7 @@ def _handle_show(args: argparse.Namespace) -> int:
     actor = getattr(args, "actor", None) or "you"
     target = getattr(args, "feature_id", None) or ""
     try:
-        window_days = parse_range_days(getattr(args, "range", None) or "60d")
+        window_days, last_day = parse_range_window(getattr(args, "range", None))
     except ValueError as exc:
         print(f"sase footprint show: {exc}", file=sys.stderr)
         return 2
@@ -525,14 +526,18 @@ def _handle_show(args: argparse.Namespace) -> int:
         return 1
     try:
         card = fetch_card(
-            build_card_request(target=target, actor=actor, window_days=window_days)
+            build_card_request(
+                target=target, actor=actor, window_days=window_days, today=last_day
+            )
         )
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         print(f"Could not read Footprint card: {exc}", file=sys.stderr)
         return 1
     try:
         header_report = fetch_report(
-            build_report_request(lens="map", actor=actor, window_days=window_days)
+            build_report_request(
+                lens="map", actor=actor, window_days=window_days, today=last_day
+            )
         )
     except (OSError, RuntimeError, TimeoutError, ValueError):
         header_report = {
@@ -540,6 +545,7 @@ def _handle_show(args: argparse.Namespace) -> int:
                 "actor": actor,
                 "observed_active_days": {},
                 "window_days": window_days,
+                "window_end": last_day,
             }
         }
     header = dict(header_report.get("header", {}))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from datetime import date, timedelta
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -16,15 +17,17 @@ from sase.footprint.query import (
     build_report_request,
     fetch_card,
     fetch_report,
-    parse_range_days,
+    parse_range_window,
 )
 from sase.footprint.render import (
     activity_strip,
     evidence_sentence,
     heat_strip,
+    header_text,
 )
 
 TODAY = "2026-10-27"
+YESTERDAY = "2026-10-26"
 OLD_DAY = "2026-08-01"
 
 _OVERLAY = {
@@ -59,6 +62,21 @@ def _entry(feature_id: str, ns: str, area: str) -> dict[str, Any]:
     }
 
 
+def _write_uses(spool: Path, day: str, count: int) -> None:
+    record = {
+        "s": 1,
+        "d": day,
+        "f": "cli:demo.alpha",
+        "a": "human",
+        "v": "cli",
+        "o": "ok",
+        "n": count,
+        "ms": 5,
+        "ver": "0.18.1",
+    }
+    (spool / f"{day}.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+
 def _ledger(tmp_path: Path) -> Path:
     """Build a gate-met ledger: 35 active days, catalog since August."""
     from sase.core.footprint_facade import footprint_fold, footprint_ingest_catalog
@@ -82,23 +100,7 @@ def _ledger(tmp_path: Path) -> Path:
     start = date.fromisoformat("2026-09-20")
     for offset in range(35):
         day = (start + timedelta(days=offset)).isoformat()
-        (spool / f"{day}.jsonl").write_text(
-            json.dumps(
-                {
-                    "s": 1,
-                    "d": day,
-                    "f": "cli:demo.alpha",
-                    "a": "human",
-                    "v": "cli",
-                    "o": "ok",
-                    "n": 1,
-                    "ms": 5,
-                    "ver": "0.18.1",
-                }
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+        _write_uses(spool, day, 1)
     folded = footprint_fold(store, spool, TODAY, 90, 400)
     assert folded["records_folded"] == 35
     # A late catalog addition stays too new for the candidate gate.
@@ -131,14 +133,28 @@ def _report(tmp_path: Path, lens: str, **kwargs: Any) -> dict[str, Any]:
     )
 
 
-def test_parse_range_days() -> None:
-    assert parse_range_days("60d") == 60
-    assert parse_range_days("4w") == 28
-    assert parse_range_days("all") is None
-    assert parse_range_days(None) == 60
-    for bad in ("0d", "-3d", "soon", "10x", ""):
-        with pytest.raises(ValueError):
-            parse_range_days(bad)
+@pytest.fixture
+def host_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FrozenDate(date):
+        @classmethod
+        def today(cls) -> date:
+            return date.fromisoformat(TODAY)
+
+    monkeypatch.setattr("sase.footprint.query.date", FrozenDate)
+
+
+def test_parse_range_window(host_date) -> None:
+    assert parse_range_window("today") == parse_range_window("1d") == (1, TODAY)
+    assert parse_range_window("yesterday") == (1, YESTERDAY)
+    assert parse_range_window("60d") == (60, TODAY)
+    assert parse_range_window(" 4W ") == (28, TODAY)
+    assert parse_range_window("all") == (None, TODAY)
+    assert parse_range_window(None) == (60, TODAY)
+    for bad in ("0d", "-3d", "soon", "10x", "bad", ""):
+        with pytest.raises(
+            ValueError, match="expected today, yesterday, Nd, Nw, or all"
+        ):
+            parse_range_window(bad)
 
 
 @pytest.mark.parametrize(
@@ -473,21 +489,22 @@ def test_decide_round_trips_through_facade(tmp_path: Path) -> None:
     assert cleared["decision"] is None
 
 
-def test_list_renders_all_formats(monkeypatch, tmp_path: Path, capsys) -> None:
-    from sase.main.footprint_handler import _handle_list
+@pytest.fixture
+def cli_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host_date) -> Path:
     import sase.footprint.query as query
 
     store = _ledger(tmp_path)
-    monkeypatch.setattr("sase.footprint.fold.fold_if_stale", lambda *args, **kwargs: {})
+    monkeypatch.setattr("sase.footprint.fold.fold_if_stale", lambda: {})
+    for build in (query.build_report_request, query.build_card_request):
+        monkeypatch.setattr(
+            query, build.__name__, partial(build, store_path=store, overlay=_OVERLAY)
+        )
+    return store
 
-    real_build = query.build_report_request
-    monkeypatch.setattr(
-        query,
-        "build_report_request",
-        lambda **kwargs: real_build(
-            store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
-        ),
-    )
+
+def test_list_renders_all_formats(cli_ledger, capsys) -> None:
+    from sase.main.footprint_handler import _handle_list
+
     for fmt, lens in (("json", "cold"), ("markdown", "cold"), ("rich", "map")):
         args = argparse.Namespace(
             format=fmt, lens=lens, actor="you", range="60d", area=None
@@ -503,28 +520,9 @@ def test_list_renders_all_formats(monkeypatch, tmp_path: Path, capsys) -> None:
             assert "PREVIEW" in output or "READY" in output
 
 
-def test_show_renders_all_formats(monkeypatch, tmp_path: Path, capsys) -> None:
+def test_show_renders_all_formats(cli_ledger, capsys) -> None:
     from sase.main.footprint_handler import _handle_show
-    import sase.footprint.query as query
 
-    store = _ledger(tmp_path)
-    monkeypatch.setattr("sase.footprint.fold.fold_if_stale", lambda *args, **kwargs: {})
-    real_card = query.build_card_request
-    real_build = query.build_report_request
-    monkeypatch.setattr(
-        query,
-        "build_card_request",
-        lambda **kwargs: real_card(
-            store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
-        ),
-    )
-    monkeypatch.setattr(
-        query,
-        "build_report_request",
-        lambda **kwargs: real_build(
-            store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
-        ),
-    )
     for fmt in ("json", "markdown", "rich"):
         args = argparse.Namespace(
             format=fmt, actor="you", range="60d", feature_id="cli:demo.alpha"
@@ -539,30 +537,9 @@ def test_show_renders_all_formats(monkeypatch, tmp_path: Path, capsys) -> None:
             assert "cli:demo.alpha" in output
 
 
-def test_show_area_card_and_unknown_feature(
-    monkeypatch, tmp_path: Path, capsys
-) -> None:
+def test_show_area_card_and_unknown_feature(cli_ledger, capsys) -> None:
     from sase.main.footprint_handler import _handle_show
-    import sase.footprint.query as query
 
-    store = _ledger(tmp_path)
-    monkeypatch.setattr("sase.footprint.fold.fold_if_stale", lambda *args, **kwargs: {})
-    real_card = query.build_card_request
-    real_build = query.build_report_request
-    monkeypatch.setattr(
-        query,
-        "build_card_request",
-        lambda **kwargs: real_card(
-            store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
-        ),
-    )
-    monkeypatch.setattr(
-        query,
-        "build_report_request",
-        lambda **kwargs: real_build(
-            store_path=store, today=TODAY, overlay=_OVERLAY, **kwargs
-        ),
-    )
     outputs = {}
     for fmt in ("json", "markdown", "rich"):
         area_args = argparse.Namespace(
@@ -588,6 +565,59 @@ def test_show_area_card_and_unknown_feature(
     )
     assert _handle_show(missing) == 1
     assert "Could not read Footprint card" in capsys.readouterr().err
+
+
+def test_yesterday_filters_report_and_card_to_the_previous_day(
+    cli_ledger: Path, capsys
+) -> None:
+    from sase.core.footprint_facade import footprint_fold
+    from sase.main.footprint_handler import _handle_list, _handle_show
+
+    spool = cli_ledger.parent / "spool"
+    _write_uses(spool, YESTERDAY, 3)
+    _write_uses(spool, TODAY, 7)
+    footprint_fold(cli_ledger, spool, TODAY, 90, 400)
+
+    for value, day, uses in (("yesterday", YESTERDAY, 3), ("today", TODAY, 7)):
+        args = argparse.Namespace(format="json", lens="hot", range=value)
+        assert _handle_list(args) == 0
+        report = json.loads(capsys.readouterr().out)
+        header = report["header"]
+        assert header["window_start"] == header["window_end"] == day
+        assert header["window_days"] == 1
+        assert f"FOOTPRINT · you · {day} ·" in header_text(report).plain
+        (row,) = report["rows"]
+        assert row["id"] == "cli:demo.alpha"
+        assert row["uses"]["human"] == uses
+
+        args.feature_id = row["id"]
+        assert _handle_show(args) == 0
+        card = json.loads(capsys.readouterr().out)
+        assert card["row"]["uses"]["human"] == uses
+        assert [(item["day"], item["n"]) for item in card["daily_series"]] == [
+            (day, uses)
+        ]
+
+
+@pytest.mark.parametrize("header_fails", [False, True])
+def test_yesterday_area_card_shows_date_even_without_report(
+    cli_ledger, monkeypatch: pytest.MonkeyPatch, capsys, header_fails: bool
+) -> None:
+    from sase.main.footprint_handler import _handle_show
+
+    def unavailable(request):
+        raise RuntimeError("report unavailable")
+
+    if header_fails:
+        monkeypatch.setattr("sase.footprint.query.fetch_report", unavailable)
+    for fmt in ("rich", "markdown"):
+        args = argparse.Namespace(format=fmt, feature_id="cli.demo", range="yesterday")
+        assert _handle_show(args) == 0
+        assert f"by you · {YESTERDAY} ·" in capsys.readouterr().out
+
+
+def test_one_day_header_without_end_keeps_duration() -> None:
+    assert "last 1d" in header_text({"header": {"window_days": 1}}).plain
 
 
 def test_decide_handler_rejects_bad_id(capsys) -> None:

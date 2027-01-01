@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -83,7 +86,34 @@ def test_bad_range_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
     )
     err = capsys.readouterr().err
     assert "Invalid statistics range" in err
-    assert "Accepted:" in err
+    assert "Accepted: today, yesterday" in err
+    assert err.rstrip().endswith("or START..")
+
+
+@pytest.mark.parametrize("command", ["project", "usage"])
+def test_yesterday_json_range(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    eastern = ZoneInfo("America/New_York")
+    now = datetime(2026, 11, 2, 12, tzinfo=eastern)
+    monkeypatch.setattr("sase.stats.ranges._configured_now", lambda now_arg: now)
+    monkeypatch.setattr(
+        "sase.main.stats_handler_project.load_project_stats",
+        lambda query, request: replace(one_project_view(), query=query),
+    )
+    monkeypatch.setattr(
+        "sase.main.stats_handler_usage.load_usage_stats",
+        lambda query: replace(usage_view(), query=query),
+    )
+
+    args = parse_sase_args(["stats", command, "-r", "yesterday", "-j"])
+    assert handle_stats_command(args) == 0
+    assert json.loads(capsys.readouterr().out)["query"]["range"] == {
+        "preset": "yesterday",
+        "label": "Yesterday",
+        "start_ts": int(datetime(2026, 11, 1, tzinfo=eastern).timestamp()),
+        "end_ts": int(datetime(2026, 11, 2, tzinfo=eastern).timestamp()),
+    }
 
 
 def test_json_plus_rich_format_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
