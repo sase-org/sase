@@ -16,6 +16,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
@@ -41,6 +42,7 @@ def resume_linked_epic(
     extra_waits: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> PlanFileWorkResult:
@@ -64,12 +66,13 @@ def resume_linked_epic(
         extra_waits=extra_waits,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
         bead_context=bead_context,
         write_and_commit_plan_file=hooks.write_and_commit_plan_file,
         workspace_dir=workspace_dir,
         creator_artifacts_dir=creator_artifacts_dir,
         creator_via=creator_via,
-        creator_project=_creator_entry_project(store, bead_context, workspace_dir),
+        creator_project=launch_project_key(store, bead_context, workspace_dir),
         creator_plan_ref=plan_ref_for_store(
             archived_path,
             store,
@@ -78,12 +81,12 @@ def resume_linked_epic(
     )
 
 
-def _creator_entry_project(
+def launch_project_key(
     store: SddStore,
     bead_context: BeadOperationContext | None,
     workspace_dir: Path,
 ) -> str | None:
-    """Return the best-effort project identity for a created-epic entry."""
+    """Return the best-effort identity of the project that a launch is for."""
     for candidate in (
         getattr(bead_context, "project_key", None),
         getattr(store, "project_key", None),
@@ -116,7 +119,7 @@ def record_created_epic(
     record_created_epic(
         creator_artifacts_dir,
         bead_id=epic_id,
-        project=_creator_entry_project(store, bead_context, workspace_dir),
+        project=launch_project_key(store, bead_context, workspace_dir),
         plan_ref=plan_ref,
         via=creator_via or HOST_LAUNCH_VIA,
     )

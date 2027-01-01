@@ -12,6 +12,7 @@ from sase.bead.cli_work_from_plan_helpers import error_with_resume
 from sase.sdd._repository_types import SddIntegrationStatus
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
 
@@ -33,6 +34,7 @@ def refresh_store_before_epic_mint(
     no_push: bool,
     capacity: QueueCapacity | None,
     weight: float | None,
+    queue_roles: QueueRoles | None,
     render: bool,
     parent: str | None,
     timer: LaunchTimingRecorder,
@@ -73,6 +75,7 @@ def refresh_store_before_epic_mint(
                     parent_override=parent,
                     capacity=capacity,
                     weight=weight,
+                    queue_roles=queue_roles,
                 ) from exc
         launch_base = bead_store_head_sha(beads_dir)
         timer.fields["launch_base"] = launch_base

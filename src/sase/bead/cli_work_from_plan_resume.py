@@ -26,6 +26,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
@@ -85,6 +86,7 @@ def resume_linked_epic(
     extra_waits: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     bead_context: BeadOperationContext | None = None,
     write_and_commit_plan_file: _WriteAndCommitPlanFile | None = None,
     workspace_dir: Path | None = None,
@@ -158,6 +160,7 @@ def resume_linked_epic(
                 extra_waits=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
                 bead_context=bead_context,
             )
             launch_result = normalize_epic_launch_result(
@@ -195,6 +198,7 @@ def resume_linked_epic(
             no_push=no_push and not exc.retry_requires_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     except Exception as exc:
         push_store_after_launch(
@@ -208,6 +212,7 @@ def resume_linked_epic(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
 
     if launch_result.launched:
@@ -241,6 +246,7 @@ def resume_linked_epic(
         waves=waves,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
     )
     if render:
         render_final(result)

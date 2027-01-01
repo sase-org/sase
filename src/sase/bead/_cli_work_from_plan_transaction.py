@@ -32,6 +32,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
@@ -74,6 +75,7 @@ def work_from_plan_file_locked(
     extra_waits: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> PlanFileWorkResult:
@@ -99,6 +101,7 @@ def work_from_plan_file_locked(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
 
     try:
@@ -119,6 +122,7 @@ def work_from_plan_file_locked(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     archived_path = archive_result.path
     if not archive_result.written and not plan_helpers.same_path(
@@ -132,6 +136,7 @@ def work_from_plan_file_locked(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     with timer.stage("archived_plan_commit", written=archive_result.written):
         from sase._plan_archive_approval import archive_commit_paths
@@ -150,6 +155,7 @@ def work_from_plan_file_locked(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     if render:
         detail = "committed" if archive_result.written else "already archived"
@@ -165,6 +171,7 @@ def work_from_plan_file_locked(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
 
     from sase.bead.cli_work_from_plan_premint import refresh_store_before_epic_mint
@@ -181,6 +188,7 @@ def work_from_plan_file_locked(
         no_push=no_push,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
         render=render,
         parent=parent,
         timer=timer,
@@ -244,6 +252,7 @@ def work_from_plan_file_locked(
                 extra_waits=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             )
@@ -328,6 +337,7 @@ def work_from_plan_file_locked(
             extra_waits=extra_waits,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
             bead_context=bead_context,
             planner_artifacts_dir=creator_artifacts_dir,
         )
@@ -356,6 +366,7 @@ def work_from_plan_file_locked(
                 no_push=no_push,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
                 render=render,
                 parent=parent,
                 timer=timer,
@@ -500,6 +511,7 @@ def work_from_plan_file_locked(
             parent_override=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
 
     assert created is not None
@@ -534,6 +546,7 @@ def work_from_plan_file_locked(
         waves=waves,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
     )
     if render:
         render_final(result)

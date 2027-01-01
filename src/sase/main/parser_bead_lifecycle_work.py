@@ -61,6 +61,7 @@ def register_bead_work_parser(
             "Examples:\n"
             "  sase bead work sase-64\n"
             "  sase bead work sase-64 --capacity 20/32 --yes\n"
+            "  sase bead work sase-64 --queue '0.5x, priority=20, role=worker' --yes\n"
             "  sase bead work sase-task --yes\n"
             "  sase bead work sase-64 sase-task --yes\n"
             "  sase bead work plan:202612/my_tale.md --dry-run\n"
@@ -166,6 +167,19 @@ def register_bead_work_parser(
         help=(
             "Override a plan file's parent_bead with a full or shorthand ID; "
             "use 'top-level' to create an unparented epic"
+        ),
+    )
+    parser.add_argument(
+        "-q",
+        "--queue",
+        action="append",
+        metavar="SPEC",
+        help=(
+            "Epic targets only. Queue settings for the agents of one role, "
+            "written as inside %%queue(...), such as '0.5x, role=worker'. role= "
+            "is required; use --capacity and --weight for every agent. The phases, "
+            "the lander, their coders, and epics that they start follow it. "
+            "Repeat for more roles."
         ),
     )
     parser.add_argument(

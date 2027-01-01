@@ -26,6 +26,7 @@ from sase.llm_provider.config import select_epic_land_model_expression
 from sase.macro._directive_edit_model import format_model_directive
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.macro.directive_edit import PromptWaitDirective
     from sase.macro.workflow_models import Workflow
@@ -122,6 +123,7 @@ def render_multi_prompt(
     extra_waits: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     segment_capacity: Mapping[str, QueueCapacity] | None = None,
     legend_plan: bool = False,
 ) -> str:
@@ -161,6 +163,10 @@ def render_multi_prompt(
     Otherwise *capacity* is used uniformly. A supplied *weight* joins the
     same directive on every segment. Omit both to leave the prompt alone.
 
+    Every segment also gets one ``%queue(..., role=...)`` line per entry of
+    *queue_roles*. Each turn looks up the line of the role that it was given, so
+    a phase that plans first hands the line on to its coder and its own epics.
+
     Every phase segment carries the ``%auto`` line for the
     ``autonomy.roles.epic_phase`` profile and the land segment carries the
     line for ``autonomy.roles.epic_land`` (default ``standard``). Each role
@@ -177,6 +183,7 @@ def render_multi_prompt(
 
     phase_directive = role_auto_directive(EPIC_PHASE_ROLE)
     land_directive = role_auto_directive(EPIC_LAND_ROLE)
+    role_lines = _queue_role_lines(queue_roles)
 
     segments: list[str] = []
     is_first_phase = True
@@ -217,6 +224,7 @@ def render_multi_prompt(
                     weight=weight,
                 )
             )
+            lines.extend(role_lines)
             if assignment.waits_on:
                 # Intra-epic sequencing waits never follow launched epics:
                 # the paired phase-bead wait is the release that matters.
@@ -257,6 +265,7 @@ def render_multi_prompt(
                 weight=weight,
             )
         )
+        land_lines.extend(role_lines)
         if plan.land_waits_on:
             land_lines.append(f"%w({','.join(plan.land_waits_on)}, for_epic=false)")
         land_lines.extend(f"%w(bead={bead_id})" for bead_id in plan.phase_bead_ids)
@@ -290,6 +299,14 @@ def _queue_capacity_lines(
 
     line = format_queue_directive(capacity=capacity, weight=weight)
     return [line] if line else []
+
+
+def _queue_role_lines(queue_roles: QueueRoles | None) -> list[str]:
+    if not queue_roles:
+        return []
+    from sase.core.runner_slots.queue_roles import queue_role_lines
+
+    return queue_role_lines(queue_roles)
 
 
 def _extra_wait_lines(extra_waits: PromptWaitDirective | None) -> list[str]:

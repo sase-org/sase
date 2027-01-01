@@ -69,6 +69,7 @@ from sase.bead.cli_work_saved_note import SavedWorkNotes
 from sase.bead.project import AlreadyReadyError, BeadProject, NotAPlanError
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.operation_context import BeadOperationContext
@@ -92,6 +93,7 @@ def launch_epic_bead_work(
     extra_waits: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
     planner_artifacts_dir: Path | str | None = None,
@@ -141,6 +143,7 @@ def launch_epic_bead_work(
                 extra_waits=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
                 bead_context=bead_context,
                 recovery_guard=recovery_guard,
                 planner_artifacts_dir=planner_artifacts_dir,
@@ -263,7 +266,10 @@ def launch_epic_bead_work(
         format_raised_capacity_line,
         resolve_epic_queue_capacities,
     )
+    from sase.bead.work_queue_flags import queue_role_summaries
+    from sase.macro.directives import DirectiveError
     from sase.macro.queue_directive import QueueCapacityMultiplier
+    from sase.macro.role_directive import require_project_queue_roles
 
     launch_context = vcs_context or patch_context
     project = macro_project or (launch_context.project_name if launch_context else None)
@@ -275,9 +281,11 @@ def launch_epic_bead_work(
                 land_epic_macro,
                 capacity,
                 weight=weight,
+                queue_roles=queue_roles,
                 project=project,
             )
-        except EpicQueueCapacityConflictError as e:
+            require_project_queue_roles(queue_capacities.queue_roles, project)
+        except (EpicQueueCapacityConflictError, DirectiveError) as e:
             raise BeadWorkError(str(e)) from e
 
     from sase.agent.names import get_reserved_clan_names
@@ -308,6 +316,7 @@ def launch_epic_bead_work(
                 extra_waits=extra_waits,
                 capacity=rendered_capacity,
                 weight=weight,
+                queue_roles=queue_capacities.queue_roles,
                 segment_capacity=rendered_segment_capacity,
                 legend_plan=legend_plan,
             ),
@@ -324,6 +333,10 @@ def launch_epic_bead_work(
         print(format_multiplier_capacity_line(capacity, queue_capacities.machine_limit))
     for entry in queue_capacities.raised:
         print(format_raised_capacity_line(entry))
+    for line in queue_role_summaries(
+        queue_capacities.queue_roles, queue_capacities.machine_limit
+    ):
+        print(line)
 
     preview: CleanupPreview
     with timer.stage("bead_assignee_reads", bead_count=1 + len(plan.phase_bead_ids)):
@@ -350,7 +363,9 @@ def launch_epic_bead_work(
         preview = CleanupPreview(
             targets=(*blocked, *selection.targets), selection=selection
         )
-    resume = resume_command(epic_id, capacity=capacity, weight=weight)
+    resume = resume_command(
+        epic_id, capacity=capacity, weight=weight, queue_roles=queue_roles
+    )
     timer.add_fields(
         selected_owner_count=len(selection.launch_names),
         preserved_owner_count=len(selection.preserved_names),
@@ -586,6 +601,7 @@ def launch_epic_bead_work(
             timer=timer,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
             no_push=no_push,
             defer_push=defer_push,
             close_events=close_events,

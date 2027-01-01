@@ -19,10 +19,13 @@ from sase.monitor.delivery import (
 from sase.core.runner_slots import (
     DEFAULT_QUEUE_WEIGHT,
     inheritable_queue_weight,
-    project_roles,
     recorded_agent_role,
 )
-from sase.core.runner_slots.queue_roles import queue_role_lines, read_queue_roles
+from sase.core.runner_slots.queue_roles import (
+    launchable_queue_roles,
+    queue_role_lines,
+    read_queue_roles,
+)
 from sase.core.runner_slots.role_grant import without_role_grant
 from sase.macro.queue_directive import (
     format_queue_directive,
@@ -317,7 +320,7 @@ def queue_launch_prefix(meta: Mapping[str, Any], project: str | None = None) -> 
         explicit=explicit,
         weight=weight,
     )
-    lines = queue_role_lines(_launchable_queue_roles(meta, project))
+    lines = queue_role_lines(launchable_queue_roles(meta, project))
     if not (weight is None and priority is None and capacity is multiplier is None):
         formatted = format_queue_directive(
             capacity=capacity,
@@ -347,14 +350,6 @@ def _without_line_values(meta: Mapping[str, Any]) -> Mapping[str, Any]:
     if "priority" in line:
         dropped.update(("wait_priority", "queue_priority"))
     return {key: value for key, value in meta.items() if key not in dropped}
-
-
-def _launchable_queue_roles(
-    meta: Mapping[str, Any], project: str | None
-) -> dict[str, dict[str, Any]]:
-    queue_roles = read_queue_roles(meta)
-    known = project_roles(project) if queue_roles else {}
-    return {role: fields for role, fields in queue_roles.items() if role in known}
 
 
 def launch_wire_extra(meta: Mapping[str, Any]) -> dict[str, Any]:

@@ -467,3 +467,36 @@ def test_headless_epic_resolution_failure_is_loud_with_resume_hint(
     assert "--yes-to-all" in str(exc_info.value)
     assert not (response_dir / "plan_response.json").exists()
     start_launch.assert_not_called()
+
+
+@pytest.mark.parametrize("starts", [True, False])
+def test_an_approved_epic_gets_the_role_lines_of_its_planner(
+    tmp_path: Path, starts: bool
+) -> None:
+    context, response_dir, workspace = _epic_context(tmp_path)
+    lines = {"worker": {"queue_capacity_multiplier": 0.5, "priority": 20}}
+    turn = tmp_path / "planner-turn"
+    turn.mkdir()
+    (turn / "agent_meta.json").write_text(
+        json.dumps({"queue_roles": lines}), encoding="utf-8"
+    )
+    context.host_action_data["artifacts_dir"] = str(turn)
+    outcome = {"return_value": None} if starts else {"side_effect": RuntimeError("no")}
+    with (
+        patch("sase.running_field.get_workspace_directory", return_value=workspace),
+        patch("sase.bead.cli_work_from_plan.require_epic_launch_store_health"),
+        patch("sase.bead.epic_launch.start_epic_launch_monitor", **outcome) as start,
+    ):
+        if starts:
+            prepare_epic_launch(
+                context, "plan.md", mode="launch", response_dir=response_dir
+            )
+        else:
+            with pytest.raises(PlanApprovalActionError) as caught:
+                prepare_epic_launch(
+                    context, "plan.md", mode="launch", response_dir=response_dir
+                )
+            assert "--queue 'capacity=0.5x, priority=20, role=worker'" in str(
+                caught.value
+            )
+    assert start.call_args.kwargs["queue_roles"] == lines

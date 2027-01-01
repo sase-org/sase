@@ -51,13 +51,14 @@ def _recovery_proc_request(
     existing epic bead id — never a plan-file helper — with the close token
     carried for the execution-time guard.
     """
+    from sase.bead.recovery_queue import recovery_work_argv
     from sase.dev_update.code_swap_lock import guarded_exec_argv
 
     resolved_proc_id = proc_id or recovery_proc_id(project, epic_id, close_token)
     resolved_fingerprint = request_fingerprint or recovery_request_fingerprint(
         project, epic_id, close_token
     )
-    logical_argv = ["sase", "bead", "work", epic_id, "--yes-to-all"]
+    logical_argv = recovery_work_argv(project, epic_id)
     return ProcSubmitRequest(
         argv=guarded_exec_argv(logical_argv),
         command=logical_argv,

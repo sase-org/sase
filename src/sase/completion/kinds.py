@@ -541,6 +541,7 @@ _VALUE_HINT_TABLE.update(
 HINT_PATH_OVERRIDES: Final[dict[tuple[tuple[str, ...], str], str]] = {
     (("artifact", "link", "adopt-project"), "apply"): "text",
     (("artifact", "link", "adopt-project"), "former_key"): "text",
+    (("bead", "work"), "queue"): "text",
     (("macro", "types"), "type_name"): "text",
     (("project", "suggest"), "owner"): "text",
     (("reboot",), "wait"): "duration",

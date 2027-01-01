@@ -18,6 +18,7 @@ from tests.ace.tui.visual._ace_plan_decisions_png_fixtures import (
     TALE_MEMORY_PLAN,
     decision_gate_bundle,
 )
+from tests._queue_role_weight_helpers import planner
 from tests.plan_validation_helpers import SASE_1YX_LEGEND_PLAN
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
@@ -53,6 +54,7 @@ async def _snapshot_plan_gate(
     request_id: str | None = None,
     keys: tuple[str, ...] = (),
     svg_contains: str | None = None,
+    planner_action_data: dict[str, str] | None = None,
 ) -> None:
     patch_startup_loaders(monkeypatch, agents=[])
     async with AcePage(
@@ -72,6 +74,7 @@ async def _snapshot_plan_gate(
                 decision_definitions=decision_definitions,
                 review_revision=review_revision,
                 request_id=request_id,
+                planner_action_data=planner_action_data,
             )
         )
         await page.expect_modal("PlanApprovalModal")
@@ -192,6 +195,33 @@ async def test_custom_approval_weight_png_snapshot(
         title=f"ACE custom approval {name.removesuffix('_editor')}",
         keys=keys,
         svg_contains=sentinel,
+    )
+
+
+async def test_custom_approval_role_line_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The planner's role line is the default of both queue rows."""
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 32)
+    turn = planner(
+        tmp_path,
+        agent_role="planner",
+        queue_roles={"worker": {"queue_capacity_multiplier": 0.5, "weight": 3.0}},
+    )
+    await _snapshot_plan_gate(
+        ace_png_visual,
+        monkeypatch,
+        plan=_plan_file(
+            tmp_path, "epic-plan.md", "# Epic plan\n\nCoordinate the approved tales.\n"
+        ),
+        default_choice="epic",
+        snapshot_name="plan_gate_custom_role_line_120x40",
+        title="ACE custom approval role line",
+        keys=("c",),
+        svg_contains="(role line)",
+        planner_action_data={"artifacts_dir": str(turn)},
     )
 
 

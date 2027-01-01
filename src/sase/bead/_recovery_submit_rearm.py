@@ -48,15 +48,17 @@ def _rearm_proc_request(
 
     The argv is the same ``sase bead work <epic> --yes-to-all`` that zombie
     recovery runs, so bead work relaunches the dead waiters under their
-    original forced-reuse names. Only the guard carrier differs.
+    original forced-reuse names. Both keep the queue flags of the launch that
+    created the epic. Only the guard carrier differs.
     """
+    from sase.bead.recovery_queue import recovery_work_argv
     from sase.dev_update.code_swap_lock import guarded_exec_argv
 
     resolved_proc_id = proc_id or rearm_proc_id(project, epic_id, boot_id)
     resolved_fingerprint = request_fingerprint or rearm_request_fingerprint(
         project, epic_id, boot_id
     )
-    logical_argv = ["sase", "bead", "work", epic_id, "--yes-to-all"]
+    logical_argv = recovery_work_argv(project, epic_id)
     return ProcSubmitRequest(
         argv=guarded_exec_argv(logical_argv),
         command=logical_argv,

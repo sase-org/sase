@@ -31,40 +31,9 @@ Flags apply to every target. A plan-only flag such as `--parent`, `--artifacts-d
 does not accept it. `--json` prints one result object per line for each target,
 including the one that failed.
 
-`-c/--capacity N` is an epic-only invocation control: every selected phase and land
-segment emits `%queue(capacity=N)`. `N` is that launch's own admission budget and must
-be at least 1. A budget below an agent's weight is lifted to exactly that weight, so `1`
-means run alone for every weight of at least 1. Omission preserves default queue
-behavior. The option applies to epic bead IDs and to epic or legend plan files. On a
-standalone task or tale it is an error, and processing stops. When an agent weighs more
-than `N`, the work-plan summary prints
-`Capacity: requested N · <agent> raised to M (queue weight W)`. The segment itself says
-`M` only for an integer weight set explicitly by a macro or the reviewer.
+`-c/--capacity`, `-W/--weight` and `-q/--queue` set how the agents of an epic queue. See
+[queue settings for an epic](bead-work-queue.md).
 
-Use a multiplier (`-c 0.6x`) or a fraction (`-c 20/32`) to scale with this machine's
-[`max_running_agents`](../config/agents-and-runners.md) limit while an agent waits.
-Multipliers must be positive with at most two decimal places. Percent forms such as
-`60%` are rejected. For example, `sase bead work sase-64 -c 20/32` writes
-`%queue(capacity=5/8)` into every segment. At a limit of 32 the summary shows
-`Capacity: 5/8 of this machine's limit (32) = 20 units now`. A heavier agent keeps the
-share in its segment and the summary reports the increase to its weight. With `--json`,
-this share appears as `"capacity_multiplier": 0.625` and the integer `capacity` key is
-left out.
-
-`-W/--weight W` sets the load held by each phase and the lander for an epic bead or an
-epic or legend plan file. Use a finite non-negative number, including a fraction or `0`
-for no load. It includes `large` and `xlarge` phases, which plan first, but not the
-coders of their plans. Omitting it preserves the macro weight or
-[the role weight](../config/agents-and-runners.md#roles). Phases that plan first start
-as planners, and their coders become workers. For example,
-`sase bead work sase-64 -c 1 -W 4` waits for zero occupied load before each agent
-starts. Standalone task targets reject both options.
-
-Before marking the epic ready, reserving beads, or launching agents, SASE checks the
-phase and land macros. A macro that sets its own capacity conflicts with `--capacity`. A
-macro that sets its own weight conflicts with `--weight`, even at zero. Both errors name
-the agent and macro. With an epic ID, `--dry-run` checks these conflicts too. With a
-plan file, `--dry-run` previews the phases and waves without expanding launch macros.
 `-C/--cl-name NAME` retains the existing completion-notification behavior and is limited
 to epic and legend files.
 
@@ -398,6 +367,8 @@ because a run inside the epic's own checkout has no other way to know it. A guar
 refuses when it has no project key, or when that key disagrees with the project the epic
 was routed to or the project of the current checkout. On its own the variable does
 nothing. The agents a recovery launches inherit none of these variables.
+
+A recovery keeps the epic's [queue settings](bead-work-queue.md#kept-settings).
 
 Once an epic bead exists, the shared launch path:
 

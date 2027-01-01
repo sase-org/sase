@@ -15591,7 +15591,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "88ca3653e8d57030",
+            "description_digest": "72db494e2b4dd86d",
             "hidden": false,
             "mutex_groups": [],
             "name": "work",
@@ -15753,6 +15753,22 @@
                 ],
                 "takes_value": true,
                 "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "queue",
+                "hidden": false,
+                "kind": null,
+                "metavar": "SPEC",
+                "repeatable": true,
+                "required": false,
+                "strings": [
+                  "-q",
+                  "--queue"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
               },
               {
                 "choices": null,

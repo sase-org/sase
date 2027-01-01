@@ -97,9 +97,10 @@ def upsert_stranded_bead_wait_notification(
     ]
     if verdict.kind == "phase":
         if verdict.parent_id:
+            from sase.bead.recovery_queue import recovery_work_command
+
             notes.append(
-                "Relaunch with: `sase bead work "
-                f"{verdict.parent_id} --yes-to-all` "
+                f"Relaunch with: `{recovery_work_command(project, verdict.parent_id)}` "
                 "(relaunches every non-closed phase and the land agent)."
             )
         else:

@@ -7,6 +7,7 @@ import them without a ``_``-prefixed cross-module import.
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from sase.bead.cli_work_cleanup_types import NotStarted
 from sase.bead.cli_work_handler_errors import EpicLaunchState
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
 
 
@@ -49,15 +51,17 @@ def epic_bead_assignees(proj: Any, plan: Any) -> dict[str, str]:
 
 
 def resume_command(
-    epic_id: str, *, capacity: QueueCapacity | None, weight: float | None = None
+    epic_id: str,
+    *,
+    capacity: QueueCapacity | None,
+    weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
 ) -> str:
     """Return the retry command recorded for launch failure diagnostics."""
-    command = f"sase bead work {epic_id}"
-    if capacity is not None:
-        command += f" --capacity {capacity}"
-    if weight is not None:
-        command += f" --weight {weight}"
-    return command
+    from sase.bead.work_queue_flags import epic_queue_flags
+
+    flags = epic_queue_flags(capacity, weight, queue_roles)
+    return shlex.join(["sase", "bead", "work", epic_id, *flags])
 
 
 def ordered_selected_names(plan: Any, launch_names: frozenset[str]) -> tuple[str, ...]:

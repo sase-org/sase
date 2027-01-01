@@ -81,9 +81,13 @@ class SpentRecovery:
     last_log_line: str = ""
 
 
-def _manual_command(epic_id: str) -> str:
-    """Return the command a human runs to relaunch *epic_id* by hand."""
-    return f"sase bead work {epic_id} --yes-to-all"
+def _manual_command(
+    about: RearmNoticeTarget | CrashNoticeTarget | SpentRecovery,
+) -> str:
+    """Return the command a human runs to relaunch the epic by hand."""
+    from sase.bead.recovery_queue import recovery_work_command
+
+    return recovery_work_command(about.project, about.epic_id)
 
 
 def rearm_dedup_key(project: str, epic_id: str, boot_id: str) -> str:
@@ -173,7 +177,7 @@ def post_rearm_notice(
             f"Epic {target.epic_id} re-armed after a reboot",
             f"Relaunching {len(slots)} agent(s): {_names(slots)}",
             f"Re-arm proc: {proc_id}",
-            f"If it does not recover, run: {_manual_command(target.epic_id)}",
+            f"If it does not recover, run: {_manual_command(target)}",
         ],
         tags=[],
         color=_COLOR_INFO,
@@ -194,7 +198,7 @@ def post_live_owner_notice(
             f"Epic {target.epic_id} was not re-armed: a live agent owns it",
             f"Killed by the reboot: {_names(dead_slots)}",
             f"Still alive: {_names(live_slots)}",
-            f"To relaunch the dead agents, run: {_manual_command(target.epic_id)}",
+            f"To relaunch the dead agents, run: {_manual_command(target)}",
         ],
         tags=["live-owner"],
         color=_COLOR_ALERT,
@@ -209,7 +213,7 @@ def post_failure_notice(target: RearmNoticeTarget, *, reason: str) -> bool:
         notes=[
             f"Epic {target.epic_id} could not be re-armed after a reboot",
             f"Reason: {reason}",
-            f"To relaunch it by hand, run: {_manual_command(target.epic_id)}",
+            f"To relaunch it by hand, run: {_manual_command(target)}",
         ],
         tags=["failed"],
         color=_COLOR_ALERT,
@@ -233,7 +237,7 @@ def post_spent_recovery_notice(attempt: SpentRecovery) -> bool:
     ]
     if attempt.last_log_line:
         notes.append(f"Last log line: {attempt.last_log_line}")
-    notes.append(f"To relaunch it, run: {_manual_command(attempt.epic_id)}")
+    notes.append(f"To relaunch it, run: {_manual_command(attempt)}")
     return _post(
         action_data=_land_jump(
             attempt.cl_name or attempt.project, f"{attempt.epic_id}.land"
@@ -260,7 +264,7 @@ def post_crash_notice(target: CrashNoticeTarget) -> bool:
             f"Agent {target.name or target.artifact_dir} of epic {target.epic_id} "
             "died while waiting",
             "It died in this boot without a user kill, so it was not relaunched",
-            f"To relaunch it, run: {_manual_command(target.epic_id)}",
+            f"To relaunch it, run: {_manual_command(target)}",
         ],
         tags=["crashed"],
         color=_COLOR_ALERT,

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
     from sase.bead.cli_work_cleanup_types import NotStarted
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.sdd.plan_validate import PlanValidationResult
 
@@ -98,6 +99,7 @@ class PlanFileWorkResult:
     waves: tuple[tuple[str, ...], ...] = ()
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    queue_roles: QueueRoles | None = None
     project: str | None = None
 
     def to_json(self) -> dict[str, object]:
@@ -124,6 +126,8 @@ class PlanFileWorkResult:
         payload.update(queue_capacity_json_fields(self.capacity))
         if self.weight is not None:
             payload["weight"] = self.weight
+        if self.queue_roles:
+            payload["queue_roles"] = self.queue_roles
         if self.project is not None:
             payload["project"] = self.project
         return payload

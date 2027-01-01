@@ -16,20 +16,29 @@ A fractional weight, or one from a role, is not: rounding would
 let the agent start beside load it has to wait for, and the setting can change
 before the agent starts. An explicit weight applies uniformly. A macro that already
 sets an overridden field fails preflight before any agent launches.
+
+Role lines (``--queue``) are the same in every segment, so the resolution carries
+them once. See :func:`sase.bead.work_queue_flags.epic_prompt_queue_roles`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from sase.bead.work import EpicWorkPlan, phase_requires_plan
+from sase.bead.work_queue_flags import epic_prompt_queue_roles
 from sase.config.core import get_max_running_agents
 from sase.core.runner_slots import (
     WORKER_ROLE,
     resolve_turn_queue_weight,
+)
+from sase.core.runner_slots.queue_roles import (
+    QueueRoles,
+    merge_queue_roles,
+    queue_role_lines,
 )
 from sase.macro._exceptions import MacroError
 from sase.macro.directives import extract_prompt_directives
@@ -65,13 +74,15 @@ class _EpicQueueCapacityResolution:
     """Per-agent authored capacities for one epic launch.
 
     ``segment_capacity`` is empty when ``capacity`` was omitted, so default
-    launches without either override pay no expansion cost. ``machine_limit``
-    is set only for a multiplier whose limit could be read.
+    launches without either override pay no expansion cost. ``queue_roles`` are
+    the role lines of every segment. ``machine_limit`` is set only for a
+    multiplier whose limit could be read.
     """
 
     segment_capacity: Mapping[str, QueueCapacity]
     raised: tuple[_RaisedQueueCapacity, ...]
     machine_limit: int | None = None
+    queue_roles: QueueRoles = field(default_factory=dict)
 
 
 class EpicQueueCapacityConflictError(ValueError):
@@ -94,6 +105,7 @@ class _AuthoredQueueFields:
     weight: float | None
     capacity: QueueCapacity | None
     role: str | None
+    queue_roles: QueueRoles
 
 
 def _queue_probe_text(
@@ -102,6 +114,7 @@ def _queue_probe_text(
     macro_arg: str,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     include_plan: bool = False,
 ) -> str:
     """Return the queue-relevant probe for one epic segment."""
@@ -110,6 +123,7 @@ def _queue_probe_text(
         formatted = format_queue_directive(capacity=capacity, weight=weight)
         if formatted:
             lines.append(formatted)
+    lines.extend(queue_role_lines(queue_roles or {}))
     lines.append(f"#{macro_name}:{macro_arg}")
     if include_plan:
         lines.append("#plan")
@@ -152,7 +166,7 @@ def format_multiplier_capacity_line(
     return f"  Capacity: {preview}"
 
 
-def _read_machine_limit() -> int | None:
+def read_machine_limit() -> int | None:
     """Return the live machine limit, or ``None`` when it cannot be read.
 
     The limit is only reported here. Admission reads it again and handles an
@@ -179,30 +193,33 @@ def resolve_epic_queue_capacities(
     capacity: QueueCapacity | None,
     *,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
     project: str | None = None,
     extra_macros: Mapping[str, Macro] | None = None,
 ) -> _EpicQueueCapacityResolution:
     """Probe each segment and return per-agent capacities to author.
 
-    When neither override is supplied this returns an empty mapping and does not
+    When no override is supplied this returns an empty mapping and does not
     expand macros. Remaining queue conflicts raise
     :class:`EpicQueueCapacityConflictError` naming the agent and macro.
     """
-    if capacity is None and weight is None:
+    if capacity is None and weight is None and not queue_roles:
         return _EpicQueueCapacityResolution(
             segment_capacity=MappingProxyType({}),
             raised=(),
         )
 
+    role_lines = epic_prompt_queue_roles(capacity, weight, queue_roles)
     machine_limit: int | None = None
+    if any("queue_capacity_multiplier" in fields for fields in role_lines.values()):
+        machine_limit = read_machine_limit()
     requested_units: float | None
     if isinstance(capacity, QueueCapacityMultiplier):
-        machine_limit = _read_machine_limit()
         requested_units = queue_multiplier_units(capacity.value, machine_limit)
     else:
         requested_units = capacity
 
-    role_weights: dict[str | None, float] = {}
+    role_weights: dict[tuple[str, str | None], float] = {}
     probe_cache: dict[str, PromptDirectives] = {}
     authored_by_shape: dict[tuple[str, bool], _AuthoredQueueFields] = {}
     composed_ok: set[tuple[str, bool, QueueCapacity | None]] = set()
@@ -245,11 +262,16 @@ def resolve_epic_queue_capacities(
         if effective_weight is None:
             # A phase that plans first gets its role from ``#plan``.
             role = role or authored.role
-            if role not in role_weights:
-                role_weights[role] = resolve_turn_queue_weight(
-                    predecessor=None, turn_role=role, project=project
+            # Only the macro and its own role lines differ between two segments.
+            role_key = (macro_name, role)
+            if role_key not in role_weights:
+                role_weights[role_key] = resolve_turn_queue_weight(
+                    predecessor=None,
+                    turn_role=role,
+                    project=project,
+                    queue_roles=merge_queue_roles(role_lines, authored.queue_roles),
                 ).weight
-            effective_weight = role_weights[role]
+            effective_weight = role_weights[role_key]
         elif isinstance(capacity, int):
             rendered = raise_capacity_to_weight(capacity, effective_weight)
         composed_key = (macro_name, include_plan, rendered)
@@ -259,6 +281,7 @@ def resolve_epic_queue_capacities(
                 macro_arg=_macro_arg(refs[0]),
                 capacity=rendered,
                 weight=weight,
+                queue_roles=role_lines,
                 include_plan=include_plan,
             )
             _probe_named(
@@ -286,6 +309,7 @@ def resolve_epic_queue_capacities(
         segment_capacity=MappingProxyType(mapping),
         raised=tuple(raised),
         machine_limit=machine_limit,
+        queue_roles=role_lines,
     )
 
 
@@ -348,6 +372,7 @@ def _authored_fields(
         weight=directives.queue_weight if directives.queue_weight_explicit else None,
         capacity=capacity,
         role=directives.agent_role,
+        queue_roles=directives.queue_roles,
     )
 
 

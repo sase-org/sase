@@ -89,6 +89,7 @@ def _handle_bead_work_locked(
     artifacts_dir = getattr(args, "artifacts_dir", None)
     capacity = getattr(args, "capacity", None)
     weight = getattr(args, "weight", None)
+    queue_roles = getattr(args, "queue_roles", None)
     cl_name = getattr(args, "cl_name", None)
     dry_run = bool(getattr(args, "dry_run", False))
     yes = bool(getattr(args, "yes", False))
@@ -159,6 +160,7 @@ def _handle_bead_work_locked(
                         for flag, value in (
                             ("--capacity", capacity),
                             ("--weight", weight),
+                            ("--queue", queue_roles or None),
                             ("--parent", parent),
                             ("--artifacts-dir", artifacts_dir),
                             ("--cl-name", cl_name),
@@ -194,6 +196,7 @@ def _handle_bead_work_locked(
                     extra_waits=extra_waits,
                     capacity=capacity,
                     weight=weight,
+                    queue_roles=queue_roles,
                     creator_artifacts_dir=creator_artifacts_dir,
                     creator_via=creator_via,
                 )
@@ -206,6 +209,7 @@ def _handle_bead_work_locked(
                 wait_spec=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
             )
             if json_output:
                 print(
@@ -232,6 +236,7 @@ def _handle_bead_work_locked(
                 wait_spec=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
             )
             if json_output:
                 payload: dict[str, object] = {
@@ -270,6 +275,7 @@ def _handle_bead_work_locked(
                 wait_spec=extra_waits,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
             )
             raise
         finish_epic_launch(
@@ -280,6 +286,7 @@ def _handle_bead_work_locked(
             wait_spec=extra_waits,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
         if json_output:
             print(json.dumps(result.to_json(), sort_keys=True))
@@ -350,8 +357,14 @@ def _handle_bead_work_locked(
                 )
         if issue.issue_type != IssueType.PLAN:
             if issue.issue_type is IssueType.TASK:
-                if capacity is not None or weight is not None:
-                    flag = "--capacity" if capacity is not None else "--weight"
+                if capacity is not None or weight is not None or queue_roles:
+                    flag = (
+                        "--capacity"
+                        if capacity is not None
+                        else "--weight"
+                        if weight is not None
+                        else "--queue"
+                    )
                     _exit_bead_id_error(
                         f"{flag} only applies to epic plan bead or plan-file "
                         f"targets (got task bead {target})",
@@ -504,6 +517,7 @@ def _handle_bead_work_locked(
                         extra_waits=extra_waits,
                         capacity=capacity,
                         weight=weight,
+                        queue_roles=queue_roles,
                         bead_context=launch_context,
                         recovery_guard=recovery_guard,
                         # A guarded recovery launches all of it or nothing.
@@ -534,7 +548,10 @@ def _handle_bead_work_locked(
                 error = not_started_message(
                     not_started,
                     resume_command=resume_command(
-                        target, capacity=capacity, weight=weight
+                        target,
+                        capacity=capacity,
+                        weight=weight,
+                        queue_roles=queue_roles,
                     ),
                 )
             if json_output:
@@ -571,6 +588,8 @@ def _handle_bead_work_locked(
                 success_payload.update(queue_capacity_json_fields(capacity))
                 if weight is not None:
                     success_payload["weight"] = weight
+                if queue_roles:
+                    success_payload["queue_roles"] = queue_roles
                 if launch_view.not_started:
                     success_payload["not_started"] = [
                         {
@@ -645,6 +664,7 @@ def _wait_spec_from_args(args: argparse.Namespace) -> PromptWaitDirective | None
 
 def _validate_queue_args(args: argparse.Namespace) -> None:
     """Validate queue overrides before any store or launch side effects."""
+    from sase.bead.work_queue_flags import parse_queue_role_specs
     from sase.macro.queue_directive import (
         validate_queue_capacity_or_multiplier,
         validate_queue_weight,
@@ -655,6 +675,8 @@ def _validate_queue_args(args: argparse.Namespace) -> None:
             args.capacity = validate_queue_capacity_or_multiplier(args.capacity)
         if getattr(args, "weight", None) is not None:
             args.weight = validate_queue_weight(args.weight)
+        if getattr(args, "queue", None):
+            args.queue_roles = parse_queue_role_specs(args.queue)
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

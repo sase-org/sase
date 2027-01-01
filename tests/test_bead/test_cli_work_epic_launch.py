@@ -239,13 +239,13 @@ def test_work_launch_threads_capacity_into_rendered_multi_prompt(
 @pytest.mark.parametrize(
     ("capacity", "weight", "expected"),
     [
-        (1, None, "%queue(capacity=1)"),
-        (None, 0, "%queue(weight=0)"),
-        (1, 4, "%queue(capacity=4, weight=4)"),
-        (1, 0.25, "%queue(capacity=1, weight=0.25)"),
-        ("0.6x", None, "%queue(capacity=0.6x)"),
-        ("0.6x", 4, "%queue(capacity=0.6x, weight=4)"),
-        ("0.6x", 0.25, "%queue(capacity=0.6x, weight=0.25)"),
+        (1, None, "capacity=1"),
+        (None, 0, "weight=0"),
+        (1, 4, "capacity=4, weight=4"),
+        (1, 0.25, "capacity=1, weight=0.25"),
+        ("0.6x", None, "capacity=0.6x"),
+        ("0.6x", 4, "capacity=0.6x, weight=4"),
+        ("0.6x", 0.25, "capacity=0.6x, weight=0.25"),
     ],
 )
 def test_work_launch_stamps_every_segment(
@@ -286,9 +286,13 @@ def test_work_launch_stamps_every_segment(
     assert payload.get("weight") == weight
     segments = captured["query"].split("\n---\n")
     assert len(segments) == len(phase_ids) + 1
+    # The worker line repeats what was typed. Admission raises it to the weight.
+    line = expected.replace("capacity=4", "capacity=1")
     for segment in segments:
-        assert segment.count("%queue(") == 1
-        assert expected in segment
+        assert [row for row in segment.splitlines() if row.startswith("%queue")] == [
+            f"%queue({expected})",
+            f"%queue({line}, role=worker)",
+        ]
 
 
 def _patch_land_macro(monkeypatch: pytest.MonkeyPatch, content: str) -> None:

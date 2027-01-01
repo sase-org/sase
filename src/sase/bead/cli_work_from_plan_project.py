@@ -13,6 +13,7 @@ from sase.bead.cli_work_from_plan_types import PlanFileWorkError, PlanFileWorkRe
 from sase.sdd.store import SddStore
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.bead.cross_project import BeadStoreOrigin
     from sase.bead.operation_context import BeadOperationContext
@@ -37,6 +38,7 @@ def resolve_plan_file_project_route(
     parent: str | None,
     capacity: QueueCapacity | None,
     weight: float | None,
+    queue_roles: QueueRoles | None,
 ) -> _PlanFileProjectRoute | None:
     """Read and resolve ``project`` after validation, before any mutation.
 
@@ -70,6 +72,7 @@ def resolve_plan_file_project_route(
             parent_override=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     if origin is None:
         raise error_with_resume(
@@ -82,6 +85,7 @@ def resolve_plan_file_project_route(
             parent_override=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     label = origin.project_label or origin.project_key or authored
     if _invocation_belongs_to_project(origin):
@@ -109,6 +113,7 @@ def resolve_plan_file_project_route(
             parent_override=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     return _PlanFileProjectRoute(
         authored=authored,
@@ -128,6 +133,7 @@ def resolve_plan_file_parent_context(
     parent: str | None,
     capacity: QueueCapacity | None,
     weight: float | None,
+    queue_roles: QueueRoles | None,
     cwd: Path | None = None,
     expected_context: BeadOperationContext | None = None,
     frontmatter_label: str | None = None,
@@ -168,6 +174,7 @@ def resolve_plan_file_parent_context(
             parent_override=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     if expected_context is not None and not _same_beads_dir(
         parent_context, expected_context
@@ -186,6 +193,7 @@ def resolve_plan_file_parent_context(
             parent=parent,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     return parent_context
 
@@ -314,6 +322,7 @@ def _parent_project_mismatch_error(
     parent: str | None,
     capacity: QueueCapacity | None,
     weight: float | None,
+    queue_roles: QueueRoles | None,
 ) -> PlanFileWorkError:
     """Refuse a parent that belongs to a different project than frontmatter."""
 
@@ -329,6 +338,7 @@ def _parent_project_mismatch_error(
         parent_override=parent,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
     )
 
 

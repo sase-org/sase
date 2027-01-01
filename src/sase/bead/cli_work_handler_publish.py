@@ -23,6 +23,7 @@ from sase.bead.cli_work_name_preflight import (
 from sase.bead.project import BeadProject
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.agent.launch_timing import LaunchTimingRecorder
     from sase.bead.work import PatchLaunchContext, VCSLaunchContext
@@ -44,6 +45,7 @@ def publish_epic_work_graph_and_launch(
     timer: LaunchTimingRecorder,
     capacity: QueueCapacity | None,
     weight: float | None,
+    queue_roles: QueueRoles | None,
     no_push: bool,
     defer_push: bool,
     close_events: Mapping[str, str],
@@ -195,7 +197,9 @@ def publish_epic_work_graph_and_launch(
             no_push=no_push or defer_push,
             launched_results=launched_results,
         )
-        resume = resume_command(epic_id, capacity=capacity, weight=weight)
+        resume = resume_command(
+            epic_id, capacity=capacity, weight=weight, queue_roles=queue_roles
+        )
         collision_detail = explain_bead_work_launch_name_collision(
             e,
             selection.launch_names,

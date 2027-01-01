@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead.epic_launch import build_epic_launch_argv
+from sase.core.runner_slots.queue_roles import launchable_queue_roles
 from sase.sdd.plan_refs import PLAN_REFERENCE_PREFIX
 
 if TYPE_CHECKING:
@@ -126,7 +127,10 @@ def notify_epic_launch_failure(
     output_tail: tuple[str, ...],
 ) -> None:
     """Send a best-effort error notification with a direct resume command."""
-    argv = build_epic_launch_argv(plan_file)
+    argv = build_epic_launch_argv(
+        plan_file,
+        queue_roles=launchable_queue_roles(ctx.agent_meta, ctx.project_name),
+    )
     resume_command = shlex.join(argv)
     notes = [
         f"Epic launch failed for {Path(plan_file).name}",

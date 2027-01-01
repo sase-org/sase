@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin
     from sase.bead.epic_launch import EpicLaunchSubmission
     from sase.macro.directive_edit import PromptWaitDirective
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
 
 
@@ -32,11 +33,16 @@ def prepare_epic_launch(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
 ) -> EpicLaunchSubmission | None:
-    """Start the host-owned epic launch, or intentionally skip it."""
+    """Start the host-owned epic launch, or intentionally skip it.
+
+    The epic gets the role lines (``%queue(..., role=...)``) of its planner.
+    """
     # Host launches now log through a monitor or proc supervisor, so no
     # caller-owned response directory is needed; the parameter stays for
     # callers' sake.
     del response_dir
+    from sase.bead.work_queue_flags import planner_queue_roles
+
     if mode not in {"launch", "detached", "skip"}:
         raise PlanApprovalActionError(
             "invalid_request",
@@ -46,6 +52,8 @@ def prepare_epic_launch(
     if mode == "skip":
         return None
     project = resolved_project or epic_launch_project(notification)
+    artifacts_dir = resolve_plan_agent_artifacts_dir(notification.host_action_data)
+    queue_roles = planner_queue_roles(artifacts_dir, project)
     primary_dir = _epic_launch_primary_checkout_or_none(project)
     if project is None or primary_dir is None:
         _raise_unclaimable_epic_launch(
@@ -53,6 +61,7 @@ def prepare_epic_launch(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
 
     plan_path = str(plan_file)
@@ -74,6 +83,7 @@ def prepare_epic_launch(
                 wait_spec=wait_spec,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
             )
         )
         raise PlanApprovalActionError(
@@ -88,14 +98,13 @@ def prepare_epic_launch(
             plan_path,
             project=project,
             host_action_data=notification.host_action_data,
-            artifacts_dir=resolve_plan_agent_artifacts_dir(
-                notification.host_action_data
-            ),
+            artifacts_dir=artifacts_dir,
             cl_name=notification.host_action_data.get("agent_cl_name"),
             origin=origin,
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     except Exception as exc:
         resume = shlex.join(
@@ -104,6 +113,7 @@ def prepare_epic_launch(
                 wait_spec=wait_spec,
                 capacity=capacity,
                 weight=weight,
+                queue_roles=queue_roles,
             )
         )
         raise PlanApprovalActionError(
@@ -130,6 +140,8 @@ def can_claim_epic_launch(
         )
     if mode == "skip":
         return True
+    from sase.bead.work_queue_flags import planner_queue_roles
+
     project = epic_launch_project(notification)
     if project is None or _epic_launch_primary_checkout_or_none(project) is None:
         plan_file = notification.host_files[0] if notification.host_files else "plan"
@@ -138,6 +150,9 @@ def can_claim_epic_launch(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            queue_roles=planner_queue_roles(
+                resolve_plan_agent_artifacts_dir(notification.host_action_data), project
+            ),
         )
     return True
 
@@ -148,6 +163,7 @@ def _raise_unclaimable_epic_launch(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
 ) -> NoReturn:
     from sase.bead.epic_launch import build_epic_launch_argv
 
@@ -158,6 +174,7 @@ def _raise_unclaimable_epic_launch(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         )
     )
     raise PlanApprovalActionError(

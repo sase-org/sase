@@ -12,6 +12,7 @@ from sase.bead.project import BeadProject
 from sase.sdd.plan_waves import plan_phase_waves
 
 if TYPE_CHECKING:
+    from sase.core.runner_slots.queue_roles import QueueRoles
     from sase.macro.queue_directive import QueueCapacity
     from sase.bead.work import EpicWorkPlan
     from sase.sdd.store import SddStore
@@ -58,6 +59,7 @@ def require_matching_plan_identity(
     no_push: bool,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
 ) -> None:
     """Reject a preserved archive entry belonging to a different plan."""
     from sase.sdd.plan_tiers import normalize_plan_tier, parse_plan_frontmatter
@@ -71,6 +73,7 @@ def require_matching_plan_identity(
             no_push=no_push,
             capacity=capacity,
             weight=weight,
+            queue_roles=queue_roles,
         ) from exc
     frontmatter, error = parse_plan_frontmatter(content)
     archived_tier = (
@@ -92,6 +95,7 @@ def require_matching_plan_identity(
         no_push=no_push,
         capacity=capacity,
         weight=weight,
+        queue_roles=queue_roles,
     )
 
 
@@ -244,17 +248,17 @@ def error_with_resume(
     parent_override: str | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    queue_roles: QueueRoles | None = None,
 ) -> PlanFileWorkError:
-    command = f"sase bead work {shlex.quote(str(archived_path))} --yes"
-    if capacity is not None:
-        command += f" --capacity {capacity}"
-    if weight is not None:
-        command += f" --weight {weight}"
+    from sase.bead.work_queue_flags import epic_queue_flags
+
+    command = ["sase", "bead", "work", str(archived_path), "--yes"]
+    command.extend(epic_queue_flags(capacity, weight, queue_roles))
     if no_push:
-        command += " --no-push"
+        command.append("--no-push")
     if parent_override is not None:
-        command += f" --parent {shlex.quote(parent_override)}"
-    return PlanFileWorkError(message, resume_command=command)
+        command.extend(["--parent", parent_override])
+    return PlanFileWorkError(message, resume_command=shlex.join(command))
 
 
 def stale_link_message(epic_id: str, plan_path: Path) -> str:

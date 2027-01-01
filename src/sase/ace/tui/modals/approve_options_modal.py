@@ -23,7 +23,12 @@ from sase.plan_approval_choices import (
 )
 from sase.wait_spec import WaitSpecError, format_wait_spec, parse_wait_spec
 
-from .approval_weight import WeightPreview, display_weight, weight_defaults
+from .approval_weight import (
+    ROLE_LINE_SOURCE,
+    WeightPreview,
+    display_weight,
+    weight_defaults,
+)
 from .plan_approval_results import (
     PlanApprovalChoice,
     approval_protocol_for_choice,
@@ -133,9 +138,25 @@ def _format_capacity_display(
     if capacity is None:
         if preview.capacity is None:
             return "Default"
-        limit = _format_capacity(preview.capacity, preview.minimum, machine_limit)
+        if preview.capacity_source == ROLE_LINE_SOURCE:
+            limit = _format_role_line_capacity(preview.capacity, machine_limit)
+        else:
+            limit = _format_capacity(preview.capacity, preview.minimum, machine_limit)
         return f"Default · {limit} ({preview.capacity_source})"
     return _format_capacity(capacity, preview.minimum, machine_limit)
+
+
+def _format_role_line_capacity(
+    capacity: QueueCapacity, machine_limit: int | None
+) -> str:
+    """Render a role line's limit as the Agents tab does: ``0.5x = 16 units``."""
+    if isinstance(capacity, QueueCapacityMultiplier):
+        from sase.macro.queue_units import queue_multiplier_units
+
+        units = queue_multiplier_units(capacity.value, machine_limit)
+        if units is not None:
+            return f"{capacity} = {display_weight(units)} units"
+    return str(capacity)
 
 
 def _format_capacity(

@@ -194,8 +194,11 @@ def test_work_dry_run_resolves_fraction_capacity(
 
     line, directives = preview("20/32")
     assert line == "Capacity: 5/8 of this machine's limit (32) = 20 units now"
-    assert len(directives) == len(phase_ids) + 1
-    assert all("%queue(capacity=5/8)" in directive for directive in directives)
+    # The workers that start inside the epic get the typed share as well.
+    assert directives == [
+        "%queue(capacity=5/8)",
+        "%queue(capacity=5/8, role=worker)",
+    ] * (len(phase_ids) + 1)
     assert preview("3/4") == preview("0.75x")
 
 

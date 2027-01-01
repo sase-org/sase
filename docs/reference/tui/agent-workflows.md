@@ -287,8 +287,13 @@ defaults.
   phase weight. An explicit Weight overrides that prompt weight and leaves the
   priority intact. Epic and Legend show separate defaults when phases and the
   lander differ, or when the plan has `large` or `xlarge` phases, which plan first
-  and weigh 1. An explicit Weight applies to those phases too, but not to the coders
-  of their plans. See [runner slots](../runner-slots.md).
+  and weigh 1. An explicit Weight applies to those phases and to the coders of their
+  plans. See [runner slots](../runner-slots.md).
+- If the planner has a
+  [role line](../macros/directive-syntax.md#queue-role) for `worker`, Capacity and Weight
+  show its values as the defaults, such as `Default · 0.5x = 16 units (role line)`. A
+  value you enter replaces only that value. Epic and Legend hand the line on to every
+  agent they launch.
 - **Coder model** — Select an LLM model for the next follow-up agent instead of using
   the role default. For Approve and Tale that agent is the coder. Shows all registered
   models grouped by provider (Claude, Codex, Antigravity, Qwen, OpenCode, Muse Code,
