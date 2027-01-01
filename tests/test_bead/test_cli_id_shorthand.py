@@ -162,7 +162,7 @@ def test_work_task_dry_run_uses_canonical_id_for_shorthand(
 
     task_id = seed_task(project_dir)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
 

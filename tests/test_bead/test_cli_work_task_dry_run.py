@@ -32,11 +32,11 @@ def test_task_work_dry_run_is_read_only(
 ) -> None:
     task_id = seed_task(project_dir)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: pytest.fail("dry-run must not checkpoint"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("dry-run must not launch"),
     )
 
@@ -77,7 +77,7 @@ def test_task_work_foreign_full_id_uses_owner_launch_context(
         return VCSLaunchContext(vcs_workflow="git", project_name="owner")
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         resolve_vcs_context,
     )
 

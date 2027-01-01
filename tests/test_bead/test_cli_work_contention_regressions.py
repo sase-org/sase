@@ -199,7 +199,7 @@ def test_bead_mutation_lock_wait_honors_a_short_configured_deadline(
 @pytest.fixture
 def task_vcs_context(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
 
@@ -230,7 +230,7 @@ def test_task_launch_waits_for_overlapping_epic_launch_and_claims_task(
         lambda *_args, **_kwargs: record("epic-checkpoint") or True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: record("task-checkpoint") or True,
     )
 
@@ -251,7 +251,7 @@ def test_task_launch_waits_for_overlapping_epic_launch_and_claims_task(
         launch_epic_agents,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         launch_task_agent,
     )
 

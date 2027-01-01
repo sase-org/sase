@@ -67,7 +67,8 @@ def test_launch_binds_each_member_and_only_assigns_the_owner(
         return spawn_result_with_planned_name(**kwargs)
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents", launch_bead_work_agents
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
+        launch_bead_work_agents,
     )
     monkeypatch.setattr("sase.agent.launcher.spawn_agent_subprocess", spawn)
     monkeypatch.setattr(
@@ -154,7 +155,7 @@ def test_a_partial_launch_restarts_only_the_missing_members(
             "sase.agent.partial_launch.rollback_partial_launch_results", rollback
         )
         partial.setattr(
-            "sase.bead.cli_work_task.launch_bead_work_agents",
+            "sase.bead._cli_work_task_launch.launch_bead_work_agents",
             lambda *_args, **_kwargs: [first],
         )
         with pytest.raises(TaskBeadWorkError, match="returned 1 results"):
@@ -259,11 +260,11 @@ def test_a_checked_swarm_cannot_change_before_launch(
 ) -> None:
     install_pinned_compiler_catalogs(monkeypatch)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context", swarm_vcs
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context", swarm_vcs
     )
     checkpoint = MagicMock()
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", checkpoint
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch", checkpoint
     )
     with BeadProject(project_dir) as project:
         task = project.create(

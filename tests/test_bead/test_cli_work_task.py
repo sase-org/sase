@@ -58,10 +58,12 @@ def test_task_work_launches_one_checkpointed_agent(
         return [FakeLaunchResult()]
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         checkpoint,
     )
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", launch
+    )
 
     bead_cli.handle_bead_work(
         make_args(
@@ -101,11 +103,11 @@ def test_bob_task_work_redacts_private_title_from_terminal_output(
         task_type="bob",
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: [FakeLaunchResult()],
     )
 
@@ -134,7 +136,7 @@ def test_task_work_launch_query_and_stamp_follow_task_size(
     captured: dict[str, Any] = {}
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
 
@@ -143,7 +145,9 @@ def test_task_work_launch_query_and_stamp_follow_task_size(
         captured.update(_kwargs)
         return [FakeLaunchResult()]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", launch
+    )
 
     bead_cli.handle_bead_work(make_args(task_id, yes=True))
 
@@ -161,11 +165,11 @@ def test_task_work_json_reports_task_launch_state(
 ) -> None:
     task_id = seed_task(project_dir)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: [FakeLaunchResult()],
     )
 

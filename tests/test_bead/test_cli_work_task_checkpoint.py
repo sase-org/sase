@@ -136,18 +136,18 @@ def test_zero_spawn_failure_restores_prior_task_state(
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     if failure_stage == "checkpoint":
         monkeypatch.setattr(
-            "sase.bead.cli_work_task.checkpoint_task_work_launch",
+            "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(
                 TaskLaunchCheckpointError("commit failed")
             ),
         )
     else:
         monkeypatch.setattr(
-            "sase.bead.cli_work_task.checkpoint_task_work_launch",
+            "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
             lambda *_args, **_kwargs: True,
         )
         monkeypatch.setattr(
-            "sase.bead.cli_work_task.launch_bead_work_agents",
+            "sase.bead._cli_work_task_launch.launch_bead_work_agents",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(
                 RuntimeError("spawn failed")
             ),
@@ -178,7 +178,7 @@ def test_task_work_rolls_back_moved_task_without_launch(
     rollbacks: list[dict[str, Any]] = []
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: LaunchCheckpointResult(
             True,
             (BeadIdRelocation(task_id, moved_id, "top_level_duplicate"),),
@@ -206,11 +206,11 @@ def test_task_work_rolls_back_moved_task_without_launch(
         )
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.rollback_task_work_launch",
+        "sase.bead._cli_work_task_launch.rollback_task_work_launch",
         fake_rollback,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("relocated task must not launch"),
     )
 

@@ -374,11 +374,11 @@ def test_a_task_keeps_the_work_of_its_earlier_worker(
     rebuild_name_registry()
     launched: list[str] = []
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda query, **_kwargs: launched.append(query) or [FakeLaunchResult()],
     )
     if can_be_saved:

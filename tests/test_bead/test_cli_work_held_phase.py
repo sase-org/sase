@@ -151,7 +151,7 @@ def test_a_held_task_worker_is_not_replaced(
     task_id = seed_task(project_dir, status=Status.IN_PROGRESS, assignee="worker")
     hold_agent(write_bead_agent_meta(home, "worker", bead_id=task_id), "worker")
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("a held task must not relaunch"),
     )
 

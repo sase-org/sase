@@ -51,7 +51,9 @@ def test_cli_dry_run_matches_launch_selection_and_ownership(
             for name in sorted(kwargs["expected_names"])
         ]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
+    )
     with BeadProject(project_dir) as proj:
         result = launch_task_bead_work(
             proj, task_id, dry_run=False, yes=True, no_push=True
@@ -85,7 +87,9 @@ def test_cli_partial_relaunch_and_rollback_use_declared_lead_ownership(
         calls.append({"query": query, **kwargs})
         return [NamedLaunchResult(name, 5) for name in sorted(kwargs["expected_names"])]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
+    )
     fake_home = project_dir / "home"
     fake_home.mkdir()
     write_bead_agent_meta(
@@ -107,12 +111,12 @@ def test_cli_partial_relaunch_and_rollback_use_declared_lead_ownership(
     assert len(calls[0]["segment_extra_env"]) == 2
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_a, **_k: [FakeLaunchResult()],
     )
     rollbacks: list[str] = []
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.rollback_task_work_launch",
+        "sase.bead._cli_work_task_launch.rollback_task_work_launch",
         lambda _p, tid, **_k: rollbacks.append(tid),
     )
     with BeadProject(project_dir) as proj:
@@ -137,10 +141,11 @@ def test_cli_refusal_mutates_nothing(
         return []
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", _record_checkpoint
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
+        _record_checkpoint,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents", _record_launch
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _record_launch
     )
     with BeadProject(project_dir) as proj:
         with pytest.raises(TaskBeadWorkError, match="plan=true"):

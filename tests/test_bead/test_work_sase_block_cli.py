@@ -50,7 +50,7 @@ def test_cli_refuses_rejected_blocks_before_any_mutation(
 ) -> None:
     monkeypatch.setenv("SASE_PROMPT_AUTHORSHIP", "human")
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: _vcs("sase"),
     )
     called: list[str] = []
@@ -59,11 +59,11 @@ def test_cli_refuses_rejected_blocks_before_any_mutation(
         lambda *_a, **_k: called.append("cleanup") or True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_a, **_k: called.append("checkpoint"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_a, **_k: called.append("launch") or [FakeLaunchResult()],
     )
 
@@ -93,11 +93,11 @@ def test_cli_allows_static_if_should_run_in_sase_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: _vcs("sase"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_a, **_k: None,
     )
     captured: list[str] = []
@@ -107,7 +107,7 @@ def test_cli_allows_static_if_should_run_in_sase_block(
         return [FakeLaunchResult()]
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         _record_launch,
     )
 
@@ -154,17 +154,17 @@ def test_dry_run_shows_the_agents_of_a_swarm_block_and_changes_nothing(
     shown: str,
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: _vcs("sase"),
     )
     called: list[str] = []
-    for name in (
-        "confirm_cleanup",
-        "checkpoint_task_work_launch",
-        "launch_bead_work_agents",
+    for module, name in (
+        ("cli_work_task", "confirm_cleanup"),
+        ("_cli_work_task_launch", "checkpoint_task_work_launch"),
+        ("_cli_work_task_launch", "launch_bead_work_agents"),
     ):
         monkeypatch.setattr(
-            f"sase.bead.cli_work_task.{name}",
+            f"sase.bead.{module}.{name}",
             lambda *_a, _name=name, **_k: called.append(_name),
         )
     with BeadProject(project_dir) as proj:
@@ -206,7 +206,7 @@ def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: _vcs("sase"),
     )
 
@@ -250,9 +250,11 @@ def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
 
     monkeypatch.setattr("sase.bead.cli_work_task.confirm_cleanup", _mark_cleanup)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", _mark_checkpoint
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch", _mark_checkpoint
     )
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _mark_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _mark_launch
+    )
 
     with BeadProject(project_dir) as proj:
         with pytest.raises(TaskBeadWorkError):
@@ -265,7 +267,7 @@ def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
         fields={"sase_block": "+sase %m:@xlarge #plan\nImplement {{ bead_id }}"},
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: None,
     )
     captured: dict[str, object] = {}
@@ -276,7 +278,9 @@ def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
         captured.update(kwargs)
         return [FakeLaunchResult()]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
+    )
 
     with BeadProject(project_dir) as proj:
         launch_task_bead_work(proj, good_id, dry_run=True, yes=True, no_push=True)
@@ -336,10 +340,11 @@ def test_cli_routes_sase_block_refuses_legacy_research_and_no_mutation_on_error(
 
     monkeypatch.setattr("sase.bead.cli_work_task.confirm_cleanup", _refused_cleanup)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", _refused_checkpoint
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
+        _refused_checkpoint,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents", _refused_launch
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _refused_launch
     )
 
     with BeadProject(project_dir) as proj:

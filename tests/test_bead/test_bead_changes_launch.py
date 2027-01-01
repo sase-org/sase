@@ -353,7 +353,7 @@ def test_failed_spawn_writes_no_launch_baseline(
     cli = shape_cli(SWARM_BLOCK)
     task = cli.task_id
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("spawn boom")),
     )
 
@@ -373,7 +373,7 @@ def test_partial_spawn_writes_no_launch_baseline(
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: [NamedLaunchResult(f"{task}.alpha", 5)],
     )
 
@@ -389,7 +389,7 @@ def test_failed_checkpoint_writes_no_launch_baseline(
     cli = shape_cli(WORKER_BLOCK)
     task = cli.task_id
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             TaskLaunchCheckpointError("checkpoint failed")
         ),
@@ -480,15 +480,15 @@ def test_plain_task_launch_without_sase_block_seeds_baseline(
         lambda **_kwargs: worker,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: [FakeLaunchResult()],
     )
 

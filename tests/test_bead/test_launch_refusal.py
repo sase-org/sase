@@ -176,7 +176,7 @@ def test_a_failed_checkpoint_is_an_environment_refusal(
     bead_id = seed_task(project_dir)
     _run_as_proc(monkeypatch, bead_id)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", _raise(error)
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch", _raise(error)
     )
 
     assert _launch(bead_id) == 1
@@ -208,11 +208,15 @@ def test_nothing_is_recorded_once_agents_could_start(
     bead_id = seed_task(project_dir)
     _run_as_proc(monkeypatch, bead_id)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch", lambda *_a, **_k: True
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
+        lambda *_a, **_k: True,
     )
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", launch)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.rollback_task_work_launch", lambda *_a, **_k: None
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", launch
+    )
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.rollback_task_work_launch",
+        lambda *_a, **_k: None,
     )
 
     assert _launch(bead_id) == 1
@@ -288,7 +292,7 @@ def test_a_failed_write_keeps_the_output_and_exit(
     bead_id = seed_task(project_dir)
     _run_as_proc(monkeypatch, bead_id)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         _raise(TaskLaunchCheckpointError("commit failed")),
     )
     monkeypatch.setattr(

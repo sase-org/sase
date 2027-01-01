@@ -73,11 +73,11 @@ def _pinned_registry(monkeypatch: pytest.MonkeyPatch) -> None:
         "sase.project_tags.catalog.load_project_tag_catalog", lambda: catalog
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
 
@@ -147,7 +147,9 @@ def test_real_plugin_swarm_compiles_the_declared_clan_and_matches_launch(
         calls.append({"query": query, **kwargs})
         return [_Named(name) for name in sorted(kwargs["expected_names"])]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
+    )
     with BeadProject(project_dir) as proj:
         result = launch_task_bead_work(
             proj, task_id, dry_run=False, yes=True, no_push=True

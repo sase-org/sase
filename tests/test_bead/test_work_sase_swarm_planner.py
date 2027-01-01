@@ -104,7 +104,9 @@ def planner_cli(
         calls.append({"query": query, **kwargs})
         return [NamedLaunchResult(name, 5) for name in sorted(kwargs["expected_names"])]
 
-    monkeypatch.setattr("sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch)
+    monkeypatch.setattr(
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
+    )
     task_id = swarm_cli("#deep_dive(plan=true, linker=true)")
     return _PlannerCli(project_dir, home, task_id, calls)
 

@@ -180,11 +180,11 @@ def swarm_cli_fixture(
 ) -> Callable[[str], str]:
     """Return a factory that creates a READY swarm task and returns its ID."""
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: swarm_vcs(),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_a, **_k: True,
     )
 

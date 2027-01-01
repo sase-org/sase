@@ -58,7 +58,7 @@ def instant_retries(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def task_vcs_context(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
 
@@ -101,11 +101,11 @@ def test_task_preclaim_retries_past_a_contended_store(
     launched: list[str] = []
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: launched.append("launch") or [FakeLaunchResult()],
     )
 
@@ -130,11 +130,11 @@ def test_task_preclaim_exhaustion_reports_holder_and_claims_nothing(
     fail_with_lock_timeout(monkeypatch, "update", project_dir=project_dir, failures=99)
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: pytest.fail("contended launch must not checkpoint"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("contended launch must not spawn"),
     )
 

@@ -84,11 +84,11 @@ def test_task_with_closed_blocker_launches(
     with BeadProject(project_dir) as project:
         project.close([blocker_id])
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: [FakeLaunchResult()],
     )
 

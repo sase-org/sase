@@ -62,7 +62,7 @@ def test_work_accepts_flag_bead(
     from sase.bead.work import VCSLaunchContext
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.resolve_task_vcs_launch_context",
+        "sase.bead._cli_work_task_prompt.resolve_task_vcs_launch_context",
         lambda: VCSLaunchContext(vcs_workflow="git", project_name="sase"),
     )
     with BeadProject(project_dir) as proj:
@@ -82,11 +82,11 @@ def test_work_accepts_flag_bead(
             },
         )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         lambda *_args, **_kwargs: pytest.fail("dry-run must not checkpoint"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("dry-run must not launch"),
     )
 

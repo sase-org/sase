@@ -42,7 +42,7 @@ def test_in_progress_task_with_live_assignee_is_idempotent_success(
     )
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("live task must not relaunch"),
     )
 
@@ -99,11 +99,11 @@ def test_stale_in_progress_task_cleans_up_before_mutation(
         return True
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.checkpoint_task_work_launch",
+        "sase.bead._cli_work_task_launch.checkpoint_task_work_launch",
         checkpoint,
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: events.append("launch") or [FakeLaunchResult()],
     )
 
@@ -156,7 +156,7 @@ def test_task_work_refuses_mismatched_bead_owner_without_cleanup(
         lambda name: pytest.fail(f"mismatched owner must not be wiped: {name}"),
     )
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents",
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
         lambda *_args, **_kwargs: pytest.fail("mismatched owner must not launch"),
     )
 

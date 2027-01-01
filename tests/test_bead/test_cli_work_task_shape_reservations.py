@@ -47,7 +47,8 @@ def spawned(
         return spawn_result_with_planned_name(**kwargs)
 
     monkeypatch.setattr(
-        "sase.bead.cli_work_task.launch_bead_work_agents", launch_bead_work_agents
+        "sase.bead._cli_work_task_launch.launch_bead_work_agents",
+        launch_bead_work_agents,
     )
     monkeypatch.setattr("sase.agent.launcher.spawn_agent_subprocess", _spawn)
     monkeypatch.setattr(

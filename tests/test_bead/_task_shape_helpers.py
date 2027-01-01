@@ -161,7 +161,7 @@ def shape_cli_fixture(
             ]
 
         monkeypatch.setattr(
-            "sase.bead.cli_work_task.launch_bead_work_agents", _fake_launch
+            "sase.bead._cli_work_task_launch.launch_bead_work_agents", _fake_launch
         )
         return cli
 
