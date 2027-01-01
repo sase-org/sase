@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
+import queue
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -221,6 +223,11 @@ def test_a_hold_stops_only_the_extra_units(home: Path) -> None:
     assert occupied() == {ASKING: 1.0, OTHER: 1.0}
 
 
+#: Far longer than a busy host needs. A runner that dies is reported at once, so
+#: only a real hang waits this long.
+_RUNNER_PATIENCE = 300
+
+
 def _in_process(home: str, stamp: str, limit: int, barrier: Any, results: Any) -> None:
     """One runner: its light turn asks, and its next turn waits if it has to."""
     os.environ["SASE_HOME"] = home
@@ -235,10 +242,10 @@ def _in_process(home: str, stamp: str, limit: int, barrier: Any, results: Any) -
         worker_machine(limit),
         patch("sase.axe.run_agent_wait_slots._RUNNER_SLOT_POLL_INTERVAL", 0.05),
     ):
-        barrier.wait(timeout=60)
+        barrier.wait(timeout=_RUNNER_PATIENCE)
         reply = ask(root)
         results.put((stamp, reply.outcome, sum(occupied().values())))
-        barrier.wait(timeout=60)
+        barrier.wait(timeout=_RUNNER_PATIENCE)
         if reply.outcome == STAGED:
             end_role_grant(str(root))
             worker = Path(next_turn(root, staged_payload(root)))
@@ -256,6 +263,17 @@ def _in_process(home: str, stamp: str, limit: int, barrier: Any, results: Any) -
         finish(root)
 
 
+def _next_result(results: Any, runners: list[Any]) -> tuple[str, str, float]:
+    deadline = time.monotonic() + _RUNNER_PATIENCE
+    while True:
+        try:
+            return results.get(timeout=1)
+        except queue.Empty:
+            exits = [runner.exitcode for runner in runners]
+            assert not any(exits), f"a runner died; exit codes {exits}"
+            assert time.monotonic() < deadline, f"no result; exit codes {exits}"
+
+
 def _run_together(home: Path, count: int, limit: int) -> list[tuple[str, str, float]]:
     context = multiprocessing.get_context("spawn")
     barrier, results = context.Barrier(count), context.Queue()
@@ -263,14 +281,15 @@ def _run_together(home: Path, count: int, limit: int) -> list[tuple[str, str, fl
         context.Process(
             target=_in_process,
             args=(str(home), f"2026122913000{index}", limit, barrier, results),
+            daemon=True,
         )
         for index in range(count)
     ]
     for runner in runners:
         runner.start()
-    seen = [results.get(timeout=120) for _ in range(2 * count)]
+    seen = [_next_result(results, runners) for _ in range(2 * count)]
     for runner in runners:
-        runner.join(timeout=60)
+        runner.join(timeout=_RUNNER_PATIENCE)
         assert runner.exitcode == 0
     return seen
 
