@@ -134,7 +134,8 @@ def test_work_dry_run_renders_run_alone_capacity_on_selected_segments(
     *phases, land = segments
     assert all(segment.count("%queue(capacity=1)") == 1 for segment in phases)
     assert land.count("%queue(capacity=1)") == 1
-    assert "raised to 2" not in out
+    # Each agent still needs its two units, and the summary says so.
+    assert out.count("raised to 2 (queue weight 2.0)") == len(segments)
 
 
 def test_work_dry_run_summarizes_a_multiplier_capacity(

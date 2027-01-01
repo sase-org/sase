@@ -109,7 +109,7 @@ name without a `#` or `#!` marker.
 
 Bundled task, phase, and lander workers do not author a priority wait or a queue weight,
 so they use the runner's default priority (`10`) and the default `1.0` capacity unit, or
-the [role weight](../runner-slots.md#which-weight-a-turn-claims) of a lander or a phase that implements directly. Higher-precedence project, user, config, and
+the `worker` [role weight](../runner-slots.md#which-weight-a-turn-claims) (`2` by default) of a lander or a phase that implements directly. Higher-precedence project, user, config, and
 plugin overrides supply their own bodies and may choose a different priority or weight.
 
 The bundled task worker reads, completes, and closes its assigned task. The epic lander

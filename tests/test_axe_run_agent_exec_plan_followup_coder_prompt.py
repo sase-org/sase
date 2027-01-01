@@ -249,8 +249,9 @@ class TestPlanFollowupCoderCapacity:
         assert "ship it" in prompt
 
     def test_new_worker_does_not_inherit_planner_weight(self, tmp_path) -> None:
-        prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=2)
-        assert prompt.startswith("%queue(capacity=1)\n")
+        prompt = _approve_coder_prompt(tmp_path, capacity=1, session_weight=3)
+        # The budget rises to the shipped worker weight, not the planner's 3.
+        assert prompt.startswith("%queue(capacity=2)\n")
         assert prompt.count("%q") == 1
         _assert_coder_prompt_refs(prompt)
 

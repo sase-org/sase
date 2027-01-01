@@ -5908,7 +5908,7 @@
           "weight": {
             "type": ["number", "null"],
             "exclusiveMinimum": 0,
-            "description": "Capacity units held by a turn. Defaults to 1."
+            "description": "Capacity units held by a turn. Defaults to 2 for worker and 1 for every other role."
           },
           "capacity": {
             "description": "Queue budget in units, as a multiplier (0.75x), or as a fraction (5/8), capped at the machine limit. An explicit queue directive takes precedence.",

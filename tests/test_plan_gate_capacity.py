@@ -227,7 +227,7 @@ def test_tale_capacity_follows_coder_selection(
         assert "capacity" not in response["option_results"][0]["result"]
 
 
-@pytest.mark.parametrize("capacity", [1, QueueCapacityMultiplier(0.6)])
+@pytest.mark.parametrize("capacity", [3, QueueCapacityMultiplier(0.6)])
 def test_tale_gate_answer_stamps_capacity_on_coder_prompt(
     gate_home: Path, capsys: pytest.CaptureFixture[str], capacity: QueueCapacity
 ) -> None:

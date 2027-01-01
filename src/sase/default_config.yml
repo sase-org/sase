@@ -60,8 +60,9 @@ dispatch:
   remote_hosts: []
 
 # Host-wide runner capacity budget. A normal agent claims 1.0
-# capacity unit; `%queue(weight=...)` / `%q(w=...)` can request a
-# non-negative finite weight (`%q(w=0)` adds no load). A running serial session
+# capacity unit and a worker claims its weight from `roles` below;
+# `%queue(weight=...)` / `%q(w=...)` can request a non-negative
+# finite weight (`%q(w=0)` adds no load). A running serial session
 # shares one claim across its live turns, while independently launched
 # clan members and live parallel session members each hold their own
 # claim. Workflow Python/bash steps and axe runners are excluded; axe
@@ -83,6 +84,7 @@ roles:
     capacity: null
   worker:
     description: Coders, phases that build directly, and landers
+    weight: 2
   planner:
     description: Agents that write a plan before any change
   researcher:

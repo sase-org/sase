@@ -12,7 +12,7 @@ from sase.core.runner_slots import project_roles, resolve_turn_queue_weight
 from tests._queue_role_weight_helpers import ROLE_WEIGHTS, role_weights
 
 
-def test_the_default_setting_has_no_role_weight() -> None:
+def test_only_the_worker_has_a_shipped_weight_of_its_own() -> None:
     from importlib.resources import files
 
     from sase.config.loading import load_default_config
@@ -22,7 +22,7 @@ def test_the_default_setting_has_no_role_weight() -> None:
     }
     assert all(role.pop("description") for role in settings.values())
     assert settings == {
-        "worker": {},
+        "worker": {"weight": 2},
         "planner": {},
         "researcher": {},
         "default": {"weight": 1, "capacity": None},
@@ -218,7 +218,7 @@ def test_project_roles_ignore_cwd_and_follow_each_field_across_layers(
     user.mkdir()
     (user / "sase.yml").write_text(
         "timezone: UTC\nroles:\n  worker: {capacity: 0.75x, description: user}\n"
-        "  default: {weight: 2, capacity: 6}\n  custom: {weight: null}\n"
+        "  default: {weight: 3, capacity: 6}\n  custom: {weight: null}\n"
     )
     overlay = user / "sase_machine.yml"
     overlay.write_text("roles: {worker: {description: machine}}\n")
@@ -253,7 +253,7 @@ def test_project_roles_ignore_cwd_and_follow_each_field_across_layers(
         custom = resolve_turn_queue_weight(
             predecessor=None, turn_role="custom", project="other"
         )
-        assert (custom.weight, custom.capacity, custom.description) == (2, 6, "review")
+        assert (custom.weight, custom.capacity, custom.description) == (3, 6, "review")
         assert load_merged_config_for_local_path(local)["timezone"] == "Europe/London"
         local.write_text("roles: {worker: {weight: 8}}\n")
         assert (
@@ -262,6 +262,7 @@ def test_project_roles_ignore_cwd_and_follow_each_field_across_layers(
             ).weight
             == 8
         )
+        # The built-in worker weight comes before the user's ``default`` role.
         assert (
             resolve_turn_queue_weight(
                 predecessor=None, turn_role="worker", project=None

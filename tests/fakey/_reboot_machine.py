@@ -194,6 +194,8 @@ class RebootMachine(BeadChangeHarness):
 
         config = {
             "max_running_agents": limit,
+            # Every agent holds one unit, so the limit counts agents.
+            "roles": {"worker": {"weight": 1}},
             "reboot": {
                 "recover_agents": recover_agents,
                 "continue_after_unplanned": opt_in,

@@ -77,9 +77,9 @@ Source: `src/sase/default_config.yml`, `src/sase/autonomy/roles.py`
 The configured global runner-capacity budget across all projects. The key remains an
 integer and the packaged default remains `10`, but the value is interpreted as capacity
 units. A normal launch claims `1.0`, and a coder, direct epic phase agent, or lander
-claims its [role weight](#roles) if one is set; `%queue(weight=...)` / `%q(w=...)` can
-request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
-turn).
+claims the `worker` [role weight](#roles), `2` by default; `%queue(weight=...)` /
+`%q(w=...)` can request a non-negative finite weight (`%q(w=0)` adds no load but still
+takes its queue turn).
 
 A standalone agent owns one claim of its effective weight. A live serial session shares
 one claim across its agent, monitor, and serial successor turns; serial continuations
@@ -169,12 +169,16 @@ roles:
 Each field is independent. Machine and user settings override the project's settings for
 `roles` alone. An absent field inherits the built-in value, then the corresponding field
 of `default`. Set a field to `null` to skip a lower layer and use `default`. Invalid
-settings produce a warning. The shipped default holds one unit and can start under the
-whole machine limit.
+settings produce a warning.
 
-With [the machine limit](#maxrunningagents) at 20, these workers can start when their
-four units fit within 15 units of total load. At a limit of 4 a worker runs alone. At 2
-it waits. An explicit `%q:20` instead uses a budget of 20. See
+By default a `worker` holds two units and every other role holds one, and each can start
+under the whole machine limit. Changing `default.weight` does not change `worker`, which
+has its own built-in weight. If `max_running_agents` is 1, set `worker.weight` to 1, or
+workers never start.
+
+With [the machine limit](#maxrunningagents) at 20, the workers in the example above can
+start when their four units fit within 15 units of total load. At a limit of 4 a worker
+runs alone. At 2 it waits. An explicit `%q:20` instead uses a budget of 20. See
 [Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims). An agent
 that is already running can [ask for a role](../runner-slots.md#role-request).
 

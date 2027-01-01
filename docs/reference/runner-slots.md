@@ -9,15 +9,17 @@ An agent shown as `QUEUED` is at an admission boundary: it has finished every
 dependency, bead, and time wait and is holding for runner capacity under its current
 admission budget, or for an [agent hold](#held-agents) that matches it. The effective
 global `max_running_agents` value is an integer capacity budget (configured default:
-10). A normal launch claims `1.0` unit, while `%queue(weight=...)` / `%q(w=...)` can
-request a non-negative finite weight (`%q(w=0)` adds no load but still takes its queue
-turn, waiting only while the fleet is exactly full or over-committed). An authored
-budget in units (`%q:3`), as a multiplier (`%q:1.5x`), or as a fraction (`%q:3/4`)
-replaces the global budget for this launch. If the budget is below the launch's weight,
-its effective admission limit is lifted to that weight (`max(budget, weight)`), and
-occupied weighted load plus the candidate's own weight must fit within that limit.
-Without an authored budget, the machine's `max_running_agents` limit is left alone, so a
-launch heavier than `max_running_agents` stays blocked (`weight-exceeds-limit`).
+10). A normal launch claims `1.0` unit and a
+[worker](config/agents-and-runners.md#roles) claims `2` by default, while
+`%queue(weight=...)` / `%q(w=...)` can request a non-negative finite weight (`%q(w=0)`
+adds no load but still takes its queue turn, waiting only while the fleet is exactly
+full or over-committed). An authored budget in units (`%q:3`), as a multiplier
+(`%q:1.5x`), or as a fraction (`%q:3/4`) replaces the global budget for this launch. If
+the budget is below the launch's weight, its effective admission limit is lifted to that
+weight (`max(budget, weight)`), and occupied weighted load plus the candidate's own
+weight must fit within that limit. Without an authored budget, the machine's
+`max_running_agents` limit is left alone, so a launch heavier than `max_running_agents`
+stays blocked (`weight-exceeds-limit`).
 
 sase's TUI Agents header splits two different counts. On the left,
 `6 running · 3 monitoring` counts visible agents: those doing work now, then those only
@@ -42,12 +44,12 @@ Patch runners hold none of this capacity.
 
 The bundled task, phase, and lander macros used by `sase bead work` author neither a
 wait priority nor a queue weight. They run at the default priority, and at the weight
-that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the role
-weight for a lander or a phase that implements directly. A project, user, config, or
-plugin override of any bundled macro supplies its own body and may author a different
-priority or weight. A `sase bead work --capacity N` below an agent's weight is lifted to
-exactly that weight. The same rule applies to multipliers and fractions of the machine
-limit.
+that the [table below](#which-weight-a-turn-claims) gives them: `1.0`, or the `worker`
+role weight (`2` by default) for a lander or a phase that implements directly. A
+project, user, config, or plugin override of any bundled macro supplies its own body and
+may author a different priority or weight. A `sase bead work --capacity N` below an
+agent's weight is lifted to exactly that weight. The same rule applies to multipliers
+and fractions of the machine limit.
 
 Selecting a ranked waiter in sase's TUI also shows a bounded `QUEUE` ladder in that same
 capacity-aware order. Its heading, such as
@@ -348,9 +350,9 @@ launch model until finalize; anonymous workflows reconcile the recorded identity
 retry invocation. Every row below adds the stated amount to `occupied_capacity`, or
 nothing for the stated reason:
 
-- **A default worker** adds `1.0`. It charges its own standalone claim at the default
-  weight. With a [role weight](#which-weight-a-turn-claims), a coder, direct phase
-  agent, or lander adds that instead.
+- **A normal agent** adds `1.0`. It charges its own standalone claim at the default
+  weight. A coder, direct phase agent, or lander adds the `worker`
+  [role weight](#which-weight-a-turn-claims) instead, `2` by default.
 - **A turn with a [granted role](#role-request)** adds that role's weight until it ends.
 - **A verify monitor** adds its starter's weight (usually `1.0`). Monitors inherit
   `queue_weight` unless started with an override.

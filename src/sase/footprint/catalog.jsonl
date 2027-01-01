@@ -1,4 +1,4 @@
-{"count": 3930, "rev": "931789ee5d32", "schema": "sase.footprint.catalog/1"}
+{"count": 3931, "rev": "7be2e3045f1a", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -3095,6 +3095,7 @@
 {"area": "config.roles", "id": "config:roles.planner.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.roles", "id": "config:roles.researcher.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.roles", "id": "config:roles.worker.description", "kind": "config", "label": "Description", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.roles", "id": "config:roles.worker.weight", "kind": "config", "label": "Weight", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_max_seconds", "kind": "config", "label": "Deference max seconds", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.runner_slots", "id": "config:runner_slots.deference_seconds_per_step", "kind": "config", "label": "Deference seconds per step", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.sdd", "id": "config:sdd.bead_push_log_retention.keep_count", "kind": "config", "label": "Keep count", "ns": "config", "parent": null, "src": "sase/default_config.yml"}

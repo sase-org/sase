@@ -103,25 +103,31 @@ def _extract_probe(probe_text: str) -> Any:
     return directives
 
 
-def test_capacity_1_leaves_builtin_segments_at_1() -> None:
+def test_capacity_1_is_written_as_is_and_reports_the_worker_weight() -> None:
     result = _resolve(1)
 
     assert dict(result.segment_capacity) == {
         "sase-zp.1": 1,
         "sase-zp.land": 1,
     }
-    assert result.raised == ()
+    assert result.raised == (
+        _RaisedQueueCapacity("sase-zp.1", 1, 2.0, 2.0),
+        _RaisedQueueCapacity("sase-zp.land", 1, 2.0, 2.0),
+    )
 
 
 def test_capacity_1_raises_land_override_weight() -> None:
-    extras = _land_macro("%q(w=2.0)\nLand the epic.")
+    extras = _land_macro("%q(w=3.0)\nLand the epic.")
     result = _resolve(1, extra_macros=extras)
 
     assert dict(result.segment_capacity) == {
         "sase-zp.1": 1,
-        "sase-zp.land": 2,
+        "sase-zp.land": 3,
     }
-    assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 1, 2, 2.0),)
+    assert result.raised == (
+        _RaisedQueueCapacity("sase-zp.1", 1, 2.0, 2.0),
+        _RaisedQueueCapacity("sase-zp.land", 1, 3, 3.0),
+    )
 
 
 def test_capacity_3_raises_nothing() -> None:
@@ -217,7 +223,8 @@ def test_large_phase_probe_includes_plan() -> None:
 
     assert result.segment_capacity["sase-zp.1"] == 1
     assert result.segment_capacity["sase-zp.land"] == 1
-    assert result.raised == ()
+    # The phase plans first, so only the lander holds the worker weight.
+    assert result.raised == (_RaisedQueueCapacity("sase-zp.land", 1, 2.0, 2.0),)
 
 
 def test_runner_accepts_every_capacity_1_segment() -> None:
