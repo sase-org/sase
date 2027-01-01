@@ -187,7 +187,7 @@ def _plan(
     except (MacroError, ProjectTagError, ValueError) as exc:
         if not several:
             return None
-        raise _unplannable(exc, bead_id=bead_id) from exc
+        raise _unplannable(exc) from exc
     return _owned(
         agents,
         steps,
@@ -247,7 +247,7 @@ def _analyzer_error(analysis: SaseBlockAnalysis) -> SaseBlockCompileError:
     )
 
 
-def _unplannable(exc: Exception, *, bead_id: str) -> SwarmRefused:
+def _unplannable(exc: Exception) -> SwarmRefused:
     if (
         isinstance(exc, SaseBlockCompileError)
         and exc.safe_reason != SaseBlockCompileError.safe_reason
@@ -260,8 +260,8 @@ def _unplannable(exc: Exception, *, bead_id: str) -> SwarmRefused:
         "invalid_block",
         str(exc),
         message=(
-            "This machine can't plan the block. Run "
-            f"`sase bead work {bead_id} --dry-run` to see why."
+            "This machine can't plan the block. Check its directives, macro "
+            "arguments and `{{ }}` variables."
         ),
     )
 

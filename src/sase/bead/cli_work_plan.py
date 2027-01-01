@@ -110,6 +110,9 @@ def print_planned_task_swarm(task_id: str, title: str, plan: TaskSwarmPlan) -> N
     print(f"Task {task_id} — {title}")
     for line in task_swarm_lines(plan):
         print(f"  {line}")
+    if plan.refusal is not None and plan.refusal.detail:
+        # The detail may quote the task, and this output stays on the machine.
+        print(f"  Detail: {plan.refusal.detail}")
 
 
 def render_cleanup_preview(epic_id: str, preview: CleanupPreview) -> None:

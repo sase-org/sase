@@ -226,7 +226,8 @@ def test_other_blocks_keep_the_ordinary_launch_path(block: str) -> None:
     ("block", "code"),
     [
         ("+dev SECRET\n---\nB", "several_projects"),
-        ("SECRET\n---\n#git:dev B", "several_projects"),
+        ("SECRET\n---\n#git:dev B", "project_position"),
+        ("SECRET\n---\n+dev B", "project_position"),
         ("#git:nowhere SECRET\n---\nB", "unknown_project"),
         ("%repeat:2 SECRET", "repeat"),
         ("%dispatch:mac SECRET", "dispatch"),
@@ -248,6 +249,8 @@ def test_other_blocks_keep_the_ordinary_launch_path(block: str) -> None:
         ("%id:SECRET A\n---\n%id:SECRET B", "duplicate_name"),
         ("%wait:SECRET A\n---\n%id:SECRET B", "later_step_wait"),
         ("#three_phase\n---\nSECRET", "invalid_block"),
+        ("A\n---\n%wait(time=SECRET) B", "invalid_block"),
+        ("A\n---\nFix {{ SECRET.x }}.", "invalid_block"),
     ],
 )
 def test_a_refusal_says_what_to_write_and_never_quotes_the_block(

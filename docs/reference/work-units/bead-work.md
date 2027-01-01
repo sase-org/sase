@@ -206,8 +206,8 @@ surface refuses a blocked task.
 #### Planning a block with several agents
 
 `sase bead work <task-id> --dry-run` shows the agents that a block with `---`, a fork
-(`%{ | }`), or a macro swarm without `task_dispatch` would start. It runs no command,
-reserves no name, and starts nothing.
+(`%{ | }`), or a macro swarm without `task_dispatch` would start, without running a
+command or reserving a name. It prints the error behind a refusal.
 
 ```text
 sase block · swarm · 3 agents · ✓ allowed
@@ -220,7 +220,7 @@ sase block · swarm · 3 agents · ✓ allowed
 **Owner.** If exactly one agent has nobody waiting for it, that agent owns the task.
 When several do, SASE adds a land agent. To choose how the results are combined, write
 the last step yourself, with a `%wait` for every agent that nobody else waits for. It
-then owns the task, and nothing is added.
+then owns the task.
 
 ```text
 %{%m:opus | %m:sonnet} Compare the options.

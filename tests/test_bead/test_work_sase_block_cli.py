@@ -137,6 +137,12 @@ def test_cli_allows_static_if_should_run_in_sase_block(
             "waits for opus and sonnet, commits, returns the task",
         ),
         ("%id:1 Fix it.\n---\nReview.", "a number as its name", "✗ refused"),
+        # Only this local output can say what the block got wrong.
+        (
+            "Fix it.\n---\n%wait(time=soon) Review.",
+            "can't plan the block",
+            "Detail: Invalid %wait time= value 'soon'",
+        ),
     ],
 )
 def test_dry_run_shows_the_agents_of_a_swarm_block_and_changes_nothing(
