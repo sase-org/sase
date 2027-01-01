@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -43,10 +43,7 @@ class AgentOwnerView:
 def load_agent_owner_view() -> AgentOwnerView:
     """Scan agent artifacts and index them by owner container."""
     from sase.agent.launch_timing import active_launch_timing_recorder
-    from sase.core.agent_identity_facade import (
-        AgentIdentitySnapshot,
-        current_owner_agent_name_key,
-    )
+    from sase.core.agent_identity_facade import AgentIdentitySnapshot
     from sase.core.agent_scan_facade import scan_agent_artifacts
     from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
     from sase.core.paths import sase_projects_dir
@@ -66,11 +63,62 @@ def load_agent_owner_view() -> AgentOwnerView:
             full_scans=1,
             parsed_source_files=len(snapshot.records),
         )
+    return _index_records(snapshot.records, identity)
+
+
+def refresh_agent_owner_view(view: AgentOwnerView) -> AgentOwnerView:
+    """Return *view* as it is now, without reading the agents of the past again.
+
+    A turn whose process is gone never runs again, because the turn that continues
+    it has its own directory. Everything else is read again, and so is what is new.
+    """
+    from sase.core.agent_artifact_paths import iter_agent_artifact_dirs
+    from sase.core.agent_identity_facade import AgentIdentitySnapshot
+    from sase.core.agent_scan_facade import scan_agent_artifact_dirs
+    from sase.core.agent_scan_wire import AgentArtifactScanOptionsWire
+    from sase.core.paths import sase_projects_dir
+
+    known = {
+        record.artifact_dir: record for record in view.records_by_artifact_dir.values()
+    }
+    past: list[AgentArtifactRecordWire] = []
+    unsettled: list[str] = []
+    for project in sorted(sase_projects_dir().iterdir()):
+        if not project.is_dir():
+            continue
+        for path in map(str, iter_agent_artifact_dirs(project.name)):
+            record = known.get(path)
+            if record is not None and _is_over(record):
+                past.append(record)
+            else:
+                unsettled.append(path)
+    snapshot = scan_agent_artifact_dirs(
+        sase_projects_dir(),
+        unsettled,
+        AgentArtifactScanOptionsWire(include_prompt_step_markers=False),
+    )
+    return _index_records((*past, *snapshot.records), AgentIdentitySnapshot.current())
+
+
+def _is_over(record: AgentArtifactRecordWire) -> bool:
+    if record.has_done_marker:
+        return True
+    from sase.agent.process_tree import process_is_running
+
+    pid = None if record.agent_meta is None else record.agent_meta.pid
+    return pid is not None and not process_is_running(pid)
+
+
+def _index_records(
+    records: Iterable[AgentArtifactRecordWire], identity: AgentIdentitySnapshot
+) -> AgentOwnerView:
+    from sase.core.agent_identity_facade import current_owner_agent_name_key
+
     records_by_artifact_dir: dict[str, AgentArtifactRecordWire] = {}
     records_by_name: dict[str, list[AgentArtifactRecordWire]] = {}
     agent_session_members: dict[str, list[AgentArtifactRecordWire]] = {}
     clan_members: dict[str, list[AgentArtifactRecordWire]] = {}
-    for record in snapshot.records:
+    for record in records:
         records_by_artifact_dir[normalized_path_key(record.artifact_dir)] = record
         record_name = record_agent_name(record)
         if record_name:

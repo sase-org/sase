@@ -293,13 +293,14 @@ def _refuse_plan(target: PlanTarget) -> None:
     if bead is not None and bead.state == "closed" and bead.issue is not None:
         raise _PlanBindRefusedError(
             f"Nothing was started: bead {bead.id} of the plan {name} is closed.\n"
-            f"{_how_it_closed(bead.issue)}\n"
+            f"{how_it_closed(bead.issue)}\n"
             f"If there is more to do, open it and launch again: "
             f"sase bead open {bead.id}"
         )
 
 
-def _how_it_closed(issue: Issue) -> str:
+def how_it_closed(issue: Issue) -> str:
+    """Return one line on why a closed bead is closed."""
     record = issue.return_record
     if record is not None:
         return f"Its agent returned ({record.outcome.value}): {record.summary.strip()}"
@@ -496,4 +497,4 @@ def _notice(problem: str) -> None:
     print(f"Note: {text}", file=sys.stderr)
 
 
-__all__ = ["bind_plan_coders"]
+__all__ = ["bind_plan_coders", "how_it_closed"]

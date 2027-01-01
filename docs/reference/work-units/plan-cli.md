@@ -10,7 +10,7 @@ This page describes how SASE commands and beads work with saved plans.
 ## CLI
 
 The `repo` and `plan` command groups manage SDD storage and plans. The `bead` group
-launches work from epics and legends.
+launches work from saved plans.
 
 | Command                              | Purpose                                                                                                |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -25,7 +25,7 @@ launches work from epics and legends.
 | `sase plan show [TARGET]`            | Resolve any plan reference form and render it; `-f/--format` picks full/compact/json/raw               |
 | `sase plan validate`                 | Validate by authored tier; `-e/--explain`, `-j/--json`, and `-q/--quiet` tune output                   |
 | `sase plan propose PLAN_FILE`        | Submit an agent-authored Markdown plan for approval                                                    |
-| `sase bead work TARGET [TARGET ...]` | Launch epic or legend files, epic beads, or tasks in order. `-n/--dry-run` previews the launch         |
+| `sase bead work TARGET [TARGET ...]` | Launch plan files, epic beads, or tasks in order. `-n/--dry-run` previews the launch                   |
 
 `sase plan propose` runs inside a SASE agent. It saves the proposal and returns
 `Staged`; the approval gate is published after host completion. The root agent finishes
@@ -90,8 +90,9 @@ in-tree SDD write. The explicit command remains useful for manual refreshes and
 
 ## Bead Integration
 
-`sase bead work <plan-file>` initializes the [bead issue tracker](beads.md)
-automatically when its resolved store does not have one yet:
+For an epic or legend, `sase bead work <plan-file>` initializes the
+[bead issue tracker](beads.md) automatically when its resolved store does not have one
+yet:
 
 - **In-tree mode**: Beads are stored in `sdd/beads/` at the project root.
 - **Local mode**: Beads are stored in `.sase/sdd/beads/`; `.sase/sdd/` is a standalone
@@ -118,6 +119,9 @@ creates the epic and phase beads, records dependencies, then saves the epic ID i
 is missing from an existing store or belongs to another plan, SASE warns and creates a
 replacement. A missing store or a link to a non-epic bead stops the launch. See
 [plan-file launches](bead-work.md#plan-file-launches).
+
+A `tier: tale` file creates no bead. `sase bead work <tale>` starts its coder on the
+task bead that the tale names. See [tale plan files](bead-work-tales.md).
 
 Phase commits carry a `SASE_BEAD=<id>` footer linking them to the phase bead.
 
@@ -183,7 +187,8 @@ A pending epic or legend requires an explicit kind. The gate keeps its authored 
 For a tale, the [review modal](../tui/agent-workflows.md#plan-workflows) also lets the
 reviewer launch just the coder by clearing the commit checkbox.
 
-**Without a live gate**, `sase bead work <plan-file>` launches an epic or legend. Direct
+**Without a live gate**, `sase bead work <plan-file>` launches an epic or legend, or the
+coder of a [tale with a task bead](bead-work-tales.md). Direct
 `sase plan approve <file>` validates the file as a tale. Here `--kind approve` runs only
 the coder, `--kind commit` saves only the tale, and `--kind tale` does both. An epic or
 legend file requires an explicit kind even for this single-tale route.

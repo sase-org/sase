@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
-from sase.bead.standing import is_run_request, scheduler_managed
+from sase.bead.standing import is_run_request
 from sase.bead._cli_work_task_launch import launch_selected_task
 from sase.bead._cli_work_task_prompt import (
     TaskPrompt,
@@ -53,6 +53,8 @@ from sase.bead.cli_work_plan import (
     render_task_cleanup_preview,
 )
 from sase.bead.cli_work_saved_note import SavedWorkNotes
+from sase.bead.cli_work_tale_hint import print_approved_tale_hint
+from sase.bead.cli_work_task_eligibility import require_launchable_task
 from sase.bead.cli_work_task_slots import (
     former_owner_still_running,
     live_former_delivery,
@@ -62,7 +64,7 @@ from sase.bead.cli_work_task_slots import (
     task_work_slots,
 )
 from sase.bead.launch_refusal import LaunchRefusal
-from sase.bead.model import IssueType, Status
+from sase.bead.model import IssueType
 
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
@@ -201,42 +203,15 @@ def launch_task_bead_work(
         from sase.bead.cli_work_run import launch_requested_run
 
         return launch_requested_run(issue, dry_run=dry_run, yes=yes or yes_to_all)
-    if scheduler_managed(issue):
-        named = issue.works_on.bead_id if issue.works_on else issue.id
-        raise TaskBeadWorkError(
-            f"{task_id} is managed by the scheduler. Use `sase standing start {named}`.",
-            refusal=not_started("the scheduler starts this bead"),
-        )
-    if issue.status not in {Status.OPEN, Status.READY, Status.IN_PROGRESS}:
-        raise TaskBeadWorkError(
-            f"task {task_id} cannot be launched from status={issue.status.value}; "
-            "expected open, ready, or recoverable in_progress",
-            refusal=not_started("the bead was no longer open"),
-        )
-
-    from sase.agent.launch_bead import launch_close_events
-    from sase.bead.changes.origin import resolve_bead_event_origin
-    from sase.bead.task_launch import TaskLaunchBlocked
-    from sase.core.bead_read_facade import active_blocker_ids
-
-    # Read before anything slow, so a cancel from here on stops the launch.
-    close_events = launch_close_events(
-        proj.beads_dir,
-        [task_id],
-        deliberate=resolve_bead_event_origin() == "human",
-    )
-
-    blockers = active_blocker_ids(proj.beads_dir, task_id)
-    if blockers:
-        blocked = TaskLaunchBlocked(task_id, blockers)
-        blocked.refusal = LaunchRefusal("blocked", f"waiting on {blockers[0]}")
-        raise blocked
+    close_events = require_launchable_task(issue, proj.beads_dir)
 
     recipe = resolve_task_recipe(
         issue, task_id=task_id, bead_context=bead_context, timer=timer
     )
     if dry_run and recipe.swarm is not None:
-        return _preview_task_swarm(issue, recipe.swarm)
+        preview_result = _preview_task_swarm(issue, recipe.swarm)
+        print_approved_tale_hint(proj, issue, project=recipe.macro_project)
+        return preview_result
     prompt = render_task_recipe(
         issue,
         recipe,
@@ -246,6 +221,7 @@ def launch_task_bead_work(
         timer=timer,
     )
     _print_work_summary(issue, prompt, task_id=task_id)
+    print_approved_tale_hint(proj, issue, project=recipe.macro_project)
     query, research_plan = prompt.query, prompt.research_plan
     if research_plan is not None:
         claim_assignee = research_plan.lead_name

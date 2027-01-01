@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -55,13 +55,15 @@ def evaluate_approval_recovery(
     history: PlanGateHistory,
     project: str,
     cwd: Path | None = None,
+    use_receipt: bool = True,
 ) -> CoderRecovery | None:
     """Decide whether an approved plan's coder should be relaunched.
 
     Returns ``None`` when the history is not an approval that owed a coder,
     leaving the caller to keep today's refusal. Otherwise aggregates every
     coder source (receipt, gate follow-up, committed status) as live, else
-    succeeded, else recover.
+    succeeded, else recover. Pass ``use_receipt=False`` when the receipt at
+    *local_plan*'s place belongs to another plan.
     """
     from sase.main.plan_pending_diagnosis import (
         gate_history_for_plan,
@@ -72,7 +74,7 @@ def evaluate_approval_recovery(
 
     kind = getattr(history, "kind", "none")
     try:
-        receipt = read_direct_approval_receipt(local_plan)
+        receipt = read_direct_approval_receipt(local_plan) if use_receipt else None
     except Exception:
         receipt = None
 
@@ -178,6 +180,39 @@ def prior_coder_word(prior: PriorCoder) -> str:
     if prior.state == "ended":
         return f"{prior.outcome or 'failed'} {prior.age}".strip()
     return "not found"
+
+
+def earlier_coders(
+    recovery: CoderRecovery | None,
+    agents: tuple[str, ...],
+    planner: str | None,
+    *,
+    with_age: bool = True,
+) -> tuple[str, ...]:
+    """Describe each agent that worked on a plan's task before, without repeats.
+
+    *agents* are more agents of the task, such as one that a person started by
+    hand. The session of *planner* wrote the plan, which is no earlier work. Leave
+    the age out of what is read later, such as a prompt.
+    """
+    from sase.bead.force_reuse import same_current_owner_agent_name
+    from sase.bead.takeover import session_of
+
+    described = {
+        prior.name: f"{prior.name} ({prior_coder_word(prior)})"
+        for prior in (
+            prior if with_age else replace(prior, age="")
+            for prior in (() if recovery is None else recovery.prior_coders)
+        )
+        if prior.state != "missing"
+    }
+    known = [*described, *(session_of(name) or name for name in described)]
+    if planner:
+        known += [planner, session_of(planner) or planner]
+    for name in agents:
+        if not any(same_current_owner_agent_name(name, item) for item in known):
+            described[name] = name
+    return tuple(described.values())
 
 
 def _candidate_coder_names(
@@ -592,6 +627,7 @@ __all__ = [
     "PriorCoder",
     "PriorCoderState",
     "RecoveryVerdict",
+    "earlier_coders",
     "evaluate_approval_recovery",
     "prior_coder_word",
 ]

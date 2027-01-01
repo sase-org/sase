@@ -95,7 +95,7 @@ def classify_artifact_record(
         action: CleanupAction = "KILL"
     elif current_state.startswith("FAILED"):
         action = "REMOVE"
-    elif _record_is_live(record):
+    elif record_is_live(record):
         action = "PRESERVE"
     else:
         action = "REMOVE"
@@ -282,7 +282,7 @@ def _resolve_assignee_conflict(
                 name=owner_name,
                 detail=f"retry {assignee} {returning.detail}",
             )
-        if not _record_is_live(record):
+        if not record_is_live(record):
             continue
         return CleanupTarget(
             name=owner_name,
@@ -306,7 +306,7 @@ def _record_current_state(record: AgentArtifactRecordWire) -> str:
         if isinstance(outcome, str) and outcome:
             return outcome.upper()
         return "DONE"
-    if _record_is_live(record):
+    if record_is_live(record):
         from sase.agent.running_listing import active_status_for_record
 
         status = active_status_for_record(record)
@@ -318,7 +318,7 @@ def _record_current_state(record: AgentArtifactRecordWire) -> str:
     return "interrupted"
 
 
-def _record_is_live(record: AgentArtifactRecordWire) -> bool:
+def record_is_live(record: AgentArtifactRecordWire) -> bool:
     if getattr(record, "has_done_marker", False):
         return False
     meta = getattr(record, "agent_meta", None)

@@ -163,12 +163,14 @@ For a pending epic or legend, specify the matching `--kind epic` or `--kind lege
 shared `--kind approve` selects the default approval for any pending tier. See
 [approval kinds](plan-cli.md#approval-kinds) for commit-only and direct file approvals.
 
-Without a live gate, `sase bead work <plan-file>` launches an epic or legend. Direct
-tale approval accepts a path, `plan:` reference, archive name, or unavailable gate ID.
-When a coder is requested, `-m/--model` picks its model and `-p/--prompt` adds
-instructions. SASE tries to join the planner's session, switches to a pool workspace if
-the planner's is occupied, and launches a standalone agent if the session is
-unavailable. It retries a transient claim error once. On failure the card prints
+Without a live gate, `sase bead work <plan-file>` launches an epic or legend. For a tale
+with a task bead it starts the coder, also when an earlier coder finished and the task
+is still open. See [tale plan files](bead-work-tales.md). Direct tale approval accepts a
+path, `plan:` reference, archive name, or unavailable gate ID. When a coder is
+requested, `-m/--model` picks its model and `-p/--prompt` adds instructions. SASE tries
+to join the planner's session, switches to a pool workspace if the planner's is
+occupied, and launches a standalone agent if the session is unavailable. It retries a
+transient claim error once. On failure the card prints
 `sase plan approve <local plan path>` to re-run every fallback and record the receipt.
 `-n/--dry-run` renders that decision without changing state, and `-P/--project` supplies
 project context for the direct route. Re-approving an already-approved plan relaunches

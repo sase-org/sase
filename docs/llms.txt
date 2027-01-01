@@ -310,6 +310,7 @@
 - [Bead storage](https://sase.sh/reference/work-units/bead-storage/) — The bead store layout, event log, synchronization, and checkout source of truth.
 - [Bead triage](https://sase.sh/reference/work-units/bead-triage/) — How bead dependencies, follow-ups, corroboration, and snoozes are handled.
 - [Bead TUI integration](https://sase.sh/reference/work-units/bead-tui/) — How SASE's TUI connects bead records with plans and task work.
+- [Launching tale plans](https://sase.sh/reference/work-units/bead-work-tales/) — How `sase bead work` starts the coder of a tale plan on the tale's task bead.
 - [Starting bead work](https://sase.sh/reference/work-units/bead-work/) — How `sase bead work` resolves plans and starts assigned bead work.
 - [Beads](https://sase.sh/reference/work-units/beads/) — Bead identities, types, and the data model for work in SASE.
 - [Work tracking CLI workflows](https://sase.sh/reference/work-units/cli-workflows/) — How CLI workflows connect beads, plans, goals, projects, and Patches.

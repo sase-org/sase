@@ -145,10 +145,11 @@ epic or legend needs an explicit kind. Use `--kind epic` for an epic and `--kind
 for a legend. A validation error leaves the review open.
 
 For a **saved file without a pending review**, `sase bead work <plan-file>` launches an
-epic or legend. Direct `sase plan approve <file> --kind tale` requests a single tale and
-validates the file accordingly. `--dry-run` previews the decision. `--project` supplies
-project context for direct approval. See [approval kinds](plan-cli.md#approval-kinds)
-for all outcomes and [CLI workflows](cli-workflows.md) for retrying a failed coder.
+epic or legend, or the coder of a [tale with a task bead](bead-work-tales.md). Direct
+`sase plan approve <file> --kind tale` requests a single tale and validates the file
+accordingly. `--dry-run` previews the decision. `--project` supplies project context for
+direct approval. See [approval kinds](plan-cli.md#approval-kinds) for all outcomes and
+[CLI workflows](cli-workflows.md) for retrying a failed coder.
 
 The host normally runs `sase bead work <plan-file> --yes-to-all` in a leased project
 workspace. It starts a [monitor](../automation/monitors.md) in the planner's session.

@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
 
-from sase.main.plan_direct_approval_types import CoderPlacement, DirectApprovalPlan
+from sase.main.plan_direct_approval_types import (
+    BeadWorkBinding,
+    CoderPlacement,
+    DirectApprovalPlan,
+)
 
 
 @dataclass
@@ -89,8 +93,13 @@ def launch_coder_once(
     project_name: str | None = None,
     placement: CoderPlacement | None = None,
     plan_ref: str | None = None,
+    bead_work: BeadWorkBinding | None = None,
 ) -> object:
-    """Launch one coder exactly as the historical direct-approval path did."""
+    """Launch one coder exactly as the historical direct-approval path did.
+
+    With *bead_work* the coder also records the bead it was launched for, so a
+    cancel of that bead stops it from here on.
+    """
     from sase.agent.launch_cwd import launch_agents_from_cwd
     from sase.agent.launch_executor_workspace import (
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK,
@@ -101,12 +110,18 @@ def launch_coder_once(
     from sase.core.runner_slots import WORKER_ROLE
 
     extra_env: dict[str, str] = {
-        "SASE_PLAN": str(local_plan),
+        "SASE_PLAN": str(
+            local_plan
+            if bead_work is None or local_plan.is_file()
+            else bead_work.content
+        ),
         SASE_AGENT_PINNED_WORKSPACE_FALLBACK: "pool",
         # Every ladder rung (session, standalone, transient retry) is a
         # role ``code`` coder, even when it cannot join the planner's session;
         # only the approved tale's ``expect_commit: false`` makes it optional.
-        **tale_coder_commit_expectation_env(local_plan, plan_ref=plan_ref),
+        **tale_coder_commit_expectation_env(
+            local_plan if bead_work is None else bead_work.content, plan_ref=plan_ref
+        ),
         # The plan's opt-out replaces the source above, so the role is separate.
         **queue_weight_role_env(WORKER_ROLE),
     }
@@ -118,6 +133,12 @@ def launch_coder_once(
                 placement=placement,
             )
         )
+    if bead_work is not None:
+        from sase.agent.launch_bead import launch_bead_env, scrub_launch_bead_env
+
+        # The coder owns this bead now, whatever the planner was launched for.
+        scrub_launch_bead_env(extra_env)
+        extra_env.update(launch_bead_env(bead_work.bead_id, bead_work.close_event))
     results = launch_agents_from_cwd(
         prompt,
         extra_env=extra_env,
@@ -140,8 +161,11 @@ def launch_coder_with_fallbacks(
     from sase.main.plan_direct_approval import compose_coder_prompt
 
     notes: list[str] = []
+    binding = plan.request.bead_work
 
     def _launch(prompt: str, launch_plan: Path, placement: CoderPlacement) -> object:
+        if binding is not None and binding.before_spawn is not None:
+            binding.before_spawn()
         if launch_with_placement is not None:
             return launch_with_placement(prompt, launch_plan, placement)
         if launch is not None:
@@ -152,6 +176,7 @@ def launch_coder_with_fallbacks(
             project_name=plan.project,
             placement=placement,
             plan_ref=plan_argument,
+            bead_work=binding,
         )
 
     # 1. Precheck: the only cheap unlaunchable-machine signal.
@@ -220,9 +245,25 @@ def launch_coder_with_fallbacks(
         try:
             from sase.main.plan_direct_approval_placement import resolve_bead
 
-            bead = resolve_bead(plan.source_path, standalone, plan.project)
+            bead = resolve_bead(
+                plan.source_path if binding is None else binding.content,
+                standalone,
+                plan.project,
+            )
         except Exception:
             bead = None
+        if binding is not None and bead != binding.bead_id:
+            notes.append(
+                f"no standalone coder was tried, because bead {binding.bead_id} "
+                "is no longer open for this plan"
+            )
+            return CoderLaunch(
+                coder=None,
+                error=last_error_message,
+                prompt=last_prompt,
+                placement=effective_placement,
+                notes=tuple(notes),
+            )
         standalone_prompt = compose_coder_prompt(
             project_tag=plan.project_tag,
             model_directive=plan.model_directive,

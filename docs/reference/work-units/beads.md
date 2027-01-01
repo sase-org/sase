@@ -69,6 +69,7 @@ sase bead work "$PLANS_ROOT/202605/epic.md" -C feature_epic --yes
 sase bead work beads-001                                # Launch agents for an epic plan bead
 sase bead work beads-002 --dry-run                      # Preview a task launch
 sase bead work beads-002 --yes                          # Launch a task
+sase bead work plan:202605/tale.md --dry-run            # Preview the coder of a tale on its task
 sase bead work "$PLANS_ROOT/202605/epic.md" beads-002 --yes # Run targets in order, stopping at first error
 ```
 

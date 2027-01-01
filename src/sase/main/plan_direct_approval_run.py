@@ -120,6 +120,7 @@ def _approve_locked(
                     project_name=plan.project,
                     placement=placement,
                     plan_ref=plan_ref or str(local_plan),
+                    bead_work=plan.request.bead_work,
                 )
             ),
         )
@@ -467,13 +468,23 @@ def execute_coder_recovery(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
     from sase.plan_approval_receipts import receipt_path_for
 
     lock_path = Path(str(receipt_path_for(local_plan)) + ".lock")
+    binding = plan.request.bead_work
+    keeps_receipt = binding is None or not binding.receipt_is_foreign
     try:
         with file_lock(lock_path, timeout=30.0):
             _refuse_if_recovered(plan, local_plan)
             prior_names = _prior_coder_names(plan, local_plan)
             warnings: list[str] = []
             try:
-                _write_recovery_receipt(plan, local_plan, coder=None, coder_error=None)
+                if keeps_receipt:
+                    _write_recovery_receipt(
+                        plan, local_plan, coder=None, coder_error=None
+                    )
+                else:
+                    warnings.append(
+                        "this launch has no approval receipt, because the one at "
+                        f"{receipt_path_for(local_plan)} belongs to another plan"
+                    )
             except OSError as exc:
                 warnings.append(f"approval receipt could not be written: {exc}")
             coder: AgentLaunchResult | None = None
@@ -497,6 +508,7 @@ def execute_coder_recovery(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
                         project_name=plan.project,
                         placement=placement,
                         plan_ref=plan.predicted_plan_ref or str(local_plan),
+                        bead_work=plan.request.bead_work,
                     )
                 ),
             )
@@ -507,14 +519,15 @@ def execute_coder_recovery(plan: DirectApprovalPlan) -> DirectApprovalOutcome:
                 effective_placement = launched.placement
             warnings.extend(launched.notes)
             try:
-                _write_recovery_receipt(
-                    plan,
-                    local_plan,
-                    coder=coder,
-                    coder_error=coder_error,
-                    prior_names=prior_names,
-                    placement=effective_placement,
-                )
+                if keeps_receipt:
+                    _write_recovery_receipt(
+                        plan,
+                        local_plan,
+                        coder=coder,
+                        coder_error=coder_error,
+                        prior_names=prior_names,
+                        placement=effective_placement,
+                    )
             except Exception as exc:
                 warnings.append(
                     f"approval receipt could not be updated: {exc}; the coder is running"
@@ -553,14 +566,26 @@ def _refuse_if_recovered(plan: DirectApprovalPlan, local_plan: Path) -> None:
     from sase.main.plan_direct_approval_recovery import evaluate_approval_recovery
     from sase.main.plan_pending_diagnosis import classify_plan_gate_history
 
-    history = classify_plan_gate_history(local_plan)
-    recovery = evaluate_approval_recovery(
-        local_plan=local_plan,
-        history=history,
-        project=plan.project,
-        cwd=plan.request.cwd,
-    )
+    binding = plan.request.bead_work
+    if binding is not None and binding.receipt_is_foreign:
+        recovery = evaluate_approval_recovery(
+            local_plan=local_plan,
+            history=classify_plan_gate_history(local_plan, use_receipt=False),
+            project=plan.project,
+            cwd=plan.request.cwd,
+            use_receipt=False,
+        )
+    else:
+        recovery = evaluate_approval_recovery(
+            local_plan=local_plan,
+            history=classify_plan_gate_history(local_plan),
+            project=plan.project,
+            cwd=plan.request.cwd,
+        )
     if recovery is None or recovery.verdict == "recover":
+        return
+    if binding is not None and recovery.verdict == "succeeded":
+        # ``sase bead work`` launches for the open task, not for the old coder.
         return
     if recovery.verdict == "live":
         raise DirectApprovalRefused(
@@ -586,6 +611,8 @@ def _prior_coder_names(plan: DirectApprovalPlan, local_plan: Path) -> tuple[str,
         for prior in recovery.prior_coders:
             if prior.name not in names:
                 names.append(prior.name)
+    if plan.request.bead_work is not None and plan.request.bead_work.receipt_is_foreign:
+        return tuple(names)
     try:
         from sase.plan_approval_receipts import read_direct_approval_receipt
 

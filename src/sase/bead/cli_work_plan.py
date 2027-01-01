@@ -215,6 +215,6 @@ def confirm_cleanup() -> bool | None:
     return _confirm("Proceed with dismissing/killing these agents? [y/N] ")
 
 
-def confirm_launch() -> bool | None:
-    """Confirm launch, or return ``None`` for non-TTY stdin."""
-    return _confirm("Launch these agents? [y/N] ")
+def confirm_launch(what: str = "these agents") -> bool | None:
+    """Confirm the launch of *what*, or return ``None`` for non-TTY stdin."""
+    return _confirm(f"Launch {what}? [y/N] ")

@@ -41,7 +41,7 @@ options, and defaults for each command.
 | <a id="sase-bead-1-task-id"></a>[`+1`](bead-cli-records.md#sase-bead-1-task-id)                                          | Adds independent evidence for a task. A new report promotes an `open` task to `ready`.          |
 | <a id="sase-bead-snooze-id-id2"></a>[`snooze`](bead-cli-records.md#sase-bead-snooze-id-id2)                              | Sets or changes a wake time. An optional number of new `+1` reports can wake the task sooner.   |
 | [`approved-launch`](bead-approved-launch.md)                                                                             | Shows and manages permissions to launch `open` tasks automatically on this machine.             |
-| <a id="sase-bead-work"></a><a id="sase-bead-work-target"></a>[`work`](bead-work.md)                                      | Launches an epic or legend from a file, an existing epic, or a task with one worker or a swarm. |
+| <a id="sase-bead-work"></a><a id="sase-bead-work-target"></a>[`work`](bead-work.md)                                      | Launches a plan file, an existing epic, or a task with one worker or a swarm.                   |
 | [`zombies`](../cli/bead.md#sase-bead-zombies)                                                                            | Reports in-progress plans with all descendants closed and no owner for the land session.        |
 
 ### Notes, attachments, and completion

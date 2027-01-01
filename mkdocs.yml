@@ -291,6 +291,7 @@ nav:
               - Reading beads: reference/work-units/bead-cli-inspection.md
               - Bead changes: reference/work-units/bead-changes.md
               - Starting bead work: reference/work-units/bead-work.md
+              - Launching tale plans: reference/work-units/bead-work-tales.md
               - TUI integration: reference/work-units/bead-tui.md
           - Plans:
               - Plans: reference/work-units/plans.md

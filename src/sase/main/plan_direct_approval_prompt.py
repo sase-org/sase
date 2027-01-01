@@ -23,7 +23,8 @@ def compose_coder_prompt(
     if _needs_quoting(argument):
         argument = f'"{escape_for_macro(argument)}"'
     if placement.mode == "session" and placement.parent:
-        id_part = f"%id({placement.suffix}, session={placement.parent})"
+        named = f", bead={bead}" if bead else ""
+        id_part = f"%id({placement.suffix}, session={placement.parent}{named})"
     elif bead:
         id_part = f"%id(bead={bead})"
     else:

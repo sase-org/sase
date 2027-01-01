@@ -329,8 +329,10 @@ def test_bead_work_help_describes_both_targets_and_options(
 
     assert excinfo.value.code == 0
     help_text = capsys.readouterr().out
-    assert "One or more full or shorthand epic/task bead IDs" in help_text
-    assert "validated epic plan file" in help_text
+    described = " ".join(help_text.split())
+    assert "a full or shorthand epic or task bead ID" in described
+    assert "the path of an epic, legend, or tale plan" in described
+    assert "a tale's plan reference (plan:202612/x.md)" in described
     assert "JSON Lines" in help_text
     assert "--launch-feedback" not in help_text
     assert "--expect-prompt-snapshot" not in help_text

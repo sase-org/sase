@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,7 @@ from sase.main.plan_direct_approval_project import (
 )
 from sase.main.plan_direct_approval_prompt import compose_coder_prompt
 from sase.main.plan_direct_approval_types import (
+    BeadWorkBinding,
     CoderPlacement,
     DirectApprovalKind,
     DirectApprovalLocation,
@@ -48,7 +50,12 @@ def resolve_direct_approval(
     from sase.main.plan_pending_diagnosis import classify_plan_gate_history
     from sase.main.plan_pending_diagnosis import locate_plan_candidates
 
-    candidates = locate_plan_candidates(request.selector)
+    binding = request.bead_work
+    candidates = (
+        locate_plan_candidates(request.selector)
+        if binding is None
+        else (binding.source,)
+    )
     if not candidates:
         return None
     if len(candidates) > 1:
@@ -60,17 +67,22 @@ def resolve_direct_approval(
             hints=(f"sase plan approve {candidates[0]}",),
         )
     source_path = candidates[0]
+    content_path = source_path if binding is None else binding.content
     location = classify_location(source_path, request.cwd)
     name = plan_stem(source_path)
 
     from sase.main.plan_inventory_paths import plan_metadata_for_path
 
-    metadata = plan_metadata_for_path(str(source_path))
+    metadata = plan_metadata_for_path(str(content_path))
     title = metadata.title or name
 
     kind: DirectApprovalKind = request.kind or "tale"
 
-    if location == "committed" and kind in ("tale", "commit"):
+    if (
+        location == "committed"
+        and kind in ("tale", "commit")
+        and not (binding is not None and binding.approved)
+    ):
         ref = committed_plan_ref(source_path)
         detail = (
             f"{name} is already committed as {ref}"
@@ -89,7 +101,7 @@ def resolve_direct_approval(
     # Validation: always as a tale. Raises PlanApprovalValidationError.
     from sase.plan_approval_actions import require_plan_approval_validation
 
-    validation = require_plan_approval_validation(source_path, "tale")
+    validation = require_plan_approval_validation(content_path, "tale")
     size = validation_size(validation)
 
     from sase.main.plan_decide import (
@@ -102,11 +114,17 @@ def resolve_direct_approval(
     raw_map = parse_decide_assignments(list(request.decide or ()))
     caller = caller_for_decide()
 
-    history = classify_plan_gate_history(source_path)
+    history = (
+        classify_plan_gate_history(source_path, use_receipt=False)
+        if binding is not None and binding.receipt_is_foreign
+        else classify_plan_gate_history(source_path)
+    )
     if raw_map and getattr(history, "kind", "none") in ("direct", "handled"):
         raise already_approved_decide_error(raw_map)
     gate = _retired_gate_from_history(history)
-    planner = resolve_planner(source_path, history)
+    planner = resolve_planner(source_path, history) or (
+        None if binding is None else resolve_planner(content_path, history)
+    )
     project_refusal_or_name = resolve_project(request, source_path, history, planner)
     if isinstance(project_refusal_or_name, DirectApprovalRefusal):
         return project_refusal_or_name
@@ -197,7 +215,13 @@ def resolve_direct_approval(
         request.coder_prompt,
         validation=validation,
     )
-    bead = resolve_bead(source_path, placement, project)
+    if binding is None:
+        bead = resolve_bead(source_path, placement, project)
+    else:
+        bead = binding.bead_id
+        request = replace(
+            request, coder_prompt=_earlier_work_note(None, binding, planner)
+        )
     predicted_ref = predicted_plan_ref(source_path, kind, location)
     wait_spec = _parse_wait(request.wait)
     prompt_preview = compose_coder_prompt(
@@ -257,16 +281,37 @@ def _resolve_recovery(
     effective_kind = request.kind or "tale"
     if effective_kind not in ("tale", "approve"):
         return None
-    recovery = evaluate_approval_recovery(
-        local_plan=source_path,
-        history=history,
-        project=project,
-        cwd=request.cwd,
-    )
+    binding = request.bead_work
+    content_path = source_path
+    if binding is None:
+        recovery = evaluate_approval_recovery(
+            local_plan=source_path,
+            history=history,
+            project=project,
+            cwd=request.cwd,
+        )
+    else:
+        content_path = binding.content
+        recovery = (
+            evaluate_approval_recovery(
+                local_plan=source_path,
+                history=history,
+                project=project,
+                cwd=request.cwd,
+                use_receipt=not binding.receipt_is_foreign,
+            )
+            or binding.recovery
+        )
     if recovery is None:
         return None
     if recovery.verdict == "live":
         return coder_running_refusal(name, title or name, recovery)
+    if binding is not None:
+        # The task is open, so its owner wants more done, whoever finished.
+        recovery = replace(recovery, verdict="recover", refusal_code="")
+        request = replace(
+            request, coder_prompt=_earlier_work_note(recovery, binding, planner)
+        )
     placement = resolve_placement(
         planner, project, history, plan_name=name, recovery=True
     )
@@ -277,12 +322,16 @@ def _resolve_recovery(
             reason="agent session lookup failed",
         )
     model_directive = resolve_model_directive(
-        source_path,
+        content_path,
         request.coder_model,
         request.coder_prompt,
         validation=validation,
     )
-    bead = resolve_bead(source_path, placement, project)
+    bead = (
+        resolve_bead(source_path, placement, project)
+        if binding is None
+        else binding.bead_id
+    )
     wait_spec = _parse_wait(request.wait)
     prompt = compose_coder_prompt(
         project_tag=project_tag,
@@ -296,7 +345,7 @@ def _resolve_recovery(
     if recovery.verdict == "succeeded":
         return already_implemented_refusal(name, title or name, recovery, prompt)
     model_refusal = _invalid_model_refusal(
-        request, source_path, name, validation=validation
+        request, content_path, name, validation=validation
     )
     if model_refusal is not None:
         return model_refusal
@@ -320,6 +369,22 @@ def _resolve_recovery(
         predicted_plan_ref=recovery.plan_argument or str(source_path),
         coder_prompt_preview=prompt,
         recovery=recovery,
+    )
+
+
+def _earlier_work_note(
+    recovery: CoderRecovery | None, binding: BeadWorkBinding, planner: str | None
+) -> str | None:
+    """Tell a new coder who worked on the plan's task before it, if anybody did."""
+    from sase.main.plan_direct_approval_recovery import earlier_coders
+
+    earlier = earlier_coders(recovery, binding.earlier_agents, planner, with_age=False)
+    if not earlier:
+        return None
+    return (
+        f"An earlier agent already worked on bead {binding.bead_id} for this plan: "
+        f"{', '.join(earlier)}. Check what has landed before you change anything, "
+        "and do only what is left."
     )
 
 
@@ -380,6 +445,7 @@ def coder_running_refusal(
         header=f"{name} is already approved and its coder is running",
         detail_lines=(title, _recovery_plan_bit(recovery), coder_bit),
         hints=hints,
+        running=prior,
     )
 
 

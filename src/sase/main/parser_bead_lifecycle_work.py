@@ -42,17 +42,20 @@ def register_bead_work_parser(
     """Register ``sase bead work``."""
     parser = subparsers.add_parser(
         "work",
-        help="Create or launch one or more epic plan or task bead targets",
+        help="Launch agents for epic or task beads, or for plan files",
         description=(
-            "Launch one or more existing epic plan or standalone task beads, "
-            "Markdown epic plans, or an ordered mix of both. Each target is "
-            "processed completely before the next begins, and the command stops "
-            "at the first error while preserving earlier side effects. An epic "
-            "launch schedules its phase and land agents. A task launch starts "
-            "one deterministic worker. A Markdown epic plan can also be "
+            "Launch one or more existing epic or standalone task beads, Markdown "
+            "plans, or an ordered mix of them. Each target is processed "
+            "completely before the next begins, and the command stops at the "
+            "first error while preserving earlier side effects.\n\n"
+            "An epic launch schedules its phase and land agents. A task launch "
+            "starts one deterministic worker. An epic or legend plan is "
             "validated, archived into the SDD store, compiled into a bead DAG, "
-            "and launched. Plan-file launches are idempotent and resume from "
-            "an existing bead_id link."
+            "and launched, and a repeated launch resumes from its bead_id link. "
+            "A tale plan starts one coder on its task bead, also when an earlier "
+            "coder failed or never started. If nobody approved the tale yet, the "
+            "launch approves it. A task that already has a running agent gets no "
+            "second one."
         ),
         epilog=(
             "Examples:\n"
@@ -60,6 +63,9 @@ def register_bead_work_parser(
             "  sase bead work sase-64 --capacity 20/32 --yes\n"
             "  sase bead work sase-task --yes\n"
             "  sase bead work sase-64 sase-task --yes\n"
+            "  sase bead work plan:202612/my_tale.md --dry-run\n"
+            "  sase bead work plan:202612/my_tale.md --yes\n"
+            "  sase bead work ./my_tale.md --wait sase-s7.2\n"
             "  sase bead work ./epic_plan.md --dry-run\n"
             "  sase bead work ./epic_plan.md --parent sase-64.2 --yes\n"
             "  sase bead work ./epic_plan.md --parent top-level --yes\n"
@@ -77,15 +83,19 @@ def register_bead_work_parser(
         nargs="+",
         metavar="TARGET",
         help=(
-            "One or more full or shorthand epic/task bead IDs or paths to "
-            "validated epic plan files, processed in order"
+            "One or more targets, processed in order: a full or shorthand "
+            "epic or task bead ID, the path of an epic, legend, or tale plan, "
+            "or a tale's plan reference (plan:202612/x.md) or file name (x.md)"
         ),
     )
     parser.add_argument(
         "-a",
         "--artifacts-dir",
         metavar="DIR",
-        help="Planner artifacts directory to back-fill after an approved epic launch",
+        help=(
+            "Epic and legend plans only: planner artifacts directory to "
+            "back-fill after an approved epic launch"
+        ),
     )
     parser.add_argument(
         "-c",
@@ -106,15 +116,18 @@ def register_bead_work_parser(
         "-C",
         "--cl-name",
         metavar="NAME",
-        help="Patch name for the approved epic completion notification",
+        help=(
+            "Epic and legend plans only: Patch name for the approved epic "
+            "completion notification"
+        ),
     )
     parser.add_argument(
         "-n",
         "--dry-run",
         action="store_true",
         help=(
-            "Validate and preview the wave plan without changing files, "
-            "beads, or agents"
+            "Validate and preview the launch (waves for an epic, the prompt for "
+            "a tale or task) without changing files, beads, or agents"
         ),
     )
     parser.add_argument(
@@ -141,7 +154,10 @@ def register_bead_work_parser(
         "-P",
         "--no-push",
         action="store_true",
-        help="Commit plan or bead state locally but skip post-commit pushes",
+        help=(
+            "Commit plan or bead state locally but skip post-commit pushes; "
+            "refused for a tale that the launch would approve"
+        ),
     )
     parser.add_argument(
         "-p",
@@ -158,7 +174,7 @@ def register_bead_work_parser(
         metavar="SPEC",
         help=(
             "Comma-separated agent names, turn=<agent>, bead=<id>, and "
-            "hood=<name> entries the launched phases wait for"
+            "hood=<name> entries the launched phases or the tale's coder wait for"
         ),
     )
     parser.add_argument(

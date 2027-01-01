@@ -131,18 +131,50 @@ def _handle_bead_work_locked(
                     file=sys.stderr,
                 )
             raise SystemExit(1)
-        captured = io.StringIO()
-        output_context = (
-            contextlib.redirect_stdout(captured)
-            if json_output
-            else contextlib.nullcontext()
-        )
         timer = timer_factory(
             target,
             dry_run=dry_run,
             target_index=target_index,
             target_count=target_count,
             correlation_id=correlation_id,
+        )
+        from sase.bead.cli_work_tale import (
+            TaleWorkOptions,
+            find_tale,
+            handle_tale_work,
+        )
+
+        if (tale := find_tale(target)) is not None:
+            handle_tale_work(
+                target,
+                tale,
+                TaleWorkOptions(
+                    dry_run=dry_run,
+                    confirmed=yes or yes_to_all,
+                    no_push=no_push,
+                    wait=extra_waits,
+                    wait_text=getattr(args, "wait", None),
+                    inapplicable=tuple(
+                        flag
+                        for flag, value in (
+                            ("--capacity", capacity),
+                            ("--weight", weight),
+                            ("--parent", parent),
+                            ("--artifacts-dir", artifacts_dir),
+                            ("--cl-name", cl_name),
+                        )
+                        if value is not None
+                    ),
+                ),
+                json_output=json_output,
+                timer=timer,
+            )
+            return
+        captured = io.StringIO()
+        output_context = (
+            contextlib.redirect_stdout(captured)
+            if json_output
+            else contextlib.nullcontext()
         )
         creator_artifacts_dir, creator_via = resolve_creator_artifacts_dir(
             artifacts_dir

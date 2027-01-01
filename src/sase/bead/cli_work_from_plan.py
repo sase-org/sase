@@ -100,17 +100,20 @@ def work_from_plan_file(
                 creator_via=creator_via,
             )
 
+    from sase.bead.cli_work_tale_lookup import missing_plan_message
     from sase.sdd.plan_archive import plan_archive_destination
     from sase.sdd.plan_tiers import read_plan_tier
     from sase.sdd.plan_validate import validate_plan_file
 
     source_path = Path(target).expanduser().resolve(strict=False)
     timer.fields["plan_path"] = str(source_path)
+    if not source_path.is_file():
+        raise PlanFileWorkError(missing_plan_message(target))
     destination_name = _neutral_gate_destination_name(source_path)
     authored_tier = read_plan_tier(source_path)
     if authored_tier not in {"epic", "legend"}:
         raise PlanFileWorkError(
-            f"plan-file bead work requires tier: epic or legend: {source_path}"
+            f"plan-file bead work requires tier: tale, epic, or legend: {source_path}"
         )
     with timer.stage("plan_validation"):
         validation = validate_plan_file(source_path, authored_tier, mode="launch")

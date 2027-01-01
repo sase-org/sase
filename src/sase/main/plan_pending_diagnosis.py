@@ -78,13 +78,15 @@ def miss_error_code(miss: PendingPlanMiss) -> str:
 
 
 def classify_plan_gate_history(
-    located: Path, *, strict: bool = False
+    located: Path, *, strict: bool = False, use_receipt: bool = True
 ) -> PlanGateHistory:
     """Classify the gate history for a located plan file.
 
     Consults the direct-approval receipt first (``direct``), then the
     pending-action store history. Never raises: unreadable stores classify
-    as ``none`` unless recovery requests strict reads.
+    as ``none`` unless recovery requests strict reads. Plans with the same name
+    and month share one receipt, so pass ``use_receipt=False`` when it belongs to
+    another plan.
     """
     try:
         from sase.plan_approval_receipts import read_direct_approval_receipt
@@ -92,7 +94,7 @@ def classify_plan_gate_history(
         if strict:
             raise
         read_direct_approval_receipt = None  # type: ignore[assignment]
-    if read_direct_approval_receipt is not None:
+    if use_receipt and read_direct_approval_receipt is not None:
         try:
             receipt = read_direct_approval_receipt(located)
         except Exception:

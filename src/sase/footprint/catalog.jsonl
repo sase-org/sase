@@ -1,4 +1,4 @@
-{"count": 3931, "rev": "7be2e3045f1a", "schema": "sase.footprint.catalog/1"}
+{"count": 3931, "rev": "b76b0d0fc646", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -745,7 +745,7 @@
 {"area": "cli.bead", "id": "cli:bead.update#tier", "kind": "option", "label": "Option --tier of cli:bead.update", "ns": "cli", "parent": "cli:bead.update", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.update#title", "kind": "option", "label": "Option --title of cli:bead.update", "ns": "cli", "parent": "cli:bead.update", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.update#yes", "kind": "option", "label": "Option --yes of cli:bead.update", "ns": "cli", "parent": "cli:bead.update", "src": "sase/main/parser_bead.py:register_bead_parser"}
-{"area": "cli.bead", "id": "cli:bead.work", "kind": "command", "label": "Create or launch one or more epic plan or task bead targets", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.work", "kind": "command", "label": "Launch agents for epic or task beads, or for plan files", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#artifacts_dir", "kind": "option", "label": "Option --artifacts_dir of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#capacity", "kind": "option", "label": "Option --capacity of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#cl_name", "kind": "option", "label": "Option --cl_name of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}

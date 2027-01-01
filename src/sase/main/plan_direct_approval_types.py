@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -18,6 +19,35 @@ RetiredGateState = Literal["orphaned", "expired"]
 
 
 @dataclass(frozen=True)
+class BeadWorkBinding:
+    """What ``sase bead work`` settled before it asks for a tale's coder.
+
+    The task bead is checked and open, so the coder starts on exactly that bead,
+    even when an earlier coder finished its work on the plan.
+    """
+
+    bead_id: str
+    source: Path
+    """The plan whose approval history counts: the proposal, when there is one."""
+    approved: bool = False
+    plan_file: Path | None = None
+    """The approved copy, which the coder, its model and its answers come from."""
+    recovery: CoderRecovery | None = None
+    """The approval, when only the plan archive knows about it."""
+    receipt_is_foreign: bool = False
+    """The receipt at this plan's place belongs to another plan. Leave it alone."""
+    earlier_agents: tuple[str, ...] = ()
+    """Agents that already worked on the bead, for the coder to know about."""
+    close_event: str | None = None
+    before_spawn: Callable[[], None] | None = None
+    """Runs before each attempt to start the coder, and raises to stop them all."""
+
+    @property
+    def content(self) -> Path:
+        return self.plan_file or self.source
+
+
+@dataclass(frozen=True)
 class DirectApprovalRequest:
     selector: str
     kind: DirectApprovalKind | None = None
@@ -28,6 +58,7 @@ class DirectApprovalRequest:
     project: str | None = None
     cwd: Path | None = None
     decide: tuple[str, ...] = ()
+    bead_work: BeadWorkBinding | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +100,8 @@ class DirectApprovalRefusal:
     header: str
     detail_lines: tuple[str, ...] = ()
     hints: tuple[str, ...] = ()
+    running: PriorCoder | None = None
+    """The coder that is why nothing starts, when there is one."""
 
 
 class DirectApprovalRefused(Exception):
@@ -78,6 +111,7 @@ class DirectApprovalRefused(Exception):
 
 
 __all__ = [
+    "BeadWorkBinding",
     "CoderPlacement",
     "DirectApprovalKind",
     "DirectApprovalLocation",

@@ -15,6 +15,7 @@ from sase.main.plan_direct_approval_resolve import (
     resolve_direct_approval,
 )
 from sase.main.plan_direct_approval_types import (
+    BeadWorkBinding,
     CoderPlacement,
     DirectApprovalKind,
     DirectApprovalLocation,
@@ -28,6 +29,7 @@ from sase.main.plan_direct_approval_types import (
 )
 
 __all__ = [
+    "BeadWorkBinding",
     "CoderPlacement",
     "DirectApprovalKind",
     "DirectApprovalLocation",

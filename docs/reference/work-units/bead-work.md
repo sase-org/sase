@@ -5,16 +5,17 @@ description: How `sase bead work` resolves plans and starts assigned bead work.
 
 # Starting bead work
 
-This page describes how `sase bead work` starts plan, epic, and task work.
+This page describes how `sase bead work` starts epic, task, and tale work.
 
 ## `sase bead work <target> [<target> ...]` {#sase-bead-work-target}
 
 A target ending in `.md`, containing a path separator, or naming an existing file is a
-plan file. Both `tier: epic` and `tier: legend` files create or resume an epic bead.
-Other targets are bead IDs for existing epics or standalone tasks. An epic launches one
-agent for each phase that is neither closed nor delegated, plus a final agent to finish
-the work (the land agent). If all authored phases are closed, a retry launches only the
-land agent. A [task](#task-launches) launches one worker or a group of agents.
+plan file. Both `tier: epic` and `tier: legend` files create or resume an epic bead. A
+[tale file](#tale-plan-files) starts one coder. Other targets are bead IDs for existing
+epics or standalone tasks. An epic launches one agent for each phase that is neither
+closed nor delegated, plus a final agent to finish the work (the land agent). If all
+authored phases are closed, a retry launches only the land agent. A
+[task](#task-launches) launches one worker or a group of agents.
 
 A [standing task](standing-tasks.md) has no assigned worker. `sase bead work` refuses it
 and points to `sase standing start <id>`. A run that an agent requested is the
@@ -25,24 +26,20 @@ can keep working while SASE processes the next target. The first error stops the
 before it validates or launches later targets. Earlier launches stand. Declining a
 launch prompt prints `Aborted.` and counts as success, so the next target can run.
 
-Flags are command-wide and are applied independently to every processed target.
-Target-local validation is unchanged, so plan-only flags such as `--parent`,
-`--artifacts-dir`, and `--cl-name` work for earlier plan files and then stop the
-sequence if a later bead-ID target reaches the same incompatible flag. `--json` prints
-one complete result object per processed target. A one-target JSON run is unchanged; a
-multi-target JSON run is newline-delimited JSON, one object per line, including the
-first failing target's error object when the command stops.
+Flags apply to every target. A plan-only flag such as `--parent`, `--artifacts-dir`, or
+`--cl-name` works for earlier epic files and stops the sequence at a later target that
+does not accept it. `--json` prints one result object per line for each target,
+including the one that failed.
 
 `-c/--capacity N` is an epic-only invocation control: every selected phase and land
 segment emits `%queue(capacity=N)`. `N` is that launch's own admission budget and must
 be at least 1. A budget below an agent's weight is lifted to exactly that weight, so `1`
 means run alone for every weight of at least 1. Omission preserves default queue
-behavior. The option applies to epic bead IDs and to epic or legend plan files. An
-explicit capacity on a standalone task target is an actionable error: earlier successful
-targets stand and processing stops. When an agent weighs more than `N`, the work-plan
-summary prints `Capacity: requested N · <agent> raised to M (queue weight W)`. The
-segment itself says `M` only for an integer weight set explicitly by a macro or the
-reviewer.
+behavior. The option applies to epic bead IDs and to epic or legend plan files. On a
+standalone task or tale it is an error, and processing stops. When an agent weighs more
+than `N`, the work-plan summary prints
+`Capacity: requested N · <agent> raised to M (queue weight W)`. The segment itself says
+`M` only for an integer weight set explicitly by a macro or the reviewer.
 
 Use a multiplier (`-c 0.6x`) or a fraction (`-c 20/32`) to scale with this machine's
 [`max_running_agents`](../config/agents-and-runners.md) limit while an agent waits.
@@ -68,21 +65,21 @@ phase and land macros. A macro that sets its own capacity conflicts with `--capa
 macro that sets its own weight conflicts with `--weight`, even at zero. Both errors name
 the agent and macro. With an epic ID, `--dry-run` checks these conflicts too. With a
 plan file, `--dry-run` previews the phases and waves without expanding launch macros.
-`-C/--cl-name NAME` retains the existing completion-notification behavior and plan-file
-restriction.
+`-C/--cl-name NAME` retains the existing completion-notification behavior and is limited
+to epic and legend files.
 
 `-w/--wait SPEC` holds launched epic phases until every named dependency finishes.
 `SPEC` accepts comma-separated agent names, `turn=<agent>`, `bead=<id>`, and
 `hood=<name>` entries. `time=`, `runners=`, `priority=`, `unit=`, and `proc=` are
 rejected. A parse error exits 2 before any bead or file mutation. The option applies to
-plan-file targets and existing epic beads. Extra waits are appended only to segments
-whose intra-epic `waits_on` is empty — the current root wave, and the land segment when
-it does not wait on phases — after those segments' existing wait lines and before their
-`#<macro>` line. Dependent segments inherit the wait transitively and do not repeat it.
-A `bead=<id>` entry may name a full ID from another enabled project; the waiting segment
-stays parked until that bead's owning store shows it closed, including while the ID is
-ambiguous or its store is unavailable. Shorthand `bead=` entries keep the launching
-project's scope.
+plan-file targets and existing epic beads. For a tale file, its coder waits. Extra waits
+are appended only to segments whose intra-epic `waits_on` is empty — the current root
+wave, and the land segment when it does not wait on phases — after those segments'
+existing wait lines and before their `#<macro>` line. Dependent segments inherit the
+wait transitively and do not repeat it. A `bead=<id>` entry may name a full ID from
+another enabled project; the waiting segment stays parked until that bead's owning store
+shows it closed, including while the ID is ambiguous or its store is unavailable.
+Shorthand `bead=` entries keep the launching project's scope.
 
 A full epic or task bead ID from another enabled project launches in that project's
 context: SASE reads and checkpoints the owner's bead store, resolves the owner project's
@@ -310,6 +307,11 @@ If the agents change between the preview and the cleanup, SASE looks again, at m
 twice. It asks again before it removes anything that you did not confirm, unless
 `--yes-to-all` is in effect.
 
+### Tale plan files {#tale-plan-files}
+
+A tale file starts one coder on its task bead. See
+[Launching tale plans](bead-work-tales.md).
+
 ### Plan-file launches
 
 For an approved epic or legend, `sase bead work` proceeds in this order.
@@ -360,13 +362,14 @@ resolves the parent and creates the new epic beneath it, yielding recursive IDs 
 instead of silently creating a top-level epic. A task bead that spawned a child epic
 cannot be closed until that child epic closes. `--parent <bead-id>` overrides the
 authored association, while `--parent top-level` explicitly creates an unparented epic.
-The override applies only to plan-file targets.
+The override applies only to epic and legend files.
 
-For a plan file, `--dry-run` validates the plan and previews the archive destination,
-phases, models, and dependency waves. It creates no beads, reserves no names, and starts
-no agents. A new top-level epic shows `Epic: dry-run`. The actual launch prints
-`Epic: <id>` on its last line. That ID identifies the epic in `sase bead show` and on
-retries. With `--json`, the command emits one result object per target.
+For an epic or legend file, `--dry-run` validates the plan and previews the archive
+destination, phases, models, and dependency waves. It creates no beads, reserves no
+names, and starts no agents. A new top-level epic shows `Epic: dry-run`. The actual
+launch prints `Epic: <id>` on its last line. That ID identifies the epic in
+`sase bead show` and on retries. With `--json`, the command emits one result object per
+target.
 
 Scheduler recovery procs run this same `sase bead work <epic_id> --yes-to-all` path with
 an execution-time guard carried in an environment variable. Inside the epic launch lock,
