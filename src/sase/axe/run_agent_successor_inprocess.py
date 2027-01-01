@@ -135,6 +135,7 @@ def continue_as_inprocess_successor(
         prompt_queue_roles,
         prompt_queue_weight,
         prompt_role,
+        prompt_types_capacity,
     )
 
     prompt_weight = prompt_queue_weight(request.prompt)
@@ -144,6 +145,8 @@ def continue_as_inprocess_successor(
         create_kwargs["prompt_queue_roles"] = queue_roles
     if prompt_weight is not None:
         create_kwargs["prompt_queue_weight"] = prompt_weight
+    if prompt_types_capacity(request.prompt):
+        create_kwargs["takes_role_capacity"] = False
     if request.reserved_timestamp is not None:
         create_kwargs["timestamp"] = request.reserved_timestamp
     state.current_artifacts_dir = create(

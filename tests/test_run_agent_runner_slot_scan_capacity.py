@@ -156,7 +156,7 @@ def test_canonical_only_metadata_survives_real_scan_without_waiting_marker(
     refresh_runner_slot_context([rendered], effective_limit=1.0)
     left, _, _ = format_agent_option(rendered, 0, is_selected=False)
     header, _ = build_header_text(rendered, cheap=True)
-    assert "capacity-render w2 c100 (RUNNING)" in left.plain
+    assert "capacity-render ▰2 c100 (RUNNING)" in left.plain
     assert "Queue: holds 2 units · machine limit 1 · own limit 100\n" in header.plain
 
 

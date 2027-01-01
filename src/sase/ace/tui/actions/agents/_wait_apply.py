@@ -288,7 +288,8 @@ class AgentWaitApplyMixin:
                 agent.wait_turn_bindings = []
             agent.wait_duration = None
             agent.wait_until = None
-            agent.set_queue_capacity(None, explicit=False)
+            if agent.queue_capacity_role is None:
+                agent.set_queue_capacity(None, explicit=False)
             agent.wait_priority = None
             agent.wait_priority_explicit = False
             agent.slot_requested_at = None

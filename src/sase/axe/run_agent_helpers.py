@@ -151,6 +151,7 @@ def create_followup_artifacts(
     prompt_queue_weight: float | None = None,
     prompt_role: str | None = None,
     prompt_queue_roles: Mapping[str, Any] | None = None,
+    takes_role_capacity: bool = True,
 ) -> str:
     _sync_patchable_dependencies()
     return _artifacts.create_followup_artifacts(
@@ -169,6 +170,7 @@ def create_followup_artifacts(
         prompt_queue_weight=prompt_queue_weight,
         prompt_role=prompt_role,
         prompt_queue_roles=prompt_queue_roles,
+        takes_role_capacity=takes_role_capacity,
     )
 
 

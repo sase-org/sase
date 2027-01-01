@@ -15,13 +15,15 @@ from sase.agent.status_buckets import (
     QUEUED_STATUS,
     agent_status_bucket,
 )
+from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
 from sase.macro.queue_directive import format_queue_capacity_multiplier
 
 from ._agent_settled_turns import row_shows_settled_turn_label
 from .agent import Agent, wait_display_agent
 from .agent_session_members import (
+    agent_row_is_in_flight,
     concrete_agent_session_turn_rows,
-    current_agent_session_turn_row,
+    gate_row_is_settled,
     is_sequential_agent_session_container,
     row_displays_live_monitor,
 )
@@ -53,12 +55,34 @@ def queue_machine_limit(agent: Agent) -> float | None:
     return limit if limit is not None else usable_limit(agent.runner_effective_limit)
 
 
-def authored_queue_budget(row: Agent) -> tuple[int | None, float | None]:
-    """Return the budget *row* set, as units or as a valid multiplier.
+def role_limit_is_over(row: Agent) -> bool:
+    """Return whether *row* finished under a limit that its role supplied."""
+    return (
+        row.queue_capacity_role is not None
+        and agent_status_bucket(row) in FINISHED_BUCKETS
+    )
+
+
+def has_queue_limit(row: Agent) -> bool:
+    """Return whether *row* stores a limit, as units or as a multiplier."""
+    return (
+        row.queue_capacity_multiplier is not None
+        or row.queue_capacity_explicit
+        or row.wait_runners_explicit
+    )
+
+
+def row_queue_budget(row: Agent) -> tuple[int | None, float | None]:
+    """Return *row*'s own limit, typed or from its role, as units or a multiplier.
+
+    A role's limit speaks for a turn that still runs or waits, so a finished row
+    shows only a typed one.
 
     Threshold restoration can add an implicit integer beside a multiplier. Only an
     integer that was itself set explicitly wins over the multiplier.
     """
+    if role_limit_is_over(row):
+        return None, None
     multiplier = row.queue_capacity_multiplier
     if multiplier is not None and format_queue_capacity_multiplier(multiplier) is None:
         multiplier = None
@@ -96,59 +120,98 @@ def row_is_queued(agent: Agent) -> bool:
     )
 
 
-def queue_settings_row(agent: Agent, bucket: str) -> Agent | None:
-    """Return the row whose settings explain a live row's units.
+def queue_settings_row(agent: Agent) -> Agent | None:
+    """Return the row whose request and limit *agent*'s own row and field show.
 
-    A session's starter keeps the settings it was launched with, while a later turn
-    can hold the units under its own. ``None`` when more than one turn could be meant.
+    A live session speaks for its current turn, because its starter keeps the
+    settings of a turn that is over. ``None`` when that turn has none of its own (a
+    gate or a monitor), or when more than one turn could be meant. A clan row speaks
+    for no single agent either.
     """
-    if bucket == "Waiting" or not is_sequential_agent_session_container(agent):
-        return wait_display_agent(agent)
-    turns = [
-        turn
-        for turn in concrete_agent_session_turn_rows(agent)
-        if turn.identity != agent.identity and not turn.is_workflow_step_child
-    ]
-    if agent.capacity_state == "holding":
-        holders = [turn for turn in turns if turn.capacity_state == "holding"]
-        if not holders:
-            return agent
-        if len(holders) == 1 and holders[0].capacity_charged == agent.capacity_charged:
-            return holders[0]
+    if agent.is_clan_container:
         return None
-    if not turns:
-        return agent
-    return current_agent_session_turn_row(agent)
-
-
-def shown_queue_budget(
-    agent: Agent,
-) -> tuple[int | None, float | None, float | None]:
-    """Return the units or multiplier *agent*'s row shows, and its machine limit."""
-    row = _queue_budget_row(agent)
-    capacity, multiplier = (None, None) if row is None else authored_queue_budget(row)
-    return capacity, multiplier, queue_machine_limit(agent)
-
-
-def _queue_budget_row(agent: Agent) -> Agent | None:
-    """Return the row whose budget *agent*'s own row shows.
-
-    A live session with a scaled budget follows the ``Queue:`` field to the turn that
-    explains its units. ``None`` when no single turn does, since the starter's share
-    would then be misleading. An integer budget stays the one the session started with.
-    """
     waiter = wait_display_agent(agent)
-    bucket = agent_status_bucket(agent)
     if (
-        bucket in FINISHED_BUCKETS
-        or not is_sequential_agent_session_container(agent)
+        not is_sequential_agent_session_container(agent)
+        or agent_status_bucket(agent) in {*FINISHED_BUCKETS, "Waiting"}
         or row_is_queued(agent)
     ):
         return waiter
-    chosen = queue_settings_row(agent, bucket)
-    if any(
-        row is not None and authored_queue_budget(row)[1] is not None
-        for row in (waiter, chosen)
+    rows = concrete_agent_session_turn_rows(agent)
+    current = _current_turn(rows)
+    if current is not None and (current.is_gate or current.is_monitor):
+        return None
+    turns = [
+        turn
+        for turn in rows
+        if turn.identity != agent.identity and not turn.is_workflow_step_child
+    ]
+    later = next((turn for turn in turns if turn is current), None)
+    if agent.capacity_state != "holding":
+        # The session's first turn is the session row itself, or a step inside it.
+        return later or (agent if current is not None or not turns else None)
+    if later is not None and later.capacity_state != "riding_claim":
+        later = None
+    holders = [turn for turn in turns if turn.capacity_state == "holding"]
+    if not holders:
+        return later or agent
+    # Claims that add up to the session's charge name no single turn.
+    if len(holders) > 1 or holders[0].capacity_charged != agent.capacity_charged:
+        return None
+    # A turn that shares an earlier one's claim still runs under its own limit.
+    return later or holders[0]
+
+
+def _current_turn(rows: tuple[Agent, ...]) -> Agent | None:
+    """Return the last turn that runs, or whose gate still waits for an answer."""
+    return next(
+        (
+            row
+            for row in reversed(rows)
+            if agent_row_is_in_flight(row)
+            or (row.is_gate and not gate_row_is_settled(row))
+        ),
+        None,
+    )
+
+
+def hides_queue_settings(agent: Agent) -> bool:
+    """Return whether *agent*'s row and field leave its request and limit out.
+
+    Gates, monitors, and named procs have none of their own, and a serial turn's
+    stop counting once it is over.
+    """
+    return bool(
+        agent.is_named_proc
+        or agent.is_gate
+        or agent.is_monitor
+        or (
+            agent.is_child_row
+            and not agent.agent_session_parallel
+            and (
+                agent.is_workflow_step_child
+                or agent_status_bucket(agent) in FINISHED_BUCKETS
+            )
+        )
+    )
+
+
+def known_row_charge(agent: Agent) -> float | None:
+    """Return what a running row is charged, when its mark can say so."""
+    if (
+        agent.capacity_state != "holding"
+        or agent.is_workflow_step_child
+        or agent.is_named_proc
+        or agent_status_bucket(agent) != "Running"
     ):
-        return chosen
-    return waiter
+        return None
+    return agent.capacity_charged
+
+
+def requested_row_weight(request: Agent | None) -> float | None:
+    """Return the units that the current turn asked for, 1 unless set."""
+    if request is None or request.queue_weight_invalid:
+        return None
+    return (
+        DEFAULT_QUEUE_WEIGHT if request.queue_weight is None else request.queue_weight
+    )

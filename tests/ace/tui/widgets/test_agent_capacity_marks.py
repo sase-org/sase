@@ -189,8 +189,62 @@ def test_only_a_matching_charge_can_replace_the_weight_badge() -> None:
     row.capacity_charged = 4
     row.queue_capacity = 1
     row.queue_capacity_explicit = True
-    assert "w4 c1" in badges()
+    assert "▰4 c1" in badges() and "w4" not in badges()
     row.queue_capacity_explicit = False
     row.status = "QUEUED"
     row.capacity_state = "waiting"
     assert "w4" in badges()
+
+
+def test_a_limit_follows_what_the_row_holds() -> None:
+    row = _holding_row(charged=4)
+    row.queue_weight = 4
+    row.queue_weight_explicit = True
+    row.queue_capacity_multiplier = 0.75
+    row.queue_capacity_role = "worker"
+    row.runner_effective_limit = 32.0
+
+    def badges() -> str:
+        return format_agent_option(row, 0, is_selected=False)[0].plain
+
+    assert "▰4 c24* (RUNNING)" in badges()
+    row.runner_effective_limit = 20.0
+    assert "▰4 c15* (RUNNING)" in badges()
+    row.runner_effective_limit = 32.0
+    row.capacity_charged = 2
+    assert "w4 ▰2 c24* (RUNNING)" in badges()
+    # An unknown charge, or none, leaves the request beside the limit.
+    row.capacity_charged = None
+    assert "w4 c24* (RUNNING)" in badges()
+    row.capacity_state = "riding_claim"
+    assert "w4 c24* (RUNNING)" in badges() and "▱" not in badges()
+    row.status = "DONE"
+    assert "c24" not in badges()
+
+
+def test_one_unit_held_as_asked_needs_no_mark_beside_a_limit() -> None:
+    row = _holding_row(charged=1)
+    row.queue_capacity = 5
+    row.queue_capacity_explicit = True
+
+    left = format_agent_option(row, 0, is_selected=False)[0].plain
+    assert "c5 (RUNNING)" in left and "▰" not in left
+
+
+def test_a_serial_turn_shows_its_limit_while_it_lives() -> None:
+    turn = _holding_row(charged=4)
+    turn.parent_timestamp = "20260425142000"
+    turn.queue_weight = 4
+    turn.queue_weight_explicit = True
+    turn.queue_capacity = 16
+    turn.queue_capacity_explicit = True
+
+    def badges() -> str:
+        return format_agent_option(turn, 0, is_selected=False)[0].plain
+
+    assert "▰4 c16 (RUNNING)" in badges()
+    turn.status = "QUEUED"
+    assert "c16 (QUEUED" in badges() and "w4" not in badges()
+    for status in ("DONE", "FAILED"):
+        turn.status = status
+        assert "c16" not in badges()

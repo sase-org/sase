@@ -160,17 +160,16 @@ def test_each_queued_share_is_explained_exactly_once(
     assert queue_field(scaled_waiter(**overrides)).splitlines()[1:] == rest
 
 
-def test_a_serial_turn_explains_only_a_number_that_its_sentence_uses() -> None:
+def test_a_serial_turn_explains_its_share_as_any_other_row_does() -> None:
     serial = {"parent_timestamp": "20260725080000", "agent_name": "lead--code"}
-    assert queue_field(scaled_waiter(**serial)).splitlines()[2:] == [
-        "24* = 0.75x of the machine limit 32"
-    ]
-    held = scaled_waiter(
-        **serial, runner_capacity_blockers=(_HOLD,), runner_capacity_shortfall=0.0
-    )
-    assert queue_field(held).splitlines()[1:] == ["held by agent:lead (expires in 2h)"]
-    unknown = scaled_waiter(**serial, runner_effective_limit=None)
-    assert len(queue_field(unknown).splitlines()) == 2
+    for overrides in (
+        {},
+        {"runner_capacity_blockers": (_HOLD,), "runner_capacity_shortfall": 0.0},
+        {"runner_effective_limit": None},
+    ):
+        assert queue_field(scaled_waiter(**serial, **overrides)) == queue_field(
+            scaled_waiter(**overrides)
+        )
 
 
 @pytest.mark.parametrize("held", [False, True])

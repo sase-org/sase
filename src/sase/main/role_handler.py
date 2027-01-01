@@ -174,10 +174,8 @@ def _role_rows(project: str | None, limit: int | None) -> list[_RoleRow]:
                 multiplier=resolved.capacity_multiplier,
                 weight=resolved.weight,
                 effective_limit=limit,
+                from_role=True,
             )
-            if units is not None and limit is not None:
-                # A role's budget never exceeds the machine's.
-                units = min(units, float(limit))
         inherits = name != "default"
         rows.append(
             _RoleRow(

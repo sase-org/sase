@@ -260,6 +260,7 @@ def create_followup_artifacts(
     prompt_queue_weight: float | None = None,
     prompt_role: str | None = None,
     prompt_queue_roles: Mapping[str, Any] | None = None,
+    takes_role_capacity: bool = True,
 ) -> str:
     """Create a new timestamped artifacts directory for a follow-up agent.
 
@@ -272,7 +273,9 @@ def create_followup_artifacts(
 
     ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt,
     ``prompt_role`` its ``%role``, and ``prompt_queue_roles`` its
-    ``%queue(..., role=...)`` lines.
+    ``%queue(..., role=...)`` lines. ``takes_role_capacity`` is false for a
+    gate, a monitor, or a prompt that types a limit: none runs under the limit
+    that its role sets.
     A follow-up in this process that weighs more than the turn before it gets no
     ``run_started_at``: the execution loop admits it first.
     """
@@ -396,6 +399,7 @@ def create_followup_artifacts(
         queue_weight,
         predecessor=weight_predecessor,
         own_claim_key=os.path.basename(new_artifacts_dir.rstrip("/")),
+        takes_role_capacity=takes_role_capacity and grant is None,
     )
     followup_meta["parent_timestamp"] = prev_artifacts_timestamp
     if is_plan_chain_artifact_meta(followup_meta):

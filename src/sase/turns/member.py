@@ -51,6 +51,8 @@ def create_agent_session_turn_member(
         agent_session_role=agent_session_role,
         stamp_creating_process=False,
         prev_artifacts_dir=prev_artifacts_dir,
+        # It carries the role for the turn after it, not the role's limit.
+        takes_role_capacity=False,
     )
     meta_path = os.path.join(artifacts_dir, "agent_meta.json")
     with open(meta_path, encoding="utf-8") as f:

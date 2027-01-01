@@ -64,6 +64,7 @@ def _capacity_inputs(agent: Agent) -> tuple[object, ...]:
         agent.queue_capacity,
         agent.queue_capacity_explicit,
         agent.queue_capacity_multiplier,
+        agent.queue_capacity_role,
         agent.wait_runners,
         agent.wait_runners_explicit,
         agent.wait_priority,

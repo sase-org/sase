@@ -31,6 +31,11 @@ from sase.core.runner_slots import (
     collect_runner_slot_records,
     notify_runner_slot_state_changed,
 )
+from sase.core.runner_slots.role_capacity import (
+    ROLE_CAPACITY_KEY,
+    TYPED_CAPACITY_KEYS,
+    typed_capacity_fields,
+)
 
 if TYPE_CHECKING:
     from sase.axe.run_agent_exec_types import AgentExecContext, LoopState
@@ -72,6 +77,15 @@ def admit_inprocess_successor(ctx: AgentExecContext, state: LoopState) -> None:
 
     weight = float(meta.get("queue_weight", DEFAULT_QUEUE_WEIGHT))
     queue = _prompt_directives(state.current_prompt)
+    typed = _typed_capacity(queue)
+    if typed:
+        # The record says so while it waits, as a launched agent's does.
+        for key in (*TYPED_CAPACITY_KEYS, ROLE_CAPACITY_KEY):
+            meta.pop(key, None)
+        meta.update(typed)
+        update_meta_fields(
+            artifacts_dir, typed, remove_keys=(*TYPED_CAPACITY_KEYS, ROLE_CAPACITY_KEY)
+        )
     slot_wait_started_at = time.time()
     slot_wait_started_monotonic = time.monotonic()
     released = _release_own_turns(artifacts_dir)
@@ -184,6 +198,19 @@ def _prompt_directives(prompt: str) -> PromptDirectives | None:
         return None
 
 
+def _typed_capacity(directives: PromptDirectives | None) -> dict[str, Any]:
+    if directives is None:
+        return {}
+    return typed_capacity_fields(
+        directives.queue_capacity, directives.queue_capacity_multiplier
+    )
+
+
+def prompt_types_capacity(prompt: str) -> bool:
+    """Return whether a successor's own prompt types a queue limit."""
+    return bool(_typed_capacity(_prompt_directives(prompt)))
+
+
 def prompt_queue_weight(prompt: str) -> float | None:
     """Return the weight that a successor's own prompt authors, if any."""
     directives = _prompt_directives(prompt)
@@ -219,4 +246,5 @@ __all__ = [
     "prompt_queue_roles",
     "prompt_queue_weight",
     "prompt_role",
+    "prompt_types_capacity",
 ]

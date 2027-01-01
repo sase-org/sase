@@ -294,7 +294,9 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
 
         # Taken before the copy below, to notice units that move between turns.
         budgets = None
-        if any(row.queue_capacity_multiplier is not None for row in row_updates):
+        from ...models._queue_budget import has_queue_limit
+
+        if any(map(has_queue_limit, row_updates)):
             from ._capacity_budget_refresh import DrawnBudgets
 
             budgets = DrawnBudgets(self)
@@ -364,7 +366,7 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
             if multiplier_limit_changed:
                 from ._capacity_budget_refresh import refresh_changed_budget_units
 
-                refresh_changed_budget_units(self, unpatched_rows)
+                refresh_changed_budget_units(self, unpatched_rows, budgets)
                 detail_refreshed = True
             elif budgets:
                 budgets.rebuild_unpatched(unpatched_rows)

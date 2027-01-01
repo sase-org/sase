@@ -109,6 +109,12 @@ def capacity_record_from_agent(
         "queue_capacity_explicit": (
             agent.queue_capacity_explicit or agent.wait_runners_explicit
         ),
+        # Rust holds a role's limit to the machine limit, and a typed one not.
+        **(
+            {"queue_capacity_from_role": True}
+            if agent.queue_capacity_role is not None
+            else {}
+        ),
         "wait_priority": nonnegative_int(agent.wait_priority),
         "eligible_since": None,
     }

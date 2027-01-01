@@ -25,6 +25,7 @@ from sase.core.time import local_now, parse_local, to_local
 
 from ...models._queue_budget import (
     FINISHED_BUCKETS,
+    hides_queue_settings,
     queue_machine_limit,
     queue_settings_row,
     remote_machine,
@@ -36,7 +37,7 @@ from ...models.agent_runner_slots import format_queue_weight_badge_value
 from ...models.agent_time import queued_for_label
 from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
 from ._agent_role_field import role_field_lines
-from ._queue_own_limit import own_limit_text, row_limit_facts, share_explanation
+from ._queue_own_limit import own_limit_explanation, own_limit_text, row_limit_facts
 from ._queue_role_lines import own_role_queue_fields, queue_role_field_lines
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
@@ -167,7 +168,7 @@ def build_queue_section(
     else:
         parts = _unit_parts(agent)
         section = ResponsiveQueueSection((join_queue_parts(parts),) if parts else ())
-    if not _hides_settings(agent):
+    if not hides_queue_settings(agent):
         remote = remote_machine(agent)
         machine_limit = (
             usable_limit(selection.effective_limit)
@@ -200,25 +201,24 @@ def _queued_section(
     reason, facts = queued.reason, queued.facts
     remote = remote_machine(agent)
     settings: list[Text] = []
-    if (reason is None or reason.needs_settings) and not _hides_settings(agent):
+    if (reason is None or reason.needs_settings) and not hides_queue_settings(agent):
         settings = _setting_parts(facts, "needs", remote=remote)
     second = [*([reason.long] if reason is not None else []), *settings]
     if second:
         lines.append(join_queue_parts(second))
-    # Inline settings already explain a share, and a serial turn's settings belong to
-    # its session unless its own sentence quotes the number.
-    stated = reason is not None and reason.states_own_limit
+    # Inline settings already explain the limit, and so can the sentence itself.
     if (
-        facts.share is not None
-        and not settings
-        and (
-            not _hides_settings(agent)
-            or (stated and (facts.limit_is_share or facts.raises_share))
-        )
+        not settings
+        and not (reason is not None and reason.names_role)
+        and not hides_queue_settings(agent)
     ):
-        lines.append(
-            share_explanation(facts, facts.share, remote=remote, stated=stated)
+        explanation = own_limit_explanation(
+            facts,
+            remote=remote,
+            stated=reason is not None and reason.states_own_limit,
         )
+        if explanation is not None:
+            lines.append(explanation)
     compact = Text()
     compact.append(queued.chip_place, style=f"bold {QUEUED_STATUS_COLOR}")
     if reason is not None:
@@ -333,19 +333,27 @@ def _evaluated_facts(
         facts = replace(
             facts, weight=None, limit=None if facts.share is not None else facts.limit
         )
-    row_agrees = facts.share == row.share and (
+    # Both can lack a limit of their own, and then they share the machine's.
+    row_agrees = (facts.capacity, facts.share) == (row.capacity, row.share) and (
         facts.share is None or facts.machine_limit == row.machine_limit
     )
+    if row_agrees and facts.own_limit:
+        facts = replace(facts, role=row.role)
     limit, shortfall = facts.limit, facts.shortfall
-    if limit is None and facts.weight is not None and facts.share is not None:
+    if (
+        limit is None
+        and facts.weight is not None
+        and (facts.share is not None or facts.role is not None)
+    ):
         from sase.macro.queue_directive import queue_admission_limit
 
         limit = queue_admission_limit(
-            capacity=None,
-            explicit=False,
-            multiplier=entry.capacity_multiplier,
+            capacity=facts.capacity,
+            explicit=facts.capacity is not None,
+            multiplier=None if facts.share is None else entry.capacity_multiplier,
             weight=facts.weight,
             effective_limit=facts.machine_limit,
+            from_role=facts.role is not None,
         )
     if row_agrees:
         limit = row.limit if limit is None else limit
@@ -370,7 +378,7 @@ def _recorded_hold(waiter: Agent, now: datetime) -> dict[str, object] | None:
 def _unit_parts(agent: Agent) -> list[Text]:
     """Return the field parts for a row that is not queued."""
     bucket = agent_status_bucket(agent)
-    hides_settings = _hides_settings(agent)
+    hides_settings = hides_queue_settings(agent)
     remote = remote_machine(agent)
     machine_limit = queue_machine_limit(agent)
 
@@ -381,13 +389,17 @@ def _unit_parts(agent: Agent) -> list[Text]:
         priority = row.wait_priority if row.wait_priority_explicit else None
         if priority is None and role_fields is not None and "priority" in role_fields:
             priority = role_fields["priority"]
+        facts = row_limit_facts(
+            row,
+            machine_limit=machine_limit,
+            remote=remote is not None,
+            role_fields=role_fields,
+        )
+        if row.capacity_state == "riding_claim":
+            # It never asked for units, so no admission raised or cut its limit.
+            facts = replace(facts, limit=None)
         return _setting_parts(
-            row_limit_facts(
-                row,
-                machine_limit=machine_limit,
-                remote=remote is not None,
-                role_fields=role_fields,
-            ),
+            facts,
             verb,
             remote=remote,
             finished=finished,
@@ -399,7 +411,7 @@ def _unit_parts(agent: Agent) -> list[Text]:
         if hides_settings:
             return []
         return settings_of(wait_display_agent(agent), "needed", finished=True)
-    settings_row = None if hides_settings else queue_settings_row(agent, bucket)
+    settings_row = None if hides_settings else queue_settings_row(agent)
 
     charge = None if remote is not None else _charge_text(agent, bucket, machine_limit)
     if charge is None:
@@ -415,7 +427,13 @@ def _unit_parts(agent: Agent) -> list[Text]:
         "requested",
         charged=agent.capacity_charged if agent.capacity_state == "holding" else None,
     )
-    requested = [part for part in settings if part.plain.startswith("requested ")]
+    requested = [
+        part
+        for part in settings
+        if part.plain.startswith("requested ")
+        # A turn that shares its session's units asked for none.
+        and not (agent.is_child_row and agent.capacity_state == "riding_claim")
+    ]
     rest = [part for part in settings if not part.plain.startswith("requested ")]
     if agent.capacity_state == "holding":
         return [*requested, charge, *rest]
@@ -468,15 +486,6 @@ def holding_text(charged: float | None, machine_limit: float | None) -> Text:
         text.append(" · ", style=QUEUE_DIM_STYLE)
         text.append(f"machine limit {format_amount(machine_limit)}")
     return text
-
-
-def _hides_settings(agent: Agent) -> bool:
-    """Return whether the row's settings belong to the session it is part of."""
-    return bool(
-        agent.is_gate
-        or agent.is_monitor
-        or (agent.is_child_row and not agent.agent_session_parallel)
-    )
 
 
 def _setting_parts(

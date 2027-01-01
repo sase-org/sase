@@ -83,7 +83,8 @@ class QueueReasonFacts:
 
     ``limit`` is the limit this waiter is admitted against. ``own_limit`` says
     whether that comes from its own ``%queue`` setting or from the machine. That
-    setting is either ``capacity``, in units, or ``share``.
+    setting is either ``capacity``, in units, or ``share``. ``role`` names the role
+    that supplied it, and is ``None`` for a typed one.
     """
 
     weight: float | None = None
@@ -97,6 +98,25 @@ class QueueReasonFacts:
     weight_explicit: bool = False
     capacity: int | None = None
     share: QueueShare | None = None
+    role: str | None = None
+
+    @property
+    def set_units(self) -> float | None:
+        """Return what the own setting comes to, as the row's badge draws it."""
+        if self.share is not None:
+            return self.share.units
+        return None if self.capacity is None else float(self.capacity)
+
+    @property
+    def cuts_limit(self) -> bool:
+        """Return whether the machine limit holds a role's larger limit down."""
+        units = self.set_units
+        return (
+            self.role is not None
+            and units is not None
+            and self.limit is not None
+            and self.limit < units - _TOLERANCE
+        )
 
     @property
     def limit_is_share(self) -> bool:
@@ -131,6 +151,8 @@ class QueueReason:
     needs_settings: bool
     # The sentence names an amount for the agent's own limit.
     states_own_limit: bool = False
+    # The sentence also names the role that its whole-unit limit comes from.
+    names_role: bool = False
 
     @property
     def short_style(self) -> str:
@@ -145,6 +167,11 @@ class _Segment:
     arithmetic: bool = False
     states_use: bool = False
     states_limit: bool = False
+
+
+def role_source(facts: QueueReasonFacts) -> str:
+    """Return ``, from the worker role`` for a limit that a role supplied."""
+    return "" if facts.role is None else f", from the {facts.role} role"
 
 
 def format_units(value: float) -> str:
@@ -243,6 +270,7 @@ def queue_reason(facts: QueueReasonFacts) -> QueueReason | None:
             and facts.limit is not None
             and (arithmetic or any(segment.states_limit for segment in segments))
         ),
+        names_role=arithmetic and _arithmetic_names_role(facts),
     )
 
 
@@ -390,6 +418,16 @@ def _exceeds_limit_text(blocker: Mapping[str, Any], facts: QueueReasonFacts) -> 
     return f"cannot start: needs {needs}, but {name} is {format_amount(limit)}"
 
 
+def _arithmetic_names_role(facts: QueueReasonFacts) -> bool:
+    """Return whether the arithmetic's limit is the whole number that the role set."""
+    return (
+        facts.role is not None
+        and facts.capacity is not None
+        and facts.limit is not None
+        and abs(facts.limit - facts.capacity) <= _TOLERANCE
+    )
+
+
 def _append_arithmetic(
     text: Text, facts: QueueReasonFacts, *, states_use: bool
 ) -> None:
@@ -419,6 +457,11 @@ def _append_arithmetic(
                     if facts.limit_is_share
                     else format_amount(facts.limit),
                     limit_number_style(facts.limit, facts.machine_limit),
+                ),
+                *(
+                    ((role_source(facts), QUEUE_DIM_STYLE),)
+                    if _arithmetic_names_role(facts)
+                    else ()
                 ),
             )
         )

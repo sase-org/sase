@@ -34,7 +34,7 @@ from ._agent_list_render_agent_signature import (
     runtime_signature,
 )
 from ._clan_queue_budget import ClanQueueBudget, clan_queue_budget
-from ._queue_weight_badge import agent_queue_budget_badge
+from ._queue_weight_badge import agent_queue_badges_key
 
 if TYPE_CHECKING:
     from ._clan_wave_gutter import ClanWaveGutter
@@ -319,9 +319,7 @@ def agent_render_key(
         visible_clan_counts,
         # A live session can show the budget of a folded turn, which no field of
         # its own names.
-        clan_budget.badge
-        if clan_budget is not None
-        else agent_queue_budget_badge(agent),
+        clan_budget.badge if clan_budget is not None else agent_queue_badges_key(agent),
         visible_clan_projects,
         clan_unknown_wait_count,
         agent.hidden,

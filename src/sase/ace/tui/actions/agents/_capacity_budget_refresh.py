@@ -12,26 +12,37 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
+from rich.text import Text
+
 from ...models._agent_clan import clan_members
+from ...models._queue_budget import has_queue_limit
 from ...models.agent import Agent, wait_display_agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
     is_sequential_agent_session_container,
 )
 from ...widgets._clan_queue_budget import clan_queue_budget
-from ...widgets._queue_weight_badge import agent_queue_budget_badge
+from ...widgets._queue_weight_badge import append_agent_queue_badges
 
 log = logging.getLogger(__name__)
 
 
-def refresh_changed_budget_units(app: Any, unpatched_rows: list[Agent]) -> None:
+def refresh_changed_budget_units(
+    app: Any, unpatched_rows: list[Agent], budgets: DrawnBudgets | None = None
+) -> None:
     """Follow a new machine limit where in-place row patches do not reach.
 
     A wider badge can make a row patch decline, and then its panel needs a
     rebuild. The open detail shows the same units and repaints once, debounced.
     """
+    changed = budgets.changed_rows() if budgets is not None else {}
     _rebuild_unpatched_panels(
-        app, [row for row in unpatched_rows if _shows_budget_units(row)]
+        app,
+        [
+            row
+            for row in unpatched_rows
+            if id(row) in changed or _shows_budget_units(row)
+        ],
     )
     refresh_detail = getattr(app, "_refresh_agent_focus_detail", None)
     if callable(refresh_detail):
@@ -63,8 +74,8 @@ def _rebuild_unpatched_panels(app: Any, rows: list[Agent]) -> None:
 class DrawnBudgets:
     """The budgets drawn before a report lands, to find the rows that it changes.
 
-    A session follows the turn that holds the units. When those move to another turn,
-    the session's own fields, and those of its clan, can all stay the same.
+    A session follows its current turn. When another one takes over at the same
+    charge, the session's own fields, and those of its clan, can all stay the same.
     """
 
     def __init__(self, app: Any) -> None:
@@ -72,7 +83,7 @@ class DrawnBudgets:
         self._before = {
             row.identity: _drawn_budget(row)
             for row in getattr(app, "_agents", ())
-            if any(map(_has_multiplier, _budget_sources(row)))
+            if any(map(has_queue_limit, _budget_sources(row)))
         }
 
     def changed_rows(self) -> dict[int, Agent]:
@@ -93,12 +104,12 @@ class DrawnBudgets:
 
 
 def _drawn_budget(row: Agent) -> str:
-    badge = (
-        clan_queue_budget(row).badge
-        if row.is_clan_container
-        else agent_queue_budget_badge(row)
-    )
-    return "" if badge is None else badge.plain
+    if row.is_clan_container:
+        badge = clan_queue_budget(row).badge
+        return "" if badge is None else badge.plain
+    text = Text()
+    append_agent_queue_badges(text, row)
+    return text.plain
 
 
 def _budget_sources(row: Agent) -> Iterable[Agent]:

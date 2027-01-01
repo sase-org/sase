@@ -183,6 +183,7 @@ class AgentArtifactListMetaWire:
     agent_role: str | None = None
     role_grant: dict[str, Any] | None = None
     queue_roles: dict[str, Any] | None = None
+    role_capacity: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -255,6 +256,7 @@ class AgentArtifactListWaitingWire:
     queue_weight_invalid: bool = False
     queue_weight_error: str | None = None
     slot_requested_at: str | None = None
+    queue_capacity_from_role: bool = False
 
 
 @dataclass(frozen=True)

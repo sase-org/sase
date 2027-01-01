@@ -37,23 +37,6 @@ from ._meta_enrichment_status import (
 from ..agent import Agent
 
 
-def _valid_wire_multiplier(value: object) -> float | None:
-    """Return *value* when it is a valid persisted multiplier, else None."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        numeric = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-
-    try:
-        formatted = format_queue_capacity_multiplier(numeric)
-    except Exception:
-        return None
-    return numeric if formatted is not None else None
-
-
 def enrich_agent_from_meta_wire(
     agent: Agent,
     meta: AgentMetaWire | None,
@@ -287,6 +270,15 @@ def enrich_agent_from_meta_wire(
     # The filesystem helper only consults waiting.json when agent_meta
     # was successfully read; mirror that gate by handling it after the
     # meta-driven assignments.
+    # Imported here, since first paint does not need it.
+    from ._queue_limit import (
+        RecordedLimit,
+        apply_recorded_limit,
+        apply_waiting_limit,
+        valid_multiplier,
+    )
+
+    at_slot_admission = False
     if waiting is not None and agent.status in ACTIVE_ENRICHMENT_STATUSES:
         agent.status = "WAITING"
         agent.wait_start_time = agent.start_time
@@ -308,29 +300,23 @@ def enrich_agent_from_meta_wire(
             agent.wait_duration = waiting.wait_duration
         if waiting.wait_until:
             agent.wait_until = waiting.wait_until
-        waiting_capacity = (
-            waiting.queue_capacity
-            if waiting.queue_capacity is not None
-            else waiting.wait_runners
-        )
-        if waiting_capacity is not None:
-            agent.set_queue_capacity(
-                waiting_capacity,
+        apply_waiting_limit(
+            agent,
+            RecordedLimit(
+                capacity=(
+                    waiting.queue_capacity
+                    if waiting.queue_capacity is not None
+                    else waiting.wait_runners
+                ),
                 explicit=waiting.queue_capacity_explicit
                 or waiting.wait_runners_explicit,
-            )
-        else:
-            waiting_multiplier = _valid_wire_multiplier(
-                waiting.queue_capacity_multiplier
-            )
-            if waiting_multiplier is not None:
-                agent.set_queue_capacity(None, multiplier=waiting_multiplier)
-            else:
-                agent.set_queue_capacity(
-                    None,
-                    explicit=waiting.queue_capacity_explicit
-                    or waiting.wait_runners_explicit,
-                )
+                multiplier=valid_multiplier(waiting.queue_capacity_multiplier),
+            ),
+            from_role=waiting.queue_capacity_from_role,
+            role_capacity=meta.role_capacity,
+            agent_role=meta.agent_role,
+        )
+        at_slot_admission = bool(waiting.slot_requested_at)
         agent.wait_priority = waiting.wait_priority
         agent.wait_priority_explicit = (
             waiting.wait_priority_explicit
@@ -356,20 +342,20 @@ def enrich_agent_from_meta_wire(
     raw_capacity = (
         meta.queue_capacity if meta.queue_capacity is not None else meta.wait_runners
     )
-    if (
-        agent.queue_capacity is None
-        and agent.queue_capacity_multiplier is None
-        and type(raw_capacity) is int
-        and raw_capacity >= 0
-    ):
-        agent.set_queue_capacity(
-            raw_capacity,
+    apply_recorded_limit(
+        agent,
+        RecordedLimit(
+            capacity=(
+                raw_capacity
+                if type(raw_capacity) is int and raw_capacity >= 0
+                else None
+            ),
             explicit=meta.queue_capacity_explicit or meta.wait_runners_explicit,
-        )
-    elif agent.queue_capacity is None and agent.queue_capacity_multiplier is None:
-        meta_multiplier = _valid_wire_multiplier(meta.queue_capacity_multiplier)
-        if meta_multiplier is not None:
-            agent.set_queue_capacity(None, multiplier=meta_multiplier)
+            multiplier=valid_multiplier(meta.queue_capacity_multiplier),
+        ),
+        role_capacity=meta.role_capacity,
+        at_slot_admission=at_slot_admission,
+    )
     if (
         agent.wait_priority is None
         and type(meta.wait_priority) is int

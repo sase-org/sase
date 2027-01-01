@@ -29,6 +29,12 @@ from sase.core.runner_slots import (
     capacity_session_keys_for_core,
     notify_runner_slot_state_changed,
 )
+from sase.core.runner_slots.role_capacity import (
+    ROLE_CAPACITY_KEY,
+    TYPED_CAPACITY_KEYS,
+    takes_role_capacity,
+    typed_capacity_fields,
+)
 from sase.core.runner_slots.role_grant import ROLE_GRANT_KEY, queued_role_grant
 from sase.plan_chain import (
     agent_session_value,
@@ -485,6 +491,9 @@ def publish_claim_ownership(
     queue_weight: float,
     queue_weight_explicit: bool,
     runner_claim_owner_key: str,
+    queue_capacity: int | None = None,
+    queue_capacity_multiplier: float | None = None,
+    role_capacity: dict[str, Any] | None = None,
 ) -> None:
     """Persist the Rust-resolved claim before *claim* exposes the work.
 
@@ -493,6 +502,11 @@ def publish_claim_ownership(
     one that can no longer see a released predecessor once ``capacity_only``
     scans drop its done directory -- resolves this record's lineage from its
     own metadata instead of re-walking a live scan.
+
+    The limit that won goes beside them, because the queue marker that quotes it
+    is about to go. ``role_capacity`` is set when the role supplied it. A typed
+    limit can be an edit that the runner has not seen in its own metadata, and
+    the claim merges that metadata over the file, so both are brought up to date.
     """
     fields: dict[str, Any] = {
         "queue_weight": queue_weight,
@@ -505,14 +519,25 @@ def publish_claim_ownership(
             **grant,
             "granted_at": datetime.now(UTC).isoformat(),
         }
+    remove_keys = ["queue_weight_invalid", "queue_weight_error"]
+    if agent_meta is not None and takes_role_capacity(agent_meta):
+        remove_keys.append(ROLE_CAPACITY_KEY)
+        limit = (
+            {ROLE_CAPACITY_KEY: role_capacity}
+            if role_capacity is not None
+            else typed_capacity_fields(queue_capacity, queue_capacity_multiplier)
+        )
+        if limit:
+            remove_keys.extend(TYPED_CAPACITY_KEYS)
+        fields.update(limit)
     if agent_meta is not None:
+        for key in remove_keys:
+            agent_meta.pop(key, None)
         agent_meta.update(fields)
-        agent_meta.pop("queue_weight_invalid", None)
-        agent_meta.pop("queue_weight_error", None)
     from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 
     update_meta_fields(
         artifacts_dir,
         fields,
-        remove_keys=("queue_weight_invalid", "queue_weight_error"),
+        remove_keys=remove_keys,
     )

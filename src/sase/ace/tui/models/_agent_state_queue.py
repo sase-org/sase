@@ -119,6 +119,8 @@ class AgentStateQueueFields:
     queue_capacity: int | None = None
     queue_capacity_multiplier: float | None = None
     queue_capacity_explicit: bool = False
+    # The role that supplied the limit above, or ``None`` when someone typed it.
+    queue_capacity_role: str | None = None
     wait_runners: int | None = None
     wait_runners_explicit: bool = False
     wait_priority: int | None = None
@@ -193,13 +195,18 @@ class AgentStateQueueFields:
         *,
         explicit: bool = False,
         multiplier: float | None = None,
+        role: str | None = None,
     ) -> None:
         """Set canonical capacity and keep the wait_runners display alias in sync.
 
         Integer and multiplier forms are mutually exclusive: setting one
         clears the other. When both are supplied the integer wins, matching
-        persisted compatibility reads.
+        persisted compatibility reads. *role* names the role that supplied the
+        limit, so leaving it out makes the limit a typed one.
         """
+        self.queue_capacity_role = (
+            None if value is None and multiplier is None else role
+        )
         if multiplier is not None and value is None:
             self.queue_capacity = None
             self.queue_capacity_explicit = explicit

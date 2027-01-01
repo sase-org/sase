@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from rich.text import Text
 
 from sase.agent.status_buckets import agent_status_bucket
+from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
 
-from ..models.agent import Agent, wait_display_agent
+from ..models.agent import Agent
 from ..models.agent_runner_slots import (
     format_capacity_value,
     format_queue_weight_badge_value,
@@ -104,7 +105,9 @@ def append_queue_weight_badge(
     return True
 
 
-def _append_agent_queue_weight_badge(text: Text, agent: Agent) -> bool:
+def _append_agent_queue_weight_badge(
+    text: Text, agent: Agent, request: Agent | None
+) -> bool:
     """Append a row badge for weighted agent-bearing rows only."""
     if agent.is_monitor:
         if agent.queue_weight == 0 and agent.queue_weight_explicit:
@@ -115,17 +118,16 @@ def _append_agent_queue_weight_badge(text: Text, agent: Agent) -> bool:
             )
         return False
     if (
-        agent.is_clan_container
+        request is None
         or agent.is_named_proc
         or agent.is_gate
         or (agent.is_child_row and not agent.agent_session_parallel)
     ):
         return False
-    wait_agent = wait_display_agent(agent)
     return append_queue_weight_badge(
         text,
-        wait_agent.queue_weight,
-        explicit=wait_agent.queue_weight_explicit,
+        request.queue_weight,
+        explicit=request.queue_weight_explicit,
     )
 
 
@@ -220,20 +222,35 @@ def append_capacity_mark(text: Text, agent: Agent) -> bool:
 
 def agent_queue_budget_badge(agent: Agent) -> QueueBudgetBadge | None:
     """Return the budget visible on this member's own row."""
-    if (
-        agent.is_clan_container
-        or agent.is_named_proc
-        or agent.is_gate
-        or agent.is_monitor
-        or (agent.is_child_row and not agent.agent_session_parallel)
-    ):
-        return None
-    from ..models._queue_budget import shown_queue_budget
+    from ..models._queue_budget import queue_settings_row
 
-    capacity, multiplier, limit = shown_queue_budget(agent)
-    return queue_budget_badge(
-        capacity, explicit=True, effective_limit=limit, multiplier=multiplier
+    return _budget_badge(agent, queue_settings_row(agent))
+
+
+def _budget_badge(agent: Agent, request: Agent | None) -> QueueBudgetBadge | None:
+    from ..models._queue_budget import (
+        hides_queue_settings,
+        queue_machine_limit,
+        row_queue_budget,
     )
+
+    if request is None or hides_queue_settings(agent):
+        return None
+    capacity, multiplier = row_queue_budget(request)
+    return queue_budget_badge(
+        capacity,
+        explicit=True,
+        effective_limit=queue_machine_limit(agent),
+        multiplier=multiplier,
+    )
+
+
+def agent_queue_badges_key(agent: Agent) -> tuple[object, ...]:
+    """Return what *agent*'s badges take from another row, such as a folded turn."""
+    from ..models._queue_budget import queue_settings_row, requested_row_weight
+
+    request = queue_settings_row(agent)
+    return _budget_badge(agent, request), requested_row_weight(request)
 
 
 def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
@@ -241,20 +258,27 @@ def append_agent_queue_badges(text: Text, agent: Agent) -> bool:
     if agent.is_clan_container:
         # Clan rows draw the member budget before status and occupancy after counts.
         return False
-    badge = agent_queue_budget_badge(agent)
-    if (
-        badge is None
-        and agent.capacity_state == "holding"
-        and agent.capacity_charged is not None
-        and agent.capacity_charged == wait_display_agent(agent).queue_weight
-        and append_capacity_mark(text, agent)
-    ):
-        return True
-    appended = _append_agent_queue_weight_badge(text, agent)
+    from ..models._queue_budget import (
+        known_row_charge,
+        queue_settings_row,
+        requested_row_weight,
+    )
+
+    # Finding the row walks a session's turns, so each render asks once.
+    request = queue_settings_row(agent)
+    badge = _budget_badge(agent, request)
+    charge, asked = known_row_charge(agent), requested_row_weight(request)
+    # ``▰N`` stands in for ``wN`` when they are the same number. One unit is the
+    # default, so beside a limit it is not worth a mark.
+    if charge is not None and charge == asked and charge != DEFAULT_QUEUE_WEIGHT:
+        marked = append_capacity_mark(text, agent)
+    else:
+        marked = _append_agent_queue_weight_badge(text, agent, request)
+        if badge is None or (charge is not None and charge != asked):
+            marked = append_capacity_mark(text, agent) or marked
     if badge is not None:
         badge.append_to(text)
-        return True
-    return append_capacity_mark(text, agent) or appended
+    return marked or badge is not None
 
 
 def _format_queue_capacity_badge_value(

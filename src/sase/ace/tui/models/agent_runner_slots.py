@@ -138,7 +138,7 @@ def _refresh_runner_slot_context_fallback(
 
     lane_candidates = _lane_candidates(agents)
     running_count = _display_running_lane_count(lane_candidates)
-    from ._queue_budget import authored_queue_budget
+    from ._queue_budget import row_queue_budget
 
     waiters = sorted(
         (agent for agent in agents if _is_live_slot_waiter(agent)),
@@ -168,7 +168,7 @@ def _refresh_runner_slot_context_fallback(
             slot_queued=True,
         )
         threshold = agent.wait_runners if agent.wait_runners is not None else 0
-        share = authored_queue_budget(agent)[1]
+        share = row_queue_budget(agent)[1]
         queue_entries.append(
             RunnerQueueEntry(
                 identity=agent.identity,

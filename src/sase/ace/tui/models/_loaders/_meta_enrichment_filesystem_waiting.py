@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from sase.core.runner_slots import (
+    AGENT_ROLE_KEY,
     DEFAULT_WAIT_PRIORITY,
     QUEUE_WEIGHT_ERROR,
     valid_queue_weight,
@@ -71,10 +72,18 @@ def apply_filesystem_waiting_meta(
     artifacts_dir: str,
 ) -> None:
     """Apply waiting markers and queue settings from filesystem artifacts."""
+    from sase.core.runner_slots.role_capacity import ROLE_CAPACITY_KEY
     from sase.core.wait_epic_follow_view import epic_follow_views
+
+    from ._queue_limit import (
+        RecordedLimit,
+        apply_recorded_limit,
+        apply_waiting_limit,
+    )
 
     # Check for waiting.json to set WAITING status (takes precedence over PLAN
     # since the agent can't plan until its dependencies are resolved)
+    at_slot_admission = False
     waiting_path = Path(artifacts_dir) / "waiting.json"
     if waiting_path.exists() and agent.status in ACTIVE_ENRICHMENT_STATUSES:
         agent.status = "WAITING"
@@ -136,29 +145,24 @@ def apply_filesystem_waiting_meta(
                     "queue_capacity",
                     waiting_data.get("wait_runners"),
                 )
-                if type(raw_runners) is int and raw_runners >= 0:
-                    agent.set_queue_capacity(
-                        raw_runners,
+                apply_waiting_limit(
+                    agent,
+                    RecordedLimit(
+                        capacity=(
+                            raw_runners
+                            if type(raw_runners) is int and raw_runners >= 0
+                            else None
+                        ),
                         explicit=(
                             waiting_data.get("queue_capacity_explicit") is True
                             or waiting_data.get("wait_runners_explicit") is True
                         ),
-                    )
-                else:
-                    waiting_multiplier = _resolve_capacity_multiplier(waiting_data)
-                    if waiting_multiplier is not None:
-                        agent.set_queue_capacity(
-                            None,
-                            multiplier=waiting_multiplier,
-                        )
-                    else:
-                        agent.set_queue_capacity(
-                            None,
-                            explicit=(
-                                waiting_data.get("queue_capacity_explicit") is True
-                                or waiting_data.get("wait_runners_explicit") is True
-                            ),
-                        )
+                        multiplier=_resolve_capacity_multiplier(waiting_data),
+                    ),
+                    from_role=waiting_data.get("queue_capacity_from_role") is True,
+                    role_capacity=data.get(ROLE_CAPACITY_KEY),
+                    agent_role=data.get(AGENT_ROLE_KEY),
+                )
                 raw_priority = waiting_data.get("wait_priority")
                 if type(raw_priority) is int and raw_priority >= 0:
                     agent.wait_priority = raw_priority
@@ -176,6 +180,7 @@ def apply_filesystem_waiting_meta(
                 raw_requested_at = waiting_data.get("slot_requested_at")
                 if isinstance(raw_requested_at, str) and raw_requested_at:
                     agent.slot_requested_at = raw_requested_at
+                    at_slot_admission = True
                 raw_held_by = waiting_data.get("held_by")
                 agent.held_by = raw_held_by if isinstance(raw_held_by, str) else None
                 raw_hold_expires_at = waiting_data.get("hold_expires_at")
@@ -205,22 +210,19 @@ def apply_filesystem_waiting_meta(
 
     # Fallback: an authored runner-slot priority remains useful after the
     # live waiting marker has been removed or before it has been published.
-    if agent.queue_capacity is None and agent.queue_capacity_multiplier is None:
-        raw_runners = data.get("queue_capacity", data.get("wait_runners"))
-        if type(raw_runners) is int and raw_runners >= 0:
-            agent.set_queue_capacity(
-                raw_runners,
-                explicit=(
-                    data.get("queue_capacity_explicit") is True
-                    or data.get("wait_runners_explicit") is True
-                    or "queue_capacity" in data
-                    or "wait_runners" in data
-                ),
-            )
-        else:
-            meta_multiplier = _resolve_capacity_multiplier(data)
-            if meta_multiplier is not None:
-                agent.set_queue_capacity(None, multiplier=meta_multiplier)
+    raw_runners = data.get("queue_capacity", data.get("wait_runners"))
+    apply_recorded_limit(
+        agent,
+        RecordedLimit(
+            capacity=(
+                raw_runners if type(raw_runners) is int and raw_runners >= 0 else None
+            ),
+            explicit="queue_capacity" in data or "wait_runners" in data,
+            multiplier=_resolve_capacity_multiplier(data),
+        ),
+        role_capacity=data.get(ROLE_CAPACITY_KEY),
+        at_slot_admission=at_slot_admission,
+    )
     if agent.wait_priority is None:
         raw_priority = data.get("wait_priority")
         if type(raw_priority) is int and raw_priority >= 0:

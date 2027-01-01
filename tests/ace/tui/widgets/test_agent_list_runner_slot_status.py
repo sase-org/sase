@@ -295,7 +295,8 @@ class TestRunnerSlotWaitRendering:
         assert "ordinary w1" not in explicit_default_left.plain
         assert "w2" not in serial_child_left.plain
         assert "Queue:" not in explicit_default_header.plain
-        assert "Queue:" not in serial_child_header.plain
+        # A serial turn's request is its session's to show on the row.
+        assert "Queue: needs 2 units\n" in serial_child_header.plain
 
     def test_capacity_header_matches_row_suppression_and_agent_session_member_rules(
         self,
@@ -330,7 +331,7 @@ class TestRunnerSlotWaitRendering:
         parallel_header, _ = build_header_text(parallel_child, cheap=True)
         agent_session_header, _ = build_header_text(agent_session_root, cheap=True)
 
-        assert "Queue:" not in serial_header.plain
+        assert "Queue: own limit 3\n" in serial_header.plain
         assert "Queue: own limit 3\n" in parallel_header.plain
         # The code turn is the one running, not the starter with its own settings.
         assert "Queue: own limit 3\n" in agent_session_header.plain

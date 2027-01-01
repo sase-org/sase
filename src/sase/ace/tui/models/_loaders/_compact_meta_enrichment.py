@@ -44,27 +44,6 @@ from ._meta_enrichment_status import apply_finalizer_status
 from ..agent import Agent
 
 
-def _compact_valid_multiplier(value: object) -> float | None:
-    """Return *value* when it is a valid persisted multiplier, else None.
-
-    Compact-local mirror of the full-wire helper: importing the private
-    original across files would trip the unused-symbol linter.
-    """
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        numeric = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-
-    try:
-        formatted = format_queue_capacity_multiplier(numeric)
-    except Exception:
-        return None
-    return numeric if formatted is not None else None
-
-
 def _compact_meta_has_wait_directive(meta: AgentArtifactListMetaWire) -> bool:
     """Mirror ``wire_meta_has_wait_directive`` over compact meta facts."""
 
@@ -367,6 +346,15 @@ def enrich_agent_from_compact_meta(
     # The compact waiting wire carries no legacy ``wait_runners`` aliases
     # and no held-by/hold-expiry facts (filesystem overlay owns those);
     # otherwise the override mirrors the full-wire helper exactly.
+    # Imported here, since first paint does not need it.
+    from ._queue_limit import (
+        RecordedLimit,
+        apply_recorded_limit,
+        apply_waiting_limit,
+        valid_multiplier,
+    )
+
+    at_slot_admission = False
     if waiting is not None and agent.status in ACTIVE_ENRICHMENT_STATUSES:
         agent.status = "WAITING"
         agent.wait_start_time = agent.start_time
@@ -388,22 +376,18 @@ def enrich_agent_from_compact_meta(
             agent.wait_duration = waiting.wait_duration
         if waiting.wait_until:
             agent.wait_until = waiting.wait_until
-        if waiting.queue_capacity is not None:
-            agent.set_queue_capacity(
-                waiting.queue_capacity,
+        apply_waiting_limit(
+            agent,
+            RecordedLimit(
+                capacity=waiting.queue_capacity,
                 explicit=waiting.queue_capacity_explicit,
-            )
-        else:
-            waiting_multiplier = _compact_valid_multiplier(
-                waiting.queue_capacity_multiplier
-            )
-            if waiting_multiplier is not None:
-                agent.set_queue_capacity(None, multiplier=waiting_multiplier)
-            else:
-                agent.set_queue_capacity(
-                    None,
-                    explicit=waiting.queue_capacity_explicit,
-                )
+                multiplier=valid_multiplier(waiting.queue_capacity_multiplier),
+            ),
+            from_role=waiting.queue_capacity_from_role,
+            role_capacity=meta.role_capacity,
+            agent_role=meta.agent_role,
+        )
+        at_slot_admission = bool(waiting.slot_requested_at)
         agent.wait_priority = waiting.wait_priority
         agent.wait_priority_explicit = (
             waiting.wait_priority_explicit
@@ -424,20 +408,20 @@ def enrich_agent_from_compact_meta(
         agent.wait_duration = meta.wait_duration
     if agent.wait_until is None and meta.wait_until:
         agent.wait_until = meta.wait_until
-    if (
-        agent.queue_capacity is None
-        and agent.queue_capacity_multiplier is None
-        and type(meta.queue_capacity) is int
-        and meta.queue_capacity >= 0
-    ):
-        agent.set_queue_capacity(
-            meta.queue_capacity,
+    apply_recorded_limit(
+        agent,
+        RecordedLimit(
+            capacity=(
+                meta.queue_capacity
+                if type(meta.queue_capacity) is int and meta.queue_capacity >= 0
+                else None
+            ),
             explicit=meta.queue_capacity_explicit,
-        )
-    elif agent.queue_capacity is None and agent.queue_capacity_multiplier is None:
-        meta_multiplier = _compact_valid_multiplier(meta.queue_capacity_multiplier)
-        if meta_multiplier is not None:
-            agent.set_queue_capacity(None, multiplier=meta_multiplier)
+            multiplier=valid_multiplier(meta.queue_capacity_multiplier),
+        ),
+        role_capacity=meta.role_capacity,
+        at_slot_admission=at_slot_admission,
+    )
     if (
         agent.wait_priority is None
         and type(meta.wait_priority) is int

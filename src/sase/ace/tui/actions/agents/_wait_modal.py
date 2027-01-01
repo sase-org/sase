@@ -100,13 +100,19 @@ class AgentWaitModalMixin:
                 current_wait_runners=(
                     None
                     if agent.queue_capacity_multiplier is not None
+                    # A role's limit was not typed, so there is nothing to edit.
+                    or agent.queue_capacity_role is not None
                     else (
                         agent.queue_capacity
                         if agent.queue_capacity_explicit or agent.wait_runners_explicit
                         else None
                     )
                 ),
-                current_wait_capacity_multiplier=agent.queue_capacity_multiplier,
+                current_wait_capacity_multiplier=(
+                    agent.queue_capacity_multiplier
+                    if agent.queue_capacity_role is None
+                    else None
+                ),
                 runner_effective_limit=agent.runner_effective_limit,
                 current_wait_priority=(
                     agent.wait_priority if agent.wait_priority_explicit else None

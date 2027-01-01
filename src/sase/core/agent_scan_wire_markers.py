@@ -348,6 +348,9 @@ class AgentMetaWire:
     # Queue fields that the prompt gave to each role
     # (`sase.core.runner_slots.queue_roles`).
     queue_roles: dict[str, Any] | None = None
+    # Queue limit that this turn took from its role
+    # (`sase.core.runner_slots.role_capacity`), apart from a typed one.
+    role_capacity: dict[str, Any] | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

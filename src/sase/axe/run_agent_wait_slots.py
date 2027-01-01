@@ -82,6 +82,7 @@ from sase.core.runner_slots import (
     runner_slot_state_token,
 )
 from sase.core.runner_slots.queue_roles import read_queue_roles
+from sase.core.runner_slots.role_capacity import new_role_capacity
 from sase.core.runner_slots.role_grant import queued_role_grant
 from sase.plan_chain import AGENT_SESSION_KEY, LEGACY_AGENT_FAMILY_KEY
 
@@ -172,6 +173,7 @@ def _try_claim_runner_slot(
     role = recorded_agent_role(agent_meta or {})
     queue_roles = read_queue_roles(agent_meta)
     role_defaults = None
+    line_capacity: tuple[int | None, float | None] | None = None
     capacity_typed = (
         directive_threshold is not None
         or directive_queue_capacity_multiplier is not None
@@ -195,6 +197,7 @@ def _try_claim_runner_slot(
         if not capacity_typed and line.capacity_source == "role_line":
             directive_threshold = line.capacity
             directive_queue_capacity_multiplier = line.capacity_multiplier
+            line_capacity = (line.capacity, line.capacity_multiplier)
         if directive_priority is None:
             directive_priority = line.priority
 
@@ -343,12 +346,24 @@ def _try_claim_runner_slot(
         if decision["decision"] == "invalid":
             raise RunnerSlotAdmissionError(decision_blocker_message(decision))
         if decision["decision"] in ("reuse_existing_claim", "acquire_capacity"):
+            # ``queue_roles`` keeps a role line's limit. The plain keys are for a
+            # limit typed for this turn alone.
+            from_line = line_capacity == (queue_capacity, queue_capacity_multiplier)
             publish_claim_ownership(
                 artifacts_dir=artifacts_dir,
                 agent_meta=agent_meta,
                 queue_weight=float(decision["effective_weight"]),
                 queue_weight_explicit=queue_weight_explicit,
                 runner_claim_owner_key=decision["lineage_key"],
+                queue_capacity=None if from_line else queue_capacity,
+                queue_capacity_multiplier=(
+                    None if from_line else queue_capacity_multiplier
+                ),
+                role_capacity=(
+                    new_role_capacity(role_defaults)
+                    if from_role and role_defaults is not None
+                    else None
+                ),
             )
             run_started_at = claim()
             notify_runner_slot_state_changed()

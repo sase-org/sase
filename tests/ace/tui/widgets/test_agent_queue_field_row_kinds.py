@@ -58,12 +58,17 @@ def test_remote_rows_never_borrow_this_machines_load() -> None:
     assert queue_field(scaled) == "own limit 0.6x of apollo's machine limit"
 
 
-def test_serial_turns_hide_settings_but_keep_place_reason_and_charge() -> None:
+def test_live_serial_turns_show_their_settings_and_finished_ones_do_not() -> None:
     serial = {"parent_timestamp": "20260725080000", "agent_name": "lead--code"}
-    assert queue_field(make_agent(status="WAITING", **serial, **QUEUE_SETTINGS)) == ""
+    assert queue_field(make_agent(status="WAITING", **serial, **QUEUE_SETTINGS)) == (
+        "needs 4 units · own limit 16"
+    )
+    for status in ("DONE", "FAILED"):
+        done = make_agent(status=status, **serial, **QUEUE_SETTINGS)
+        assert queue_field(done) == ""
     assert queue_field(
         charged_agent("holding", capacity_charged=4.0, **{**serial, **QUEUE_SETTINGS})
-    ) == ("holds 4 of the machine's 32 units")
+    ) == ("holds 4 of the machine's 32 units · own limit 16")
     assert queue_field(queue_waiter(**serial)) == (
         "#5 of 5 · 5m in queue\n"
         "waiting for 11 units to free up (needs 4, 23 in use, own limit 16)"

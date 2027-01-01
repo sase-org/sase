@@ -14,6 +14,7 @@ from sase.axe.queue_weight_stamp import (
     choose_turn_role,
     epic_weight_role,
     session_weight_role,
+    stamp_role_capacity,
     stamp_turn_queue_weight,
 )
 from sase.axe.run_agent_directive_metadata_inputs import (
@@ -30,6 +31,10 @@ from sase.core.runner_slots.queue_roles import (
     QUEUE_ROLES_KEY,
     merge_queue_roles,
     read_queue_roles,
+)
+from sase.core.runner_slots.role_capacity import (
+    ROLE_CAPACITY_KEY,
+    has_typed_capacity,
 )
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
@@ -450,6 +455,10 @@ def _apply_queue_weight(
     """Stamp the turn's weight, weight role, and claim after role selection."""
     preserved = inputs.preserved
     grant = inputs.role_grant
+    takes_role_capacity = grant is None and not has_typed_capacity(agent_meta)
+    if not takes_role_capacity:
+        # A re-exec can bring along the limit that the role set before.
+        agent_meta.pop(ROLE_CAPACITY_KEY, None)
     if grant is not None:
         agent_meta[ROLE_GRANT_KEY] = grant
         prompt_weight = grant["weight"]
@@ -500,6 +509,7 @@ def _apply_queue_weight(
     if resolved.source == "default" and not turn_role and "queue_weight" in preserved:
         # Upgrading an already queued turn without a role keeps its request.
         agent_meta[AGENT_ROLE_KEY] = resolved.role
+        stamp_role_capacity(agent_meta, resolved if takes_role_capacity else None)
         return
     # A person who attaches to a running session with another weight still gets
     # the conflict from admission. The host has no one to show it to.
@@ -514,6 +524,7 @@ def _apply_queue_weight(
         resolved,
         predecessor=predecessor,
         own_claim_key=inputs.artifacts_timestamp if may_own_claim else None,
+        takes_role_capacity=takes_role_capacity,
     )
 
 

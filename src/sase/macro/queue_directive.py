@@ -319,9 +319,11 @@ def queue_admission_limit(
     multiplier: float | None,
     weight: float,
     effective_limit: float | None,
+    from_role: bool = False,
 ) -> float | None:
     """Return the budget that admission uses for an authored one, in units.
 
+    A budget *from_role* never goes above a known machine limit. A typed one may.
     ``None`` when the budget scales with a machine limit that is not known.
     """
     if effective_limit is None:
@@ -329,6 +331,7 @@ def queue_admission_limit(
             return None
         # An integer budget does not depend on the machine limit.
         effective_limit = 1.0
+        from_role = False
     payload = require_rust_binding("normalize_persisted_queue_capacity")(
         capacity,
         explicit,
@@ -336,6 +339,7 @@ def queue_admission_limit(
         effective_limit,
         True,
         queue_capacity_multiplier=multiplier,
+        **({"queue_capacity_from_role": True} if from_role else {}),
     )
     limit = payload.get("admission_limit") if isinstance(payload, Mapping) else None
     return float(limit) if isinstance(limit, (int, float)) else None

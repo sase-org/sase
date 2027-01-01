@@ -303,6 +303,26 @@ def test_running_and_waiting_coders_show_the_role_line_as_a_typed_limit() -> Non
     )
 
 
+def test_a_configured_role_limit_wins_over_a_line_that_did_not_apply() -> None:
+    """An edit removed the line's limit, and the role's own setting took over."""
+    fields: dict[str, object] = {
+        "capacity_charged": 4.0,
+        "queue_weight": 4.0,
+        "queue_weight_explicit": True,
+        "queue_capacity_multiplier": 0.75,
+        "queue_capacity_role": "worker",
+        "agent_role": "worker",
+        "queue_roles": _WORKER_LINE,
+    }
+    assert queue_field(charged_agent("holding", **fields)) == (
+        "holds 4 of the machine's 32 units · own limit 24* = 0.75x of the machine"
+        " limit 32, from the worker role · priority 20"
+    )
+    assert "own limit" not in queue_field(
+        charged_agent("holding", status="DONE", **fields)
+    )
+
+
 @pytest.mark.parametrize("status", ["DONE", "FAILED"])
 def test_finished_sessions_leave_the_worker_turns_line_out(status: str) -> None:
     assert queue_field(_planner(status=status)) == ""

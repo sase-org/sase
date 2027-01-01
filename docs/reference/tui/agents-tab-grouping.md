@@ -385,13 +385,16 @@ queue position on the session row. A clan with exactly one queued direct member 
 same on the clan row and in the CLAN `Queue:` field; two queued members stay generic
 `QUEUED` with no rank.
 
-Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
+A capacity limit, typed or from the agent's role, renders as a quiet `cN` badge beside
+the `wN` weight badge. Once the agent runs, `▰4 c24*` shows what it holds instead of what
+it asked for.
 A multiplier or fraction shows its units with a star, such as `c12*` for `0.6x` at a
 limit of 20 or `c20*` for `5/8` at a limit of 32. The units
 follow the limit in effect now, including a temporary override. They are rounded up to a
 whole unit, and the detail pane says `raised from …` when the agent's weight needs more. A share
 on a row from another machine shows `c?`, because those machines do not report their
-limit. A live session shows the share of the turn that holds its units.
+limit. A live session shows the limit of its current turn, and none while a gate or
+monitor runs. A role's limit disappears when its agent finishes.
 
 The capacity badge turns gold when the budget exceeds the known effective limit or the multiplier
 exceeds `1x`. A clan shows the budget its unfinished members share, including members

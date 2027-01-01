@@ -39,7 +39,7 @@ def _rendered(renderable: object, width: int) -> list[str]:
 
 @pytest.mark.parametrize("width", [56, 110])
 @pytest.mark.parametrize("detached", [False, True])
-@pytest.mark.parametrize("kind", ["agent", "share", "clan"])
+@pytest.mark.parametrize("kind", ["agent", "share", "role", "clan"])
 def test_long_text_wraps_under_the_value_column(
     width: int, detached: bool, kind: str
 ) -> None:
@@ -47,6 +47,15 @@ def test_long_text_wraps_under_the_value_column(
         header, _ = build_header_text(
             queue_waiter()
             if kind == "agent"
+            else charged_agent(
+                "holding",
+                capacity_charged=4.0,
+                queue_weight=4.0,
+                queue_weight_explicit=True,
+                queue_capacity_multiplier=0.75,
+                queue_capacity_role="worker",
+            )
+            if kind == "role"
             else scaled_waiter(0.1, queue_weight=5.0, runner_admission_limit=5.0),
             cheap=True,
             detach_identity=detached,
@@ -76,7 +85,7 @@ def test_long_text_wraps_under_the_value_column(
             break
         block.append(line)
     assert all(cell_len(line) <= width for line in block)
-    rows = (5, 3) if kind == "share" else (3, 2)
+    rows = {"share": (5, 3), "role": (3, 1)}.get(kind, (3, 2))
     assert len(block) == rows[0 if width == 56 else 1]
     assert all(line[7] != " " for line in block[1:])
 

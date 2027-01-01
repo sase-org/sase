@@ -38,8 +38,8 @@ badges instead of verbose text:
 | `⋔N`  | N gates in a session/clan subtree or tribe panel title, colored by lifecycle bucket                                                                                                                                                                                                                               |
 | `▣`   | Stand-alone `%proc` named proc (row label)                                                                                                                                                                                                                                                                        |
 | `▣N`  | N stand-alone named procs in a panel title's separate proc chip                                                                                                                                                                                                                                                   |
-| `cN`  | Queue budget set by the author for an agent or for each counted member of a clan. In the header's queued count, `cN` also stands for the machine limit, and a multiplier appears as a plain `cN`. |
-| `cN*` | Queue budget set as a share of the machine limit, in units: `%q:0.75x` is `c24*` at a limit of 32. The [`Queue:` field](../runner-slots.md#queue-field) shows the calculation. |
+| `cN`  | Queue budget of an agent, typed with `%queue` or set by its role, or of each counted member of a clan. A live session shows the budget of its current turn. In the header's queued count, `cN` also stands for the machine limit, and a multiplier appears as a plain `cN`. |
+| `cN*` | Queue budget set as a share of the machine limit, in units: `%q:0.75x`, or a role with `capacity: 0.75x`, is `c24*` at a limit of 32. The [`Queue:` field](../runner-slots.md#queue-field) shows the calculation. |
 | `c?`  | Queue budget set as a share of a machine limit that is not known here, such as another machine's |
 | `c*`  | Clan members have different budgets, or only some have a budget. The CLAN card gives the breakdown. In the header's queued count, `N c*` pools agents with different budgets. |
 | `▰N`  | Occupancy mark: this Running-bucket row is charged N capacity units right now (`▰1` for the default claim, `▰0` for an explicit zero-weight claim)                                                                                                                                                                    |
@@ -244,8 +244,10 @@ clan's charge: `holds 8 of the machine's 32 units`.
 
 The dim occupancy mark after the clan's count chip shows the current charge
 across distinct claims, including hidden members. A collapsed clan can show
-both `c5` and `▰1` when one unit is in use. Running agents show their own
-occupancy mark beside the status when they have no budget badge. The header
+both `c5` and `▰1` when one unit is in use. A running agent shows its own
+occupancy mark before the status. Beside a budget badge the mark replaces a
+matching `wN` (`▰4 c24*`), stays next to a different one (`w4 ▰2 c24*`), and is
+left out for an ordinary charge of one unit (`c5`). The header
 gauge, `sase agent load`, and `sase agent list -j` use the same accounting.
 
 The `▰`/`▱` family renders as single-cell text in the Fira Code / DejaVu /

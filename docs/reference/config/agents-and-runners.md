@@ -179,8 +179,10 @@ workers never start.
 With [the machine limit](#maxrunningagents) at 20, the workers in the example above can
 start when their four units fit within 15 units of total load. At a limit of 4 a worker
 runs alone. At 2 it waits. An explicit `%q:20` instead uses a budget of 20. See
-[Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims). An agent
-that is already running can [ask for a role](../runner-slots.md#role-request).
+[Which weight a turn claims](../runner-slots.md#which-weight-a-turn-claims). A role's
+capacity shows on its agents' rows, such as `c15*`, and the deck header's
+[`Queue:` field](../runner-slots.md#queue-field) names the role. An agent that is
+already running can [ask for a role](../runner-slots.md#role-request).
 
 [`sase role list`](../cli/role.md) shows a project's values, the file that sets each
 one, and the units a capacity comes to on this machine. The target project is read from

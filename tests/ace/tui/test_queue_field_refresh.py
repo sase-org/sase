@@ -19,8 +19,10 @@ from sase.ace.tui.actions.event_refresh._auto_refresh_capacity import (
     EventAutoRefreshCapacityMixin,
 )
 from sase.ace.tui.models._agent_status_apply import apply_status_overrides
+from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent
 from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
+from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
 from sase.ace.tui.widgets._queue_weight_badge import _capacity_mark_text
 from sase.ace.tui.widgets.prompt_panel._agent_queue_field import build_queue_section
 from tests._agents_tab_delta_copy_fast_path_support import (
@@ -183,6 +185,97 @@ async def test_a_folded_turns_new_share_repaints_the_open_detail_once() -> None:
     turn.queue_capacity_multiplier = 0.75
     assert await app.install(report(0.75)) == 1
     assert await app.install(report(0.75)) == 0
+
+
+def _coder(name: str, minute: int, units: int | None = None) -> Agent:
+    """Return a turn of four units under *units*, or under a role's ``0.75x``."""
+    turn = _turn(name, minute, queue_weight=4.0, queue_weight_explicit=True)
+    turn.set_queue_capacity(
+        units,
+        explicit=units is not None,
+        multiplier=0.75 if units is None else None,
+        role="worker",
+    )
+    return turn
+
+
+def _running_report(turn: Agent, *accounting: dict[str, object], limit: float) -> Any:
+    report = _report(turn, accounting=accounting)
+    return replace(
+        report,
+        raw_snapshot={**report.raw_snapshot, "effective_limit": limit},
+        effective_limit=limit,
+    )
+
+
+def _badges(row: Agent) -> str:
+    return format_agent_option(row, 0, is_selected=False)[0].plain.split("(")[0]
+
+
+@pytest.mark.asyncio
+async def test_a_new_machine_limit_repaints_a_role_share_once() -> None:
+    turn = _coder("lead--code", 1)
+    root, _ = _session(turn)
+    app = _App([root, turn], [root, turn])
+    holding = _holding(turn.artifacts_dir or "", name="lead--code", weight=4.0)
+
+    assert await app.install(_running_report(turn, holding, limit=32.0)) == 1
+    for row in (root, turn):
+        assert _badges(row).endswith("▰4 c24* ")
+    for repaints in (1, 0):
+        report = _running_report(turn, holding, limit=20.0)
+        assert await app.install(report) == repaints
+        assert _field(root) == [
+            "holds 4 of the machine's 20 units · own limit 15* = 0.75x of the"
+            " machine limit 20, from the worker role"
+        ]
+    for row in (root, turn):
+        assert _badges(row).endswith("▰4 c15* ")
+
+
+@pytest.mark.asyncio
+async def test_a_folded_handoff_between_whole_limits_repaints_row_and_clan() -> None:
+    first, second = _coder("lead--code", 1, 8), _coder("lead--more", 2, 16)
+    root, *_ = _session(first, second)
+    first.agent_clan = second.agent_clan = None
+    root.agent_clan, root.agent_clan_generation = "research", "gen-1"
+    clan = project_clan_tree([root])[0]
+    assert clan.is_clan_container
+    app = _App([root, clan], [clan, root, first, second])
+    patched: list[Agent] = []
+    app._try_patch_agent_row = lambda row, **_kwargs: patched.append(row) or True  # type: ignore[attr-defined]
+
+    def report(holder: Agent) -> Any:
+        return _running_report(
+            holder,
+            _holding(holder.artifacts_dir or "", name="lead", weight=4.0),
+            limit=32.0,
+        )
+
+    second.status, second.stop_time = "DONE", datetime(2026, 7, 12, 12, 2)
+    await app.install(report(first))
+    assert _field(root)[0].endswith("· own limit 8, from the worker role")
+    first.status, first.stop_time = "DONE", datetime(2026, 7, 12, 12, 2)
+    second.status, second.stop_time = "RUNNING", None
+    patched.clear()
+    await app.install(report(second))
+    assert _field(root)[0].endswith("· own limit 16, from the worker role")
+    assert "▰4 c16 " in _badges(root)
+    assert " c16 " in f" {_badges(clan)}"
+    patched.clear()
+    assert await app.install(report(second)) == 0
+    assert patched == []
+
+
+def test_only_a_new_source_still_changes_the_detail_signature() -> None:
+    from sase.ace.tui.widgets.prompt_panel._queue_detail_signature import (
+        queue_detail_signature,
+    )
+
+    turn = _coder("lead--code", 1)
+    role = queue_detail_signature(turn, None)
+    turn.set_queue_capacity(None, multiplier=0.75)
+    assert queue_detail_signature(turn, None) != role
 
 
 @pytest.mark.asyncio

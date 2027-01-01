@@ -225,7 +225,8 @@ terms cover it:
 - The **machine limit** is the effective `max_running_agents`, including any temporary
   override.
 - An agent's **own limit** comes from `%queue`. It replaces the machine limit for that
-  launch's admission and can exceed it.
+  launch's admission and can exceed it. Without one, the agent's role can set a limit,
+  which never goes above the machine limit.
 
 A queued agent shows its place, then the reason it has not started:
 
@@ -247,15 +248,31 @@ Every other agent shows one line, or no field when there is nothing to say:
 | --------------------------- | --------------------------------------------------- |
 | Waiting on something else   | `needs 4 units · own limit 16`                      |
 | Holding units               | `holds 4 of the machine's 32 units · own limit 100` |
-| Sharing its session's claim | `shares units held by <turn>`                       |
+| Sharing its session's claim | `shares units held by <turn> · own limit 16`        |
 | Paused for you              | `holds no units while it waits for an answer`       |
 | Running, units not known    | `units not known: <reason>`                         |
 | On another machine          | `requested 4 units · own limit 16`                  |
 | Finished                    | `needed 4 units · own limit 16`                     |
 
 Units, own limit, and priority appear only when they were set. A session shows what its
-current turn holds. An own limit below the agent's weight reads
+current turn holds and the limit of that turn, or no limit while its gate or monitor
+runs. An own limit below the agent's weight reads
 `own limit 4, raised from 2 to fit its weight`.
+
+A limit that comes from the agent's [role](config/agents-and-runners.md#roles) names it.
+A coder that runs under `roles.worker.capacity: 0.75x` has `▰4 c24*` on its row, as its
+session does, and this field:
+
+```text
+Queue: holds 4 of the machine's 32 units · own limit 24* = 0.75x of the machine limit 32,
+       from the worker role
+```
+
+The setting is the one that the agent started with, so a later change to the role does
+not show here. Its number follows the machine limit. A role that asks for more than the
+machine has reads `own limit 32, cut from 48* to the machine limit`. When the agent
+finishes, a role's limit disappears from the row and the field. A typed limit stays on a
+finished agent, but not on a finished turn inside a session.
 
 A multiplier or fraction has the same starred number as the agent's row, and the field
 says how it was worked out. For a queued agent the calculation has its own line. Press
@@ -304,9 +321,12 @@ such as `%q(w=2, role=worker)`, or else its
 [configured weight](config/agents-and-runners.md#roles). For example, a phase that plans
 first switches to `worker` when its coder starts. A heavier coder in the same process
 releases the planner's capacity before queuing for its own. Each turn records
-`agent_role` in `agent_meta.json`. Restarts, retries and edited relaunches keep the
-role, except that a new `%role` in the prompt replaces any role but `worker`. The host
-sets `worker`, so a prompt cannot make a coder lighter with `%role`.
+`agent_role` in `agent_meta.json`, and `role_capacity` when its role's configured
+capacity limits it. That record is apart from a typed `queue_capacity`, so a follow-up
+prompt never repeats a role's limit as if someone had typed it. Restarts, retries and
+edited relaunches keep the role, except that a new `%role` in the prompt replaces any
+role but `worker`. The host sets `worker`, so a prompt cannot make a coder lighter with
+`%role`.
 
 The queue keeps the requested weight and checks the role's capacity on each poll. A role
 budget rises to the worker's weight when needed, up to the machine limit.

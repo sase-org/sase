@@ -23,6 +23,10 @@ from sase.core.runner_slots.queue_roles import (
     QUEUE_ROLES_KEY,
     read_queue_roles,
 )
+from sase.core.runner_slots.role_capacity import (
+    ROLE_CAPACITY_KEY,
+    new_role_capacity,
+)
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
     queued_role_grant,
@@ -186,21 +190,35 @@ def current_turn_record(
     return live if "queue_weight" in live else launch_meta
 
 
+def stamp_role_capacity(meta: dict[str, Any], resolved: TurnQueueWeight | None) -> None:
+    """Record the limit that *resolved*'s role sets, or clear the record."""
+    record = None if resolved is None else new_role_capacity(resolved)
+    if record is None:
+        meta.pop(ROLE_CAPACITY_KEY, None)
+    else:
+        meta[ROLE_CAPACITY_KEY] = record
+
+
 def stamp_turn_queue_weight(
     meta: dict[str, Any],
     resolved: TurnQueueWeight,
     *,
     predecessor: Mapping[str, Any] | None,
     own_claim_key: str | None,
+    takes_role_capacity: bool,
 ) -> None:
     """Write *resolved* into *meta*.
 
     The weight, the role, and the claim come from the same predecessor record.
     *own_claim_key* is set when this turn may take a claim of its own.
+    *takes_role_capacity* is false for a turn that its role's limit does not
+    bind: a gate, a monitor, a queued role grant, or one with a typed limit.
+    The caller decides, because *meta* may not say yet which of these it is.
     """
     meta["queue_weight"] = resolved.weight
     meta["queue_weight_explicit"] = resolved.explicit
     meta[AGENT_ROLE_KEY] = resolved.role
+    stamp_role_capacity(meta, resolved if takes_role_capacity else None)
     if predecessor is None:
         return
     claim_key = predecessor.get(RUNNER_CLAIM_OWNER_KEY)
@@ -225,5 +243,6 @@ __all__ = [
     "queue_weight_role_env",
     "relaunch_queue_weight_role_env",
     "session_weight_role",
+    "stamp_role_capacity",
     "stamp_turn_queue_weight",
 ]

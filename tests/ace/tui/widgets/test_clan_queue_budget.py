@@ -155,7 +155,7 @@ def test_session_counts_once_using_queued_turn_budget_and_rank() -> None:
         "demo c5 (QUEUED #2/3)"
         in format_agent_option(clan, 0, is_selected=False)[0].plain
     )
-    assert agent_queue_budget_badge(turn) is None
+    assert agent_queue_budget_badge(turn) == QueueBudgetBadge("5", False)
     turn.agent_session_parallel = True
     turn.queue_capacity = 7
     assert agent_queue_budget_badge(turn) == QueueBudgetBadge("7", False)
