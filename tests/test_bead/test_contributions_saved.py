@@ -20,7 +20,6 @@ from sase.bead import operation_context
 from sase.bead.background_store import WritableBeadStore
 from sase.bead.model import BeadContribution, ContributionOutcome, Issue
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
-from sase.feature_flags import override_flags
 from sase.finalizers.bead_changes import bead_changes_context
 from sase.finalizers.declaration_format import _bead_change_lines
 from tests.monitor._fixtures import DEAD_PID
@@ -77,12 +76,6 @@ def swarm(
         operation_context, "resolve_operation_context_for_targets", resolve_for
     )
     return swarm
-
-
-@pytest.fixture
-def flag_on() -> Iterator[None]:
-    with override_flags(bead_contributions=True):
-        yield
 
 
 def _save(swarm: Swarm, agent: str | None = None) -> int:
@@ -206,24 +199,6 @@ def test_the_final_context_names_the_command_for_followers_only(swarm: Swarm) ->
 # --- Saving -----------------------------------------------------------------
 
 
-def test_nothing_is_written_while_the_flag_is_off(swarm: Swarm) -> None:
-    run = swarm.member("cdx", "gpt", minutes=9, report="research:cdx.md")
-    _contribute(swarm, "cdx", run)
-    swarm.finish("cdx", run)
-
-    with override_flags(bead_contributions=False):
-        assert _save(swarm) == 0
-        saver.save_missing_before_launch(swarm.world.bead_id)
-
-    assert _saves(swarm) == 0
-    assert follower_section(swarm.show()) == (
-        "FOLLOWERS (1)   1 done\n"
-        "  ✓ cdx   gpt  9m   Order by creation date\n"
-        "                    research:cdx.md"
-    )
-
-
-@pytest.mark.usefixtures("flag_on")
 def test_a_contribution_outlives_the_run_records(swarm: Swarm, tmp_path: Path) -> None:
     before = _published(swarm)
     run = swarm.member("cdx", "gpt", minutes=9, report="research:cdx.md")
@@ -261,7 +236,6 @@ def test_a_contribution_outlives_the_run_records(swarm: Swarm, tmp_path: Path) -
     assert elsewhere == follower_section(shown)
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_a_saved_result_stays_hidden_from_a_working_researcher(swarm: Swarm) -> None:
     run = swarm.member("cdx", minutes=9, report="research:cdx.md")
     _contribute(swarm, "cdx", run)
@@ -278,7 +252,6 @@ def test_a_saved_result_stays_hidden_from_a_working_researcher(swarm: Swarm) -> 
     assert SENTENCE not in text and "research:cdx.md" not in text
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_a_member_that_ends_after_the_bead_closed(swarm: Swarm) -> None:
     run = swarm.member("linker", minutes=9)
     swarm.world.run("close", swarm.world.bead_id, "-r", "Done")
@@ -292,7 +265,6 @@ def test_a_member_that_ends_after_the_bead_closed(swarm: Swarm) -> None:
     assert (after.status, after.updated_at) == (closed.status, closed.updated_at)
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_a_retry_replaces_the_contribution_of_the_try_that_failed(
     swarm: Swarm,
 ) -> None:
@@ -314,7 +286,6 @@ def test_a_retry_replaces_the_contribution_of_the_try_that_failed(
     assert (name, saved.outcome, saved.tries) == ("gem", ContributionOutcome.DONE, 2)
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_members_that_could_not_save_are_saved_for_them(swarm: Swarm) -> None:
     killed = swarm.member("cdx", minutes=9, alive=False)
     write_user_kill_intent(killed, pid=DEAD_PID, source="test")
@@ -335,7 +306,6 @@ def test_members_that_could_not_save_are_saved_for_them(swarm: Swarm) -> None:
     }
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_four_members_that_end_in_the_same_second(swarm: Swarm) -> None:
     names = ("cdx", "cld", "gem", "grk")
     for name in names:
@@ -356,7 +326,6 @@ def test_four_members_that_end_in_the_same_second(swarm: Swarm) -> None:
     assert _saves(swarm) == 4
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_a_diff_the_core_refuses_does_not_lose_the_rest(
     swarm: Swarm, tmp_path: Path
 ) -> None:
@@ -388,7 +357,6 @@ def workers(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return started
 
 
-@pytest.mark.usefixtures("flag_on")
 def test_a_follower_is_saved_after_it_exits_and_an_owner_saves_the_rest(
     swarm: Swarm, workers: list[list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -411,15 +379,6 @@ def test_a_follower_is_saved_after_it_exits_and_an_owner_saves_the_rest(
     ]
 
 
-def test_no_worker_starts_while_the_flag_is_off(
-    swarm: Swarm, workers: list[list[str]]
-) -> None:
-    saver.save_after_exit(swarm.member("cdx", minutes=9))
-
-    assert workers == []
-
-
-@pytest.mark.usefixtures("flag_on")
 def test_a_failed_save_is_logged_and_stops_nothing(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

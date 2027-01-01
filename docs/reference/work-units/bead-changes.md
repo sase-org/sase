@@ -82,16 +82,10 @@ A follower can add one sentence about its work with
 not an error.
 
 A follower's results come from run records, which stay on one machine and are later
-removed. To keep them on the bead, turn on the beta flag:
-
-```bash
-sase flag enable bead_contributions
-```
-
-SASE then saves each follower's outcome, sentence, and references on the bead once the
-follower has ended, even if it failed, was stopped, or the bead is closed. A turn that
-hands off to a monitor or gate saves nothing, because the follower has not ended. A
-retry replaces what the earlier try saved.
+removed. SASE therefore saves each follower's outcome, sentence, and references on the
+bead once the follower has ended, even if it failed, was stopped, or the bead is closed.
+A turn that hands off to a monitor or gate saves nothing, because the follower has not
+ended. A retry replaces what the earlier try saved.
 
 A follower that dies cannot save its own. The first turn of the bead's owner saves any
 that are missing, and so does launching the bead again. A save that fails is written to

@@ -6775,11 +6775,6 @@
           "description": "Show the Artifacts \u25b8 Files sub-tab, a beta pane hidden by default while it is redesigned.",
           "default": false
         },
-        "bead_contributions": {
-          "type": "boolean",
-          "description": "SASE saves what each bead follower did on the bead when the follower ends.",
-          "default": false
-        },
         "claude_explicit_instructions": {
           "type": "boolean",
           "description": "Deliver Claude root and helper instruction bundles through explicit system-prompt files.",

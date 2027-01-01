@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 
-from sase.bead.contribution_presentation import contributions_search_text
 from sase.bead.flag_fields import is_flag_bead
 from sase.bead.note_presentation import bead_note_search_text
 from sase.bead.plus_one_presentation import plus_one_evidence_search_text
@@ -118,6 +117,7 @@ def _record(
     if issue_key in snapshot.triage_gates:
         status_labels.add("triage")
     from sase.ace.tui.models.agent_stranded import cached_stranded_verdict_state
+    from sase.bead.contribution_presentation import contributions_search_text
 
     if cached_stranded_verdict_state(project, issue.id) == "stranded":
         status_labels.add("stranded")

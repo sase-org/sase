@@ -162,7 +162,7 @@ def test_a_change_nobody_has_to_read_says_why(world: BeadChangesWorld) -> None:
     world.as_person()
     with bead_event_origin("host"):
         world.run("note", world.bead_id, "Bookkeeping.")
-    own = world.events(world.person_store)[-1]["event_id"]
+    own = world.note_event(world.person_store, "Bookkeeping.")["event_id"]
     assert _delivery(world, own) == ChangeDelivery(own, saved=True)
     assert _delivery(world, "elsewhere") == ChangeDelivery("elsewhere", saved=False)
 
@@ -211,8 +211,9 @@ def test_new_text_and_its_note_in_one_commit_remind_once(
         mutation.commit("update the task")
 
     assert _git(world.person_store, "rev-list", "HEAD").count("\n") == commits + 1
-    edit, added = world.events(world.person_store)[-2:]
-    assert (edit["origin"], added["origin"]) == ("host", "bridge")
+    events = world.events(world.person_store)
+    [edit] = [event for event in events if event["origin"] == "host"]
+    [added] = [event for event in events if event["origin"] == "bridge"]
     assert added["event_id"] == note
 
     notice = world.reminder()

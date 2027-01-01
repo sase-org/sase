@@ -256,11 +256,10 @@ def test_a_finalizer_note_stays_quiet(
         "sase.bead.sync.commit_commit_expectation_note", lambda *_args, **_kwargs: True
     )
 
-    commit_expectation_publish._append_bead_note(
-        "test-project", world.bead_id, "NO COMMIT (explained): nothing to do."
-    )
+    text = "NO COMMIT (explained): nothing to do."
+    commit_expectation_publish._append_bead_note("test-project", world.bead_id, text)
 
-    assert world.events(world.agent_store)[-1]["origin"] == "host"
+    assert world.note_event(world.agent_store, text)["origin"] == "host"
     assert _unread_kinds(world) == []
 
 

@@ -24,7 +24,6 @@ class FeatureFlag(StrEnum):
     approved_launch = "approved_launch"
     artifacts_agent_pane_retired = "artifacts_agent_pane_retired"
     artifacts_files_pane = "artifacts_files_pane"
-    bead_contributions = "bead_contributions"
     claude_explicit_instructions = "claude_explicit_instructions"
     codex_explicit_instructions = "codex_explicit_instructions"
     grok_explicit_instructions = "grok_explicit_instructions"
@@ -57,14 +56,6 @@ _FEATURE_FLAG_DEFINITIONS: dict[FeatureFlag, FeatureFlagDefinition] = {
             "while it is redesigned."
         ),
         bead="sase-1nu",
-    ),
-    FeatureFlag.bead_contributions: FeatureFlagDefinition(
-        key=FeatureFlag.bead_contributions,
-        kind="beta",
-        description=(
-            "SASE saves what each bead follower did on the bead when the follower ends."
-        ),
-        bead="sase-2a1",
     ),
     FeatureFlag.claude_explicit_instructions: FeatureFlagDefinition(
         key=FeatureFlag.claude_explicit_instructions,

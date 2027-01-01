@@ -30,9 +30,9 @@ AGENT = "worker"
 
 
 def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    ).stdout
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    assert done.returncode == 0, f"git {' '.join(args)} failed in {cwd}:\n{done.stderr}"
+    return done.stdout
 
 
 @dataclass
@@ -140,6 +140,20 @@ class BeadChangesWorld:
                     found.append(record)
         return found
 
+    def note_event(self, store: Path, text: str) -> dict[str, Any]:
+        """Return the event that added the note *text*.
+
+        Event times are whole seconds and ties sort by a random ID, so the last
+        event is not always the newest.
+        """
+        [event] = [
+            event
+            for event in self.events(store)
+            if event["operation"] == "note_appended"
+            and event["payload"]["entry"] == text
+        ]
+        return event
+
 
 def make_bead_changes_world(
     tmp_path: Path,
@@ -199,4 +213,8 @@ def make_bead_changes_world(
         )
 
     monkeypatch.setattr("sase.bead.cli_common.resolve_beads_location", location)
+    # Each commit would start a detached push that races with a test's own pull.
+    monkeypatch.setattr(
+        "sase.bead.sync.push_bead_work_launch_async", lambda _beads_dir: None
+    )
     return world

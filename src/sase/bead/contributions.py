@@ -7,8 +7,6 @@ A detached worker saves an agent's contribution after its runner has exited. It
 never delays the agent, survives the stop that ended it, and sees how the run
 really ended. A worker can fail or never start, so the owner's first turn and
 the next launch of the bead save what is missing. Saving twice changes nothing.
-
-Until the ``bead_contributions`` flag is on, nothing here writes to a bead.
 """
 
 from __future__ import annotations
@@ -25,7 +23,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sase.bead.changes.session import (
-    BeadChangeSession,
     change_session_name,
     run_change_session,
 )
@@ -47,7 +44,7 @@ def save_after_exit(artifacts_dir: Path | str) -> None:
     Does nothing for an agent that follows no bead. The worker also saves
     nothing if the agent goes on in another turn.
     """
-    session = _enabled_session(artifacts_dir)
+    session = run_change_session(artifacts_dir)
     if session is not None and not session.is_owner:
         _start_worker(
             session.bead_id,
@@ -60,15 +57,13 @@ def save_after_exit(artifacts_dir: Path | str) -> None:
 
 def save_missing_in_background(artifacts_dir: Path | str) -> None:
     """Save what followers left unsaved, for the owner that now starts."""
-    session = _enabled_session(artifacts_dir)
+    session = run_change_session(artifacts_dir)
     if session is not None and session.is_owner and _has_followers(session.bead_id):
         _start_worker(session.bead_id)
 
 
 def save_missing_before_launch(bead_id: str) -> None:
     """Save what followers left unsaved, before a launch removes their runs."""
-    if not _enabled():
-        return
     try:
         if _has_followers(bead_id):
             _save_missing_contributions(bead_id)
@@ -93,8 +88,6 @@ def _save_missing_contributions(bead_id: str, *, agent: str | None = None) -> in
     from sase.bead.sync import bead_store_write_lock, refresh_bead_store
     from sase.core.bead_read_facade import show
 
-    if not _enabled():
-        return 0
     # The home directory belongs to no project, so the ID alone picks the store.
     context = resolve_operation_context_for_targets([bead_id], cwd=Path.home())
     # Look in the store at hand first: most of the time nothing is missing.
@@ -193,20 +186,6 @@ def _publish(beads_dir: Path) -> None:
         raise RuntimeError(f"the bead store could not be published: {error}")
 
 
-def _enabled() -> bool:
-    from sase.feature_flags import FeatureFlag
-    from sase.feature_flags.snapshot import current_flags
-
-    try:
-        return bool(current_flags().enabled(FeatureFlag.bead_contributions))
-    except Exception:  # noqa: BLE001 - write nothing unless the flag is surely on.
-        return False
-
-
-def _enabled_session(artifacts_dir: Path | str) -> BeadChangeSession | None:
-    return run_change_session(artifacts_dir) if _enabled() else None
-
-
 def _has_followers(bead_id: str) -> bool:
     from sase.bead.changes.followers import bead_readers
 
@@ -255,15 +234,12 @@ def _wait_for_exit(pid: int, *, timeout: float = _RUNNER_EXIT_SECONDS) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the worker that the functions above start."""
-    from sase.feature_flags import install_process_feature_flags
-
     parser = argparse.ArgumentParser(prog="sase.bead.contributions")
     parser.add_argument("bead_id")
     parser.add_argument("--agent")
     parser.add_argument("--after-pid", type=int)
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
-    install_process_feature_flags()
     if args.after_pid is not None:
         _wait_for_exit(args.after_pid)
     try:

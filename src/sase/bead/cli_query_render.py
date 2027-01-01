@@ -19,7 +19,6 @@ from sase.bead.cli_detail import (
     render_issue_detail,
     resolve_issue_detail,
 )
-from sase.bead.contribution_presentation import contributions_search_text
 from sase.bead.flag_fields import flag_fields
 from sase.bead.model import BeadSearchMatch, Issue, IssueType, Status
 from sase.bead.note_presentation import bead_note_search_text
@@ -348,6 +347,8 @@ def invalid_search_regex_message(exc: ValueError) -> str | None:
 
 
 def search_field_value(issue: Issue, field: str) -> str:
+    from sase.bead.contribution_presentation import contributions_search_text
+
     if field == "task_type_fields":
         return task_type_fields_search_text(issue)
     fields = flag_fields(issue)

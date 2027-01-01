@@ -71,7 +71,7 @@ def _record() -> BeadSessionRecord:
 def _agent_notes(world: BeadChangesWorld, name: str, text: str) -> str:
     world.as_agent(name)
     world.run("note", world.bead_id, text)
-    return str(world.events(world.agent_store)[-1]["event_id"])
+    return str(world.note_event(world.agent_store, text)["event_id"])
 
 
 # --- Who follows ------------------------------------------------------------
@@ -252,7 +252,7 @@ def test_a_follower_that_takes_the_bead_over_becomes_its_owner(
 def _agent_notes_as_follower(world: BeadChangesWorld, text: str) -> str:
     world.as_follower()
     world.run("note", world.bead_id, text)
-    return str(world.events(world.agent_store)[-1]["event_id"])
+    return str(world.note_event(world.agent_store, text)["event_id"])
 
 
 def test_a_takeover_that_was_not_recorded_is_corrected_on_the_next_turn(
@@ -277,7 +277,7 @@ def test_the_owner_and_its_followers_are_told_apart(world: BeadChangesWorld) -> 
     world.start_turn()
     note = _agent_notes(world, "other", "A finding.")
     world.person_notes("Order by date.")
-    person = str(world.events(world.person_store)[-1]["event_id"])
+    person = str(world.note_event(world.person_store, "Order by date.")["event_id"])
 
     found = bead_readers(world.bead_id).deliveries(world.person_store, [note, person])
 

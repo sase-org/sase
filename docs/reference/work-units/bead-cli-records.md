@@ -216,9 +216,8 @@ Saved. It goes on demo-7 when you finish. demo-7.plan returns the task.
 
 The sentence stays in the agent's own run records until the run ends, and a second call
 replaces it. It is one line of up to 160 characters. The
-[follower list](bead-cli-inspection.md#followers) shows it right away; the
-[`bead_contributions`](bead-changes.md#saved-contributions) flag decides whether SASE
-also saves it on the bead.
+[follower list](bead-cli-inspection.md#followers) shows it right away, and SASE
+[saves it on the bead](bead-changes.md#saved-contributions) when the agent ends.
 
 The command changes nothing for anyone else. The bead's owner is told to use
 [`sase bead return`](#sase-bead-return-id), and people and other agents are refused.
