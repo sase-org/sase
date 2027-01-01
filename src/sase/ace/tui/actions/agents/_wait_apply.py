@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sase.project_display_names import humanize_cl_name
-from sase.macro.directive_edit import PromptWaitDirective
 
 from ..proc_actions import TrackedProcCompletion
 
@@ -44,6 +43,8 @@ class AgentWaitApplyMixin:
         ):
             self._apply_wait_relaunch(agent, result)  # type: ignore[attr-defined]
             return
+
+        from sase.macro.directive_edit import PromptWaitDirective
 
         from ._wait_helpers import authored_result_beads, preserved_turn_target_agents
 

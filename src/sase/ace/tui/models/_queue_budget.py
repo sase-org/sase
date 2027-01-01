@@ -9,14 +9,18 @@ Import this at the point of use: nothing here is needed for the TUI's first pain
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from sase.agent.status_buckets import (
     PRE_RUN_WAIT_STATUSES,
     QUEUED_STATUS,
     agent_status_bucket,
 )
-from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
+from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT, WORKER_ROLE
+from sase.core.runner_slots.queue_roles import read_queue_roles
+from sase.core.runner_slots.role_grant import held_role_grant, queued_role_grant
 from sase.macro.queue_directive import format_queue_capacity_multiplier
+from sase.plan_chain import canonical_plan_chain_suffix
 
 from ._agent_settled_turns import row_shows_settled_turn_label
 from .agent import Agent, wait_display_agent
@@ -63,17 +67,66 @@ def role_limit_is_over(row: Agent) -> bool:
     )
 
 
+def turn_role(row: Agent) -> str | None:
+    """Return the role that *row*'s turn was given, as far as its record says."""
+    if isinstance(row.agent_role, str) and row.agent_role:
+        return row.agent_role
+    if (
+        row.agent_session_role == "code"
+        or canonical_plan_chain_suffix(row.role_suffix) == "--code"
+    ):
+        return WORKER_ROLE
+    return None
+
+
+def own_role_queue_fields(row: Agent) -> dict[str, Any] | None:
+    """Return what a ``%queue(..., role=...)`` line sets for *row*'s own role.
+
+    A turn that borrowed its role never takes settings from a role line.
+    """
+    if not row.queue_roles:
+        return None
+    role = turn_role(row)
+    if role is None or _borrows_role(row):
+        return None
+    return read_queue_roles({"queue_roles": row.queue_roles}).get(role) or None
+
+
+def _borrows_role(row: Agent) -> bool:
+    if not row.role_grant:
+        return False
+    meta = {"role_grant": row.role_grant}
+    return held_role_grant(meta) is not None or queued_role_grant(meta) is not None
+
+
+def _role_line_budget(row: Agent) -> tuple[int | None, float | None]:
+    """Return the limit that a role line gives *row*, which counts as typed.
+
+    A queued turn's marker already quotes the limit, so its silence means that an
+    edit removed it. A limit from the role's settings means the same.
+    """
+    if row.queue_capacity_role is not None or row.slot_requested_at:
+        return None, None
+    fields = own_role_queue_fields(row)
+    if fields is None or row_is_queued(row):
+        return None, None
+    return fields.get("queue_capacity"), fields.get("queue_capacity_multiplier")
+
+
 def has_queue_limit(row: Agent) -> bool:
-    """Return whether *row* stores a limit, as units or as a multiplier."""
+    """Return whether *row* has a limit, as units or as a multiplier."""
     return (
         row.queue_capacity_multiplier is not None
         or row.queue_capacity_explicit
         or row.wait_runners_explicit
+        or _role_line_budget(row) != (None, None)
     )
 
 
 def row_queue_budget(row: Agent) -> tuple[int | None, float | None]:
-    """Return *row*'s own limit, typed or from its role, as units or a multiplier.
+    """Return *row*'s own limit, as units or a multiplier.
+
+    It was typed for the turn, set by a role line, or taken from the role's settings.
 
     A role's limit speaks for a turn that still runs or waits, so a finished row
     shows only a typed one.
@@ -95,7 +148,7 @@ def row_queue_budget(row: Agent) -> tuple[int | None, float | None]:
         return None, multiplier
     if row.queue_capacity_explicit or row.wait_runners_explicit:
         return (capacity if capacity is not None else waiting), None
-    return None, None
+    return _role_line_budget(row)
 
 
 def row_is_queued(agent: Agent) -> bool:

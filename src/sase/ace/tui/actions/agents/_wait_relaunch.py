@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from sase.agent.relaunch_prompt import KillAndEditPromptError
-from sase.macro.directive_edit import set_prompt_wait_and_queue
 
 from ._wait_helpers import (
     prompt_wait_spec,
@@ -51,6 +50,8 @@ def _prepare_wait_relaunch_prompt(
                 agent_name=agent_name,
                 produced=prepared,
             ) from exc
+
+    from sase.macro.directive_edit import set_prompt_wait_and_queue
 
     return set_prompt_wait_and_queue(prepared, wait_spec)
 

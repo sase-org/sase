@@ -26,6 +26,7 @@ from sase.core.time import local_now, parse_local, to_local
 from ...models._queue_budget import (
     FINISHED_BUCKETS,
     hides_queue_settings,
+    own_role_queue_fields,
     queue_machine_limit,
     queue_settings_row,
     remote_machine,
@@ -38,7 +39,7 @@ from ...models.agent_time import queued_for_label
 from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
 from ._agent_role_field import role_field_lines
 from ._queue_own_limit import own_limit_explanation, own_limit_text, row_limit_facts
-from ._queue_role_lines import own_role_queue_fields, queue_role_field_lines
+from ._queue_role_lines import queue_role_field_lines
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
     QUEUE_WORD_STYLE,
@@ -393,7 +394,6 @@ def _unit_parts(agent: Agent) -> list[Text]:
             row,
             machine_limit=machine_limit,
             remote=remote is not None,
-            role_fields=role_fields,
         )
         if row.capacity_state == "riding_claim":
             # It never asked for units, so no admission raised or cut its limit.

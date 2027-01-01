@@ -1,4 +1,4 @@
-"""Extra ``<role> turns:`` lines and own-role lookup for the ``Queue:`` field.
+"""Extra ``<role> turns:`` lines for the ``Queue:`` field.
 
 A turn with ``%queue(..., role=...)`` records each role's settings in
 ``queue_roles``. Another role's settings appear below the turn's own line so
@@ -17,10 +17,8 @@ from rich.text import Text
 
 from sase.agent.status_buckets import agent_status_bucket
 from sase.core.runner_slots.queue_roles import read_queue_roles
-from sase.core.runner_slots.role_grant import held_role_grant, queued_role_grant
-from sase.plan_chain import canonical_plan_chain_suffix
 
-from ...models._queue_budget import FINISHED_BUCKETS
+from ...models._queue_budget import FINISHED_BUCKETS, turn_role
 from ...models.agent import Agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
@@ -38,21 +36,6 @@ from ._queue_reason import (
     format_units,
     queue_share,
 )
-
-
-def own_role_queue_fields(row: Agent) -> dict[str, Any] | None:
-    """Return *row*'s own role-line fields, or ``None`` when none applies.
-
-    A turn that borrowed its role never takes settings from a role line.
-    """
-    if not row.queue_roles:
-        return None
-    role = _turn_role(row)
-    if role is None or _borrows_role(row):
-        return None
-    roles = read_queue_roles({"queue_roles": row.queue_roles})
-    fields = roles.get(role)
-    return fields if fields else None
 
 
 def queue_role_field_lines(
@@ -74,7 +57,7 @@ def queue_role_field_lines(
     roles = read_queue_roles({"queue_roles": turn.queue_roles})
     if not roles:
         return ()
-    own_role = _turn_role(turn)
+    own_role = turn_role(turn)
     borrowed_role = _active_borrowed_role(agent)
     lines: list[Text] = []
     for role, fields in sorted(roles.items()):
@@ -108,24 +91,6 @@ def _role_lines_turn(agent: Agent) -> Agent:
     if turn.queue_roles is None and turn.is_workflow_step_child:
         return agent
     return turn
-
-
-def _turn_role(row: Agent) -> str | None:
-    if isinstance(row.agent_role, str) and row.agent_role:
-        return row.agent_role
-    if (
-        row.agent_session_role == "code"
-        or canonical_plan_chain_suffix(row.role_suffix) == "--code"
-    ):
-        return "worker"
-    return None
-
-
-def _borrows_role(row: Agent) -> bool:
-    if not row.role_grant:
-        return False
-    meta = {"role_grant": row.role_grant}
-    return held_role_grant(meta) is not None or queued_role_grant(meta) is not None
 
 
 def _active_borrowed_role(agent: Agent) -> str | None:
@@ -181,4 +146,4 @@ def _format_role_line(
     return line
 
 
-__all__ = ["own_role_queue_fields", "queue_role_field_lines"]
+__all__ = ["queue_role_field_lines"]

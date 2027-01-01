@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from sase.macro.directive_edit import prompt_declares_clan
-
 from ...models.agent_pin import DEFAULT_PINNED_TRIBE
 from ..proc_actions import TrackedProcCompletion
 
@@ -203,6 +201,8 @@ class AgentTribeAssignmentMixin:
                         clan_afters[key] = after
             clan_prompt_declares = False
             if clan_bound and artifacts_dir:
+                from sase.macro.directive_edit import prompt_declares_clan
+
                 raw_prompt = agent.get_raw_prompt_content()
                 clan_prompt_declares = bool(
                     raw_prompt is not None and prompt_declares_clan(raw_prompt)

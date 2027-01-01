@@ -304,10 +304,11 @@ Queue: holds 1 of the machine's 32 units
        worker turns: own limit 16* = 0.5x of the machine limit 32 · priority 20
 ```
 
-A turn running as that role shows the setting as its own limit instead. The extra line
-stays hidden while a turn borrows that role, and disappears once the session is
-finished. A session's main row follows its current turn, and a row from another machine
-shows the line when that machine sends it.
+A turn running as that role shows the setting as its own limit instead, with the same
+mark on its row as a typed limit, such as `▰4 c16*`. The extra line stays hidden while a
+turn borrows that role, and disappears once the session is finished. A session's main
+row follows its current turn, and a row from another machine shows the line when that
+machine sends it.
 
 ## Which weight a turn claims
 

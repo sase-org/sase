@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from rich.cells import cell_len
@@ -321,6 +322,66 @@ def test_a_configured_role_limit_wins_over_a_line_that_did_not_apply() -> None:
     assert "own limit" not in queue_field(
         charged_agent("holding", status="DONE", **fields)
     )
+
+
+def _row(agent: Agent) -> str:
+    return format_agent_option(agent, 0, is_selected=False)[0].plain
+
+
+def _coder(**overrides: object) -> Agent:
+    values: dict[str, object] = {
+        "capacity_charged": 4.0,
+        "queue_weight": 4.0,
+        "queue_weight_explicit": True,
+        "agent_role": "worker",
+        "queue_roles": _WORKER_LINE,
+    }
+    values.update(overrides)
+    return charged_agent("holding", **values)
+
+
+def test_a_running_coders_row_marks_the_role_line_as_a_typed_limit() -> None:
+    assert "▰4 c16*" in _row(_coder())
+    assert "▰4 c6" in _row(_coder(queue_roles={"worker": {"queue_capacity": 6}}))
+    # A line that sets no limit, and one for a role the turn only borrowed.
+    assert " c" not in _row(_coder(queue_roles={"worker": {"priority": 20}}))
+    assert " c16*" not in _row(_coder(role_grant=_grant()))
+    # The coder's own limit, typed or from its role's settings, still wins.
+    typed = {"queue_capacity": 12, "queue_capacity_explicit": True}
+    assert "▰4 c12" in _row(_coder(**typed))
+    configured = {"queue_capacity_multiplier": 0.75, "queue_capacity_role": "worker"}
+    assert "▰4 c24*" in _row(_coder(**configured))
+
+
+def test_a_queued_row_takes_its_limit_from_the_queue_and_not_from_the_line() -> None:
+    cleared: dict[str, object] = {
+        "queue_capacity": 0,
+        "queue_capacity_multiplier": None,
+        "queue_capacity_explicit": False,
+        "agent_role": "worker",
+        "queue_roles": _WORKER_LINE,
+    }
+    assert "c16*" not in _row(scaled_waiter(0.5, **cleared))
+    # Before its first place is known, the row can still read WAITING.
+    unplaced = scaled_waiter(
+        0.5, **cleared, status="WAITING", runner_slot_queue_position=None
+    )
+    assert "c16*" not in _row(unplaced)
+
+
+def test_a_role_lines_share_follows_a_new_machine_limit() -> None:
+    from sase.ace.tui.actions.agents._capacity_budget_refresh import (
+        DrawnBudgets,
+        _shows_budget_units,
+    )
+
+    coder = _coder()
+    drawn = DrawnBudgets(SimpleNamespace(_agents=[coder]))
+    assert drawn.changed_rows() == {}
+    coder.runner_effective_limit = 20.0
+    assert list(drawn.changed_rows().values()) == [coder]
+    assert "▰4 c10*" in _row(coder)
+    assert _shows_budget_units(coder) and not _shows_budget_units(_planner())
 
 
 @pytest.mark.parametrize("status", ["DONE", "FAILED"])

@@ -132,7 +132,7 @@ token under the cursor:
   complete their fixed values; `%id`, `%clan`, and `%wait(...)` complete their supported
   keyword names and keyword-value rows. `%wait:` never offers structured keywords, so
   `time=` and `bead=` appear only in parenthesized `%wait(...)`. `capacity=`,
-  `priority=`/`p=`, and `weight=`/`w=` complete on `%queue`/`%q` only. Keyword
+  `priority=`/`p=`, `weight=`/`w=`, and `role=` complete on `%queue`/`%q` only. Keyword
   completion suppresses duplicates and mutually exclusive keywords, and
   `%model(..., alias=...)` suppresses the alias's own `@alias` value, while manually
   typed values still flow to launch-time validation. Dynamic agent and bead rows come

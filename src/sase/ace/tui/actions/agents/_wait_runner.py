@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from sase.agent.status_buckets import runner_slot_display_status
-from sase.macro.directive_edit import PromptWaitDirective
 
 from ..proc_actions import TrackedProcCompletion
 from ._wait_helpers import prompt_wait_spec
@@ -44,6 +43,8 @@ class AgentWaitRunnerMixin:
         result: WaitModalResult,
     ) -> None:
         """Update a parked slot wait in place for the next runner poll."""
+        from sase.macro.directive_edit import PromptWaitDirective
+
         update_wait_priority = (
             result.run_now or result.priority is not None or result.update_priority
         )

@@ -12,7 +12,6 @@ from sase.ace.tui.agent_completion import (
     build_agent_completion_candidates,
 )
 from sase.plan_chain import agent_session_role_for_suffix
-from sase.macro.directive_edit import PromptWaitDirective
 
 from ...models.agent_status import is_failed_agent_status, is_resumable_done_status
 from ._fork_scope import (
@@ -25,6 +24,8 @@ from ._fork_scope import (
 )
 
 if TYPE_CHECKING:
+    from sase.macro.directive_edit import PromptWaitDirective
+
     from ...models import Agent
     from ...modals import WaitAgentCandidate, WaitModalResult
 
@@ -206,6 +207,8 @@ def prompt_wait_spec(
     """Convert a modal result to a prompt directive edit payload."""
     if not result_has_wait_spec(result):
         return None
+    from sase.macro.directive_edit import PromptWaitDirective
+
     authored_turns = getattr(result, "turn_agents", None)
     if authored_turns is not None:
         wait_set = set(result.agents)

@@ -15,7 +15,7 @@ from typing import Any
 from rich.text import Text
 
 from ...models._agent_clan import clan_members
-from ...models._queue_budget import has_queue_limit
+from ...models._queue_budget import has_queue_limit, row_queue_budget
 from ...models.agent import Agent, wait_display_agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
@@ -125,7 +125,10 @@ def _budget_sources(row: Agent) -> Iterable[Agent]:
 
 
 def _has_multiplier(row: Agent) -> bool:
-    return row.queue_capacity_multiplier is not None
+    return (
+        row.queue_capacity_multiplier is not None
+        or row_queue_budget(row)[1] is not None
+    )
 
 
 def _shows_budget_units(row: Agent) -> bool:
