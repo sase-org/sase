@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sase.axe.run_agent_runtime import format_agent_run_runtime
+from sase.axe.run_agent_runtime import format_agent_session_runtime
 from sase.axe.run_agent_exec_plan_artifacts import (
     store_followup_prompt_artifact,
     write_plan_path_artifact,
@@ -132,18 +134,21 @@ def _handle_plan_handoff(
     run_started_at = ctx.agent_meta.get("run_started_at")
     if not isinstance(run_started_at, str) or not run_started_at:
         run_started_at = None
-    agent_runtime = format_agent_run_runtime(
-        launch_timestamp_suffix=ctx.artifacts_timestamp,
-        run_started_at=run_started_at,
-        completion_time=plan_submitted_at_dt,
-    )
-    if isinstance(approval_context, Mapping):
-        creator = approval_context.get("creator")
-        frozen_runtime = (
-            creator.get("agent_runtime") if isinstance(creator, Mapping) else None
+    agent_runtime = _frozen_agent_runtime(approval_context)
+    if agent_runtime is None:
+        # A finished turn stopped working long ago; now would add idle time.
+        runtime_end = (
+            _finished_turn_end(state.current_artifacts_dir, approval_context)
+            if republish
+            else plan_submitted_at_dt
         )
-        if isinstance(frozen_runtime, str):
-            agent_runtime = frozen_runtime
+        if runtime_end is not None:
+            agent_runtime = format_agent_session_runtime(
+                artifacts_dir=state.current_artifacts_dir,
+                launch_timestamp_suffix=ctx.artifacts_timestamp,
+                run_started_at=run_started_at,
+                completion_time=runtime_end,
+            )
     # A finished origin already recorded its own patch identity.
     patch_identity = (
         {} if republish else {"patch_name": ctx.cl_name, "changespec_name": ctx.cl_name}
@@ -169,6 +174,33 @@ def _handle_plan_handoff(
         republish=republish,
         publisher=publisher,
     )
+
+
+def _frozen_agent_runtime(approval_context: Mapping[str, Any] | None) -> str | None:
+    """Return the runtime frozen when the host first adopted the handoff."""
+    if not isinstance(approval_context, Mapping):
+        return None
+    creator = approval_context.get("creator")
+    if not isinstance(creator, Mapping):
+        return None
+    runtime = creator.get("agent_runtime")
+    return runtime if isinstance(runtime, str) else None
+
+
+def _finished_turn_end(
+    artifacts_dir: str,
+    approval_context: Mapping[str, Any] | None,
+) -> datetime | None:
+    """Return when a finished turn asked for approval, or else when it stopped."""
+    if isinstance(approval_context, Mapping):
+        requested = approval_context.get("request_timestamp")
+        if isinstance(requested, (int, float)):
+            return datetime.fromtimestamp(requested, UTC)
+    try:
+        meta = json.loads((Path(artifacts_dir) / "agent_meta.json").read_text("utf-8"))
+        return datetime.fromisoformat(meta["stopped_at"].replace("Z", "+00:00"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def _handle_plan_via_gate_turn(

@@ -30,7 +30,8 @@ def test_handle_plan_marker_does_not_persist_lifecycle_state(
 
     with (
         patch(
-            "sase.axe.run_agent_exec_plan.format_agent_run_runtime", return_value="1s"
+            "sase.axe.run_agent_exec_plan.format_agent_session_runtime",
+            return_value="1s",
         ),
         patch_plan_gate_turn_result(None),
     ):

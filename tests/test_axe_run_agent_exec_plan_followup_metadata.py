@@ -39,6 +39,7 @@ class TestPlanFollowupMetadata:
         run_started_at = "2026-06-17T17:55:28+00:00"
         ctx.agent_meta["run_started_at"] = run_started_at
         state = make_state(tmp_path)
+        planner_dir = state.current_artifacts_dir
         plan_file = str(tmp_path / "plan.md")
         (tmp_path / "plan.md").write_text(VALID_TALE_PLAN, encoding="utf-8")
         submitted_at = datetime(2026, 6, 17, 18, 0, 0, tzinfo=UTC)
@@ -47,7 +48,7 @@ class TestPlanFollowupMetadata:
         with (
             patch("sase.axe.run_agent_exec_plan.datetime") as datetime_mock,
             patch(
-                "sase.axe.run_agent_exec_plan.format_agent_run_runtime",
+                "sase.axe.run_agent_exec_plan.format_agent_session_runtime",
                 return_value="4m32s",
             ) as runtime_mock,
             patch(
@@ -67,6 +68,7 @@ class TestPlanFollowupMetadata:
             handle_plan_marker({"plan_file": plan_file}, ctx, state)
 
         runtime_mock.assert_called_once_with(
+            artifacts_dir=planner_dir,
             launch_timestamp_suffix=ctx.artifacts_timestamp,
             run_started_at=run_started_at,
             completion_time=submitted_at,

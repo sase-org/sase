@@ -31,7 +31,7 @@ from sase.artifacts import convert_timestamp_to_artifacts_format, launch_artifac
 from sase.axe._run_agent_runner_admission import admit_bootstrapped_agent
 from sase.axe._run_agent_runner_killed_wait import restore_killed_lean_wait_state
 from sase.axe.run_agent_failing_turn import failing_turn_dir
-from sase.axe.run_agent_runtime import format_agent_run_runtime
+from sase.axe.run_agent_runtime import format_agent_session_runtime
 from sase.axe.run_agent_runner_bootstrap import bootstrap_agent_run
 from sase.axe.run_agent_runner_cli import parse_runner_args
 from sase.axe.run_agent_runner_errors import record_runner_error
@@ -201,7 +201,8 @@ def _record_completion(state: RunnerRunState) -> None:
         active_agent_started=state.active_agent_started,
         completion_time=completion_time,
     )
-    state.runtime = format_agent_run_runtime(
+    state.runtime = format_agent_session_runtime(
+        artifacts_dir=state.current_artifacts_dir,
         launch_timestamp_suffix=state.artifacts_timestamp,
         run_started_at=state.run_started_at,
         completion_time=completion_time,

@@ -90,7 +90,9 @@ def _runner_patches(
         patch.object(run_agent_runner_bootstrap, "print_agent_start_banner")
     )
     stack.enter_context(
-        patch.object(run_agent_runner, "format_agent_run_runtime", return_value="0s")
+        patch.object(
+            run_agent_runner, "format_agent_session_runtime", return_value="0s"
+        )
     )
     record_completion = stack.enter_context(
         patch.object(run_agent_runner, "record_completion_metrics")

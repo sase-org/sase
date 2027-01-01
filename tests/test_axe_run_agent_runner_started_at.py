@@ -326,7 +326,7 @@ class TestRunStartedAtRecording:
         format_runtime = MagicMock(return_value="4m32s")
         notify = MagicMock()
         patches[f"{ADMISSION}.record_run_started_at"] = record_run_started_at
-        patches[f"{RUNNER}.format_agent_run_runtime"] = format_runtime
+        patches[f"{RUNNER}.format_agent_session_runtime"] = format_runtime
         patches[f"{LAUNCH}.run_execution_loop"] = MagicMock(
             return_value=exec_result(artifacts_dir)
         )
@@ -336,6 +336,7 @@ class TestRunStartedAtRecording:
         run_main(patches, tmp_path)
 
         format_runtime.assert_called_once()
+        assert format_runtime.call_args.kwargs["artifacts_dir"] == artifacts_dir
         assert format_runtime.call_args.kwargs["launch_timestamp_suffix"] == (
             "20260316_120000"
         )

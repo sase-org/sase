@@ -316,7 +316,7 @@ def _run_runner_with_wait_result(
         stack.enter_context(patch.object(run_agent_runner, "record_completion_metrics"))
         stack.enter_context(
             patch.object(
-                run_agent_runner, "format_agent_run_runtime", return_value="0s"
+                run_agent_runner, "format_agent_session_runtime", return_value="0s"
             )
         )
         stack.enter_context(

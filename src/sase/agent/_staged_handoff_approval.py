@@ -129,9 +129,10 @@ def _creator_context(
     if not project_dir and isinstance(ctx.project_file, str) and ctx.project_file:
         project_dir = str(Path(ctx.project_file).parent)
 
-    from sase.axe.run_agent_runtime import format_agent_run_runtime
+    from sase.axe.run_agent_runtime import format_agent_session_runtime
 
-    runtime = format_agent_run_runtime(
+    runtime = format_agent_session_runtime(
+        artifacts_dir=artifacts_dir,
         launch_timestamp_suffix=ctx.artifacts_timestamp,
         run_started_at=(
             run_metadata.get("run_started_at")
