@@ -1,7 +1,7 @@
 """Repaint what a capacity refresh changes beyond the rows it patches in place.
 
-That is multiplier budgets (``c0.6x=12``) under a new machine limit, and the open
-detail's ``Queue:`` field and ladder.
+That is multiplier budgets (``c12*``) under a new machine limit, session and clan rows
+that show a folded turn's budget, and the open detail's ``Queue:`` field and ladder.
 
 Import this at the point of use: nothing here is needed for the TUI's first paint.
 """
@@ -9,9 +9,17 @@ Import this at the point of use: nothing here is needed for the TUI's first pain
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import Any
 
+from ...models._agent_clan import clan_members
 from ...models.agent import Agent, wait_display_agent
+from ...models.agent_session_members import (
+    concrete_agent_session_turn_rows,
+    is_sequential_agent_session_container,
+)
+from ...widgets._clan_queue_budget import clan_queue_budget
+from ...widgets._queue_weight_badge import agent_queue_budget_badge
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +30,17 @@ def refresh_changed_budget_units(app: Any, unpatched_rows: list[Agent]) -> None:
     A wider badge can make a row patch decline, and then its panel needs a
     rebuild. The open detail shows the same units and repaints once, debounced.
     """
-    unpatched = {row.identity for row in unpatched_rows if _shows_budget_units(row)}
+    _rebuild_unpatched_panels(
+        app, [row for row in unpatched_rows if _shows_budget_units(row)]
+    )
+    refresh_detail = getattr(app, "_refresh_agent_focus_detail", None)
+    if callable(refresh_detail):
+        refresh_detail(render_immediate=False)
+
+
+def _rebuild_unpatched_panels(app: Any, rows: list[Agent]) -> None:
+    """Rebuild only the panels that hold *rows*, whose own patches declined."""
+    unpatched = {row.identity for row in rows}
     index_factory = getattr(app, "_agent_panel_index", None)
     rebuild = getattr(app, "_refresh_affected_panel_widgets", None)
     if unpatched and callable(index_factory) and callable(rebuild):
@@ -40,16 +58,68 @@ def refresh_changed_budget_units(app: Any, unpatched_rows: list[Agent]) -> None:
                 rebuild(affected_keys)
         except Exception:
             log.debug("capacity panel rebuild failed", exc_info=True)
-    refresh_detail = getattr(app, "_refresh_agent_focus_detail", None)
-    if callable(refresh_detail):
-        refresh_detail(render_immediate=False)
+
+
+class DrawnBudgets:
+    """The budgets drawn before a report lands, to find the rows that it changes.
+
+    A session follows the turn that holds the units. When those move to another turn,
+    the session's own fields, and those of its clan, can all stay the same.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+        self._before = {
+            row.identity: _drawn_budget(row)
+            for row in getattr(app, "_agents", ())
+            if any(map(_has_multiplier, _budget_sources(row)))
+        }
+
+    def changed_rows(self) -> dict[int, Agent]:
+        """Return the visible rows that now draw another budget, keyed by ``id``."""
+        return {
+            id(row): row
+            for row in getattr(self._app, "_agents", ())
+            if row.identity in self._before
+            and _drawn_budget(row) != self._before[row.identity]
+        }
+
+    def rebuild_unpatched(self, unpatched_rows: list[Agent]) -> None:
+        """Rebuild the panels of changed rows whose wider badge declined a patch."""
+        changed = self.changed_rows()
+        _rebuild_unpatched_panels(
+            self._app, [row for row in unpatched_rows if id(row) in changed]
+        )
+
+
+def _drawn_budget(row: Agent) -> str:
+    badge = (
+        clan_queue_budget(row).badge
+        if row.is_clan_container
+        else agent_queue_budget_badge(row)
+    )
+    return "" if badge is None else badge.plain
+
+
+def _budget_sources(row: Agent) -> Iterable[Agent]:
+    """Yield every row whose budget *row* could show."""
+    if row.is_clan_container:
+        for member in clan_members(row):
+            yield from _budget_sources(member)
+        return
+    yield row
+    yield wait_display_agent(row)
+    if is_sequential_agent_session_container(row):
+        yield from concrete_agent_session_turn_rows(row)
+
+
+def _has_multiplier(row: Agent) -> bool:
+    return row.queue_capacity_multiplier is not None
 
 
 def _shows_budget_units(row: Agent) -> bool:
     """Return whether *row* can draw a multiplier's units."""
-    if row.is_clan_container:
-        return True
-    return wait_display_agent(row).queue_capacity_multiplier is not None
+    return row.is_clan_container or any(map(_has_multiplier, _budget_sources(row)))
 
 
 def remember_queue_detail(app: Any) -> None:

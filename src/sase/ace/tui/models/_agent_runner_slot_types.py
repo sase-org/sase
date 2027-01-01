@@ -93,6 +93,13 @@ def format_capacity_value(value: object, *, minimum_decimal: bool = True) -> str
     return text
 
 
+def format_scaled_capacity(units: float | None) -> str:
+    """Return units worked out from the machine limit: ``24*``, or ``?`` if unknown."""
+    if units is None:
+        return "?"
+    return f"{format_capacity_value(units, minimum_decimal=False)}*"
+
+
 def format_queue_weight_badge_value(
     value: object, *, explicit: bool = False
 ) -> str | None:

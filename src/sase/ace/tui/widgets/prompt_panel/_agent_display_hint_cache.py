@@ -100,8 +100,8 @@ def _digest_parts(*parts: object) -> str:
 def _member_budget_signature(member: Agent) -> tuple[object, ...]:
     """Return what a member list shows of one row's queue budget.
 
-    The machine limit is part of it: a multiplier badge names the units it comes
-    to, so the same authored budget reads differently once the limit changes.
+    The machine and its limit are part of it: a multiplier badge names the units it
+    comes to, so the same authored budget reads differently once the limit changes.
     """
     return (
         member.wait_runners,
@@ -110,6 +110,7 @@ def _member_budget_signature(member: Agent) -> tuple[object, ...]:
         member.queue_capacity_explicit,
         member.queue_capacity_multiplier,
         member.runner_effective_limit,
+        member.fleet_origin_alias,
     )
 
 
@@ -126,6 +127,7 @@ def _queue_field_signature(agent: Agent) -> tuple[object, ...]:
         agent.capacity_reason,
         agent.capacity_claim_holder_name,
         agent.runner_effective_limit,
+        agent.fleet_origin_alias,
         waiter.identity,
         waiter.queue_weight,
         waiter.queue_weight_explicit,

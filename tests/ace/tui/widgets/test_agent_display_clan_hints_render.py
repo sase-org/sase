@@ -241,19 +241,20 @@ def test_clan_hints_track_nested_turn_budget_without_changing_clan_budget() -> N
     container = project_clan_tree([root, turn])[0]
     panel = FakePromptPanel()
     panel.app = fold_app(FoldLevel.EXPANDED)
-    for multiplier, capacity, annotation in (
-        (1.5, None, "wait c1.5x"),
-        (0.5, None, "wait c0.5x"),
-        (0.5, 5, None),
+    for multiplier, limit, capacity, explicit, annotation in (
+        (1.5, None, None, False, "wait c?"),
+        (0.5, 32.0, None, False, "wait c16*"),
+        # An implicit 5 is only a restored threshold, and an explicit one wins.
+        (0.5, 32.0, 5, False, "wait c16*"),
+        (0.5, 32.0, 5, True, "wait c5"),
     ):
         turn.queue_capacity_multiplier = multiplier
+        turn.runner_effective_limit = limit
         turn.queue_capacity = capacity
+        turn.queue_capacity_explicit = explicit
         assert not panel.hint_document_is_current(container)
         panel.update_display_with_hints(container)
         assert panel.hint_document_is_current(container)
         plain = plain_of(panel.captured[-1])
         assert "Queue:" not in plain
-        if annotation is None:
-            assert "wait c" not in plain
-        else:
-            assert annotation in plain
+        assert annotation in plain

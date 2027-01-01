@@ -12,6 +12,7 @@ from sase.agent.status_buckets import QUEUED_STATUS_COLOR
 from sase.core.runner_slots import DEFAULT_WAIT_PRIORITY
 from sase.core.time import local_now
 
+from ...models._queue_budget import usable_limit
 from ...models.agent import Agent, wait_display_agent
 from ...models.agent_runner_slots import (
     RunnerCapacitySnapshot,
@@ -32,7 +33,6 @@ from ._queue_reason import (
     format_amount,
     format_units,
     queue_reason,
-    usable_limit,
 )
 
 _QUEUE_RULE = "━" * 50

@@ -76,16 +76,11 @@ def _waiting_digest(agent: Agent) -> tuple[str, ...]:
         parts.append(f"{agent.wait_duration:g}s")
     if agent.wait_until:
         parts.append(f"until {agent.wait_until}")
-    if agent.wait_runners is not None:
-        parts.append(f"c{agent.wait_runners}")
-    elif agent.queue_capacity is None and agent.queue_capacity_multiplier is not None:
-        from ...models._multiplier_budget import format_multiplier_budget
+    from ...models._multiplier_budget import member_list_budget
 
-        formatted = format_multiplier_budget(
-            agent.queue_capacity_multiplier, agent.runner_effective_limit
-        )
-        if formatted is not None:
-            parts.append(f"c{formatted}")
+    budget = member_list_budget(agent)
+    if budget is not None:
+        parts.append(budget)
     return tuple(parts)
 
 

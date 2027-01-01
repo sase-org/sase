@@ -194,15 +194,15 @@ def test_member_limit_change_replaces_the_cached_clan_member_list(
     panel.app = fold_app(FoldLevel.FULLY_EXPANDED)
 
     panel.update_display_with_hints(container)
-    assert "c0.6x=12" in plain_of(panel.captured[-1])
+    assert "c12*" in plain_of(panel.captured[-1])
     assert panel.hint_document_is_current(container)
 
     member.runner_effective_limit = 10.0
     assert not panel.hint_document_is_current(container)
     panel.update_display_with_hints(container)
     updated = plain_of(panel.captured[-1])
-    assert "c0.6x=6" in updated
-    assert "c0.6x=12" not in updated
+    assert "c6*" in updated
+    assert "c12*" not in updated
 
 
 def test_sibling_turn_limit_change_replaces_the_cached_session_list() -> None:
@@ -238,8 +238,27 @@ def test_sibling_turn_limit_change_replaces_the_cached_session_list() -> None:
         cache_detail_header_summary(panel, row, DetailHeaderSummary())
 
     panel.update_display_with_hints(selected)
-    assert "c0.6x=12" in plain_of(panel.captured[-1])
+    assert "c12*" in plain_of(panel.captured[-1])
     sibling.runner_effective_limit = 10.0
     assert not panel.hint_document_is_current(selected)
     panel.update_display_with_hints(selected)
-    assert "c0.6x=6" in plain_of(panel.captured[-1])
+    assert "c6*" in plain_of(panel.captured[-1])
+
+
+def test_a_share_that_rounds_the_same_still_replaces_the_cached_explanation() -> None:
+    agent = make_agent(
+        agent_name="demo",
+        status="WAITING",
+        queue_capacity_multiplier=1 / 999,
+        runner_effective_limit=32.0,
+    )
+    panel = FakePromptPanel()
+    panel.app = fold_app(FoldLevel.EXPANDED)
+    cache_detail_header_summary(panel, agent, DetailHeaderSummary())
+    panel.update_display_with_hints(agent)
+    assert "0.03* = 1/999 of" in plain_of(panel.captured[-1])
+
+    agent.queue_capacity_multiplier = 1 / 1000
+    assert not panel.hint_document_is_current(agent)
+    panel.update_display_with_hints(agent)
+    assert "0.03* = 1/1000 of" in plain_of(panel.captured[-1])

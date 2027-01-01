@@ -18,19 +18,23 @@ from ._queue_weight_badge import QueueBudgetBadge, agent_queue_budget_badge
 class ClanQueueBudget:
     """Counts by badge label, most common first and unset (``None``) last.
 
-    ``units`` pairs a multiplier label with what it comes to, when every member
-    that knows its machine limit agrees. Counts stay keyed by the authored label,
-    so a member that has not learned the limit yet cannot split the clan badge.
+    ``shares`` pairs a multiplier label with its machine limit and what it comes to
+    there, when every member that knows its machine limit agrees. Counts stay keyed
+    by the authored label, so a member that has not learned the limit yet cannot
+    split the clan badge.
     """
 
     counts: tuple[tuple[str | None, int], ...] = ()
     unfinished_only: bool = False
     over_limit: bool = False
-    units: tuple[tuple[str, float], ...] = ()
+    shares: tuple[tuple[str, float, float], ...] = ()
 
-    def units_for(self, label: str | None) -> float | None:
-        """Return the units agreed for *label*, or ``None`` when unknown."""
-        return next((units for name, units in self.units if name == label), None)
+    def share_for(self, label: str | None) -> tuple[float, float] | None:
+        """Return the machine limit and units agreed for *label*, if known."""
+        return next(
+            ((limit, units) for name, limit, units in self.shares if name == label),
+            None,
+        )
 
     @property
     def badge(self) -> QueueBudgetBadge | None:
@@ -39,13 +43,18 @@ class ClanQueueBudget:
         label = self.counts[0][0] if len(self.counts) == 1 else "*"
         if label is None:
             return None
-        return QueueBudgetBadge(label, self.over_limit, self.units_for(label))
+        share = self.share_for(label)
+        return QueueBudgetBadge(
+            label, self.over_limit, None if share is None else share[1]
+        )
 
 
 def clan_queue_budget(agent: Agent) -> ClanQueueBudget:
     """Count unfinished members, falling back to all once the clan finishes."""
     if not agent.is_clan_container:
         return ClanQueueBudget()
+    from ..models._queue_budget import queue_machine_limit
+
     members: dict[tuple[AgentType, str, str | None], Agent] = {}
     for member in clan_members(agent):
         members.setdefault(member.identity, member)
@@ -56,7 +65,7 @@ def clan_queue_budget(agent: Agent) -> ClanQueueBudget:
     ]
     counted = unfinished or members.values()
     counts: Counter[str | None] = Counter()
-    known_units: dict[str, set[float]] = {}
+    known_shares: dict[str, dict[float, float]] = {}
     over_limit = False
     for member in counted:
         badge = agent_queue_budget_badge(member)
@@ -65,17 +74,18 @@ def clan_queue_budget(agent: Agent) -> ClanQueueBudget:
             continue
         if badge.over_limit:
             over_limit = True
-        if badge.units is not None:
-            known_units.setdefault(badge.label, set()).add(badge.units)
+        limit = None if agent.fleet_origin_alias else queue_machine_limit(member)
+        if badge.units is not None and limit is not None:
+            known_shares.setdefault(badge.label, {})[limit] = badge.units
     labels = sorted(counts, key=lambda label: (label is None, -counts[label], label))
     return ClanQueueBudget(
         counts=tuple((label, counts[label]) for label in labels),
         unfinished_only=len(counted) < len(members),
         over_limit=over_limit,
-        units=tuple(
-            (label, next(iter(values)))
-            for label, values in sorted(known_units.items())
-            if len(values) == 1
+        shares=tuple(
+            (label, *next(iter(by_limit.items())))
+            for label, by_limit in sorted(known_shares.items())
+            if len(by_limit) == 1
         ),
     )
 

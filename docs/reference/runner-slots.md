@@ -104,16 +104,19 @@ budget, and `queue_capacity_explicit` says whether it was authored;
 `wait_runners` records still read as the legacy spelling. A `1.5x` multiplier resolves
 to `7.5` against an effective limit of `5` (lifted to the launch's own weight when the
 resolved budget is smaller) and is recalculated on each queue poll. The TUI badge shows
-the product, `c1.5x=7.5`, and leaves any lift to weight to the detail pane. After
-upgrading, restart the TUI and service host. Older readers can treat fractions such as
-`5/8` as an omitted budget. A waiter without an authored budget records
-`queue_capacity: 0` with `queue_capacity_explicit: false`, and `runner_admission_limit`
-in `sase agent list -j` shows the admission limit that applies to that waiter.
-`slot_requested_at` is the FIFO request time, and `runner_slot_queue_position` in
-`sase agent list -j` is its current capacity-aware display rank among all live capacity
-waiters. `queue_weight` is the requested capacity units, and `wait_priority` is the
-value used inside each eligible or parked ordering group. `wait_priority_explicit`
-distinguishes a deliberate `priority=N` from the implicit `10` default.
+the product with a star, `c7.5*`, rounded to hundredths (`1/3` of 32 is `c10.67*`). The
+star means "worked out from the machine limit". A share whose machine limit is not known
+shows `c?`. The [`Queue:` field](#queue-field) gives the calculation and any lift to
+weight. After upgrading, restart the TUI and service host. Older readers can treat
+fractions such as `5/8` as an omitted budget. A waiter without an authored budget
+records `queue_capacity: 0` with `queue_capacity_explicit: false`, and
+`runner_admission_limit` in `sase agent list -j` shows the admission limit that applies
+to that waiter. `slot_requested_at` is the FIFO request time, and
+`runner_slot_queue_position` in `sase agent list -j` is its current capacity-aware
+display rank among all live capacity waiters. `queue_weight` is the requested capacity
+units, and `wait_priority` is the value used inside each eligible or parked ordering
+group. `wait_priority_explicit` distinguishes a deliberate `priority=N` from the
+implicit `10` default.
 
 The slot gate runs in each agent process under a global file lock. It does not depend on
 the scheduler, so restarting the scheduler does not release or repair a slot wait.
@@ -217,9 +220,29 @@ Every other agent shows one line, or no field when there is nothing to say:
 | Finished                    | `needed 4 units · own limit 16`                     |
 
 Units, own limit, and priority appear only when they were set. A session shows what its
-current turn holds. A multiplier names its product, `own limit 19.2 = 0.6x of 32`, and
-an own limit below the agent's weight reads
+current turn holds. An own limit below the agent's weight reads
 `own limit 4, raised from 2 to fit its weight`.
+
+A multiplier or fraction has the same starred number as the agent's row, and the field
+says how it was worked out. For a queued agent the calculation has its own line. Press
+`d` to expand the header and see it:
+
+```text
+Queue: #1 of 3 · 2m19s in queue
+       waiting for 9 units to free up (needs 4, 29 in use, own limit 24*)
+       24* = 0.75x of the machine limit 32
+```
+
+| Share                     | What the field says                                                     |
+| ------------------------- | ----------------------------------------------------------------------- |
+| Held, waiting, or running | `own limit 24* = 0.75x of the machine limit 32`                         |
+| Raised to the weight      | `3.2* = 0.1x of the machine limit 32 · raised to 4 to fit its weight`   |
+| Finished                  | `own limit 0.75x of the machine limit (24* at the current limit of 32)` |
+| On another machine        | `own limit 0.75x of apollo's machine limit`                             |
+| Machine limit not known   | `own limit 0.75x of the machine limit`                                  |
+
+A finished agent did not record the limit it ran under, so its number uses the current
+one.
 
 ## Which weight a turn claims
 

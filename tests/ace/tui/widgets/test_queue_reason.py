@@ -10,6 +10,7 @@ from sase.ace.tui.widgets.prompt_panel._queue_reason import (
     CANNOT_START_STYLE,
     QueueReason,
     QueueReasonFacts,
+    QueueShare,
     format_units,
     queue_reason,
 )
@@ -124,6 +125,34 @@ def test_each_blocker_has_a_sentence_and_a_short_form(
     reason = _reason(facts)
     assert (reason.long.plain, reason.short) == (long, short)
     assert reason.cannot_start is long.startswith("cannot start")
+
+
+@pytest.mark.parametrize(
+    ("limit", "drawn", "is_share", "raised"),
+    [(16.0, "16*", True, False), (20.0, "20", False, True)],
+)
+def test_only_a_shares_own_number_gets_a_star(
+    limit: float, drawn: str, is_share: bool, raised: bool
+) -> None:
+    facts = _facts(
+        "insufficient-capacity",
+        shortfall=11.0,
+        limit=limit,
+        share=QueueShare("0.5x", 16.0),
+    )
+    reason = _reason(facts)
+    assert reason.long.plain == (
+        f"waiting for 11 units to free up (needs 4, 23 in use, own limit {drawn})"
+    )
+    assert reason.short == "waiting for 11 units"
+    assert reason.states_own_limit
+    assert (facts.limit_is_share, facts.raises_share) == (is_share, raised)
+
+
+def test_a_machine_limit_never_gets_a_star() -> None:
+    reason = _reason(_facts("queue-order", own_limit=False, limit=32.0))
+    assert reason.long.plain.endswith("machine limit 32)")
+    assert not reason.states_own_limit
 
 
 @pytest.mark.parametrize("in_use", [16.0, 23.0])

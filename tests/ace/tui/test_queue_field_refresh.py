@@ -159,6 +159,33 @@ async def test_a_folded_turns_change_repaints_the_open_detail_once() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_folded_turns_new_share_repaints_the_open_detail_once() -> None:
+    root, turn = _queued_session()
+    turn.queue_capacity_multiplier = 0.5
+    turn.queue_capacity_explicit = True
+    app = _App([root], [root, turn])
+
+    def report(share: float) -> Any:
+        base = _report(turn, shortfall=3.0)
+        waiter = {
+            **base.waiters[0],
+            "queue_capacity_multiplier": share,
+            "admission_limit": 8.0 * share,
+        }
+        return replace(
+            base,
+            raw_snapshot={**base.raw_snapshot, "waiters": [waiter]},
+            waiters=(waiter,),
+        )
+
+    assert await app.install(report(0.5)) == 1
+    assert _field(root)[2:] == ["4* = 0.5x of the machine limit 8"]
+    turn.queue_capacity_multiplier = 0.75
+    assert await app.install(report(0.75)) == 1
+    assert await app.install(report(0.75)) == 0
+
+
+@pytest.mark.asyncio
 async def test_the_session_mark_follows_its_turns_claim() -> None:
     monitor = _monitor()
     root, _ = _session(monitor)

@@ -24,7 +24,7 @@ as `monitoring`) and pick one:
   action needed.
 - Raise the cap briefly: press `Ctrl+R` in Launch Control to set a temporary
   `max_running_agents`. Parked agents react within about two seconds. This helps agents
-  on the default budget or a multiplier such as `c1.5x=12`. An agent with a fixed budget
+  on the default budget or a multiplier such as `c12*`. An agent with a fixed budget
   such as `c6` keeps it; see [Runner slots](../reference/runner-slots.md).
 - Kill an unwanted parked agent normally: dead waiter processes are ignored
   automatically and cannot wedge the queue. Agents that a reboot cut off while they

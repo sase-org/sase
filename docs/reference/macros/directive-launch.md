@@ -335,9 +335,10 @@ Each poll multiplies the current limit by the exact share, then rounds to hundre
 (ties up, minimum 0.01 for positive limits). `20/32` gives 20 units at limit 32 and
 12.5 at limit 20, enough for twelve one-unit agents.
 
-Badges and generated prompts use exact multipliers (`3/4` becomes `0.75x`) or reduced
+The `Queue:` field and generated prompts use exact multipliers (`3/4` becomes `0.75x`) or reduced
 fractions when two decimals won't suffice (`20/32` becomes `5/8`). Use `5/8` instead
-of `0.625x`. The original prompt stays unchanged.
+of `0.625x`. The original prompt stays unchanged. Badges show the resulting units
+with a star instead, such as `c24*`.
 
 Admission raises an explicit budget to at least the launch's weight. Thus
 `%q(1, w=4)` waits for zero load, four `0.25` claims can share `%q:1`, and `%q:100`

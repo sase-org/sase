@@ -65,7 +65,7 @@ def append_wait_field(
     wait_status_maps: AgentWaitStatusMaps | None = None,
 ) -> ResponsiveWaitSection | None:
     """Append dependency and time-floor wait details."""
-    from ._agent_queue_field import row_is_queued
+    from ...models._queue_budget import row_is_queued
 
     if row_is_queued(agent):
         # Admission comes after every dependency and time wait, and ``Queue:``

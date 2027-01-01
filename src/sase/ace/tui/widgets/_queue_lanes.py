@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from dataclasses import replace
 
 from rich.text import Text
 
@@ -23,14 +24,47 @@ QUEUE_LANES_FOLDED = 0
 _POOLED_LABEL = "*"
 
 
+def _lane_badge(lane: CapacityQueueLane) -> QueueBudgetBadge:
+    return QueueBudgetBadge(lane.label or "", lane.over_limit, lane.units)
+
+
+def _join_drawn_lanes(
+    lanes: Iterable[CapacityQueueLane],
+) -> tuple[CapacityQueueLane, ...]:
+    """Join authored lanes that draw the same badge, keeping the first position.
+
+    Two shares can read the same: both ``c?`` without a machine limit, or both
+    ``c0.03*`` after rounding. Unlabelled lanes pass through unchanged.
+    """
+    joined: list[CapacityQueueLane] = []
+    positions: dict[str, int] = {}
+    for lane in lanes:
+        drawn = None if lane.label is None else _lane_badge(lane).plain
+        index = None if drawn is None else positions.get(drawn)
+        if index is not None:
+            first = joined[index]
+            joined[index] = replace(
+                first,
+                count=first.count + lane.count,
+                over_limit=first.over_limit or lane.over_limit,
+            )
+            continue
+        if drawn is not None:
+            positions[drawn] = len(joined)
+        joined.append(lane)
+    return tuple(joined)
+
+
 def fold_queue_lanes(
     lanes: Iterable[CapacityQueueLane], *, named: int
 ) -> tuple[CapacityQueueLane, ...]:
     """Return the authored lanes, pooling all but the first *named* into ``*``.
 
+    Lanes that draw the same badge join first, so they take one place, not two.
+
     A pool always holds at least two budgets, so one leftover keeps its label.
     """
-    authored = tuple(lane for lane in lanes if lane.label is not None)
+    authored = _join_drawn_lanes(lane for lane in lanes if lane.label is not None)
     pooled = authored[named:]
     if len(pooled) < 2:
         return authored
@@ -58,31 +92,6 @@ def _header_explicit_lane(lane: CapacityQueueLane) -> CapacityQueueLane:
     return CapacityQueueLane(str(whole), lane.count, whole > lane.limit)
 
 
-def _merge_explicit_lanes(
-    lanes: Iterable[CapacityQueueLane],
-) -> list[CapacityQueueLane]:
-    """Merge explicit lanes that draw the same label, keeping first position."""
-    merged: list[CapacityQueueLane] = []
-    positions: dict[str, int] = {}
-    for raw in lanes:
-        lane = _header_explicit_lane(raw)
-        label = lane.label
-        if label is None:
-            continue
-        index = positions.get(label)
-        if index is None:
-            positions[label] = len(merged)
-            merged.append(lane)
-        else:
-            existing = merged[index]
-            merged[index] = CapacityQueueLane(
-                label,
-                existing.count + lane.count,
-                existing.over_limit or lane.over_limit,
-            )
-    return merged
-
-
 def _header_queue_lanes(
     lanes: Iterable[CapacityQueueLane], *, named: int
 ) -> tuple[CapacityQueueLane, ...]:
@@ -97,7 +106,7 @@ def _header_queue_lanes(
                 default_limit = lane.limit
         else:
             explicit.append(lane)
-    merged = _merge_explicit_lanes(explicit)
+    merged = _join_drawn_lanes(_header_explicit_lane(lane) for lane in explicit)
     if (
         default_count == 0
         or default_limit is None
@@ -134,11 +143,11 @@ def append_queue_lanes(
     lanes: Iterable[CapacityQueueLane],
 ) -> None:
     """Append ``3 c6, 2 c5``, drawing any unlabelled lane as ``N default``."""
-    for index, lane in enumerate(lanes):
+    for index, lane in enumerate(_join_drawn_lanes(lanes)):
         if index:
             text.append(", ", style="dim")
         text.append(str(lane.count), style=AGENT_COUNT_CHIP_QUEUED_STYLE)
         if lane.label is None:
             text.append(" default", style="dim")
         else:
-            QueueBudgetBadge(lane.label, lane.over_limit, lane.units).append_to(text)
+            _lane_badge(lane).append_to(text)

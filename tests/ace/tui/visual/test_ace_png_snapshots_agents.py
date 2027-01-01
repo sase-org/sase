@@ -585,19 +585,24 @@ async def test_multiplier_capacity_units_png_snapshot(
         assert entry.identity == selected.identity
         assert entry.parked is True
 
-        assert_page_svg_styled_text_contains(page, "c0.6x=12 (QUEUED")
+        assert_page_svg_styled_text_contains(page, "c12* (QUEUED")
         info = page.app.query_one("#agent-info-panel", AgentInfoPanel)
         assert "3 queued (2 c12, 1 c3)" in info.render_line(0).text
         prompt = page.app.query_one("#agent-prompt-panel", AgentPromptPanel)
         prompt_text = prompt_header_and_body_text(prompt) or ""
         assert (
-            "waiting for 5 units to free up (needs 1, 16 in use, own limit 12)"
-            in _unwrapped(prompt_text)
+            "waiting for 5 units to free up (needs 1, 16 in use, own limit 12*) "
+            "12* = 0.6x of the machine limit 20" in _unwrapped(prompt_text)
         )
         ladder = prompt_text.split("QUEUE · 3 waiting", 1)[1]
         row = next(line for line in ladder.splitlines() if "scaled-first" in line)
-        assert "c0.6x=12" in row
+        assert "c12*" in row
         assert row.endswith(" · waiting for 5 units")
+        assert_page_svg_contains(page, "Queue #1/3")
+        assert_page_svg_contains(page, "waiting for 5 units")
+        await page.press("d")
+        await wait_for_visual_idle(page)
+        assert_page_svg_styled_text_contains(page, "12* = 0.6x of the machine limit 20")
         ace_png_visual.assert_page_png(
             page,
             "agents_multiplier_capacity_units_180x40",

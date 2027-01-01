@@ -46,11 +46,11 @@ def _clan(*members: Agent) -> Agent:
             1.5,
             "1.5x",
             12.0,
-            "own limit 1.5x=12 per member",
+            "own limit 12* per member",
             True,
         ),
-        (None, 0.5, "0.5x", 4.0, "own limit 0.5x=4 per member", False),
-        (None, 0.625, "5/8", 5.0, "own limit 5/8=5 per member", False),
+        (None, 0.5, "0.5x", 4.0, "own limit 4* per member", False),
+        (None, 0.625, "5/8", 5.0, "own limit 5* per member", False),
     ],
 )
 def test_uniform_clan_matches_member_rows_and_card(
@@ -80,6 +80,8 @@ def test_uniform_clan_matches_member_rows_and_card(
     card = build_clan_detail_text(clan).plain.splitlines()
     status = next(i for i, line in enumerate(card) if line.startswith("Status:"))
     assert card[status + 1] == f"Queue: {description}"
+    equation = f"{units:g}* = {label} of the machine limit 8" if units else ""
+    assert (card[status + 2] == f"       {equation}") is bool(units)
 
 
 def test_counts_use_first_identity_and_merge_colors_by_label() -> None:
@@ -116,7 +118,10 @@ def test_mixed_integer_and_multiplier_or_unset() -> None:
     assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", False)
     other.queue_capacity_multiplier = 1.5
     assert clan_queue_budget(clan).badge == QueueBudgetBadge("*", True)
-    assert "1.5x=12 ×1 · 5 ×1" in build_clan_detail_text(clan).plain
+    assert (
+        "Queue: own limits vary: 12* ×1 · 5 ×1\n"
+        "       12* = 1.5x of the machine limit 8\n"
+    ) in build_clan_detail_text(clan).plain
 
 
 def test_empty_or_unbudgeted_clan_has_no_badge_or_queue_field() -> None:
@@ -208,9 +213,13 @@ def test_charge_stays_after_clan_counts_and_off_budgeted_agent_row() -> None:
 @pytest.mark.parametrize(
     ("limits", "badge", "description"),
     [
-        ((20, None), "c0.6x=12", "own limit 0.6x=12 per member"),
-        ((20, 10), "c0.6x", "own limit 0.6x of the machine limit per member"),
-        ((None, None), "c0.6x", "own limit 0.6x of the machine limit per member"),
+        (
+            (20, None),
+            "c12*",
+            "own limit 12* per member\n       12* = 0.6x of the machine limit 20",
+        ),
+        ((20, 10), "c?", "own limit 0.6x of the machine limit per member"),
+        ((None, None), "c?", "own limit 0.6x of the machine limit per member"),
     ],
 )
 def test_units_need_agreement_but_never_split_the_label(
@@ -237,7 +246,8 @@ def test_mixed_breakdown_names_units_while_the_badge_stays_pooled() -> None:
     badge = clan_queue_budget(clan).badge
     assert badge is not None and badge.plain == "c*"
     assert (
-        "Queue: own limits vary: 0.6x=12 ×2 · 3 ×1\n"
+        "Queue: own limits vary: 12* ×2 · 3 ×1\n"
+        "       12* = 0.6x of the machine limit 20\n"
         in build_clan_detail_text(clan).plain
     )
 
@@ -249,3 +259,79 @@ def test_fraction_clan_with_different_limits_describes_a_share() -> None:
         member.runner_effective_limit = limit
     card = build_clan_detail_text(_clan(*members)).plain
     assert "Queue: own limit 5/8 of the machine limit per member" in card
+
+
+def _shares(*budgets: tuple[float | None, float | None]) -> Agent:
+    """Return a clan of (share, machine limit) members; no share means a fixed 3."""
+    members = []
+    for index, (share, limit) in enumerate(budgets):
+        member = _member(str(index), 3 if share is None else None)
+        member.queue_capacity_multiplier = share
+        member.runner_effective_limit = limit
+        members.append(member)
+    return _clan(*members)
+
+
+@pytest.mark.parametrize(
+    ("budgets", "lines"),
+    [
+        (
+            ((0.6, 20), (0.6, 20), (0.25, 20), (None, 20)),
+            [
+                "Queue: own limits vary: 12* ×2 · 5* ×1 · 3 ×1",
+                "       12* = 0.6x · 5* = 0.25x of the machine limit 20",
+            ],
+        ),
+        (
+            ((0.6, 20), (0.6, 20), (0.25, 32)),
+            [
+                "Queue: own limits vary: 12* ×2 · 8* ×1",
+                "       12* = 0.6x of the machine limit 20"
+                " · 8* = 0.25x of the machine limit 32",
+            ],
+        ),
+        (
+            ((0.6, None), (0.6, None), (None, 20)),
+            ["Queue: own limits vary: 0.6x of the machine limit ×2 · 3 ×1"],
+        ),
+        # Two machine limits can round to one product, which still explains nothing.
+        (
+            ((0.001, 32), (0.001, 33)),
+            ["Queue: own limit 1/1000 of the machine limit per member"],
+        ),
+        (
+            ((1 / 999, 32), (1 / 1000, 32)),
+            [
+                "Queue: own limits vary: 0.03* ×1 · 0.03* ×1",
+                "       0.03* = 1/1000 · 0.03* = 1/999 of the machine limit 32",
+            ],
+        ),
+    ],
+)
+def test_the_card_explains_each_known_share_in_the_order_of_the_counts(
+    budgets: tuple[tuple[float | None, float | None], ...], lines: list[str]
+) -> None:
+    card = build_clan_detail_text(_shares(*budgets)).plain.splitlines()
+    start = next(i for i, line in enumerate(card) if line.startswith("Queue:"))
+    assert card[start : start + len(lines)] == lines
+    assert not card[start + len(lines)].startswith("       ")
+
+
+def test_a_queued_sessions_turn_supplies_the_machine_limit() -> None:
+    session = _shares((0.75, None)).runtime_children[0]
+    turn = make_base_agent(
+        "research.0--code", "turn", status="QUEUED", clan=None, generation=None
+    )
+    turn.queue_capacity_multiplier = 0.5
+    turn.runner_effective_limit = 32.0
+    session.status = "QUEUED"
+    session.wait_display_source = turn
+    badge = clan_queue_budget(_clan(session)).badge
+    assert badge is not None and badge.plain == "c16*"
+
+
+def test_a_remote_clan_never_borrows_this_machines_limit() -> None:
+    clan = _shares((0.6, 20), (0.6, 20))
+    clan.fleet_origin_alias = "apollo"
+    badge = clan_queue_budget(clan).badge
+    assert badge is not None and badge.plain == "c?"

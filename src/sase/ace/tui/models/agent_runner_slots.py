@@ -49,6 +49,7 @@ from ._agent_runner_slot_types import (
     RunnerQueueEntry,
     format_capacity_value,
     format_queue_weight_badge_value,
+    format_scaled_capacity,
 )
 from .agent import Agent
 from .agent_session_members import row_shows_settled_gate_label
@@ -137,6 +138,8 @@ def _refresh_runner_slot_context_fallback(
 
     lane_candidates = _lane_candidates(agents)
     running_count = _display_running_lane_count(lane_candidates)
+    from ._queue_budget import authored_queue_budget
+
     waiters = sorted(
         (agent for agent in agents if _is_live_slot_waiter(agent)),
         key=lambda agent: _waiter_sort_key(agent, running_count=running_count),
@@ -165,6 +168,7 @@ def _refresh_runner_slot_context_fallback(
             slot_queued=True,
         )
         threshold = agent.wait_runners if agent.wait_runners is not None else 0
+        share = authored_queue_budget(agent)[1]
         queue_entries.append(
             RunnerQueueEntry(
                 identity=agent.identity,
@@ -174,7 +178,8 @@ def _refresh_runner_slot_context_fallback(
                     or agent.cl_name
                     or "unassigned"
                 ),
-                threshold=agent.wait_runners,
+                # As below, an implicit integer never hides the waiter's own share.
+                threshold=None if share is not None else agent.wait_runners,
                 wait_runners_explicit=(
                     agent.wait_runners_explicit or agent.queue_capacity_explicit
                 ),

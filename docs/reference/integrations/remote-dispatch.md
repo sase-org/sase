@@ -254,8 +254,10 @@ matches).
   remote `WAS RUNNING` row also carries a `last seen … ago` label.
 - Remote rows show the owning machine's authored capacity and weight as `cN` / `wN`
   badges and in the [`Queue:` field](../runner-slots.md#queue-field), including `c0` for
-  a persisted compatibility zero-capacity record. Their load is never added to the `cap`
-  chip in sase's TUI Agents status row, which counts only the controller's own runners.
+  a persisted compatibility zero-capacity record. A multiplier or fraction shows `c?`,
+  because the owner does not report its limit; the field still names the share. Their
+  load is never added to the `cap` chip in sase's TUI Agents status row, which counts
+  only the controller's own runners.
 - Remote stop, retry, fork, bounded content, machine status, launch-outcome checks, and
   pending question/gate actions appear only when the selected row advertises the
   matching capability.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -73,10 +74,10 @@ def _pair_sum(rendered: str) -> int:
     [
         (0, "", ""),
         (1, "4 c9", "4 c9"),
-        (2, "4 c9, 1 c1.5x=12", "5 c*"),
-        (3, "4 c9, 1 c1.5x=12, 3 c6", "8 c*"),
-        (4, "4 c9, 1 c1.5x=12, 3 c6, 2 c5", "10 c*"),
-        (5, "4 c9, 1 c1.5x=12, 3 c6, 3 c*", "11 c*"),
+        (2, "4 c9, 1 c12*", "5 c*"),
+        (3, "4 c9, 1 c12*, 3 c6", "8 c*"),
+        (4, "4 c9, 1 c12*, 3 c6, 2 c5", "10 c*"),
+        (5, "4 c9, 1 c12*, 3 c6, 3 c*", "11 c*"),
     ],
 )
 def test_folding_pools_two_or_more_authored_budgets(
@@ -85,6 +86,53 @@ def test_folding_pools_two_or_more_authored_budgets(
     lanes = (_DEFAULT, *_AUTHORED[:size])
     assert _plain(fold_queue_lanes(lanes, named=3)) == roomy
     assert _plain(fold_queue_lanes(lanes, named=0)) == tight
+
+
+_UNKNOWN = (CapacityQueueLane("0.6x", 2), CapacityQueueLane("0.5x", 1))
+_ROUNDED = (
+    CapacityQueueLane("1/999", 1, limit=32.0, units=0.03),
+    CapacityQueueLane("1/1000", 3, limit=32.0, units=0.03),
+)
+
+
+@pytest.mark.parametrize(
+    ("lanes", "full", "one_named"),
+    [
+        (_UNKNOWN, "3 c?", "3 c?"),
+        (_ROUNDED, "4 c0.03*", "4 c0.03*"),
+        ((_FOUR, *_UNKNOWN, _FIVE), "1 c4, 3 c?, 2 c5", "1 c4, 5 c*"),
+        # A chosen 24 and a share that comes to 24 are different budgets.
+        (
+            (
+                CapacityQueueLane("24", 1),
+                CapacityQueueLane("0.75x", 2, limit=32.0, units=24.0),
+            ),
+            "1 c24, 2 c24*",
+            "1 c24, 2 c24*",
+        ),
+    ],
+)
+def test_lanes_that_draw_the_same_badge_join_before_folding(
+    lanes: tuple[CapacityQueueLane, ...], full: str, one_named: str
+) -> None:
+    assert _plain(lanes) == full
+    assert _plain(fold_queue_lanes(lanes, named=1)) == one_named
+    view = SimpleNamespace(
+        queued=range(sum(lane.count for lane in lanes)), queue_lanes=lanes
+    )
+    waiting = f"{len(view.queued)} waiting · "
+    assert _queued_summary(view, 100).plain == waiting + full
+
+
+def test_a_joined_lane_keeps_its_place_and_turns_gold_for_either_part() -> None:
+    lanes = (_DEFAULT, *_UNKNOWN[:1], replace(_UNKNOWN[1], over_limit=True), _DEFAULT)
+    text = Text()
+    append_queue_lanes(text, lanes)
+    assert text.plain == "1 default, 3 c?, 1 default"
+    assert (
+        style_at_plain_index(text, text.plain.index("?"))
+        == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    )
 
 
 def test_a_pool_is_gold_when_any_pooled_budget_is() -> None:
@@ -336,7 +384,7 @@ def _header_pair_style(text: Text, token: str) -> str:
         (
             0.0,
             (_mul_waiter(0.6), _int_waiter(3)),
-            "2 queued (1 c3, 1 c0.6x)",
+            "2 queued (1 c3, 1 c?)",
             "2 queued (2 c*)",
         ),
         (
@@ -459,9 +507,9 @@ def test_tooltip_and_inspector_heading_name_multiplier_units() -> None:
     ]
     report = _report_from_records(records, override=20)
     tooltip = _agent_load_tooltip(20.0, 0.0, source="authoritative", report=report)
-    assert "3 queued: 2 c0.6x=12, 1 c3" in tooltip.split("\n")
+    assert "3 queued: 2 c12*, 1 c3" in tooltip.split("\n")
     heading = _queued_summary(capacity_view(report), 100)
-    assert heading.plain == "3 waiting · 2 c0.6x=12, 1 c3"
+    assert heading.plain == "3 waiting · 2 c12*, 1 c3"
 
 
 @pytest.mark.parametrize("changed", [_FIVE, CapacityQueueLane("6", 3, True)])

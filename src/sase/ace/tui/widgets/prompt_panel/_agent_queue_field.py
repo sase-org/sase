@@ -18,31 +18,25 @@ from rich.console import Console, ConsoleOptions, RenderResult
 from rich.table import Table
 from rich.text import Text
 
-from sase.agent.status_buckets import (
-    PRE_RUN_WAIT_STATUSES,
-    QUEUED_STATUS,
-    QUEUED_STATUS_COLOR,
-    agent_status_bucket,
-)
-from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
+from sase.agent.status_buckets import QUEUED_STATUS_COLOR, agent_status_bucket
 from sase.core.time import local_now, parse_local, to_local
 
+from ...models._queue_budget import (
+    FINISHED_BUCKETS,
+    queue_machine_limit,
+    queue_settings_row,
+    remote_machine,
+    row_is_queued,
+    usable_limit,
+)
 from ...models.agent import Agent, format_compact_duration, wait_display_agent
 from ...models.agent_runner_slots import format_queue_weight_badge_value
-from ...models.agent_session_members import (
-    concrete_agent_session_turn_rows,
-    current_agent_session_turn_row,
-    is_sequential_agent_session_container,
-    row_displays_live_monitor,
-    row_shows_settled_gate_label,
-)
 from ...models.agent_time import queued_for_label
-from .._queue_weight_badge import (
-    QUEUE_WEIGHT_BADGE_NUMBER_STYLE,
-    queue_capacity_badge_number_style,
-)
+from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
+from ._queue_own_limit import own_limit_text, row_limit_facts, share_explanation
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
+    QUEUE_WORD_STYLE,
     QueueReason,
     QueueReasonFacts,
     entry_reason_facts,
@@ -50,7 +44,6 @@ from ._queue_reason import (
     format_amount,
     format_units,
     queue_reason,
-    usable_limit,
 )
 
 if TYPE_CHECKING:
@@ -59,9 +52,7 @@ if TYPE_CHECKING:
 QUEUE_FIELD_SECTION_ID = "queue-field"
 _QUEUE_FIELD_LABEL = "Queue: "
 _QUEUE_FIELD_LABEL_STYLE = "bold #87D7FF"
-QUEUE_WORD_STYLE = "#BCBCBC"
 
-_FINISHED_BUCKETS = frozenset({"Done", "Failed"})
 _PAUSED_TEXT = {
     "pending_question": "holds no units while it waits for an answer",
     "pending_gate": "holds no units while its gate is open",
@@ -134,6 +125,7 @@ class _QueuedPlace:
     details: tuple[Text, ...]
     chip_place: str
     reason: QueueReason | None
+    facts: QueueReasonFacts
 
     @property
     def line(self) -> Text:
@@ -148,28 +140,6 @@ def join_queue_parts(parts: Sequence[Text]) -> Text:
             text.append(" · ", style=QUEUE_DIM_STYLE)
         text.append_text(part)
     return text
-
-
-def row_is_queued(agent: Agent) -> bool:
-    """Return whether *agent* is at runner admission right now.
-
-    Monitors and custom gates paint free-text labels, so ``QUEUED`` or ``WAITING``
-    on such a row can be only a word. A real rank settles it, and so does a rank on
-    a row that still reads ``WAITING``. A request time alone does not: the agent may
-    still be waiting on its dependencies.
-    """
-    if agent.is_named_proc or agent.is_workflow_step_child:
-        return False
-    if agent.status not in PRE_RUN_WAIT_STATUSES:
-        return False
-    waiter = wait_display_agent(agent)
-    if waiter.runner_slot_queue_position is not None:
-        return True
-    return (
-        agent.status == QUEUED_STATUS
-        and not row_shows_settled_gate_label(waiter)
-        and not row_displays_live_monitor(waiter)
-    )
 
 
 def build_queue_section(
@@ -195,18 +165,28 @@ def _queued_section(
 ) -> ResponsiveQueueSection:
     queued = queued_place(agent, selection, now=now)
     lines = [queued.line]
-    reason = queued.reason
+    reason, facts = queued.reason, queued.facts
+    remote = remote_machine(agent)
     settings: list[Text] = []
     if (reason is None or reason.needs_settings) and not _hides_settings(agent):
-        settings = _setting_parts(
-            wait_display_agent(agent),
-            "needs",
-            machine_limit=_machine_limit(agent),
-            priority=False,
-        )
+        settings = _setting_parts(facts, "needs", remote=remote)
     second = [*([reason.long] if reason is not None else []), *settings]
     if second:
         lines.append(join_queue_parts(second))
+    # Inline settings already explain a share, and a serial turn's settings belong to
+    # its session unless its own sentence quotes the number.
+    stated = reason is not None and reason.states_own_limit
+    if (
+        facts.share is not None
+        and not settings
+        and (
+            not _hides_settings(agent)
+            or (stated and (facts.limit_is_share or facts.raises_share))
+        )
+    ):
+        lines.append(
+            share_explanation(facts, facts.share, remote=remote, stated=stated)
+        )
     compact = Text()
     compact.append(queued.chip_place, style=f"bold {QUEUED_STATUS_COLOR}")
     if reason is not None:
@@ -226,7 +206,7 @@ def queued_place(
     Facts come from the matched Rust waiter, then from the waiting row.
     """
     waiter = wait_display_agent(agent)
-    remote = _remote_machine(agent)
+    remote = remote_machine(agent)
     if now is None:
         now = selection.now if selection is not None else local_now()
     if selection is not None:
@@ -259,62 +239,33 @@ def queued_place(
         details.append(
             Text(f"priority {waiter.wait_priority}", style=QUEUED_STATUS_COLOR)
         )
+    facts = _waiter_facts(agent, selection, now=now)
     return _QueuedPlace(
         place=place,
         details=tuple(details),
         chip_place=chip,
-        reason=queue_reason(
-            _waiter_facts(waiter, selection, remote=remote is not None, now=now)
-        ),
+        reason=queue_reason(facts),
+        facts=facts,
     )
 
 
 def _waiter_facts(
-    waiter: Agent,
-    selection: RunnerQueueSelection | None,
-    *,
-    remote: bool,
-    now: datetime,
+    agent: Agent, selection: RunnerQueueSelection | None, *, now: datetime
 ) -> QueueReasonFacts:
-    machine_limit = None if remote else usable_limit(waiter.runner_effective_limit)
-    in_use = None if remote else waiter.runner_occupied_capacity
-    weight = (
-        None
-        if waiter.queue_weight_invalid
-        else DEFAULT_QUEUE_WEIGHT
-        if waiter.queue_weight is None
-        else waiter.queue_weight
-    )
-    capacity, multiplier = _authored_limit(waiter)
-    own_limit = capacity is not None or multiplier is not None
-    row = QueueReasonFacts(
-        weight=weight,
-        limit=(
-            _authored_admission_limit(waiter, machine_limit)
-            if own_limit or waiter.runner_admission_limit is not None
-            else machine_limit
-        ),
-        own_limit=own_limit,
-        machine_limit=machine_limit,
-        in_use=in_use,
+    waiter = wait_display_agent(agent)
+    remote = remote_machine(agent) is not None
+    machine_limit = queue_machine_limit(agent)
+    row = row_limit_facts(waiter, machine_limit=machine_limit, remote=remote)
+    row = replace(
+        row,
+        limit=(machine_limit if row.limit is None and not row.own_limit else row.limit),
+        in_use=None if remote else waiter.runner_occupied_capacity,
         shortfall=waiter.runner_capacity_shortfall,
         blockers=waiter.runner_capacity_blockers,
         eligible=waiter.runner_eligible is True,
     )
-    if selection is not None and entry_was_evaluated(selection.entry):
-        facts = entry_reason_facts(
-            selection.entry,
-            machine_limit=usable_limit(selection.effective_limit) or machine_limit,
-            in_use=selection.occupied_capacity,
-        )
-        return replace(
-            facts,
-            weight=None if weight is None else facts.weight,
-            limit=facts.limit if facts.limit is not None else row.limit,
-            shortfall=(
-                facts.shortfall if facts.shortfall is not None else row.shortfall
-            ),
-        )
+    if selection is not None and not remote and entry_was_evaluated(selection.entry):
+        return _evaluated_facts(row, selection)
     if (
         waiter.runner_eligible is not None
         or waiter.runner_capacity_blockers
@@ -324,6 +275,50 @@ def _waiter_facts(
     # Nothing judged this waiter, so the hold its last poll recorded still counts.
     hold = _recorded_hold(waiter, now)
     return replace(row, blockers=(hold,) if hold is not None else ())
+
+
+def _evaluated_facts(
+    row: QueueReasonFacts, selection: RunnerQueueSelection
+) -> QueueReasonFacts:
+    """Return the ladder's facts, with only what *row* can safely add to them.
+
+    A row can lag the ladder by one report. What it says about a share then belongs
+    to another machine limit, so a share takes nothing from a row that differs.
+    """
+    entry = selection.entry
+    ladder_limit = usable_limit(selection.effective_limit)
+    facts = entry_reason_facts(
+        entry, machine_limit=ladder_limit, in_use=selection.occupied_capacity
+    )
+    if facts.share is None and ladder_limit is None:
+        facts = entry_reason_facts(
+            entry,
+            machine_limit=row.machine_limit,
+            in_use=selection.occupied_capacity,
+        )
+    if row.weight is None:
+        # Rust judged a default weight, so an amount raised to fit it means nothing.
+        facts = replace(
+            facts, weight=None, limit=None if facts.share is not None else facts.limit
+        )
+    row_agrees = facts.share == row.share and (
+        facts.share is None or facts.machine_limit == row.machine_limit
+    )
+    limit, shortfall = facts.limit, facts.shortfall
+    if limit is None and facts.weight is not None and facts.share is not None:
+        from sase.macro.queue_directive import queue_admission_limit
+
+        limit = queue_admission_limit(
+            capacity=None,
+            explicit=False,
+            multiplier=entry.capacity_multiplier,
+            weight=facts.weight,
+            effective_limit=facts.machine_limit,
+        )
+    if row_agrees:
+        limit = row.limit if limit is None else limit
+        shortfall = row.shortfall if shortfall is None else shortfall
+    return replace(facts, limit=limit, shortfall=shortfall)
 
 
 def _recorded_hold(waiter: Agent, now: datetime) -> dict[str, object] | None:
@@ -344,31 +339,41 @@ def _unit_parts(agent: Agent) -> list[Text]:
     """Return the field parts for a row that is not queued."""
     bucket = agent_status_bucket(agent)
     hides_settings = _hides_settings(agent)
-    if bucket in _FINISHED_BUCKETS:
-        return (
-            []
-            if hides_settings
-            else _setting_parts(
-                wait_display_agent(agent), "needed", machine_limit=None, finished=True
-            )
-        )
-    remote = _remote_machine(agent) is not None
-    machine_limit = _machine_limit(agent)
-    settings_row = None if hides_settings else _settings_row(agent, bucket)
+    remote = remote_machine(agent)
+    machine_limit = queue_machine_limit(agent)
 
-    charge = None if remote else _charge_text(agent, bucket, machine_limit)
+    def settings_of(
+        row: Agent, verb: str, *, finished: bool = False, charged: float | None = None
+    ) -> list[Text]:
+        return _setting_parts(
+            row_limit_facts(
+                row, machine_limit=machine_limit, remote=remote is not None
+            ),
+            verb,
+            remote=remote,
+            finished=finished,
+            priority=row.wait_priority if row.wait_priority_explicit else None,
+            charged=charged,
+        )
+
+    if bucket in FINISHED_BUCKETS:
+        if hides_settings:
+            return []
+        return settings_of(wait_display_agent(agent), "needed", finished=True)
+    settings_row = None if hides_settings else queue_settings_row(agent, bucket)
+
+    charge = None if remote is not None else _charge_text(agent, bucket, machine_limit)
     if charge is None:
         if settings_row is None:
             return []
-        verb = "requested" if remote and bucket != "Waiting" else "needs"
-        return _setting_parts(settings_row, verb, machine_limit=machine_limit)
+        verb = "requested" if remote is not None and bucket != "Waiting" else "needs"
+        return settings_of(settings_row, verb)
 
     if settings_row is None:
         return [charge]
-    settings = _setting_parts(
+    settings = settings_of(
         settings_row,
         "requested",
-        machine_limit=machine_limit,
         charged=agent.capacity_charged if agent.capacity_state == "holding" else None,
     )
     requested = [part for part in settings if part.plain.startswith("requested ")]
@@ -435,38 +440,13 @@ def _hides_settings(agent: Agent) -> bool:
     )
 
 
-def _settings_row(agent: Agent, bucket: str) -> Agent | None:
-    """Return the row whose settings explain a live row's units.
-
-    A session's starter keeps the settings it was launched with, while a later turn
-    can hold the units under its own. ``None`` when more than one turn could be meant.
-    """
-    if bucket == "Waiting" or not is_sequential_agent_session_container(agent):
-        return wait_display_agent(agent)
-    turns = [
-        turn
-        for turn in concrete_agent_session_turn_rows(agent)
-        if turn.identity != agent.identity and not turn.is_workflow_step_child
-    ]
-    if agent.capacity_state == "holding":
-        holders = [turn for turn in turns if turn.capacity_state == "holding"]
-        if not holders:
-            return agent
-        if len(holders) == 1 and holders[0].capacity_charged == agent.capacity_charged:
-            return holders[0]
-        return None
-    if not turns:
-        return agent
-    return current_agent_session_turn_row(agent)
-
-
 def _setting_parts(
-    row: Agent,
+    facts: QueueReasonFacts,
     verb: str,
     *,
-    machine_limit: float | None,
+    remote: str | None,
     finished: bool = False,
-    priority: bool = True,
+    priority: int | None = None,
     charged: float | None = None,
 ) -> list[Text]:
     """Return only what was set: units, own limit, and priority.
@@ -474,11 +454,10 @@ def _setting_parts(
     A request equal to *charged* is left out, since the charge already says it.
     """
     parts: list[Text] = []
-    weight = row.queue_weight
+    weight = facts.weight
     if (
-        not row.queue_weight_invalid
-        and weight is not None
-        and format_queue_weight_badge_value(weight, explicit=row.queue_weight_explicit)
+        weight is not None
+        and format_queue_weight_badge_value(weight, explicit=facts.weight_explicit)
         is not None
         and (charged is None or format_amount(weight) != format_amount(charged))
     ):
@@ -486,111 +465,9 @@ def _setting_parts(
         text.append(format_amount(weight), style=QUEUE_WEIGHT_BADGE_NUMBER_STYLE)
         text.append(format_units(weight).removeprefix(format_amount(weight)))
         parts.append(text)
-    limit = _own_limit_text(row, machine_limit, finished=finished)
+    limit = own_limit_text(facts, remote=remote, finished=finished)
     if limit is not None:
         parts.append(limit)
-    if priority and row.wait_priority_explicit and row.wait_priority is not None:
-        parts.append(Text(f"priority {row.wait_priority}", style=QUEUE_WORD_STYLE))
+    if priority is not None:
+        parts.append(Text(f"priority {priority}", style=QUEUE_WORD_STYLE))
     return parts
-
-
-def _authored_limit(row: Agent) -> tuple[int | None, float | None]:
-    """Return the limit *row* set, as units or as a valid multiplier."""
-    capacity = (
-        row.queue_capacity if row.queue_capacity is not None else row.wait_runners
-    )
-    if capacity is not None and (
-        row.queue_capacity_explicit or row.wait_runners_explicit
-    ):
-        return capacity, None
-    if row.queue_capacity_multiplier is None:
-        return None, None
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-
-    if format_queue_capacity_multiplier(row.queue_capacity_multiplier) is None:
-        return None, None
-    return None, row.queue_capacity_multiplier
-
-
-def _authored_admission_limit(row: Agent, machine_limit: float | None) -> float | None:
-    """Return the units that *row*'s own limit comes to at admission.
-
-    The waiter's own admission snapshot wins. Without one, the shared Rust rule
-    applies the machine limit and lifts the budget to the agent's weight.
-    """
-    if row.runner_admission_limit is not None:
-        return row.runner_admission_limit
-    if row.queue_weight_invalid:
-        return None
-    from sase.macro.queue_directive import queue_admission_limit
-
-    capacity, multiplier = _authored_limit(row)
-    return queue_admission_limit(
-        capacity=capacity,
-        explicit=capacity is not None,
-        multiplier=multiplier,
-        weight=DEFAULT_QUEUE_WEIGHT if row.queue_weight is None else row.queue_weight,
-        effective_limit=machine_limit,
-    )
-
-
-def _own_limit_text(
-    row: Agent, machine_limit: float | None, *, finished: bool
-) -> Text | None:
-    """Return ``own limit 19.2 = 0.6x of 32`` or the form that fits what is known."""
-    capacity, multiplier = _authored_limit(row)
-    if capacity is None and multiplier is None:
-        return None
-    style = queue_capacity_badge_number_style(
-        capacity,
-        explicit=True,
-        effective_limit=machine_limit,
-        multiplier=multiplier,
-    )
-    text = Text("own limit ", style=QUEUE_WORD_STYLE)
-    admission = None if finished else _authored_admission_limit(row, machine_limit)
-    if capacity is not None:
-        if admission is not None and admission > capacity > 0:
-            text.append(format_amount(admission), style=style)
-            text.append(f", raised from {capacity} to fit its weight")
-        else:
-            text.append(str(capacity), style=style)
-            if capacity == 0 and not finished:
-                text.append(", so it starts only when nothing is in use")
-        return text
-
-    from sase.macro.queue_directive import format_queue_capacity_multiplier
-    from sase.macro.queue_units import queue_multiplier_units
-
-    label = format_queue_capacity_multiplier(multiplier) or ""
-    whole = (
-        "the machine limit" if machine_limit is None else format_amount(machine_limit)
-    )
-    units = None if finished else queue_multiplier_units(multiplier, machine_limit)
-    if units is not None and admission is not None and admission > units:
-        text.append(format_amount(admission), style=style)
-        text.append(f", raised from {label} of {whole} to fit its weight")
-    elif units is not None or admission is not None:
-        text.append(
-            format_amount(units if units is not None else admission or 0.0),
-            style=style,
-        )
-        text.append(f" = {label} of {whole}")
-    else:
-        text.append(label, style=style)
-        text.append(" of the machine limit")
-    return text
-
-
-def _remote_machine(agent: Agent) -> str | None:
-    return agent.fleet_origin_alias or wait_display_agent(agent).fleet_origin_alias
-
-
-def _machine_limit(agent: Agent) -> float | None:
-    """Return this machine's limit for a local row; a remote row has another."""
-    if _remote_machine(agent) is not None:
-        return None
-    limit = usable_limit(agent.runner_effective_limit)
-    if limit is None:
-        limit = usable_limit(wait_display_agent(agent).runner_effective_limit)
-    return limit

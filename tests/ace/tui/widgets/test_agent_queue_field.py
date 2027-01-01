@@ -25,9 +25,11 @@ from sase.ace.tui.widgets.prompt_panel._agent_display_header_renderable import (
 )
 from sase.ace.tui.widgets.prompt_panel._agent_display_parts import build_header_text
 from sase.ace.tui.widgets.prompt_panel._agent_display_state import DetailHeaderSummary
-from sase.ace.tui.widgets.prompt_panel._agent_queue_field import (
-    build_queue_section,
-    row_is_queued,
+from sase.ace.tui.models._queue_budget import row_is_queued
+from sase.ace.tui.widgets._queue_weight_badge import agent_queue_budget_badge
+from sase.ace.tui.widgets.prompt_panel._agent_queue_field import build_queue_section
+from sase.ace.tui.widgets.prompt_panel._agent_queue_section import (
+    runner_queue_selection,
 )
 from tests.ace.tui.models._agent_tree_clan_status_helpers import make_base_agent
 from tests.ace.tui.widgets._agent_display_helpers import make_agent
@@ -225,6 +227,279 @@ def test_every_view_uses_the_matched_waiter_and_its_real_rank() -> None:
     assert " 2m · waiting for 2 units" in rows[2]
 
 
+# -- shares of the machine limit ------------------------------------------------------
+
+_HOLD = {"code": "hold-barrier", "message": "held by agent:lead (expires in 2h)"}
+
+
+def _scaled(multiplier: float = 0.75, **overrides: object) -> Agent:
+    """Return a queued agent whose limit is a share of 32 units."""
+    values: dict[str, object] = {
+        "queue_capacity": None,
+        "queue_capacity_multiplier": multiplier,
+        "runner_occupied_capacity": 29.0,
+        "runner_admission_limit": 24.0,
+        "runner_capacity_shortfall": 9.0,
+    }
+    values.update(overrides)
+    return _waiter(**values)
+
+
+def _badge(agent: Agent) -> str:
+    badge = agent_queue_budget_badge(agent)
+    return "" if badge is None else badge.plain
+
+
+def test_a_queued_share_is_worked_out_on_its_own_line() -> None:
+    section = build_queue_section(
+        _scaled(runner_slot_queue_position=1, runner_slot_queue_size=3)
+    )
+    assert section is not None
+    assert [line.plain for line in section.lines] == [
+        "#1 of 3 · 5m in queue",
+        "waiting for 9 units to free up (needs 4, 29 in use, own limit 24*)",
+        "24* = 0.75x of the machine limit 32",
+    ]
+    assert section.compact is not None
+    assert section.compact.plain == "Queue #1/3 · waiting for 9 units"
+
+
+@pytest.mark.parametrize(
+    ("multiplier", "admission", "badge", "explanation"),
+    [
+        (0.625, 20.0, "c20*", "20* = 5/8 of the machine limit 32"),
+        (0.6, 19.2, "c19.2*", "19.2* = 0.6x of the machine limit 32"),
+        (1 / 3, 10.67, "c10.67*", "10.67* = 1/3 of the machine limit 32"),
+        (1.5, 48.0, "c48*", "48* = 1.5x of the machine limit 32"),
+        (
+            0.1,
+            4.0,
+            "c3.2*",
+            "3.2* = 0.1x of the machine limit 32 · raised to 4 to fit its weight",
+        ),
+    ],
+)
+@pytest.mark.parametrize("reported", [True, False])
+def test_the_field_explains_the_number_on_the_row(
+    multiplier: float, admission: float, badge: str, explanation: str, reported: bool
+) -> None:
+    agent = _scaled(multiplier, runner_admission_limit=admission if reported else None)
+    lines = _field(agent).splitlines()
+    assert _badge(agent) == badge
+    star = "" if "raised" in explanation else "*"
+    assert lines[1].endswith(f", own limit {admission:g}{star})")
+    assert lines[2:] == [explanation]
+    assert explanation.startswith(f"{badge[1:]} = ")
+
+
+def test_a_share_above_the_machine_limit_is_gold_with_its_star() -> None:
+    section = build_queue_section(_scaled(1.5, runner_admission_limit=48.0))
+    assert section is not None
+    for line in section.lines[1:]:
+        start = line.plain.index("48*")
+        assert any(
+            span.style == "#FFD700" and (span.start, span.end) == (start, start + 3)
+            for span in line.spans
+        )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "rest"),
+    [
+        (
+            {"runner_capacity_blockers": (_HOLD,), "runner_capacity_shortfall": 0.0},
+            [
+                "held by agent:lead (expires in 2h) · needs 4 units"
+                " · own limit 24* = 0.75x of the machine limit 32"
+            ],
+        ),
+        (
+            {"runner_capacity_blockers": (_HOLD, *_SHORT)},
+            [
+                "held by agent:lead (expires in 2h) · waiting for 9 units to free up "
+                "(needs 4, 29 in use, own limit 24*)",
+                "24* = 0.75x of the machine limit 32",
+            ],
+        ),
+        (
+            {
+                "runner_capacity_blockers": (),
+                "runner_admission_limit": None,
+                "runner_eligible": None,
+            },
+            ["needs 4 units · own limit 24* = 0.75x of the machine limit 32"],
+        ),
+        (
+            {
+                "runner_capacity_blockers": ({"code": "invalid-request-weight"},),
+                "queue_weight_invalid": True,
+                "runner_admission_limit": 40.0,
+            },
+            [
+                "cannot start: its weight is not valid",
+                "24* = 0.75x of the machine limit 32",
+            ],
+        ),
+        (
+            {
+                "runner_capacity_blockers": ({"code": "invalid-capacity-limit"},),
+                "runner_effective_limit": 0.0,
+                "runner_admission_limit": None,
+            },
+            [
+                "cannot start: the machine limit is not valid",
+                "own limit 0.75x of the machine limit",
+            ],
+        ),
+        (
+            {"runner_effective_limit": None},
+            [
+                "waiting for 9 units to free up (needs 4, 29 in use, own limit 24)",
+                "share 0.75x of the machine limit",
+            ],
+        ),
+    ],
+)
+def test_each_queued_share_is_explained_exactly_once(
+    overrides: dict[str, object], rest: list[str]
+) -> None:
+    assert _field(_scaled(**overrides)).splitlines()[1:] == rest
+
+
+def test_a_serial_turn_explains_only_a_number_that_its_sentence_uses() -> None:
+    serial = {"parent_timestamp": "20260725080000", "agent_name": "lead--code"}
+    assert _field(_scaled(**serial)).splitlines()[2:] == [
+        "24* = 0.75x of the machine limit 32"
+    ]
+    held = _scaled(
+        **serial, runner_capacity_blockers=(_HOLD,), runner_capacity_shortfall=0.0
+    )
+    assert _field(held).splitlines()[1:] == ["held by agent:lead (expires in 2h)"]
+    unknown = _scaled(**serial, runner_effective_limit=None)
+    assert len(_field(unknown).splitlines()) == 2
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("admission", [12.0, None])
+def test_an_evaluated_share_uses_the_ladders_limit_and_not_a_stale_rows(
+    held: bool, admission: float | None
+) -> None:
+    agent = _scaled(cl_name="first", raw_suffix="first", agent_name="first")
+    entry = RunnerQueueEntry(
+        identity=agent.identity,
+        presented_name="first",
+        threshold=None,
+        wait_runners_explicit=True,
+        capacity_multiplier=0.75,
+        priority=10,
+        slot_requested_at=_REQUESTED,
+        status="QUEUED",
+        requested_weight=4.0,
+        requested_weight_explicit=True,
+        admission_limit=admission,
+        blockers=(_HOLD,) if held else _SHORT,
+        queue_position=1,
+    )
+    capacity = RunnerCapacitySnapshot(
+        effective_limit=16.0, queued_count=1, queue=(entry,), occupied_capacity=10.0
+    )
+    section = build_queue_section(agent, runner_queue_selection(agent, capacity))
+    assert section is not None
+    rest = [line.plain for line in section.lines[1:]]
+    if held:
+        assert rest == [
+            "held by agent:lead (expires in 2h) · needs 4 units"
+            " · own limit 12* = 0.75x of the machine limit 16"
+        ]
+    else:
+        assert rest == [
+            # The row's own shortfall was worked out from its old limit.
+            "waiting for units to free up (needs 4, 10 in use, own limit 12*)",
+            "12* = 0.75x of the machine limit 16",
+        ]
+    header, _ = build_header_text(agent, cheap=True, runner_capacity=capacity)
+    assert " c12* " in header.plain.split("❖ QUEUE", 1)[1]
+
+
+def _scaled_session(*turns: tuple[float, float]) -> Agent:
+    """Return a session started at ``0.75x``, with (share, charge) turns that hold."""
+    starter = _charged(
+        "holding",
+        capacity_charged=sum(charge for _share, charge in turns),
+        agent_name="lead",
+        agent_session="lead",
+        agent_session_role="root",
+        plan_chain_root=True,
+        raw_suffix="20260725080000",
+        queue_capacity_multiplier=0.75,
+        queue_capacity_explicit=True,
+    )
+    for index, (share, charge) in enumerate(turns, 1):
+        starter.followup_agents.append(
+            _charged(
+                "holding",
+                capacity_charged=charge,
+                cl_name=f"code-{index}",
+                raw_suffix=f"2026072508{index:02d}00",
+                parent_timestamp="20260725080000",
+                agent_session="lead",
+                agent_session_role="code",
+                queue_weight=charge,
+                queue_capacity_multiplier=share,
+                queue_capacity_explicit=True,
+            )
+        )
+    return starter
+
+
+def test_a_live_sessions_row_and_field_follow_the_turn_that_holds_the_units() -> None:
+    session = _scaled_session((0.5, 2.0))
+    assert _badge(session) == "c16*"
+    assert _field(session) == (
+        "holds 2 of the machine's 32 units"
+        " · own limit 16* = 0.5x of the machine limit 32"
+    )
+    # Two holders leave no one share to show, and the starter's would mislead.
+    ambiguous = _scaled_session((0.5, 2.0), (0.25, 1.0))
+    assert _badge(ambiguous) == ""
+    assert _field(ambiguous) == "holds 3 of the machine's 32 units"
+
+
+@pytest.mark.parametrize("status", ["DONE", "FAILED"])
+def test_a_finished_share_is_shown_at_the_current_limit_only(status: str) -> None:
+    stale = _charged(
+        "holding",
+        status=status,
+        capacity_charged=4.0,
+        queue_capacity_multiplier=0.75,
+        queue_weight=30.0,
+        queue_weight_explicit=True,
+        runner_admission_limit=30.0,
+    )
+    text = "needed 30 units · own limit 0.75x of the machine limit"
+    assert _badge(stale) == "c24*"
+    assert _field(stale) == f"{text} (24* at the current limit of 32)"
+    stale.runner_effective_limit = 16.0
+    assert _field(stale) == f"{text} (12* at the current limit of 16)"
+    stale.runner_effective_limit = None
+    assert (_badge(stale), _field(stale)) == ("c?", text)
+
+
+def test_a_container_names_the_machine_for_its_remote_waiting_turn() -> None:
+    turn = _scaled(runner_capacity_blockers=(), runner_eligible=None)
+    session = make_agent(
+        status="QUEUED",
+        agent_name="lead",
+        fleet_origin_alias="apollo",
+        runner_effective_limit=32.0,
+    )
+    session.wait_display_source = turn
+    assert _badge(session) == "c?"
+    assert _field(session).splitlines()[1] == (
+        "needs 4 units · own limit 0.75x of apollo's machine limit"
+    )
+
+
 # -- which rows are at admission --------------------------------------------------
 
 
@@ -379,20 +654,26 @@ def test_a_finished_row_shows_only_what_it_was_launched_with(status: str) -> Non
     raised = _charged(None, status=status, **{**_SET, "queue_capacity": 2})
     assert _field(raised) == "needed 4 units · own limit 2"
     scaled = _charged(None, status=status, queue_capacity_multiplier=0.6)
-    assert _field(scaled) == "own limit 0.6x of the machine limit"
+    assert _field(scaled) == (
+        "own limit 0.6x of the machine limit (19.2* at the current limit of 32)"
+    )
 
 
 @pytest.mark.parametrize(
     ("overrides", "text"),
     [
-        ({"queue_capacity_multiplier": 0.6}, "own limit 19.2 = 0.6x of 32"),
+        (
+            {"queue_capacity_multiplier": 0.6},
+            "own limit 19.2* = 0.6x of the machine limit 32",
+        ),
         (
             {"queue_capacity_multiplier": 0.6, "runner_effective_limit": None},
             "own limit 0.6x of the machine limit",
         ),
         (
             {"queue_capacity_multiplier": 0.1, "queue_weight": 4.0},
-            "needs 4 units · own limit 4, raised from 0.1x of 32 to fit its weight",
+            "needs 4 units · own limit 4, raised from 3.2* to fit its weight"
+            " · 3.2* = 0.1x of the machine limit 32",
         ),
         (
             {
@@ -470,7 +751,7 @@ def test_remote_rows_never_borrow_this_machines_load() -> None:
         queue_capacity_multiplier=0.6,
         runner_effective_limit=32.0,
     )
-    assert _field(scaled) == "own limit 0.6x of the machine limit"
+    assert _field(scaled) == "own limit 0.6x of apollo's machine limit"
 
 
 def test_serial_turns_hide_settings_but_keep_place_reason_and_charge() -> None:
@@ -637,12 +918,16 @@ def _rendered(renderable: object, width: int) -> list[str]:
 
 @pytest.mark.parametrize("width", [56, 110])
 @pytest.mark.parametrize("detached", [False, True])
-@pytest.mark.parametrize("kind", ["agent", "clan"])
+@pytest.mark.parametrize("kind", ["agent", "share", "clan"])
 def test_long_text_wraps_under_the_value_column(
     width: int, detached: bool, kind: str
 ) -> None:
-    if kind == "agent":
-        header, _ = build_header_text(_waiter(), cheap=True, detach_identity=detached)
+    if kind != "clan":
+        header, _ = build_header_text(
+            _waiter() if kind == "agent" else _scaled(0.1, runner_admission_limit=4.0),
+            cheap=True,
+            detach_identity=detached,
+        )
     else:
         members = [
             _member(
@@ -668,7 +953,8 @@ def test_long_text_wraps_under_the_value_column(
             break
         block.append(line)
     assert all(cell_len(line) <= width for line in block)
-    assert len(block) == (3 if width == 56 else 2)
+    rows = (5, 3) if kind == "share" else (3, 2)
+    assert len(block) == rows[0 if width == 56 else 1]
     assert all(line[7] != " " for line in block[1:])
 
 

@@ -14,7 +14,8 @@ _LEGACY_ZERO_LABEL = "0"
 class CapacityQueueLane:
     """Waiters sharing one budget label, or ``None`` for the machine default.
 
-    ``label`` matches the agent-row badge without its ``c`` prefix. ``over_limit``
+    ``label`` is the budget as it was written (``5``, ``0.6x``, ``5/8``). The agent-row
+    badge shows an integer as it is and a multiplier as its ``units``. ``over_limit``
     marks a budget the row badge draws in gold. ``limit`` carries the positive
     effective machine limit on the default and multiplier lanes and is ``None`` on
     integer lanes. ``units`` is what a multiplier lane comes to at that limit,

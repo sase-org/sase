@@ -292,6 +292,13 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
                     if all(target is not live for target in targets):
                         targets.append(live)
 
+        # Taken before the copy below, to notice units that move between turns.
+        budgets = None
+        if any(row.queue_capacity_multiplier is not None for row in row_updates):
+            from ._capacity_budget_refresh import DrawnBudgets
+
+            budgets = DrawnBudgets(self)
+
         changed_rows: dict[int, Agent] = {}
         multiplier_limit_changed = False
         detail_refreshed = False
@@ -327,6 +334,8 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
         if getattr(self, "current_tab", None) == "agents" and callable(try_patch):
             patched_identities: set[tuple[Any, ...]] = set()
             unpatched_rows: list[Agent] = []
+            if budgets:
+                changed_rows |= budgets.changed_rows()
             for row in changed_rows.values():
                 try:
                     if try_patch(row, refresh_info=False, refresh_title=False):
@@ -357,6 +366,8 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
 
                 refresh_changed_budget_units(self, unpatched_rows)
                 detail_refreshed = True
+            elif budgets:
+                budgets.rebuild_unpatched(unpatched_rows)
         self._agent_info_metrics_cache = None  # type: ignore[attr-defined]
         return detail_refreshed
 

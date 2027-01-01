@@ -11,17 +11,19 @@ from rich.text import Text
 
 from sase.agent.status_buckets import QUEUED_STATUS, agent_status_bucket
 
-from ...models._multiplier_budget import format_budget_units
+from ...models._queue_budget import usable_limit
 from ...models.agent import Agent
-from .._clan_queue_budget import clan_queue_budget
+from ...models.agent_runner_slots import format_scaled_capacity
+from .._clan_queue_budget import ClanQueueBudget, clan_queue_budget
+from .._queue_weight_badge import budget_label_is_share
 from ._agent_queue_field import (
-    QUEUE_WORD_STYLE,
     ResponsiveQueueSection,
     holding_text,
     join_queue_parts,
     queued_place,
 )
-from ._queue_reason import QUEUE_DIM_STYLE, usable_limit
+from ._queue_own_limit import machine_limit_words, share_equation
+from ._queue_reason import QUEUE_DIM_STYLE, QUEUE_WORD_STYLE
 
 
 def build_clan_queue_section(
@@ -36,11 +38,15 @@ def build_clan_queue_section(
         if queued.reason is not None:
             parts.append(Text(queued.reason.short, style=queued.reason.short_style))
         lines.append(join_queue_parts(parts))
+    budget = clan_queue_budget(agent)
     units = [
-        part for part in (_clan_charge(agent), _clan_limits(agent)) if part is not None
+        part for part in (_clan_charge(agent), _clan_limits(budget)) if part is not None
     ]
     if units:
         lines.append(join_queue_parts(units))
+    shares = _clan_share_explanation(budget)
+    if shares is not None:
+        lines.append(shares)
     return ResponsiveQueueSection(tuple(lines)) if lines else None
 
 
@@ -57,9 +63,8 @@ def _clan_charge(agent: Agent) -> Text | None:
     )
 
 
-def _clan_limits(agent: Agent) -> Text | None:
+def _clan_limits(budget: ClanQueueBudget) -> Text | None:
     """Return the limit each counted member has, or a breakdown when they differ."""
-    budget = clan_queue_budget(agent)
     badge = budget.badge
     if badge is None:
         return None
@@ -71,19 +76,47 @@ def _clan_limits(agent: Agent) -> Text | None:
             if label is None:
                 text.append("not set")
             else:
-                text.append(
-                    format_budget_units(label, budget.units_for(label)),
-                    style=badge.number_style,
-                )
+                _append_limit(text, budget, label, badge.number_style)
             text.append(f" ×{count}")
     else:
         text = Text("own limit ", style=QUEUE_WORD_STYLE)
-        text.append(
-            format_budget_units(badge.label, badge.units), style=badge.number_style
-        )
-        if not badge.label.isdecimal() and badge.units is None:
-            text.append(" of the machine limit")
+        _append_limit(text, budget, badge.label, badge.number_style)
         text.append(" per member")
     if budget.unfinished_only:
         text.append(" (unfinished only)", style=QUEUE_DIM_STYLE)
     return text
+
+
+def _append_limit(text: Text, budget: ClanQueueBudget, label: str, style: str) -> None:
+    """Append ``12*`` for a known share, the share in words, or a plain ``5``."""
+    share = budget.share_for(label)
+    if share is not None:
+        text.append(format_scaled_capacity(share[1]), style=style)
+        return
+    text.append(label, style=style)
+    if budget_label_is_share(label):
+        text.append(f" of {machine_limit_words(None)}")
+
+
+def _clan_share_explanation(budget: ClanQueueBudget) -> Text | None:
+    """Return ``12* = 0.6x · 5* = 0.25x of the machine limit 20``.
+
+    The equations follow the order of the counts. The machine limit is named once
+    when they all use the same one.
+    """
+    badge = budget.badge
+    known = [
+        (label, share)
+        for label, _count in budget.counts
+        if label is not None and (share := budget.share_for(label)) is not None
+    ]
+    if badge is None or not known:
+        return None
+    shared = len({limit for _label, (limit, _units) in known}) == 1
+    parts: list[Text] = []
+    for index, (label, (limit, units)) in enumerate(known):
+        part = share_equation(label, units, badge.number_style)
+        if not shared or index == len(known) - 1:
+            part.append(f" of {machine_limit_words(limit)}")
+        parts.append(part)
+    return join_queue_parts(parts)

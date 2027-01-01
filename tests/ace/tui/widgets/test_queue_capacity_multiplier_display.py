@@ -94,7 +94,7 @@ def test_badge_style_marks_multiplier_above_one_over_limit() -> None:
 def test_agent_row_renders_multiplier_badge() -> None:
     text = Text()
     assert append_agent_queue_badges(text, _multiplier_agent()) is True
-    assert "c1.5x=7.5" in text.plain
+    assert "c7.5*" in text.plain
 
 
 @pytest.mark.parametrize("weight", [1.0, 2.0])
@@ -134,13 +134,13 @@ def test_queued_row_renders_multiplier_badge() -> None:
         is_selected=False,
     )
 
-    assert "c1.5x=7.5 (QUEUED #2/3)" in left.plain
+    assert "c7.5* (QUEUED #2/3)" in left.plain
 
 
 def test_detail_header_shows_multiplier_budget_and_resolved_units() -> None:
     header, _ = build_header_text(_multiplier_agent(), cheap=True)
 
-    assert "own limit 7.5 = 1.5x of 5\n" in header.plain
+    assert "own limit 7.5* = 1.5x of the machine limit 5\n" in header.plain
 
 
 def test_queue_ladder_entry_badges_multiplier() -> None:
@@ -155,8 +155,8 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         status="QUEUED",
     )
 
-    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c1.5x=7.5")
-    assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c1.5x")
+    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c7.5*")
+    assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c?")
 
     text = Text()
     agent = _multiplier_agent(
@@ -167,7 +167,7 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         runner_slot_queue_size=1,
     )
     assert append_agent_queue_badges(text, agent) is True
-    assert "c1.5x=7.5" in text.plain
+    assert "c7.5*" in text.plain
 
     header, _ = build_header_text(
         agent,
@@ -181,7 +181,7 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         ),
     )
     # Once in the queue ladder; the detail fields spell the budget out.
-    assert header.plain.count("c1.5x=7.5") == 1
+    assert header.plain.count("c7.5*") == 1
 
 
 def test_render_key_changes_when_multiplier_changes() -> None:
@@ -295,10 +295,10 @@ def test_loaded_multiplier_renders_badge_and_header() -> None:
 
     text = Text()
     assert append_agent_queue_badges(text, agent) is True
-    assert "c1.5x=7.5" in text.plain
+    assert "c7.5*" in text.plain
 
     header, _ = build_header_text(agent, cheap=True)
-    assert "own limit 7.5 = 1.5x of 5\n" in header.plain
+    assert "own limit 7.5* = 1.5x of the machine limit 5\n" in header.plain
 
 
 def test_loaded_multiplier_capacity_record_stays_implicit() -> None:
@@ -321,8 +321,8 @@ def test_queue_ladder_entry_badges_implicit_multiplier() -> None:
         status="QUEUED",
     )
 
-    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c1.5x=7.5")
-    assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c1.5x")
+    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c7.5*")
+    assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c?")
 
     text = Text()
     agent = _loaded_multiplier_agent(
@@ -333,7 +333,7 @@ def test_queue_ladder_entry_badges_implicit_multiplier() -> None:
         runner_slot_queue_size=1,
     )
     assert append_agent_queue_badges(text, agent) is True
-    assert "c1.5x=7.5" in text.plain
+    assert "c7.5*" in text.plain
 
 
 def test_waiting_digests_show_loaded_multiplier() -> None:
@@ -346,10 +346,10 @@ def test_waiting_digests_show_loaded_multiplier() -> None:
     clan_digest = build_agent_member_digest(
         agent, label=".alpha", agent_session_depth=0
     )
-    assert "c1.5x=7.5" in clan_digest.waiting
-    assert "c1.5x=7.5" in agent_roster_digest(agent).waiting
+    assert "c7.5*" in clan_digest.waiting
+    assert "c7.5*" in agent_roster_digest(agent).waiting
     agent.runner_effective_limit = None
-    assert "c1.5x" in agent_roster_digest(agent).waiting
+    assert "c?" in agent_roster_digest(agent).waiting
 
     integer_agent = make_agent(
         status="QUEUED",
@@ -399,12 +399,12 @@ def test_a_multiplier_below_the_weight_shows_its_own_and_the_lifted_units(
 
     header, _ = build_header_text(agent, cheap=True)
     assert (
-        "needs 4 units · own limit 4, raised from 0.5x of 4 to fit its weight\n"
-        in header.plain
+        "needs 4 units · own limit 4, raised from 2* to fit its weight"
+        " · 2* = 0.5x of the machine limit 4\n" in header.plain
     )
     row = Text()
     assert append_agent_queue_badges(row, agent) is True
-    assert row.plain == " w4 c0.5x=2"
+    assert row.plain == " w4 c2*"
 
 
 @pytest.mark.parametrize("admission_limit", [4.0, None])
@@ -434,14 +434,18 @@ def test_a_lifted_integer_shows_requested_and_effective_units(
 @pytest.mark.parametrize(
     ("multiplier", "limit", "plain", "number_style"),
     [
-        (0.6, 20.0, "c0.6x=12", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
-        (0.625, 32.0, "c5/8=20", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
-        (33 / 32, 32.0, "c33/32=33", _OVER_LIMIT),
-        (1.15, 3.0, "c1.15x=3.45", _OVER_LIMIT),
-        (1.5, 20.0, "c1.5x=30", _OVER_LIMIT),
+        (0.75, 32.0, "c24*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.6, 32.0, "c19.2*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.625, 32.0, "c20*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        # Rust rounds to hundredths, and the row adds no rounding of its own.
+        (1 / 3, 32.0, "c10.67*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.1, 32.0, "c3.2*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (33 / 32, 32.0, "c33*", _OVER_LIMIT),
+        (1.15, 3.0, "c3.45*", _OVER_LIMIT),
+        (1.5, 32.0, "c48*", _OVER_LIMIT),
     ],
 )
-def test_badge_names_the_units_and_dims_only_the_punctuation(
+def test_badge_stars_the_units_in_the_colour_of_the_number(
     multiplier: float, limit: float, plain: str, number_style: str
 ) -> None:
     badge = agent_queue_budget_badge(
@@ -454,20 +458,19 @@ def test_badge_names_the_units_and_dims_only_the_punctuation(
     text = Text()
     badge.append_to(text, pad=False)
     assert text.plain == plain
-    label, units = plain[1:].split("=")
     assert [(text.plain[span.start : span.end], span.style) for span in text.spans] == [
         ("c", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
-        (label, number_style),
-        ("=", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
-        (units, number_style),
+        (plain[1:], number_style),
     ]
 
 
 @pytest.mark.parametrize("limit", [None, 0.0, -1.0, float("inf"), float("nan")])
-def test_badge_omits_units_without_a_usable_limit(limit: float | None) -> None:
+def test_badge_shows_a_question_mark_without_a_usable_limit(
+    limit: float | None,
+) -> None:
     badge = agent_queue_budget_badge(_multiplier_agent(runner_effective_limit=limit))
     assert badge == QueueBudgetBadge("1.5x", True)
-    assert badge.plain == "c1.5x"
+    assert badge.plain == "c?"
 
 
 @pytest.mark.parametrize("multiplier", [None, 0.6])
@@ -486,15 +489,13 @@ def test_an_integer_badge_never_gets_units(multiplier: float | None) -> None:
 def test_a_known_admission_limit_stands_in_for_an_unknown_machine_limit() -> None:
     agent = _multiplier_agent(runner_effective_limit=None, runner_admission_limit=7.5)
     header, _ = build_header_text(agent, cheap=True)
-    assert "own limit 7.5 = 1.5x of the machine limit\n" in header.plain
+    assert "own limit 7.5 · share 1.5x of the machine limit\n" in header.plain
 
 
 @pytest.mark.parametrize(
     ("value", "label", "units"), [(1.5, "1.5x", 48), (0.625, "5/8", 20)]
 )
-def test_remote_row_keeps_the_bare_multiplier(
-    value: float, label: str, units: int
-) -> None:
+def test_remote_row_does_not_guess_units(value: float, label: str, units: int) -> None:
     """A remote machine does not report its limit, so nothing is guessed."""
     from sase.ace.tui.models._agent_tree import project_mixed_agent_tree
     from sase.ace.tui.models.agent_runner_slots import refresh_runner_slot_context
@@ -519,9 +520,9 @@ def test_remote_row_keeps_the_bare_multiplier(
         for row in project_mixed_agent_tree([local], [remote])
         if (badge := agent_queue_budget_badge(row)) is not None
     }
-    assert badges == {"local": f"c{label}={units}", "remote": f"c{label}"}
+    assert badges == {"local": f"c{units}*", "remote": "c?"}
     header, _ = build_header_text(local, cheap=True)
-    assert f"own limit {units} = {label} of 32" in header.plain
+    assert f"own limit {units}* = {label} of the machine limit 32" in header.plain
 
 
 def test_a_limit_change_reaches_the_render_key_and_the_text() -> None:
@@ -544,8 +545,8 @@ def test_a_limit_change_reaches_the_render_key_and_the_text() -> None:
     first_key, first = rendered(20.0)
     second_key, second = rendered(10.0)
     assert first_key != second_key
-    assert "c0.6x=12" in first
-    assert "c0.6x=6" in second
+    assert "c12*" in first
+    assert "c6*" in second
 
 
 def test_queue_ladder_columns_stay_aligned_beside_an_integer_budget() -> None:
@@ -585,8 +586,8 @@ def test_queue_ladder_columns_stay_aligned_beside_an_integer_budget() -> None:
     # The selected row's highlighted rank starts two cells farther left.
     scaled = next(line for line in lines if "scaled" in line)
     fixed = next(line for line in lines if "fixed" in line)
-    assert "c0.6x=12 p20" in scaled
-    assert "c3       p20" in fixed
+    assert "c12* p20" in scaled
+    assert "c3   p20" in fixed
     assert scaled.index("p20") == fixed.index("p20")
 
 
@@ -611,4 +612,35 @@ def test_ladder_and_header_agree_on_a_restored_integer_beside_a_multiplier() -> 
     assert (entry.threshold, entry.capacity_multiplier) == (None, 1.5)
     assert queue_breakdown_text(capacity.queue_lanes, named=3).plain == " (1 c12)"
     header, _ = build_header_text(agent, cheap=True, runner_capacity=capacity)
-    assert "c1.5x=12" in header.plain
+    assert "c12*" in header.plain
+
+
+@pytest.mark.parametrize("threshold", [0, 5])
+@pytest.mark.parametrize("alias", [None, "apollo"])
+def test_a_restored_threshold_never_hides_the_share(
+    threshold: int, alias: str | None
+) -> None:
+    """A remote row also ignores a local limit that was left on it."""
+    from sase.ace.tui.models._agent_clan_sections import build_agent_member_digest
+    from sase.ace.tui.widgets.prompt_panel._member_roster_digest import (
+        agent_roster_digest,
+    )
+
+    agent = _multiplier_agent(
+        queue_capacity_multiplier=0.75,
+        wait_runners=threshold,
+        runner_effective_limit=32.0,
+        fleet_origin_alias=alias,
+    )
+    expected = "c24*" if alias is None else "c?"
+    badge = agent_queue_budget_badge(agent)
+    assert badge is not None and badge.plain == expected
+    digest = build_agent_member_digest(agent, label=".alpha", agent_session_depth=0)
+    assert expected in digest.waiting
+    assert expected in agent_roster_digest(agent).waiting
+
+    # A legacy explicit integer still wins, including zero.
+    agent.wait_runners_explicit = True
+    badge = agent_queue_budget_badge(agent)
+    assert badge is not None and badge.plain == f"c{threshold}"
+    assert f"c{threshold}" in agent_roster_digest(agent).waiting

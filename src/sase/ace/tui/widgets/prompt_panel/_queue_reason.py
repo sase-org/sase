@@ -18,7 +18,11 @@ from rich.text import Text
 
 from sase.agent.status_buckets import QUEUED_STATUS_COLOR
 
-from ...models.agent_runner_slots import RunnerQueueEntry, format_capacity_value
+from ...models.agent_runner_slots import (
+    RunnerQueueEntry,
+    format_capacity_value,
+    format_scaled_capacity,
+)
 from .._queue_weight_badge import (
     QUEUE_CAPACITY_BADGE_NUMBER_STYLE,
     QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE,
@@ -27,6 +31,7 @@ from .._queue_weight_badge import (
 
 CANNOT_START_STYLE = "#FFAF5F"
 QUEUE_DIM_STYLE = "dim"
+QUEUE_WORD_STYLE = "#BCBCBC"
 
 # Rust rounds nothing, so sums of fractional weights can miss by a few ulps.
 _TOLERANCE = 1e-9
@@ -37,11 +42,48 @@ _CANNOT_START, _HELD, _CAPACITY, _OTHER = range(4)
 
 
 @dataclass(frozen=True, slots=True)
+class QueueShare:
+    """An own limit set as a share of the machine limit (``0.6x``, ``5/8``).
+
+    ``units`` is what the share comes to before any raise to the agent's weight, or
+    ``None`` while the machine limit is unknown.
+    """
+
+    label: str
+    units: float | None = None
+    over_limit: bool = False
+
+    @property
+    def number_style(self) -> str:
+        return (
+            QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+            if self.over_limit
+            else QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+        )
+
+
+def queue_share(multiplier: float | None, machine_limit: object) -> QueueShare | None:
+    """Return the share that a valid *multiplier* takes of *machine_limit*."""
+    if multiplier is None:
+        return None
+    from sase.macro.queue_directive import format_queue_capacity_multiplier
+    from sase.macro.queue_units import queue_multiplier_units
+
+    label = format_queue_capacity_multiplier(multiplier)
+    if label is None:
+        return None
+    return QueueShare(
+        label, queue_multiplier_units(multiplier, machine_limit), multiplier > 1.0
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class QueueReasonFacts:
     """What is known about one waiter. ``None`` always means unknown, never zero.
 
     ``limit`` is the limit this waiter is admitted against. ``own_limit`` says
-    whether that comes from its own ``%queue`` setting or from the machine.
+    whether that comes from its own ``%queue`` setting or from the machine. That
+    setting is either ``capacity``, in units, or ``share``.
     """
 
     weight: float | None = None
@@ -52,6 +94,30 @@ class QueueReasonFacts:
     shortfall: float | None = None
     blockers: tuple[Mapping[str, Any], ...] = ()
     eligible: bool = False
+    weight_explicit: bool = False
+    capacity: int | None = None
+    share: QueueShare | None = None
+
+    @property
+    def limit_is_share(self) -> bool:
+        """Return whether ``limit`` is the share's own number, not a raised one."""
+        units = None if self.share is None else self.share.units
+        return (
+            units is not None
+            and self.limit is not None
+            and abs(self.limit - units) <= _TOLERANCE
+        )
+
+    @property
+    def raises_share(self) -> bool:
+        """Return whether admission lifts the share to fit the agent's weight."""
+        units = None if self.share is None else self.share.units
+        return (
+            units is not None
+            and self.weight is not None
+            and self.limit is not None
+            and self.limit > units + _TOLERANCE
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +129,8 @@ class QueueReason:
     cannot_start: bool
     # The sentence leaves out what the agent asked for, so say it separately.
     needs_settings: bool
+    # The sentence names an amount for the agent's own limit.
+    states_own_limit: bool = False
 
     @property
     def short_style(self) -> str:
@@ -76,6 +144,7 @@ class _Segment:
     short: str
     arithmetic: bool = False
     states_use: bool = False
+    states_limit: bool = False
 
 
 def format_units(value: float) -> str:
@@ -89,17 +158,11 @@ def format_amount(value: float) -> str:
     return format_capacity_value(value, minimum_decimal=False)
 
 
-def _limit_number_style(limit: float, machine_limit: float | None) -> str:
+def limit_number_style(limit: float, machine_limit: float | None) -> str:
     """Return the ``cN`` badge colour, gold above the machine limit."""
     if machine_limit is not None and limit > machine_limit + _TOLERANCE:
         return QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
     return QUEUE_CAPACITY_BADGE_NUMBER_STYLE
-
-
-def usable_limit(value: object) -> float | None:
-    """Return a machine limit that can be named, or ``None``."""
-    number = _finite(value)
-    return number if number is not None and number > 0.0 else None
 
 
 def entry_was_evaluated(entry: RunnerQueueEntry) -> bool:
@@ -118,6 +181,7 @@ def entry_reason_facts(
     limit = entry.admission_limit
     if limit is None and not own_limit:
         limit = machine_limit
+    explicit = entry.threshold is not None and entry.wait_runners_explicit
     return QueueReasonFacts(
         weight=_finite(entry.requested_weight),
         limit=limit,
@@ -127,6 +191,11 @@ def entry_reason_facts(
         shortfall=entry.capacity_shortfall,
         blockers=entry.blockers,
         eligible=entry.eligible,
+        weight_explicit=entry.requested_weight_explicit,
+        capacity=entry.threshold if explicit else None,
+        share=None
+        if explicit
+        else queue_share(entry.capacity_multiplier, machine_limit),
     )
 
 
@@ -169,6 +238,11 @@ def queue_reason(facts: QueueReasonFacts) -> QueueReason | None:
         short=segments[0].short,
         cannot_start=cannot_start,
         needs_settings=not arithmetic and not cannot_start,
+        states_own_limit=(
+            facts.own_limit
+            and facts.limit is not None
+            and (arithmetic or any(segment.states_limit for segment in segments))
+        ),
     )
 
 
@@ -219,7 +293,12 @@ def _blocker_segment(
             arithmetic=True,
         )
     if code == "weight-exceeds-limit":
-        return _cannot_start(_exceeds_limit_text(blocker, facts))
+        return _Segment(
+            _CANNOT_START,
+            _exceeds_limit_text(blocker, facts),
+            "cannot start",
+            states_limit=True,
+        )
     if code == "invalid-request-weight":
         return _cannot_start("cannot start: its weight is not valid")
     if code == "invalid-capacity-limit":
@@ -314,7 +393,10 @@ def _exceeds_limit_text(blocker: Mapping[str, Any], facts: QueueReasonFacts) -> 
 def _append_arithmetic(
     text: Text, facts: QueueReasonFacts, *, states_use: bool
 ) -> None:
-    """Append `` (needs 4, 23 in use, own limit 16)`` from the known facts."""
+    """Append `` (needs 4, 23 in use, own limit 16)`` from the known facts.
+
+    An own limit that is a share's own number has the star that the row gives it.
+    """
     parts: list[tuple[tuple[str, str], ...]] = []
     if facts.weight is not None:
         parts.append(
@@ -333,8 +415,10 @@ def _append_arithmetic(
                     QUEUE_DIM_STYLE,
                 ),
                 (
-                    format_amount(facts.limit),
-                    _limit_number_style(facts.limit, facts.machine_limit),
+                    format_scaled_capacity(facts.limit)
+                    if facts.limit_is_share
+                    else format_amount(facts.limit),
+                    limit_number_style(facts.limit, facts.machine_limit),
                 ),
             )
         )

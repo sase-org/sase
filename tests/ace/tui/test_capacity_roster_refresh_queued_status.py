@@ -19,6 +19,7 @@ from sase.ace.tui.models.agent_runner_slots import (
     RunnerCapacitySnapshot,
     refresh_runner_slot_context,
 )
+from sase.ace.tui.widgets._queue_weight_badge import agent_queue_budget_badge
 from sase.ace.tui.widgets.prompt_panel import AgentPromptPanel
 from tests._agents_tab_query_helpers import FakeAgentApp
 from tests.ace.tui.visual._ace_agents_png_snapshot_fixtures import (
@@ -204,6 +205,63 @@ async def test_a_limit_change_repaints_multiplier_rows_and_detail_once(
     assert app.detail == [{"render_immediate": False}]
 
 
+def test_units_that_move_between_turns_repaint_the_session_row() -> None:
+    """The session's own fields stay the same, and only the turns' charges change."""
+    from copy import copy
+
+    def turn(name: str, share: float, state: str):
+        return _agent(
+            name,
+            status="RUNNING",
+            parent_timestamp="lead",
+            agent_session="lead",
+            agent_session_role="code",
+            queue_capacity_multiplier=share,
+            runner_effective_limit=32.0,
+            capacity_state=state,
+            capacity_charged=1.0 if state == "holding" else None,
+        )
+
+    first, second = turn("first", 0.25, "holding"), turn("second", 0.5, "not_holding")
+    session = _agent(
+        "lead",
+        status="RUNNING",
+        agent_session="lead",
+        agent_session_role="root",
+        plan_chain_root=True,
+        runner_effective_limit=32.0,
+        capacity_state="holding",
+        capacity_charged=1.0,
+    )
+    session.followup_agents = [first, second]
+    app = FakeAgentApp(query="")
+    app.current_tab = "agents"
+    app._agents = [session]
+    app._agents_with_children = [session, first, second]
+    patched: list[str] = []
+    rebuilt: list[set[str]] = []
+    app._try_patch_agent_row = lambda row, **_kwargs: patched.append(row.cl_name)
+    app._agent_panel_index = lambda: SimpleNamespace(keys_per_agent=["panel-lead"])
+    app._refresh_affected_panel_widgets = lambda keys: rebuilt.append(keys)
+    badge = agent_queue_budget_badge(session)
+    assert badge is not None and badge.plain == "c8*"
+
+    released, taken = copy(first), copy(second)
+    released.capacity_state, released.capacity_charged = "not_holding", None
+    taken.capacity_state, taken.capacity_charged = "holding", 1.0
+    app._apply_agents_capacity_row_updates([released, taken])
+    badge = agent_queue_budget_badge(session)
+    assert badge is not None and badge.plain == "c16*"
+    assert "lead" in patched
+    # The badge is wider, so the declined patch falls back to that one panel.
+    assert rebuilt == [{"panel-lead"}]
+
+    patched.clear()
+    rebuilt.clear()
+    app._apply_agents_capacity_row_updates([released, taken])
+    assert (patched, rebuilt) == ([], [])
+
+
 @pytest.mark.asyncio
 async def test_a_limit_change_without_multipliers_leaves_the_detail_alone(
     monkeypatch: pytest.MonkeyPatch,
@@ -246,13 +304,16 @@ async def test_a_limit_change_updates_the_open_row_and_detail_in_place(
 
         def shows(badge: str, detail: str) -> bool:
             text = prompt_header_and_body_text(prompt) or ""
-            return badge in _row_text(page.app, "scaled-first") and (
-                detail in text and badge in text
+            ladder = text.partition("❖ QUEUE")[2]
+            return (
+                badge in _row_text(page.app, "scaled-first")
+                and badge in ladder
+                and detail in text
             )
 
         await wait_for_state(
             page,
-            lambda: shows("c0.6x=12", "own limit 12"),
+            lambda: shows("c12* ", "12* = 0.6x of the machine limit 20"),
             description="units at a limit of 20",
         )
 
@@ -260,7 +321,7 @@ async def test_a_limit_change_updates_the_open_row_and_detail_in_place(
         page.app._schedule_agents_capacity_refresh_from_roster(source="test")
         await wait_for_state(
             page,
-            lambda: shows("c0.6x=6 ", "own limit 6"),
+            lambda: shows("c6* ", "6* = 0.6x of the machine limit 10"),
             description="units at a limit of 10",
         )
         assert page.app._agents[page.app.current_idx].agent_name == "scaled-first"

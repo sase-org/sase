@@ -576,6 +576,7 @@ def test_help_reference_covers_cap_versus_running() -> None:
     assert "Agents waiting on a live monitor" in hay
     assert "Share one claim; waits hold 0" in hay
     capacity = dict(dict(sections)["Capacity"])
-    assert capacity["c5/8=20"] == "5/8 of this machine's cap"
+    assert capacity["c24*"] == "Share of this machine's limit"
+    assert capacity["c?"] == "A share, machine limit unknown"
     assert capacity["3 c6"] == "Queued agents with that budget"
     assert capacity["c*"] == "Budgets differ (clan or queue)"

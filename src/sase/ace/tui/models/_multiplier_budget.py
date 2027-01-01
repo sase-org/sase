@@ -1,30 +1,23 @@
-"""Format a multiplier or fraction with the units it comes to (``0.6x=12``).
+"""Format the queue budget a member list shows, such as ``c5`` or ``c12*``.
 
-Import this at the point of use: only a multiplier needs it, not the first paint.
+Import this at the point of use: nothing here is needed for the TUI's first paint.
 """
 
 from __future__ import annotations
 
-from sase.macro.queue_directive import format_queue_capacity_multiplier
 from sase.macro.queue_units import queue_multiplier_units
 
-from ._agent_runner_slot_types import format_capacity_value
+from ._agent_runner_slot_types import format_scaled_capacity
+from ._queue_budget import authored_queue_budget, queue_machine_limit
+from .agent import Agent
 
 
-def format_budget_units(label: str, units: float | None) -> str:
-    """Return ``0.6x=12``, or just *label* when its units are unknown."""
-    if units is None:
-        return label
-    return f"{label}={format_capacity_value(units, minimum_decimal=False)}"
-
-
-def format_multiplier_budget(multiplier: object, effective_limit: object) -> str | None:
-    """Return a multiplier with its units (``0.6x=12``), or ``None`` if invalid."""
-    if multiplier is None:
-        return None
-    label = format_queue_capacity_multiplier(multiplier)
-    if label is None:
-        return None
-    return format_budget_units(
-        label, queue_multiplier_units(multiplier, effective_limit)
-    )
+def member_list_budget(row: Agent) -> str | None:
+    """Return *row*'s budget as its own row would draw it, or ``None`` without one."""
+    capacity, multiplier = authored_queue_budget(row)
+    if multiplier is not None:
+        units = queue_multiplier_units(multiplier, queue_machine_limit(row))
+        return f"c{format_scaled_capacity(units)}"
+    if capacity is None:
+        capacity = row.wait_runners
+    return None if capacity is None else f"c{capacity}"

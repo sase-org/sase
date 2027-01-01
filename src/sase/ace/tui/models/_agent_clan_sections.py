@@ -461,16 +461,11 @@ def _waiting_digest(row: Agent) -> tuple[str, ...]:
         parts.append(f"{row.wait_duration:g}s")
     if row.wait_until:
         parts.append(f"until {row.wait_until}")
-    if row.wait_runners is not None:
-        parts.append(f"c{row.wait_runners}")
-    elif row.queue_capacity is None and row.queue_capacity_multiplier is not None:
-        from ._multiplier_budget import format_multiplier_budget
+    from ._multiplier_budget import member_list_budget
 
-        formatted = format_multiplier_budget(
-            row.queue_capacity_multiplier, row.runner_effective_limit
-        )
-        if formatted is not None:
-            parts.append(f"c{formatted}")
+    budget = member_list_budget(row)
+    if budget is not None:
+        parts.append(budget)
     if row.runner_slot_queue_position is not None:
         queue = f"queue #{row.runner_slot_queue_position}"
         if row.runner_slot_queue_size is not None:

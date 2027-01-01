@@ -314,7 +314,8 @@ includes agents whose budget resolves to that same number. When the machine limi
 known, a multiplier counts under its whole number of units, rounded down and at least 1,
 so `0.5x` joins `c16` at a limit of 32. A pair turns gold when its displayed number
 exceeds the machine limit (or an unresolved multiplier exceeds `1x`); the cap chip
-tooltip and the inspector keep the written form. Explicit budgets follow highest first,
+tooltip and the inspector show the same badges as the rows, so `c24` and `c24*` stay
+separate there. A share with no known machine limit reads `c?`. Explicit budgets follow highest first,
 which is not the order agents start in, and a legacy `c0` comes last. Pooling counts the
 distinct labels left after joining: with five or more, the first three are named and the
 rest pool as `N c*`. A narrow row pools every explicit budget (`8 queued (2 c8, 6 c*)`),
@@ -385,16 +386,18 @@ same on the clan row and in the CLAN `Queue:` field; two queued members stay gen
 `QUEUED` with no rank.
 
 Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
-Multipliers and fractions show their units, such as `c0.6x=12` at a limit of 20 or
-`c5/8=20` at a limit of 32. The units
+A multiplier or fraction shows its units with a star, such as `c12*` for `0.6x` at a
+limit of 20 or `c20*` for `5/8` at a limit of 32. The units
 follow the limit in effect now, including a temporary override. They are the plain
-product, so the detail pane says `raised from …` when the agent's weight needs more. Rows
-from other machines show just `c0.6x` or `c5/8`, because those machines do not report their limit.
+product, so the detail pane says `raised from …` when the agent's weight needs more. A share
+on a row from another machine shows `c?`, because those machines do not report their
+limit. A live session shows the share of the turn that holds its units.
 
 The capacity badge turns gold when the budget exceeds the known effective limit or the multiplier
 exceeds `1x`. A clan shows the budget its unfinished members share, including members
 paused for input. Once all members are **Done** or **Failed**, it counts them all.
-Different budgets or a mix of set and unset budgets yield `c*`. If no counted member
+A share that all of them have shows `c?` when their machine limits differ or are not
+known. Different budgets or a mix of set and unset budgets yield `c*`. If no counted member
 has a budget, the badge disappears. Any gold member badge makes the clan badge gold.
 The CLAN card shows the per-member budget or a breakdown by value.
 

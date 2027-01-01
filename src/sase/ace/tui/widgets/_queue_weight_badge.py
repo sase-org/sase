@@ -13,6 +13,7 @@ from ..models.agent import Agent, wait_display_agent
 from ..models.agent_runner_slots import (
     format_capacity_value,
     format_queue_weight_badge_value,
+    format_scaled_capacity,
 )
 
 QUEUE_WEIGHT_BADGE_PREFIX_STYLE = "dim"
@@ -36,12 +37,18 @@ QUEUE_CAPACITY_BADGE_NUMBER_STYLE = "#87AFD7"
 QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE = "#FFD700"
 
 
+def budget_label_is_share(label: str) -> bool:
+    """Return whether a budget label is a share (``0.6x``, ``5/8``) of the limit."""
+    return label.endswith("x") or "/" in label
+
+
 @dataclass(frozen=True, slots=True)
 class QueueBudgetBadge:
     """The authored budget label without its ``c`` prefix.
 
-    ``units`` is what a multiplier comes to on this machine, drawn after ``=``. It
-    stays ``None`` for an integer budget and when the machine limit is unknown.
+    A share is drawn as ``units``, what it comes to on this machine, with a star
+    (``c12*``), or as ``c?`` while the machine limit is unknown. ``units`` stays
+    ``None`` for every other label, which is drawn as it is.
     """
 
     label: str
@@ -62,19 +69,14 @@ class QueueBudgetBadge:
         return "".join(part for part, _style in self._segments())
 
     def _segments(self) -> tuple[tuple[str, str], ...]:
-        segments = (
-            ("c", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
-            (self.label, self.number_style),
+        number = (
+            format_scaled_capacity(self.units)
+            if budget_label_is_share(self.label)
+            else self.label
         )
-        if self.units is None:
-            return segments
         return (
-            *segments,
-            ("=", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
-            (
-                format_capacity_value(self.units, minimum_decimal=False),
-                self.number_style,
-            ),
+            ("c", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
+            (number, self.number_style),
         )
 
     def append_to(self, text: Text, *, pad: bool = True) -> None:
@@ -136,7 +138,7 @@ def append_queue_capacity_badge(
     pad: bool = True,
     multiplier: object | None = None,
 ) -> bool:
-    """Append ``cN`` or a scaled budget such as ``c5/8=20`` for an authored queue-capacity budget."""
+    """Append ``cN``, or ``cN*`` for a share of the machine limit, when one is set."""
     badge = queue_budget_badge(
         capacity,
         explicit=explicit,
@@ -169,7 +171,7 @@ def queue_budget_badge(
         multiplier=multiplier,
     )
     units: float | None = None
-    if _queue_capacity_int(capacity) is None:
+    if budget_label_is_share(value):
         from sase.macro.queue_units import queue_multiplier_units
 
         units = queue_multiplier_units(multiplier, effective_limit)
@@ -226,17 +228,11 @@ def agent_queue_budget_badge(agent: Agent) -> QueueBudgetBadge | None:
         or (agent.is_child_row and not agent.agent_session_parallel)
     ):
         return None
-    wait_agent = wait_display_agent(agent)
-    capacity = (
-        wait_agent.queue_capacity
-        if wait_agent.queue_capacity is not None
-        else wait_agent.wait_runners
-    )
+    from ..models._queue_budget import shown_queue_budget
+
+    capacity, multiplier, limit = shown_queue_budget(agent)
     return queue_budget_badge(
-        capacity,
-        explicit=wait_agent.queue_capacity_explicit or wait_agent.wait_runners_explicit,
-        effective_limit=wait_agent.runner_effective_limit,
-        multiplier=wait_agent.queue_capacity_multiplier,
+        capacity, explicit=True, effective_limit=limit, multiplier=multiplier
     )
 
 
@@ -268,8 +264,9 @@ def _format_queue_capacity_badge_value(
     multiplier: object | None = None,
 ) -> str | None:
     capacity_int = _queue_capacity_int(capacity)
-    if capacity_int is not None:
-        return str(capacity_int) if explicit else None
+    if capacity_int is not None and explicit:
+        return str(capacity_int)
+    # An implicit integer beside a multiplier is only its restored threshold.
     if multiplier is None:
         return None
     from sase.macro.queue_directive import format_queue_capacity_multiplier
@@ -285,7 +282,7 @@ def queue_capacity_badge_number_style(
     multiplier: object | None = None,
 ) -> str:
     """Return the badge number style for an authored capacity value."""
-    if _queue_capacity_int(capacity) is not None:
+    if _queue_capacity_int(capacity) is not None and (explicit or multiplier is None):
         if _capacity_over_effective_limit(
             capacity if explicit else None,
             effective_limit,
