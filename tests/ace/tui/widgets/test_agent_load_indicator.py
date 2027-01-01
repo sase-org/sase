@@ -299,7 +299,7 @@ def test_report_tooltip_uses_model_slug_role_and_kind_fallback() -> None:
     )
     assert "• worker-a (opus@xhigh): 1" in tooltip
     assert "• verify-a (verify monitor): 1" in tooltip
-    assert "• unknown-a (worker): 1" in tooltip
+    assert "• unknown-a (default): 1" in tooltip
     assert "sonnet" not in tooltip
 
 

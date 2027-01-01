@@ -129,6 +129,7 @@ def _queue_field_signature(agent: Agent) -> tuple[object, ...]:
         agent.runner_effective_limit,
         agent.fleet_origin_alias,
         waiter.identity,
+        waiter.role_grant,
         waiter.queue_weight,
         waiter.queue_weight_explicit,
         waiter.queue_weight_invalid,

@@ -31,7 +31,10 @@ def queue_detail_signature(
     field = (
         ()
         if section is None
-        else tuple((line.plain, tuple(line.spans)) for line in section.lines)
+        else tuple(
+            (line.plain, tuple(line.spans))
+            for line in (*section.role_lines, *section.lines)
+        )
     )
     if selection is None or agent.is_clan_container:
         return (field, None)

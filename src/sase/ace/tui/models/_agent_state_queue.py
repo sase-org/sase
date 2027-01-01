@@ -127,6 +127,8 @@ class AgentStateQueueFields:
     queue_weight_explicit: bool = False
     queue_weight_invalid: bool = False
     queue_weight_error: str | None = None
+    # ``agent_meta.json::role_grant``: the role this turn asked for while it ran.
+    role_grant: dict[str, Any] | None = None
     runner_claim_owner_key: str | None = None
     slot_requested_at: str | None = None
     held_by: str | None = None

@@ -340,6 +340,11 @@ class AgentMetaWire:
     # absent so existing payloads stay byte-stable.
     launch_bead_id: str | None = None
     launch_bead_close_event: str | None = None
+    # Role whose queue settings this turn runs under, and the record of a role
+    # that it asked for while it ran (`sase.core.runner_slots.role_grant`).
+    # Trailing additive fields; omitted when absent.
+    agent_role: str | None = None
+    role_grant: dict[str, Any] | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

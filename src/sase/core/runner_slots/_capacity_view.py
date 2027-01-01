@@ -121,6 +121,7 @@ class CapacityQueuedRow:
     blockers: tuple[str, ...] = ()
     model: CapacityModelIdentity | None = None
     role: str | None = None
+    kind: str = "default"
 
 
 @dataclass(frozen=True)

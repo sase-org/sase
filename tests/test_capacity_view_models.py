@@ -33,6 +33,7 @@ def _model_record(path: str, **kwargs: Any) -> Any:
     effort = kwargs.pop("effort", None)
     alias = kwargs.pop("alias", None)
     running = kwargs.pop("running", None)
+    agent_role = kwargs.pop("agent_role", None)
     kwargs.setdefault("run_started", True)
     record = _record(path, **kwargs)
     meta = record.agent_meta
@@ -45,6 +46,8 @@ def _model_record(path: str, **kwargs: Any) -> Any:
         object.__setattr__(meta, "reasoning_effort", effort)
     if alias is not None:
         object.__setattr__(meta, "model_alias", alias)
+    if agent_role is not None:
+        object.__setattr__(meta, "agent_role", agent_role)
     if running is not None:
         object.__setattr__(record, "running", running)
     return record
@@ -414,6 +417,7 @@ def test_collision_qualifies_shared_slugs() -> None:
 def test_explicit_zero_llm_worker_is_worker() -> None:
     record = _model_record(
         "/w0",
+        agent_role="worker",
         model="opus",
         provider="claude",
         queue_weight=0.0,

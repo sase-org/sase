@@ -11,7 +11,6 @@ from sase.reboot.status import AgentStatus
 from sase.reboot.summary import RestartSummary, read_restart_summary
 
 from ...keymaps.display import leader_key_display
-from ...modals.reboot_details import RebootDetailsModal
 from ...util.pump_tasks import spawn_pump_free_task
 from ...widgets.reboot_line import RebootLine
 from ._surface_tokens import SurfaceToken, probe_reboot_token, surface_token_drifted
@@ -21,6 +20,13 @@ def continuable_pauses(app: Any) -> int:
     """How many paused agents of this machine one key can continue. No I/O."""
     summary = getattr(app, "_reboot_summary", None)
     return summary.continuable if isinstance(summary, RestartSummary) else 0
+
+
+def _details_open(app: Any) -> bool:
+    # Deferred: the TUI's first paint never shows this screen.
+    from ...modals.reboot_details import RebootDetailsModal
+
+    return isinstance(app.screen, RebootDetailsModal)
 
 
 class RebootReturnMixin:
@@ -62,9 +68,9 @@ class RebootReturnMixin:
                 self._show_reboot_summary(summary)
             if (
                 summary is not None
-                and isinstance(self.screen, RebootDetailsModal)
                 and summary.restart_id
                 and not summary.seen
+                and _details_open(self)
             ):
                 if await asyncio.to_thread(_mark_seen, summary.restart_id):
                     self._show_reboot_summary(replace(summary, seen=True))
@@ -83,9 +89,9 @@ class RebootReturnMixin:
         self.screen_stack[0].query_one(RebootLine).show_summary(summary)
         if summary.continuable != (previous.continuable if previous else 0):
             self._refresh_agent_footer_bindings_only()
-        if isinstance(self.screen, RebootDetailsModal) and (
+        if (
             previous is None or summary != replace(previous, seen=True)
-        ):
+        ) and _details_open(self):
             self.screen.show_summary(summary)
 
     def acknowledge_reboot(self: Any, restart_id: str) -> None:
@@ -118,6 +124,8 @@ class RebootReturnMixin:
         submit_reboot_resume(self, on_complete=done)
 
     def action_show_reboot_details(self: Any) -> None:
+        from ...modals.reboot_details import RebootDetailsModal
+
         self.push_screen(RebootDetailsModal(), self._jump_from_reboot)
 
     def _jump_from_reboot(self: Any, selection: tuple[str, AgentStatus] | None) -> None:

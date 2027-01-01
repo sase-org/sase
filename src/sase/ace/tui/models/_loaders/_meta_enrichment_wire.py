@@ -162,6 +162,7 @@ def enrich_agent_from_meta_wire(
     agent.queue_weight_explicit = meta.queue_weight_explicit
     agent.queue_weight_invalid = meta.queue_weight_invalid
     agent.queue_weight_error = meta.queue_weight_error
+    agent.role_grant = meta.role_grant
     auto_action = meta.auto_approve_plan_action or None
     meta_auto_approved = agent.approve or bool(meta.approve) or bool(auto_action)
     if meta_auto_approved:

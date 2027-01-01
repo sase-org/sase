@@ -52,6 +52,7 @@ class MachineCapacityRecordInputs:
     reasoning_effort: str | None = None
     model_alias: str | None = None
     model_advisory_severity: str | None = None
+    agent_role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,7 @@ def machine_capacity_report_to_json_dict(
                 "artifact_dir": record_inputs.artifact_dir,
                 "turn_kind": record_inputs.turn_kind,
                 "turn_role": record_inputs.turn_role,
+                "agent_role": record_inputs.agent_role,
                 "monitor_id": record_inputs.monitor_id,
                 "slot_requested_at": record_inputs.slot_requested_at,
                 "authored_queue_capacity": record_inputs.authored_queue_capacity,
@@ -360,6 +362,7 @@ def _record_inputs(
         reasoning_effort=effort,
         model_alias=alias,
         model_advisory_severity=severity,
+        agent_role=None if meta is None else meta.agent_role,
     )
 
 

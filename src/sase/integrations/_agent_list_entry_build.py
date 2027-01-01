@@ -167,6 +167,8 @@ def build_agent_list_entry(
         agent_session=field_text(meta, "agent_session"),
         agent_session_role=field_text(meta, "agent_session_role"),
         role_suffix=field_text(meta, "role_suffix"),
+        agent_role=field_text(meta, "agent_role"),
+        role_grant=meta.role_grant if meta is not None else None,
         parent_agent_name=field_text(meta, "parent_agent_name"),
         plan=bool(_bool(meta, "plan")),
         plan_approved=bool(_bool(meta, "plan_approved")),

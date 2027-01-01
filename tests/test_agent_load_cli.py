@@ -54,7 +54,7 @@ def test_screenshot_shape_view_matches_plan_lines() -> None:
     assert view.accounting_unavailable is False
 
     kinds = {row.name: row.kind for row in view.charged}
-    assert kinds["worker-a"] == "worker"
+    assert kinds["worker-a"] == "default"
     assert kinds["verify-a"] == "verify monitor"
     assert [row.name for row in view.zero_weight] == ["cutover"]
     assert view.waiting_groups == ()
@@ -418,6 +418,48 @@ def test_cli_model_column_mixed_providers_monitor_queued_and_unknown() -> None:
     assert "rider-m" in zero.plain
 
 
+def test_kind_names_the_role_each_turn_runs_under() -> None:
+    queued = {"requested_at": "2026-07-12T12:01:00Z", "run_started": False}
+    records = [
+        _model_record("/planner", model="opus", agent_role="planner"),
+        _model_record("/coder", model="opus", agent_role="worker"),
+        _model_record("/plain", model="opus"),
+        _model_record(
+            "/verify",
+            agent_role="worker",
+            agent_session="verify",
+            agent_session_role="monitor",
+            monitor_id="verify-turn",
+        ),
+        _record("/gate", run_started=True, agent_session_role="gate"),
+        _model_record("/next", model="opus", agent_role="worker", **queued),
+        _model_record("/line", model="opus", **queued),
+    ]
+    report = _report_from_records(records, configured=32, override=None)
+    view = capacity_view(report)
+
+    held = {row.name: row.kind for row in view.charged}
+    assert held == {
+        "planner": "planner",
+        "coder": "worker",
+        "plain": "default",
+        "verify": "verify monitor",
+        "gate": "gate",
+    }
+    assert {row.name: row.kind for row in view.queued} == {
+        "next": "worker",
+        "line": "default",
+    }
+    assert all(row.role is None for row in view.queued)
+    cells = _queued_text(view).renderable.columns[3]._cells
+    assert sorted(cells) == ["default", "worker"]
+    roles = {
+        item["artifact_dir"]: item["agent_role"]
+        for item in _report_to_json_dict(report)["record_inputs"]
+    }
+    assert (roles["/planner"], roles["/plain"]) == ("planner", None)
+
+
 def test_cli_json_flag_carries_additive_record_input_model_keys() -> None:
     record = _model_record(
         "/worker-a",
@@ -459,6 +501,7 @@ def test_cli_non_llm_roles_are_explicit_without_inherited_models() -> None:
         name="queued-verify",
         model=SimpleNamespace(model="inherited-opus", provider="claude"),
         role="verify monitor",
+        kind="verify monitor",
         requested_weight=1.0,
         waiting_seconds=30.0,
         blocker="blocked by capacity",

@@ -108,6 +108,8 @@ def _agent_to_json(agent: AgentListEntry) -> dict[str, object]:
         "parent_agent_name": agent.parent_agent_name,
         "agent_session": agent.agent_session,
         "agent_session_role": agent.agent_session_role,
+        "agent_role": agent.agent_role,
+        "role_grant": agent.role_grant,
         "tribe": agent.tribe,
         "agent_clan": agent.agent_clan,
         "agent_clan_generation": agent.agent_clan_generation,

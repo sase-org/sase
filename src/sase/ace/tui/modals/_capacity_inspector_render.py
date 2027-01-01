@@ -329,7 +329,7 @@ def render_detail(
         )
         role = getattr(row, "role", None)
         first = _detail_first(
-            (row.name, role or "", project),
+            (row.name, role or row.kind, project),
             getattr(row, "model", None),
             role=role,
             planned=True,

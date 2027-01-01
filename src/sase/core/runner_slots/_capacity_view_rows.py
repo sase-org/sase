@@ -272,7 +272,12 @@ def _holding_kind(
         return role
     if str(claim.get("claim_kind")) == "parallel_member":
         return "parallel member"
-    return "worker"
+    return _agent_role(record)
+
+
+def _agent_role(record: Any) -> str:
+    """Return the role whose queue settings an LLM turn runs under."""
+    return getattr(record, "agent_role", None) or "default"
 
 
 def _record_role(record: Any, weight_source: str | None = None) -> str | None:
@@ -473,6 +478,7 @@ def _queued_rows(
                 blockers=tuple(capacity_one_blocker(item) for item in blocker_items),
                 model=identity,
                 role=role,
+                kind=role or _agent_role(record),
             )
         )
     return tuple(rows)

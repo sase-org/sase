@@ -242,6 +242,7 @@ def enrich_agent_from_compact_meta(
     agent.queue_weight_explicit = meta.queue_weight_explicit
     agent.queue_weight_invalid = meta.queue_weight_invalid
     agent.queue_weight_error = meta.queue_weight_error
+    agent.role_grant = meta.role_grant
     from ._meta_enrichment_identity import is_main_workflow_agent_step
 
     auto_action = meta.auto_approve_plan_action or None

@@ -430,6 +430,7 @@ def test_unknown_queued_detail_says_selection_may_change() -> None:
     row = SimpleNamespace(
         name="queued-unknown",
         role=None,
+        kind="planner",
         model=None,
         project_key="",
         queue_position=1,
@@ -445,7 +446,7 @@ def test_unknown_queued_detail_says_selection_may_change() -> None:
         group=None,
     ).plain
 
-    assert "model unknown" in detail
+    assert detail.startswith("queued-unknown · planner · model unknown")
     assert "selection may change before admission" in detail
 
 

@@ -306,7 +306,7 @@ def _queued_text(view: Any) -> Panel | Text:
             f"#{row.queue_position}",
             row.name,
             _row_model_cell(row),
-            getattr(row, "role", None) or "worker",
+            row.kind,
             _fmt(row.requested_weight),
             format_capacity_duration(row.waiting_seconds),
             Text(row.blocker, style=_QUEUE_STYLES.get(row.tone, "yellow")),

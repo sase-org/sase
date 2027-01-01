@@ -88,6 +88,7 @@ def reference_sections(km: KeymapRegistry) -> Sections:
                 ("c24*", "Share of this machine's limit"),
                 ("c?", "A share, machine limit unknown"),
                 ("3 c6", "Queued agents with that budget"),
+                ("↑worker", "Asked for a role; bold when held"),
                 ("c*", "Budgets differ (clan or queue)"),
                 (
                     "running",

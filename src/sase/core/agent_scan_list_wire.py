@@ -180,6 +180,8 @@ class AgentArtifactListMetaWire:
     auto_restart: dict[str, Any] | None = None
     agent_session_turn: AgentSessionTurnWire | None = None
     escalation_lineage: dict[str, Any] | None = None
+    agent_role: str | None = None
+    role_grant: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

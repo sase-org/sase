@@ -291,6 +291,30 @@ sase role request worker 'Run cargo test to confirm the claim race, then finish 
 - **A retry** of a turn that grew starts at its old weight and can ask again. A turn
   that started as the role starts as it again.
 
+### The Role field {#role-field}
+
+The Agents tab marks the turn's row with `↑worker` between its status and its name, and
+adds a `Role:` field right above `Queue:`:
+
+```text
+Role:  worker · asked and granted 14:02 · until this turn ends
+       “Run cargo test to confirm the claim race, then finish the plan”
+Queue: holds 4 of the machine's 32 units
+```
+
+| Moment                       | Row                             | `Role:` field                                                 |
+| ---------------------------- | ------------------------------- | ------------------------------------------------------------- |
+| Granted                      | `▰4 (RUNNING) ↑worker name`     | `worker · asked and granted 14:02 · until this turn ends`     |
+| No room, turn ending         | `▰1 (FINALIZING) ↑worker name`  | `worker · asked 14:02 · next turn waits for 4 units`          |
+| Next turn in line            | `w4 (QUEUED #1/7) ↑worker name` | `worker · asked 14:02 · starts by itself when 4 units fit`    |
+| Next turn started            | `▰4 (RUNNING) ↑worker name`     | `worker · asked 14:02 · granted 14:20 · until this turn ends` |
+| Turn over                    | no mark                         | `worker · granted 14:02 · ended 14:31`                        |
+| A role that nobody asked for | no mark                         | no field                                                      |
+
+The mark is bold only while the turn holds the role. A session's main row shows its
+current turn, and a clan's row shows no mark. A row from another machine shows both only
+when that machine runs a version that sends them.
+
 `role_grant` in `agent_meta.json` records the role, the reason, and when it was asked
 for, granted and ended. A turn that holds less than the project's `worker` weight gets
 one line at the end of its prompt that names the command. The saved prompt leaves that
@@ -304,23 +328,25 @@ limit, a text gauge, a plain-English verdict, limit provenance, then tiered sect
 this order — Needs attention (when accounting is invalid or unknown), Using capacity,
 Queued for capacity, Running at zero weight, live Not running groups, and a dim count of
 ignored inactive records. The Using-capacity and Queued tables add a MODEL column
-immediately after NAME; both tables include KIND. The queued table shows a non-LLM role
-in KIND and uses `worker` when no role applies. Zero-weight, rider, and Needs attention
-lines show the same model token; attention and rider lines also name non-LLM roles,
-while zero-weight rows already show the role in their kind. MODEL follows the
-inspector's truth rules: monitors and gates never show an inherited model (KIND names
-the role, so MODEL is empty), queued rows show the planned identity in recessive styling
-(admission may re-resolve the selection before the run starts), an LLM row with no
-usable model shows a dim `—`, and `@effort` appears only when the provider honours that
-level. `sase agent load -j` prints the exact report (raw snapshot plus provenance and
-metadata). Each `record_inputs` object includes the additive keys `model`,
-`llm_provider`, `reasoning_effort`, `model_alias`, and `model_advisory_severity` (all
-nullable). Each `waiters` object includes `queue_capacity_explicit`: `true` when the
-launch set its own capacity, as a number or a multiplier, and `false` when any
-`queue_capacity` shown is only an implicit default. A named multi-step workflow's
-in-process retry fallback keeps showing the launch model until finalize; anonymous
-workflows reconcile the recorded identity at the retry invocation. Every row below adds
-the stated amount to `occupied_capacity`, or nothing for the stated reason:
+immediately after NAME; both tables include KIND. KIND shows the
+[role](#which-weight-a-turn-claims) that an LLM turn runs under, such as `planner` or
+`worker`, and `default` when it has none. Monitors and gates keep their own labels.
+Zero-weight, rider, and Needs attention lines show the same model token; attention and
+rider lines also name non-LLM roles, while zero-weight rows already show the role in
+their kind. MODEL follows the inspector's truth rules: monitors and gates never show an
+inherited model (KIND names the role, so MODEL is empty), queued rows show the planned
+identity in recessive styling (admission may re-resolve the selection before the run
+starts), an LLM row with no usable model shows a dim `—`, and `@effort` appears only
+when the provider honours that level. `sase agent load -j` prints the exact report (raw
+snapshot plus provenance and metadata). Each `record_inputs` object includes the
+additive keys `model`, `llm_provider`, `reasoning_effort`, `model_alias`,
+`model_advisory_severity`, and `agent_role` (all nullable). Each `waiters` object
+includes `queue_capacity_explicit`: `true` when the launch set its own capacity, as a
+number or a multiplier, and `false` when any `queue_capacity` shown is only an implicit
+default. A named multi-step workflow's in-process retry fallback keeps showing the
+launch model until finalize; anonymous workflows reconcile the recorded identity at the
+retry invocation. Every row below adds the stated amount to `occupied_capacity`, or
+nothing for the stated reason:
 
 - **A default worker** adds `1.0`. It charges its own standalone claim at the default
   weight. With a [role weight](#which-weight-a-turn-claims), a coder, direct phase

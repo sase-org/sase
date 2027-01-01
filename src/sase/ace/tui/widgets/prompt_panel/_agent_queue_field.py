@@ -1,5 +1,7 @@
 """The deck header's ``Queue:`` field: place in line, reason, and units.
 
+A turn that asked for a role gets ``Role:`` lines right above it.
+
 A queued agent gets its place and then the reason it has not started. Every other
 agent gets one line about the units it needs, holds, or needed, or no field when
 there is nothing to say.
@@ -9,7 +11,7 @@ Import this at the point of use: nothing here is needed for the TUI's first pain
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Iterator, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -33,6 +35,7 @@ from ...models.agent import Agent, format_compact_duration, wait_display_agent
 from ...models.agent_runner_slots import format_queue_weight_badge_value
 from ...models.agent_time import queued_for_label
 from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
+from ._agent_role_field import role_field_lines
 from ._queue_own_limit import own_limit_text, row_limit_facts, share_explanation
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
@@ -51,6 +54,8 @@ if TYPE_CHECKING:
 
 QUEUE_FIELD_SECTION_ID = "queue-field"
 _QUEUE_FIELD_LABEL = "Queue: "
+# Padded, so that both fields share one value column.
+_ROLE_FIELD_LABEL = "Role:".ljust(len(_QUEUE_FIELD_LABEL))
 _QUEUE_FIELD_LABEL_STYLE = "bold #87D7FF"
 
 _PAUSED_TEXT = {
@@ -70,20 +75,30 @@ class ResponsiveQueueSection:
     """``Queue:`` lines that wrap beneath their own value column.
 
     ``compact`` is the collapsed header's chip, for queued agents only.
+    ``role_lines`` are the ``Role:`` field, which wraps the same way.
     """
 
     lines: tuple[Text, ...]
     compact: Text | None = None
+    role_lines: tuple[Text, ...] = ()
+
+    def _rows(self) -> Iterator[tuple[str, Text]]:
+        """Yield each line with its label, blank after a field's first line."""
+        for label, lines in (
+            (_ROLE_FIELD_LABEL, self.role_lines),
+            (_QUEUE_FIELD_LABEL, self.lines),
+        ):
+            for index, line in enumerate(lines):
+                yield (label if index == 0 else " " * len(label)), line
 
     @property
     def logical_text(self) -> Text:
         """Return the styled, unwrapped field used for inspection and search."""
         text = Text(end="")
-        for index, line in enumerate(self.lines):
-            if index == 0:
-                text.append(_QUEUE_FIELD_LABEL, style=_QUEUE_FIELD_LABEL_STYLE)
-            else:
-                text.append(" " * len(_QUEUE_FIELD_LABEL))
+        for label, line in self._rows():
+            text.append(
+                label, style="" if label.isspace() else _QUEUE_FIELD_LABEL_STYLE
+            )
             text.append_text(line)
             text.append("\n")
         return text
@@ -105,15 +120,10 @@ class ResponsiveQueueSection:
         table = Table.grid(padding=0)
         table.add_column(width=len(_QUEUE_FIELD_LABEL), no_wrap=True)
         table.add_column(overflow="fold")
-        for index, line in enumerate(self.lines):
+        for label, line in self._rows():
             line.overflow = "fold"
             line.no_wrap = False
-            label = (
-                Text(_QUEUE_FIELD_LABEL, style=_QUEUE_FIELD_LABEL_STYLE)
-                if index == 0
-                else Text()
-            )
-            table.add_row(label, line)
+            table.add_row(Text(label, style=_QUEUE_FIELD_LABEL_STYLE), line)
         yield from console.render(table, options)
 
 
@@ -152,9 +162,12 @@ def build_queue_section(
     if agent.is_clan_container or agent.is_named_proc or agent.is_workflow_step_child:
         return None
     if row_is_queued(agent):
-        return _queued_section(agent, selection, now=now)
-    parts = _unit_parts(agent)
-    return ResponsiveQueueSection((join_queue_parts(parts),)) if parts else None
+        section = _queued_section(agent, selection, now=now)
+    else:
+        parts = _unit_parts(agent)
+        section = ResponsiveQueueSection((join_queue_parts(parts),) if parts else ())
+    section.role_lines = role_field_lines(agent, now=now or local_now())
+    return section if section.lines or section.role_lines else None
 
 
 def _queued_section(

@@ -513,6 +513,12 @@ def append_agent_row_status(
     elif not waiting_on_stranded and stranded_leaf:
         text.append(f" {STRANDED_GLYPH}", style=STRANDED_LEAF_STYLE)
     text.append(")", style="dim")
+    from ._role_grant_mark import role_row_mark
+
+    role_mark = role_row_mark(agent)
+    if role_mark is not None:
+        text.append(" ")
+        text.append(*role_mark)
     chip = escalation_chip_text(
         getattr(agent, "escalation_lineage", None),
         getattr(agent, "escalation_incident", None),

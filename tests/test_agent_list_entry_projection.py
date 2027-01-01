@@ -18,6 +18,7 @@ from sase.integrations.agent_list_entries import (
     _AgentChildrenSummary,
     _build_agent_list_entry,
 )
+from sase.agents.cli_list import _agent_to_json
 from sase.integrations._agent_list_entry_builder import record_status_bucket
 from tests._agent_list_entries_helpers import agent, record
 
@@ -52,6 +53,19 @@ def test_entry_maps_metadata_and_pending_question_to_stopped_bucket() -> None:
     assert entry.output_variables == {"PLAN": "plans/foo.md"}
     assert entry.pending_question is True
     assert entry.needs_user_action is True
+
+
+def test_json_rows_carry_the_role_and_its_grant() -> None:
+    grant = {"role": "worker", "weight": 4.0, "how": "at_once"}
+    entry = _build_agent_list_entry(
+        agent(),
+        record=record(agent_meta=AgentMetaWire(agent_role="worker", role_grant=grant)),
+    )
+    row = _agent_to_json(entry)
+    assert (row["agent_role"], row["role_grant"]) == ("worker", grant)
+
+    plain = _agent_to_json(_build_agent_list_entry(agent(), record=None))
+    assert plain["agent_role"] is plain["role_grant"] is None
 
 
 def test_wait_info_prefers_waiting_marker_and_computes_remaining_seconds() -> None:

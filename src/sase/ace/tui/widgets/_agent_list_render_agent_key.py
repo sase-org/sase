@@ -139,6 +139,8 @@ def agent_render_key(
     # Imported lazily to keep the TUI startup closure lean.
     from sase.core.wait_epic_follow_view import epic_follow_state_token
 
+    from ._role_grant_mark import role_row_mark
+
     wait_agent = wait_display_agent(agent)
     if agent.is_clan_container and clan_budget is None:
         clan_budget = clan_queue_budget(agent)
@@ -280,6 +282,7 @@ def agent_render_key(
         wait_agent.queue_weight_explicit,
         wait_agent.queue_weight_invalid,
         wait_agent.queue_weight_error,
+        role_row_mark(agent),
         wait_agent.wait_runners,
         wait_agent.wait_runners_explicit,
         wait_agent.queue_capacity,

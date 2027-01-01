@@ -139,6 +139,8 @@ class AgentListEntry:
     agent_session: str | None = None
     agent_session_role: str | None = None
     role_suffix: str | None = None
+    agent_role: str | None = None
+    role_grant: dict[str, Any] | None = None
     parent_agent_name: str | None = None
     plan: bool = False
     plan_approved: bool = False
