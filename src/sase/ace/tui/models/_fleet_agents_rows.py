@@ -498,6 +498,7 @@ def _agent_from_summary(
         queue_weight_invalid=summary.get("queue_weight_invalid") is True,
         queue_weight_error=optional_str(summary.get("queue_weight_error")),
         role_grant=dict(mapping(summary.get("role_grant"))) or None,
+        queue_roles=dict(mapping(summary.get("queue_roles"))) or None,
     )
     if owner_resolved and not paused_for_reboot:
         _apply_gate_member_status(agent, shipped_gate_id=optional_str(fact("gate_id")))

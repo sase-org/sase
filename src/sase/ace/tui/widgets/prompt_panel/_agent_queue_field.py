@@ -37,6 +37,7 @@ from ...models.agent_time import queued_for_label
 from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
 from ._agent_role_field import role_field_lines
 from ._queue_own_limit import own_limit_text, row_limit_facts, share_explanation
+from ._queue_role_lines import own_role_queue_fields, queue_role_field_lines
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
     QUEUE_WORD_STYLE,
@@ -166,6 +167,24 @@ def build_queue_section(
     else:
         parts = _unit_parts(agent)
         section = ResponsiveQueueSection((join_queue_parts(parts),) if parts else ())
+    if not _hides_settings(agent):
+        remote = remote_machine(agent)
+        machine_limit = (
+            usable_limit(selection.effective_limit)
+            if selection is not None and remote is None
+            else None
+        )
+        role_queue_lines = queue_role_field_lines(
+            agent,
+            machine_limit=(
+                machine_limit
+                if machine_limit is not None
+                else queue_machine_limit(agent)
+            ),
+            remote=remote,
+        )
+        if role_queue_lines:
+            section.lines = (*section.lines, *role_queue_lines)
     section.role_lines = role_field_lines(agent, now=now or local_now())
     return section if section.lines or section.role_lines else None
 
@@ -358,14 +377,21 @@ def _unit_parts(agent: Agent) -> list[Text]:
     def settings_of(
         row: Agent, verb: str, *, finished: bool = False, charged: float | None = None
     ) -> list[Text]:
+        role_fields = own_role_queue_fields(row)
+        priority = row.wait_priority if row.wait_priority_explicit else None
+        if priority is None and role_fields is not None and "priority" in role_fields:
+            priority = role_fields["priority"]
         return _setting_parts(
             row_limit_facts(
-                row, machine_limit=machine_limit, remote=remote is not None
+                row,
+                machine_limit=machine_limit,
+                remote=remote is not None,
+                role_fields=role_fields,
             ),
             verb,
             remote=remote,
             finished=finished,
-            priority=row.wait_priority if row.wait_priority_explicit else None,
+            priority=priority,
             charged=charged,
         )
 

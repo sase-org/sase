@@ -278,6 +278,20 @@ Queue: #1 of 3 · 2m19s in queue
 A finished agent did not record the limit it ran under, so its number uses the current
 one.
 
+A live agent that carries a [role line](macros/directive-syntax.md#queue-role) for
+another role adds one line per role below its own, listing only the values that were
+set:
+
+```text
+Queue: holds 1 of the machine's 32 units
+       worker turns: own limit 16* = 0.5x of the machine limit 32 · priority 20
+```
+
+A turn running as that role shows the setting as its own limit instead. The extra line
+stays hidden while a turn borrows that role, and disappears once the session is
+finished. A session's main row follows its current turn, and a row from another machine
+shows the line when that machine sends it.
+
 ## Which weight a turn claims
 
 An approval panel weight takes precedence over the turn's own `%q(w=...)`. Otherwise, a

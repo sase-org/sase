@@ -8,6 +8,9 @@ Import this at the point of use: nothing here is needed for the TUI's first pain
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from rich.text import Text
 
 from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
@@ -28,10 +31,17 @@ from ._queue_reason import (
 
 
 def row_limit_facts(
-    row: Agent, *, machine_limit: float | None, remote: bool
+    row: Agent,
+    *,
+    machine_limit: float | None,
+    remote: bool,
+    role_fields: Mapping[str, Any] | None = None,
 ) -> QueueReasonFacts:
     """Return what *row*'s own fields say about its weight and its limit."""
     capacity, multiplier = authored_queue_budget(row)
+    if capacity is None and multiplier is None and role_fields is not None:
+        capacity = role_fields.get("queue_capacity")
+        multiplier = role_fields.get("queue_capacity_multiplier")
     if row.queue_weight_invalid:
         weight = None
     else:

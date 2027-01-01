@@ -120,8 +120,14 @@ def enrich_agent_from_meta(
         agent.model_alias = data["model_alias"]
     pacing = data.get("model_pacing")
     agent.model_pacing = pacing if isinstance(pacing, dict) else None
+    agent_role = data.get("agent_role")
+    agent.agent_role = (
+        agent_role if isinstance(agent_role, str) and agent_role else None
+    )
     role_grant = data.get("role_grant")
     agent.role_grant = role_grant if isinstance(role_grant, dict) else None
+    queue_roles = data.get("queue_roles")
+    agent.queue_roles = queue_roles if isinstance(queue_roles, dict) else None
     if data.get("vcs_provider"):
         agent.vcs_provider = data["vcs_provider"]
     if data.get("workspace_dir"):

@@ -155,7 +155,9 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
     if target.queue_weight is None and source.queue_weight is not None:
         target.queue_weight = source.queue_weight
         target.queue_weight_explicit = source.queue_weight_explicit
+    target.agent_role = target.agent_role or source.agent_role
     target.role_grant = target.role_grant or source.role_grant
+    target.queue_roles = target.queue_roles or source.queue_roles
     if not target.queue_weight_invalid and source.queue_weight_invalid:
         target.queue_weight_invalid = True
         target.queue_weight_error = source.queue_weight_error
