@@ -534,6 +534,7 @@ _DELIBERATELY_LITERAL_FREE_TEXT = frozenset(
         ("touched", "verb"),
         # Audit reasons and short return fields are recorded verbatim.
         ("attachment", "purge", "reason"),
+        ("contribute", "summary"),
         ("read", "reason"),
         # A digest, checked by core. A path must never turn into answer text.
         ("return", "answer_digest"),

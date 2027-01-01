@@ -19,6 +19,7 @@ from sase.main.parser_bead_lifecycle_notes import (
 )
 from sase.main.parser_bead_lifecycle_state import (
     register_bead_close_parser,
+    register_bead_contribute_parser,
     register_bead_create_parser,
     register_bead_open_parser,
     register_bead_return_parser,
@@ -35,6 +36,7 @@ __all__ = [
     "register_bead_attach_parser",
     "register_bead_attachment_parser",
     "register_bead_close_parser",
+    "register_bead_contribute_parser",
     "register_bead_create_parser",
     "register_bead_note_parser",
     "register_bead_onboard_parser",

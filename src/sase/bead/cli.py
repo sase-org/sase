@@ -37,6 +37,7 @@ from sase.bead.cli_basic import (
     handle_bead_update,
     handle_bead_zombies,
 )
+from sase.bead.cli_contribute import handle_bead_contribute
 from sase.bead.cli_work import handle_bead_work
 from sase.bead.cli_pages import handle_bead_pages
 from sase.bead.cli_sync_external import handle_bead_sync_external
@@ -83,6 +84,7 @@ __all__ = [
     "handle_bead_attachment",
     "handle_bead_blocked",
     "handle_bead_close",
+    "handle_bead_contribute",
     "handle_bead_create",
     "handle_bead_dep",
     "handle_bead_dep_list",

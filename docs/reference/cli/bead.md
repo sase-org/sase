@@ -13,7 +13,7 @@ Reference for `sase bead`. Run `sase bead --help` for the exact output on this c
 
 ```text
 usage: sase bead [-h]
-                 {+1,apply-status,approved-launch,attach,attachment,blocked,close,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,return,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
+                 {+1,apply-status,approved-launch,attach,attachment,blocked,close,contribute,create,dep,doctor,epic-symbols,export,history,init,list,note,onboard,open,pages,read,ready,ref,resolve-conflicts,return,rm,search,show,snooze,stats,sync,sync-external,task-type,touched,update,work,zombies} ...
 ```
 
 Bare `sase bead` defaults to `sase bead list`.
@@ -35,6 +35,7 @@ Subcommands:
 | `sase bead attachment`        | List, open, path, prune, publish, purge, push, or unpublish attachment snapshots |
 | `sase bead blocked`           | Show blocked issues                                                              |
 | `sase bead close`             | Close one or more issues                                                         |
+| `sase bead contribute`        | Say in one sentence what this agent did for the bead it follows                  |
 | `sase bead create`            | Create a new issue                                                               |
 | `sase bead dep`               | Inspect and manage dependencies                                                  |
 | `sase bead doctor`            | Validate bead-store health, design links, and artifact references                |
@@ -548,6 +549,27 @@ Arguments:
 | Argument | Description                                                                      |
 | -------- | -------------------------------------------------------------------------------- |
 | `ids`    | Full or shorthand issue IDs to close (exactly one epic ID when --phases is used) |
+
+## `sase bead contribute`
+
+```text
+usage: sase bead contribute [-h] ID -s TEXT
+```
+
+Leave one sentence about what this agent did for the bead it follows. SASE adds the outcome, commits, diffs, and reports when the agent finishes. A second call replaces the sentence. Contributing never returns, answers, or closes the bead: the bead's owner does that, and uses `sase bead return`.
+
+Options:
+
+| Option                      | Description                                                           | Default |
+| --------------------------- | --------------------------------------------------------------------- | ------- |
+| `-h`, `--help`              | show this help message and exit                                       | —       |
+| `-s TEXT`, `--summary TEXT` | What this agent did, in one line of at most 160 characters (required) | —       |
+
+Arguments:
+
+| Argument | Description                                         |
+| -------- | --------------------------------------------------- |
+| `id`     | Full or shorthand ID of the bead this agent follows |
 
 ## `sase bead create`
 

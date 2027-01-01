@@ -29,6 +29,7 @@ ROUTED_EXISTING_ID_COMMANDS = frozenset(
         "attach",
         "attachment",
         "close",
+        "contribute",
         "create",
         "dep",
         "epic-symbols",

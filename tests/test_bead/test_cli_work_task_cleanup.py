@@ -89,6 +89,10 @@ def test_stale_in_progress_task_cleans_up_before_mutation(
         )
 
     monkeypatch.setattr("sase.agent.names.wipe_agent_name_for_reuse", fake_wipe)
+    monkeypatch.setattr(
+        "sase.bead.cli_work_task.save_missing_before_launch",
+        lambda _task_id: events.append("save contributions"),
+    )
 
     def checkpoint(*_args: object, **_kwargs: object) -> bool:
         events.append("checkpoint")
@@ -105,7 +109,7 @@ def test_stale_in_progress_task_cleans_up_before_mutation(
 
     bead_cli.handle_bead_work(make_args(task_id, yes_to_all=True))
 
-    assert events == ["cleanup", "checkpoint", "launch"]
+    assert events == ["save contributions", "cleanup", "checkpoint", "launch"]
     with BeadProject(project_dir) as project:
         task = project.show(task_id)
         assert (task.status, task.assignee) == (Status.IN_PROGRESS, task_id)

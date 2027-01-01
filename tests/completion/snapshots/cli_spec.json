@@ -11685,6 +11685,68 @@
           {
             "aliases": [],
             "default_child": null,
+            "description_digest": "4ac7f0ba291bdf7c",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "contribute",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "summary",
+                "hidden": false,
+                "kind": null,
+                "metavar": "TEXT",
+                "repeatable": false,
+                "required": true,
+                "strings": [
+                  "-s",
+                  "--summary"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              }
+            ],
+            "path": [
+              "bead",
+              "contribute"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "id",
+                "is_remainder": false,
+                "kind": "bead",
+                "metavar": "ID",
+                "nargs": null,
+                "required": true,
+                "value_hint": null
+              }
+            ],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": true
+          },
+          {
+            "aliases": [],
+            "default_child": null,
             "description_digest": "a57f31aed315eb78",
             "hidden": false,
             "mutex_groups": [],

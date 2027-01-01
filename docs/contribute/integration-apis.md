@@ -290,8 +290,9 @@ rows = view.to_wire()
 ```
 
 `viewer=None` stands for a person and hides nothing. The rows have the fields listed
-under [Followers](../reference/work-units/bead-cli-inspection.md#followers). This call
-does not raise for unreadable records: it logs the problem and returns no rows.
+under [Followers](../reference/work-units/bead-cli-inspection.md#followers), and include
+the contributions saved on the bead. This call does not raise for unreadable records: it
+logs the problem and returns no rows.
 
 Source: `src/sase/bead/changes/followers.py` and `src/sase/bead/followers.py`
 

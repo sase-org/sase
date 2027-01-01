@@ -372,12 +372,12 @@ that supports these fields.
 
 ### Followers {#followers}
 
-If agents on this machine [follow the bead](bead-changes.md#followers), `show` and
-`read` list them below **RETURN**, in launch order:
+If agents [follow the bead](bead-changes.md#followers), `show` and `read` list them
+below **RETURN**, in launch order:
 
 ```text
 FOLLOWERS (4)   2 done · 1 working · 1 waiting
-  ✓ cdx     gpt    6m   (no summary)
+  ✓ cdx     gpt    6m   Order by creation date
                         research:202612/demo/demo__cdx.md
   ✓ cld     opus  13m   (no summary) · 2 tries
                         research:202612/demo/demo__cld.md
@@ -391,6 +391,13 @@ to now. A retried agent is one row. A failed one shows `✗` and its error. Belo
 agent are up to four references: the reports it registered, then its commits and saved
 diffs. A commit to the repository that holds a listed report is left out. The last lines
 name the followers that finished before a change, or without reading it.
+
+The summary is the sentence the agent gave to
+[`sase bead contribute`](bead-cli-records.md#sase-bead-contribute-id). A
+[saved contribution](bead-changes.md#saved-contributions) is used before run records, so
+it also shows on other machines and after the run records are gone. Other agents are
+listed only on the machine they ran on. A retry that is still working shows its own
+state instead of what the earlier try saved.
 
 A follower that is still working sees every agent's name and state, but only the results
 of the agents it waits for, directly or not. Other rows say `(hidden while you work)`.

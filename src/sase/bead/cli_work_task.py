@@ -17,6 +17,7 @@ from sase.bead._store_contention import (
     retry_bead_store_mutation,
 )
 from sase.bead.changes.origin import bead_event_origin
+from sase.bead.contributions import save_missing_before_launch
 from sase.bead.cli_work_cleanup import (
     ForcedReuseCleanupError,
     prepare_selected_bead_work_force_reuse,
@@ -565,6 +566,8 @@ def launch_task_bead_work(
         )
         return bind_retry_references(prompt, current.swarm_retries)
 
+    # The cleanup removes the run records of an earlier launch.
+    save_missing_before_launch(task_id)
     run = CleanupRun()
     steps = CleanupSteps(
         revalidate=revalidate_bead_work_launch_selection,

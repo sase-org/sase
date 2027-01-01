@@ -183,6 +183,14 @@ def _bead_change_lines(section: object) -> list[str]:
         lines.extend(render_change_lines(read))
     if unread:
         lines.extend(["", *render_change_notice(bead_id, unread, role=role)])
+    if command := section.get("contribute_command"):
+        lines.extend(
+            [
+                "",
+                f"You follow {bead_id}. To say in one sentence what you did (optional):",
+                f"  {command}",
+            ]
+        )
     return lines
 
 

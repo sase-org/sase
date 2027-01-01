@@ -122,6 +122,7 @@ NAME_TABLE: Final[dict[str, ValueKind]] = {
 _BEAD_ID_SLOTS: Final[tuple[tuple[tuple[str, ...], str], ...]] = (
     (("bead", "+1"), "id"),
     (("bead", "close"), "ids"),
+    (("bead", "contribute"), "id"),
     (("bead", "dep", "list"), "id"),
     (("bead", "dep", "tree"), "id"),
     (("bead", "epic-symbols"), "id"),

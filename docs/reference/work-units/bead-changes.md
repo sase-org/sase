@@ -75,6 +75,28 @@ member's name and state, but only the results of the agents it waits for, direct
 not. The other rows say `(hidden while you work)`. The owner, later agents, and people
 see everything.
 
+### Saved contributions {#saved-contributions}
+
+A follower can add one sentence about its work with
+[`sase bead contribute`](bead-cli-records.md#sase-bead-contribute-id). Leaving it out is
+not an error.
+
+A follower's results come from run records, which stay on one machine and are later
+removed. To keep them on the bead, turn on the beta flag:
+
+```bash
+sase flag enable bead_contributions
+```
+
+SASE then saves each follower's outcome, sentence, and references on the bead once the
+follower has ended, even if it failed, was stopped, or the bead is closed. A turn that
+hands off to a monitor or gate saves nothing, because the follower has not ended. A
+retry replaces what the earlier try saved.
+
+A follower that dies cannot save its own. The first turn of the bead's owner saves any
+that are missing, and so does launching the bead again. A save that fails is written to
+the log and never fails a run. Beads stored in the project's own repository are skipped.
+
 ## How the agent is told
 
 The notice names what changed and who changed it. It never quotes the text, which the

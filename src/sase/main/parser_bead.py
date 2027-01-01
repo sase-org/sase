@@ -12,6 +12,7 @@ from sase.main.parser_bead_lifecycle import (
     register_bead_attach_parser,
     register_bead_attachment_parser,
     register_bead_close_parser,
+    register_bead_contribute_parser,
     register_bead_create_parser,
     register_bead_note_parser,
     register_bead_onboard_parser,
@@ -70,6 +71,7 @@ def register_bead_parser(subparsers: argparse._SubParsersAction) -> None:
     register_bead_attachment_parser(bead_subparsers)
     register_bead_blocked_parser(bead_subparsers)
     register_bead_close_parser(bead_subparsers)
+    register_bead_contribute_parser(bead_subparsers)
     register_bead_create_parser(bead_subparsers)
     register_bead_dep_parser(bead_subparsers)
     register_bead_doctor_parser(bead_subparsers)

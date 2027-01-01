@@ -9,6 +9,7 @@ from rich.cells import cell_len
 
 from sase.ansi_style import xterm256_foreground_style
 from sase.bead.cli_detail_style import DetailPalette
+from sase.bead.contribution_draft import contribute_command
 from sase.bead.followers import BeadFollower, BeadFollowerView, FollowerState
 from sase.core import time as core_time
 
@@ -80,11 +81,16 @@ def render_follower_lines(
 
 
 def follower_intro(view: BeadFollowerView | None) -> str:
-    """Tell a follower that it is one, and who returns the bead."""
+    """Tell a follower that it is one, who returns the bead, and what it can add."""
     if view is None or not view.viewer_follows:
         return ""
     intro = f"You follow {view.bead_id}."
-    return f"{intro} {_printable(view.owner)} returns it." if view.owner else intro
+    if view.owner:
+        intro = f"{intro} {_printable(view.owner)} returns it."
+    return (
+        f"{intro}\nTo say in one sentence what you did: "
+        f"{contribute_command(view.bead_id)}"
+    )
 
 
 def _status(row: BeadFollower, view: BeadFollowerView, palette: DetailPalette) -> str:

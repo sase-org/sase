@@ -10,6 +10,7 @@ from sase.main._parser_bead_lifecycle_shared import AT_PATH_READS_IT
 
 __all__ = [
     "register_bead_close_parser",
+    "register_bead_contribute_parser",
     "register_bead_create_parser",
     "register_bead_open_parser",
     "register_bead_return_parser",
@@ -272,6 +273,41 @@ def register_bead_create_parser(
             "reasons are rejected before mutation. Example: -w 'A second "
             "agent reproduced dropped retries after the queue change'"
         ),
+    )
+
+
+def register_bead_contribute_parser(
+    subparsers: argparse._SubParsersAction,
+) -> None:
+    """Register ``sase bead contribute``."""
+    parser = subparsers.add_parser(
+        "contribute",
+        help="Say in one sentence what this agent did for the bead it follows",
+        description=(
+            "Leave one sentence about what this agent did for the bead it "
+            "follows. SASE adds the outcome, commits, diffs, and reports when "
+            "the agent finishes. A second call replaces the sentence. "
+            "Contributing never returns, answers, or closes the bead: the "
+            "bead's owner does that, and uses `sase bead return`."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  sase bead contribute sase-ab -s 'Order by creation date'\n"
+            "  sase bead contribute sase-ab -s 'Equal dates need a second sort key'"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "id",
+        metavar="ID",
+        help="Full or shorthand ID of the bead this agent follows",
+    )
+    parser.add_argument(
+        "-s",
+        "--summary",
+        required=True,
+        metavar="TEXT",
+        help="What this agent did, in one line of at most 160 characters",
     )
 
 

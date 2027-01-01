@@ -12,7 +12,12 @@ from sase.bead.claims import (
     clear_bead_claim_marker,
     read_bead_claim_marker,
 )
-from sase.core.dismissed_agent_completion import GATE_OUTCOME, MONITOR_OUTCOME
+from sase.bead.contributions import save_after_exit
+from sase.core.dismissed_agent_completion import (
+    GATE_OUTCOME,
+    MONITOR_OUTCOME,
+    SHELL_HANDOFF_OUTCOMES,
+)
 from sase.axe._run_agent_runner_shutdown_markers import ensure_failed_done_marker
 from sase.axe._run_agent_runner_shutdown_retention import (
     should_hold_workspace,
@@ -518,3 +523,7 @@ def finalize_runner_shutdown(
             held_workspace_num=state.workspace_num if workspace_held else None,
             held_workspace_dir=state.workspace_dir if workspace_held else None,
         )
+
+    # A turn that hands off to a monitor or a gate is not the agent's last.
+    if state.exec_outcome not in {*SHELL_HANDOFF_OUTCOMES, "hijacked"}:
+        save_after_exit(state.current_artifacts_dir or context.artifacts_dir)

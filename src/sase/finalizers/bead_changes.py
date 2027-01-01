@@ -17,6 +17,7 @@ from sase.bead.changes.session import (
     run_change_session,
     session_bead_changes,
 )
+from sase.bead.contribution_draft import contribute_command
 from sase.bead.changes.unread import fetch_missing_changes, unread_bead_changes
 
 _logger = logging.getLogger(__name__)
@@ -51,7 +52,14 @@ def bead_changes_context() -> dict[str, Any] | None:
         started = _turn_started_at()
         return {
             "bead_id": session.bead_id,
-            **({} if session.is_owner else {"role": session.role}),
+            **(
+                {}
+                if session.is_owner
+                else {
+                    "role": session.role,
+                    "contribute_command": contribute_command(session.bead_id),
+                }
+            ),
             "unread": [
                 change.to_wire()
                 for change in found.changes

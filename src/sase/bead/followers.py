@@ -2,8 +2,11 @@
 
 The change records of :mod:`sase.bead.changes` say who follows the bead and what
 each agent has read. State, model and times come from the run records, and
-references from the code behind ``wait.results``. All of these are local, so
-followers that ran on another machine are not listed.
+references from the code behind ``wait.results``. All of these are local.
+
+A contribution saved on the bead (:mod:`sase.bead.contributions`) replaces the
+run records of the agent that it describes. It also lists followers that ran on
+another machine, or whose run records are gone.
 
 Integrations ask here instead of parsing ``sase bead show``::
 
@@ -15,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -26,8 +29,15 @@ from sase.bead.changes.session import (
     change_session_id,
     change_session_name,
     owning_beads_dir,
+    role_must_read,
 )
-from sase.bead.model import BeadNote, Issue
+from sase.bead.contribution_draft import read_contribution_draft
+from sase.bead.model import (
+    BeadContribution,
+    BeadNote,
+    ContributionOutcome,
+    Issue,
+)
 from sase.core import time as core_time
 from sase.core.bead_changes_facade import BeadChange, query_bead_changes
 
@@ -75,7 +85,7 @@ class BeadFollower:
     """The agents in *waits_for* that have not finished."""
 
     summary: str | None = None
-    """What the agent says it contributed. Nothing records one yet."""
+    """What the agent says it contributed."""
 
     reason: str | None = None
     """Why it failed."""
@@ -94,6 +104,12 @@ class BeadFollower:
 
     results_hidden: bool = False
     """Whether the viewer must not see the summary, reason and references yet."""
+
+    run_names: tuple[str, ...] = ()
+    """The name of each try. Not part of the wire format."""
+
+    saved: bool = False
+    """Whether this comes from the bead. Not part of the wire format."""
 
     @property
     def ended(self) -> bool:
@@ -172,7 +188,9 @@ def load_followers(
     try:
         readers = bead_readers(issue.id)
         owner = _owner_name(issue, readers)
-        if all(record.role == "owner" for _, record in readers.records):
+        if not issue.contributions and all(
+            record.role == "owner" for _, record in readers.records
+        ):
             return BeadFollowerView(issue.id, owner=owner, viewer_follows=follows)
         reader = (
             change_session_name(viewer.session_id)
@@ -205,6 +223,36 @@ def _original(name: str) -> str:
     return name
 
 
+def unsaved_contributions(
+    issue: Issue, *, beads_dir: Path | str, agent: str | None = None
+) -> list[BeadContribution]:
+    """Return what followers of *issue* did and the bead does not say yet.
+
+    Covers every follower that has ended, or only *agent* when it is given.
+    """
+    return [
+        BeadContribution(
+            agent=change_session_id(row.name),
+            outcome=ContributionOutcome(row.state),
+            summary=row.summary,
+            model=row.model,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+            tries=row.tries,
+            refs=row.refs,
+            more_refs=row.more_refs,
+            unread=row.unread,
+        )
+        for row in load_followers(issue, None, beads_dir=beads_dir).followers
+        if row.ended and not row.saved and (agent is None or agent in row.run_names)
+    ]
+
+
+def bead_owner_name(issue: Issue) -> str:
+    """Return the agent that returns *issue*, or an empty string."""
+    return _owner_name(issue, bead_readers(issue.id))
+
+
 def _owner_name(issue: Issue, readers: BeadFollowers) -> str:
     assignee = issue.assignee.strip()
     if assignee and "@" not in assignee:
@@ -234,10 +282,27 @@ class _Member:
     def turns(self) -> tuple[AgentArtifactRecordWire, ...]:
         return tuple(turn for run in self.tries for turn in run.turns)
 
-    @property
-    def launch_order(self) -> tuple[bool, str, str]:
-        turns = self.turns
-        return not turns, turns[0].timestamp if turns else "", self.name
+
+def _launch_order(
+    member: _Member, saved: BeadContribution | None
+) -> tuple[bool, str, str]:
+    """Sort by launch, with the agents that have no run on this machine last."""
+    if turns := member.turns:
+        return False, turns[0].timestamp, member.name
+    return True, (saved.started_at if saved else None) or "", member.name
+
+
+def _ran_since(member: _Member, saved: BeadContribution) -> bool:
+    """Return whether *member*'s runs say more than its contribution does."""
+    if member.state in {"unknown", "elsewhere"}:
+        return False
+    if member.state not in _ENDED_STATES:
+        return True
+    ended = core_time.parse_local(_finished_at(member))
+    if ended is None:
+        return len(member.tries) > saved.tries
+    saved_end = core_time.parse_local(saved.finished_at)
+    return saved_end is None or ended > saved_end
 
 
 def _followers(
@@ -247,8 +312,12 @@ def _followers(
     reader: str | None,
 ) -> tuple[BeadFollower, ...]:
     records = dict(readers.records)
+    contributions = {
+        change_session_name(contribution.agent): contribution
+        for contribution in issue.contributions
+    }
     # The reader's own record can be missing; what it waits for still counts.
-    names = {*records, *([reader] if reader else [])}
+    names = {*records, *contributions, *([reader] if reader else [])}
     roots = {name: first_try(name, names) for name in names}
     members = _members(issue, readers, roots)
     owners = {roots[name] for name, record in records.items() if record.role == "owner"}
@@ -258,34 +327,58 @@ def _followers(
 
     listed = [
         member
-        for member in sorted(members.values(), key=lambda item: item.launch_order)
+        for member in members.values()
         if member.name not in owners
-        and any(run.name in records for run in member.tries)
+        and any(
+            run.name in records or run.name in contributions for run in member.tries
+        )
     ]
+    saved = {
+        member.name: contributions[member.name]
+        for member in listed
+        if member.name in contributions
+        and not _ran_since(member, contributions[member.name])
+    }
+    listed.sort(key=lambda member: _launch_order(member, saved.get(member.name)))
     found = _refs(
-        member for member in listed if visible is None or member.name in visible
+        member
+        for member in listed
+        if member.name not in saved and (visible is None or member.name in visible)
     )
 
     followers = []
     for member in listed:
         hidden = visible is not None and member.name not in visible
-        refs = found.get(member.name, [])
-        finished_at = _finished_at(member)
-        # Reading the bead is what this agent is doing right now.
-        reading = reader is not None and roots[reader] == member.name
-        unread, too_late = (
-            ((), ())
-            if reading
-            else _split_missed(missed.get(member.tries[-1].name, ()), finished_at)
-        )
-        followers.append(
-            BeadFollower(
+        kept = saved.get(member.name)
+        if kept is None:
+            refs = found.get(member.name, [])
+            row = BeadFollower(
                 name=member.name,
                 state=member.state,
                 model=_model(member),
                 started_at=_started_at(member),
-                finished_at=finished_at,
+                finished_at=_finished_at(member),
                 tries=len(member.tries),
+                summary=_draft(member, issue.id),
+                refs=tuple(refs[:_MAX_REFS]),
+                more_refs=max(0, len(refs) - _MAX_REFS),
+            )
+        else:
+            row = _saved_follower(member.name, kept)
+        # Reading the bead is what this agent is doing right now.
+        if reader is None or roots[reader] != member.name:
+            last = member.tries[-1].name
+            unread, too_late = (
+                _split_missed(missed.get(last, ()), row.finished_at)
+                if last in records or kept is None
+                else (kept.unread, _changed_after(kept, changes))
+            )
+            row = replace(row, unread=unread, finished_before=too_late)
+        if hidden:
+            row = replace(row, summary=None, refs=(), more_refs=0)
+        followers.append(
+            replace(
+                row,
                 waits_for=waits[member.name],
                 pending_waits=tuple(
                     name
@@ -293,14 +386,42 @@ def _followers(
                     if name not in members or members[name].state not in _ENDED_STATES
                 ),
                 reason=None if hidden else member.reason,
-                refs=tuple(refs[:_MAX_REFS]),
-                more_refs=max(0, len(refs) - _MAX_REFS),
-                unread=unread,
-                finished_before=too_late,
                 results_hidden=hidden,
+                run_names=tuple(run.name for run in member.tries),
             )
         )
     return tuple(followers)
+
+
+def _saved_follower(name: str, saved: BeadContribution) -> BeadFollower:
+    return BeadFollower(
+        name=name,
+        state=saved.outcome.value,
+        model=saved.model,
+        started_at=saved.started_at,
+        finished_at=saved.finished_at,
+        tries=saved.tries,
+        summary=saved.summary,
+        refs=saved.refs,
+        more_refs=saved.more_refs,
+        saved=True,
+    )
+
+
+def _changed_after(
+    saved: BeadContribution, changes: Iterable[BeadChange]
+) -> tuple[str, ...]:
+    """Return the changes that came after an agent of another machine ended."""
+    ended = core_time.parse_local(saved.finished_at)
+    return tuple(
+        change.event_id
+        for change in changes
+        if ended is not None
+        and role_must_read("follower", change)
+        and change.event_id not in saved.unread
+        and (changed := core_time.parse_local(change.timestamp)) is not None
+        and changed > ended
+    )
 
 
 def _members(
@@ -335,6 +456,9 @@ def _state(issue: Issue, run: _Try, record: Any) -> tuple[FollowerState, str | N
 
     if not run.turns:
         return "unknown", None
+    last = run.turns[-1]
+    if _was_stopped(last):
+        return "stopped", None
     outlook = agent_outlook(issue, run.name, run.turns, record)
     match outlook.state:
         case "asking":
@@ -349,7 +473,6 @@ def _state(issue: Issue, run: _Try, record: Any) -> tuple[FollowerState, str | N
                 for turn in run.turns
             )
             return "working" if started else "waiting", None
-    last = run.turns[-1]
     facts = member_facts(last)
     match facts["lifecycle"]:
         case "asking":
@@ -365,6 +488,19 @@ def _state(issue: Issue, run: _Try, record: Any) -> tuple[FollowerState, str | N
         # It has declared its result and is only wrapping up.
         return "working", None
     return "failed", _DIED
+
+
+def _was_stopped(turn: AgentArtifactRecordWire) -> bool:
+    """Return whether somebody stopped the agent in *turn*, its latest one.
+
+    A killed runner can be gone before it records how it ended.
+    """
+    from sase.agent._running_listing_common import record_is_live
+    from sase.agent._user_kill_intent import has_user_kill_intent
+
+    if turn.has_done_marker:
+        return turn.done is not None and turn.done.outcome == "killed"
+    return has_user_kill_intent(turn.artifact_dir) and not record_is_live(turn)
 
 
 def _waits(
@@ -464,6 +600,13 @@ def _finished_at(member: _Member) -> str | None:
     ended = None if last.done is None else last.done.finished_at
     stopped = None if last.agent_meta is None else last.agent_meta.stopped_at
     return _instant(ended) or _instant(stopped)
+
+
+def _draft(member: _Member, bead_id: str) -> str | None:
+    """Return the sentence the agent left, from its latest try that has one."""
+    return read_contribution_draft(
+        (turn.artifact_dir for turn in reversed(member.turns)), bead_id
+    )
 
 
 def _instant(value: str | float | None) -> str | None:
@@ -602,4 +745,11 @@ def _change_labels(
     return labels
 
 
-__all__ = ["BeadFollower", "BeadFollowerView", "FollowerState", "load_followers"]
+__all__ = [
+    "BeadFollower",
+    "BeadFollowerView",
+    "FollowerState",
+    "bead_owner_name",
+    "load_followers",
+    "unsaved_contributions",
+]

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from sase.bead.model import Issue, Resolution
+from sase.bead.model import BeadContribution, Issue, Resolution
 from sase.core._bead_mutation_shared import (
     call_bead_mutation,
     guard_bead_store_write,
@@ -139,6 +139,37 @@ def record_return(
     if now is not None:
         request["now"] = now
     payload = call_bead_mutation(binding, str(beads_dir), issue_id, request)
+    return issue_payload(payload), payload
+
+
+def record_contribution(
+    beads_dir: Path | str,
+    issue_id: str,
+    contribution: BeadContribution,
+) -> tuple[Issue, dict[str, Any]]:
+    """Save what one follower of a bead did, also after the bead closed.
+
+    Replaces the agent's earlier contribution and changes nothing else on the
+    bead. Saving the same one again writes no event. The event is the host's,
+    so no agent is told to read it.
+    """
+    guard_bead_store_write(beads_dir, "record_contribution")
+    binding = require_rust_binding("bead_record_contribution")
+    request: dict[str, Any] = {
+        "agent": contribution.agent,
+        "outcome": contribution.outcome.value,
+        "summary": contribution.summary,
+        "model": contribution.model,
+        "started_at": contribution.started_at,
+        "finished_at": contribution.finished_at,
+        "tries": contribution.tries,
+        "refs": list(contribution.refs),
+        "more_refs": contribution.more_refs,
+        "unread": list(contribution.unread),
+    }
+    payload = call_bead_mutation(
+        binding, str(beads_dir), issue_id, request, origin="host"
+    )
     return issue_payload(payload), payload
 
 

@@ -428,7 +428,10 @@ def _run_execution_loop_bound(
             state.loop_outcome = _handle_killed_iteration(ctx, state) or "killed"
             break
         from sase.bead.changes.session import start_change_session
+        from sase.bead.contributions import save_missing_in_background
 
+        if turn_index == 1:
+            save_missing_in_background(state.current_artifacts_dir)
         start_change_session(
             artifacts_dir=state.current_artifacts_dir,
             workspace_dir=ctx.workspace_dir,

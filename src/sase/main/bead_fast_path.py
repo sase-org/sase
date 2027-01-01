@@ -45,7 +45,17 @@ _PYTHON_SEARCH_FORMATS = frozenset({"full", "json"})
 # the Rust core always declines them. Keep this set in sync with that
 # match: gating a verb Rust handles would silently drop the fast path.
 _ALWAYS_DEFERRED_VERBS = frozenset(
-    {"note", "+1", "snooze", "doctor", "attach", "export", "return", "zombies"}
+    {
+        "+1",
+        "attach",
+        "contribute",
+        "doctor",
+        "export",
+        "note",
+        "return",
+        "snooze",
+        "zombies",
+    }
 )
 
 

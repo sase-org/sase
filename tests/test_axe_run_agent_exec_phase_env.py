@@ -518,6 +518,10 @@ def test_run_execution_loop_starts_change_tracking_before_the_prompt(
             side_effect=lambda **kwargs: order.append(kwargs),
         ),
         patch(
+            "sase.bead.contributions.save_missing_in_background",
+            side_effect=lambda run: order.append(("save missing", run)),
+        ),
+        patch(
             "sase.macro.models.create_anonymous_workflow",
             return_value=SimpleNamespace(name="anon", macros={}),
         ),
@@ -535,6 +539,7 @@ def test_run_execution_loop_starts_change_tracking_before_the_prompt(
         run_execution_loop(ctx, "do work")
 
     assert order == [
+        ("save missing", ctx.artifacts_dir),
         {"artifacts_dir": ctx.artifacts_dir, "workspace_dir": ctx.workspace_dir},
         "prompt",
     ]

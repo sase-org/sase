@@ -1,4 +1,4 @@
-{"count": 3928, "rev": "fb7c8ced8758", "schema": "sase.footprint.catalog/1"}
+{"count": 3930, "rev": "931789ee5d32", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -577,6 +577,8 @@
 {"area": "cli.bead", "id": "cli:bead.close#reason", "kind": "option", "label": "Option --reason of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#resolution", "kind": "option", "label": "Option --resolution of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.close#yes", "kind": "option", "label": "Option --yes of cli:bead.close", "ns": "cli", "parent": "cli:bead.close", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.contribute", "kind": "command", "label": "Say in one sentence what this agent did for the bead it follows", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.contribute#summary", "kind": "option", "label": "Option --summary of cli:bead.contribute", "ns": "cli", "parent": "cli:bead.contribute", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.create", "kind": "command", "label": "Create a new issue", "ns": "cli", "parent": null, "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.create#assignee", "kind": "option", "label": "Option --assignee of cli:bead.create", "ns": "cli", "parent": "cli:bead.create", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.create#bug_id", "kind": "option", "label": "Option --bug_id of cli:bead.create", "ns": "cli", "parent": "cli:bead.create", "src": "sase/main/parser_bead.py:register_bead_parser"}

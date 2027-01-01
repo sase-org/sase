@@ -204,6 +204,28 @@ close reaches their stores.
 See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-close) for this
 command's options.
 
+## `sase bead contribute <id>`
+
+An agent that [follows the bead](bead-changes.md#followers) says in one sentence what it
+did:
+
+```text
+$ sase bead contribute demo-7 -s 'Order by creation date'
+Saved. It goes on demo-7 when you finish. demo-7.plan returns the task.
+```
+
+The sentence stays in the agent's own run records until the run ends, and a second call
+replaces it. It is one line of up to 160 characters. The
+[follower list](bead-cli-inspection.md#followers) shows it right away; the
+[`bead_contributions`](bead-changes.md#saved-contributions) flag decides whether SASE
+also saves it on the bead.
+
+The command changes nothing for anyone else. The bead's owner is told to use
+[`sase bead return`](#sase-bead-return-id), and people and other agents are refused.
+
+See the generated [`sase bead` CLI reference](../cli/bead.md#sase-bead-contribute) for
+this command's options.
+
 ## `sase bead create`
 
 Create a new issue. Every create requires `-w/--reason`; see
