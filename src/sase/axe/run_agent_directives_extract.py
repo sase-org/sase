@@ -49,7 +49,11 @@ from sase.axe.run_agent_directives_validation import (
 from sase.axe.run_agent_markers import write_agent_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
 from sase.core.runner_slots import AGENT_ROLE_KEY
-from sase.macro.role_directive import require_project_role
+from sase.core.runner_slots.queue_roles import read_queue_roles
+from sase.macro.role_directive import (
+    require_project_queue_roles,
+    require_project_role,
+)
 
 
 def extract_directives_and_write_meta(
@@ -126,6 +130,10 @@ def extract_directives_and_write_meta(
     if directives.agent_role != preserved_metadata.get(AGENT_ROLE_KEY):
         # A re-exec keeps the role it was launched with, whatever changed since.
         require_project_role(directives.agent_role, project_name)
+    require_project_queue_roles(
+        directives.queue_roles.keys() - read_queue_roles(preserved_metadata).keys(),
+        project_name,
+    )
 
     directives = validate_agent_tab_directives(
         directives,

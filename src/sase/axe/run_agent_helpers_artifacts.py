@@ -34,6 +34,7 @@ from sase.core.process_identity import process_identity_token
 from sase.core.runner_slots import (
     resolve_turn_queue_weight,
 )
+from sase.core.runner_slots.queue_roles import QUEUE_ROLES_KEY, merge_queue_roles
 from sase.core.runner_slots.role_grant import (
     queued_role_grant,
 )
@@ -258,6 +259,7 @@ def create_followup_artifacts(
     timestamp: str | None = None,
     prompt_queue_weight: float | None = None,
     prompt_role: str | None = None,
+    prompt_queue_roles: Mapping[str, Any] | None = None,
 ) -> str:
     """Create a new timestamped artifacts directory for a follow-up agent.
 
@@ -269,7 +271,8 @@ def create_followup_artifacts(
     members (gates, monitors) pass ``False``: they are not this process.
 
     ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt,
-    and ``prompt_role`` its ``%role``.
+    ``prompt_role`` its ``%role``, and ``prompt_queue_roles`` its
+    ``%queue(..., role=...)`` lines.
     A follow-up in this process that weighs more than the turn before it gets no
     ``run_started_at``: the execution loop admits it first.
     """
@@ -368,6 +371,11 @@ def create_followup_artifacts(
     weight_predecessor: Mapping[str, Any] = base_meta
     if stamp_creating_process and prev_artifacts_dir:
         weight_predecessor = current_turn_record(prev_artifacts_dir, base_meta)
+    queue_roles = merge_queue_roles(
+        weight_predecessor.get(QUEUE_ROLES_KEY), prompt_queue_roles
+    )
+    if queue_roles:
+        followup_meta[QUEUE_ROLES_KEY] = queue_roles
     turn_role = choose_turn_role(session_weight_role(resolved_role), prompt_role)
     grant = queued_role_grant(relationships)
     if grant is not None:
@@ -380,6 +388,8 @@ def create_followup_artifacts(
         prompt_weight=prompt_queue_weight,
         same_process=stamp_creating_process,
         project=project_name,
+        queue_roles=queue_roles,
+        borrowed_role=grant is not None,
     )
     stamp_turn_queue_weight(
         followup_meta,

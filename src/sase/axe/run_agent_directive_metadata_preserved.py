@@ -21,6 +21,7 @@ from sase.core.runner_slots import (
     recorded_agent_role,
     valid_queue_weight,
 )
+from sase.core.runner_slots.queue_roles import QUEUE_ROLES_KEY, read_queue_roles
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
     queued_role_grant,
@@ -91,6 +92,9 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     role = recorded_agent_role(existing_meta)
     if role:
         preserved[AGENT_ROLE_KEY] = role
+    queue_roles = read_queue_roles(existing_meta)
+    if queue_roles:
+        preserved[QUEUE_ROLES_KEY] = queue_roles
     model_alias_trail = existing_meta.get("model_alias_trail")
     if isinstance(model_alias_trail, list) and all(
         isinstance(item, str) and item for item in model_alias_trail

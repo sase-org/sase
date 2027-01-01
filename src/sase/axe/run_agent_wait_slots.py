@@ -79,6 +79,7 @@ from sase.core.runner_slots import (
     runner_slot_candidate_record,
     runner_slot_state_token,
 )
+from sase.core.runner_slots.queue_roles import read_queue_roles
 from sase.core.runner_slots.role_grant import queued_role_grant
 from sase.plan_chain import AGENT_SESSION_KEY, LEGACY_AGENT_FAMILY_KEY
 
@@ -167,21 +168,30 @@ def _try_claim_runner_slot(
     # the role outside the machine-wide lock on every poll. Only the budget
     # tracks edits, never the weight already requested.
     role = recorded_agent_role(agent_meta or {})
+    queue_roles = read_queue_roles(agent_meta)
     role_defaults = None
-    if (
-        role
-        # A role that a light agent asked for may use the whole machine.
-        and queued_role_grant(agent_meta) is None
-        and directive_threshold is None
-        and directive_queue_capacity_multiplier is None
-    ):
+    capacity_typed = (
+        directive_threshold is not None
+        or directive_queue_capacity_multiplier is not None
+    )
+    if role and (queue_roles or not capacity_typed):
         from sase.turns.settlement import project_name_from_artifacts_dir
 
         role_defaults = resolve_turn_queue_weight(
             predecessor=None,
             turn_role=role,
             project=project_name_from_artifacts_dir(artifacts_dir),
+            queue_roles=queue_roles,
+            # A role that a light agent asked for may use the whole machine.
+            borrowed_role=queued_role_grant(agent_meta) is not None,
         )
+        # A role line counts as typed: it may pass the machine's limit, and it
+        # beats the priority that holding other agents implies.
+        if not capacity_typed and role_defaults.capacity_source == "role_line":
+            directive_threshold = role_defaults.capacity
+            directive_queue_capacity_multiplier = role_defaults.capacity_multiplier
+        if directive_priority is None:
+            directive_priority = role_defaults.priority
 
     holds_after: list[dict[str, Any]] = []
     holds_pruned: list[dict[str, Any]] = []

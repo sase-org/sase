@@ -94,6 +94,7 @@ Directives use the same argument syntax as macro references:
 %q(p=1)                      # Same, using the p= alias for priority=
 %queue(weight=0.25)          # Claim one quarter runner-capacity unit
 %q(w=2)                      # Same field using the w= alias; this claims two units
+%q(0.5x, role=worker)        # Keep a limit for the session's workers, not this launch
 %queue(capacity=5, priority=20, weight=2) # Capacity, priority, and weight together
 %wait(agent1, time=5m) %queue(capacity=1) # Dependencies, then time floor, then capacity budget
 #t:5m                        # Shorthand for %wait(time=5m)
@@ -279,6 +280,41 @@ others. An explicit `%queue` field still wins over the role.
 The built-in `#plan` macro includes `%role:planner`, so an agent that plans first is a
 planner and the coder after it is a worker. The directive is stripped from the model
 prompt.
+
+## Queue Settings for One Role {#queue-role}
+
+Add `role=` to keep queue settings for the turns of one
+[role](../config/agents-and-runners.md#roles) instead of this launch. Read
+`%q(6, role=worker) #plan` as "when this work needs a worker, wait for 6." The planner
+starts as usual, and its coder gets the limit.
+
+| You write                                  | You get                                                    |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `%q:10 %q(20, role=worker)`                | 10 for this launch, 20 for its workers                     |
+| `%q(0.5x, p=20, role=worker)`              | Workers wait for half the machine and let others go first  |
+| `%q(1.5x, role=worker)`                    | Workers may pass the machine's limit, like any typed limit |
+| `%q(20, role=worker) %q(p=5, role=worker)` | The two combine                                            |
+| `%q(20, role=worker) %q(30, role=worker)`  | Refused: the same value is set twice                       |
+| `%q(role=worker)`                          | Refused: nothing to set. Use `%role:worker` to name a role |
+| `%q(20, role=wroker)`                      | Refused, with the project's roles listed                   |
+| A role line on a `%proc`                   | Refused: a proc has no role                                |
+
+Every later turn of the session keeps the line, including after a question, monitor or
+gate. A role line in a later prompt replaces only the values it sets. A plain `%queue` in
+the turn's own prompt wins over the line, and the line wins over `roles` in config. See
+[the full order](../runner-slots.md#which-weight-a-turn-claims).
+
+The line matches the role a turn was given, never one it
+[asked for](../runner-slots.md#role-request). A planner that asks for `worker` still
+gets the role's configured weight, the whole machine as its limit, and its own priority.
+
+Two limits:
+
+- **An agent launched without a plan has the role `default`.** There,
+  `%q(20, role=worker) fix the typo` does nothing unless the session later gets a coder.
+  Use `%q:20` instead.
+- **A coder that weighs the same as its planner keeps the planner's slot and never
+  queues,** so a limit can't affect it. This happens where workers weigh 1.
 
 ## Completion
 

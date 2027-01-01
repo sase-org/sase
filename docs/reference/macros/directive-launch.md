@@ -303,11 +303,12 @@ until an absolute wall-clock time. For a pure time wait, `#t:<time>` is shorthan
 
 Agent, bead, and hood dependencies and `time=` combine across `%wait(...)` directives.
 `capacity=`, `priority=`/`p=`, and `weight=`/`w=` combine separately across
-`%queue(...)` / `%q(...)` directives. All dependencies wait first, then the time floor
-applies, and the runner-capacity gate is the final admission stage. That stage also
-keeps a launch `QUEUED`, even with free capacity, while an active
-[agent hold](#hold-directive) matches it. Primary and linked-workspace preparation
-starts only after admission, so admitted capacity includes that preparation work.
+`%queue(...)` / `%q(...)` directives, and [per role](directive-syntax.md#queue-role)
+with `role=`. All dependencies wait first, then the time floor applies, and the
+runner-capacity gate is the final admission stage. That stage also keeps a launch
+`QUEUED`, even with free capacity, while an active [agent hold](#hold-directive) matches
+it. Primary and linked-workspace preparation starts only after admission, so admitted
+capacity includes that preparation work.
 
 The effective global `max_running_agents` value is an integer capacity budget
 (configured default `10`; an active `~/.sase/max_running_agents_override.json` value

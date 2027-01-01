@@ -249,6 +249,10 @@ def _launch_unit_payload_from_dict(
             tribe=_optional_str(data.get("tribe")),
             agent_tab=_optional_str(data.get("agent_tab")),
             agent_role=_optional_str(data.get("agent_role")),
+            queue_roles={
+                str(role): dict(fields)
+                for role, fields in dict(data.get("queue_roles") or {}).items()
+            },
             model=_optional_str(data.get("model")),
             reasoning_effort=_optional_str(data.get("reasoning_effort")),
             bead_id=_optional_str(data.get("bead_id")),

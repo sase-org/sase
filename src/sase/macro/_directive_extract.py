@@ -213,6 +213,7 @@ def extract_prompt_directives(
     queue_capacity_multiplier: float | None = None
     wait_priority: int | None = None
     queue_weight: float | None = None
+    queue_roles: dict[str, dict[str, Any]] = {}
     hold_fields: dict[str, object] | None = None
     if collected.queue_occurrences:
         from sase.macro.queue_directive import collect_queue_fields
@@ -226,6 +227,7 @@ def extract_prompt_directives(
             else:
                 message = "Invalid %queue directive."
             raise DirectiveError(message)
+        queue_roles = dict(queue_payload.get("roles") or {})
         fields = queue_payload.get("fields")
         if isinstance(fields, dict):
             capacity = fields.get(
@@ -351,6 +353,11 @@ def extract_prompt_directives(
         raise DirectiveError("%tab cannot be used on a stand-alone %proc unit")
     if collected.agent_role is not None and proc_code is not None:
         raise DirectiveError("%role cannot be used on a stand-alone %proc unit")
+    if queue_roles and proc_code is not None:
+        raise DirectiveError(
+            "%queue(role=...) cannot be used on a stand-alone %proc unit, "
+            "because a proc has no role"
+        )
 
     directives = PromptDirectives(
         auto_mode=auto_mode,
@@ -404,6 +411,7 @@ def extract_prompt_directives(
         wait_priority=wait_priority,
         queue_weight=queue_weight,
         queue_weight_explicit=queue_weight is not None,
+        queue_roles=queue_roles,
         hold=hold_fields,
         dispatch=resolve_dispatch_target(expanded_args),
         agent_tab=agent_tab,

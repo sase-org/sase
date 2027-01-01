@@ -212,15 +212,18 @@ def build_coder_successor_request(
             WORKER_ROLE,
             resolve_turn_queue_weight,
         )
+        from sase.core.runner_slots.queue_roles import read_queue_roles
         from sase.macro.directive_edit import set_prompt_queue_capacity
 
         # The weight the coder gets without a ``%q(w=...)`` of its own, not the
         # planner's: a heavy planner must not raise a light coder's budget.
+        planner = current_turn_record(state.current_artifacts_dir, seeded_meta)
         coder_weight = resolve_turn_queue_weight(
-            predecessor=current_turn_record(state.current_artifacts_dir, seeded_meta),
+            predecessor=planner,
             turn_role=WORKER_ROLE,
             panel_weight=weight,
             project=ctx.project_name,
+            queue_roles=read_queue_roles(planner),
         )
         successor_prompt = set_prompt_queue_capacity(
             successor_prompt,

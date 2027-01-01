@@ -1,9 +1,7 @@
-"""Shared queue-weight validation, role weights, and turn-weight resolution.
+"""Shared queue-weight validation, inheritance, and role settings.
 
 Explicit ``0.0`` is a valid non-occupying weight. Implicit zero stays
-invalid, matching the Rust record/marker/fleet helpers. The precedence between
-an override, the prompt, a role weight, and the turn before is one Rust rule
-that :func:`resolve_turn_queue_weight` wraps.
+invalid, matching the Rust record/marker/fleet helpers.
 """
 
 from __future__ import annotations
@@ -12,7 +10,6 @@ import logging
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -184,66 +181,3 @@ def project_roles(project: str | None) -> dict[str, dict[str, Any]]:
                     continue
             log.warning("Ignoring invalid roles.%s.%s: %r", name, key, value)
     return roles
-
-
-@dataclass(frozen=True)
-class TurnQueueWeight:
-    """A turn's claim decision and its role's current capacity default."""
-
-    weight: float
-    explicit: bool
-    source: str
-    role: str
-    starts_role: bool
-    acquires_claim: bool
-    capacity: int | None
-    capacity_multiplier: float | None
-    description: str | None
-
-
-def resolve_turn_queue_weight(
-    *,
-    predecessor: Mapping[str, Any] | None,
-    turn_role: str | None,
-    project: str | None = None,
-    prompt_weight: float | None = None,
-    panel_weight: float | None = None,
-    same_process: bool = False,
-) -> TurnQueueWeight:
-    """Ask core to choose the role, weight and claim for this turn."""
-    from sase.core.rust import require_rust_binding
-    from sase.plan_chain import agent_session_role_value
-
-    from .role_grant import without_role_grant
-
-    request: dict[str, Any] = {
-        "panel_weight": panel_weight,
-        "prompt_weight": prompt_weight,
-        "turn_role": turn_role,
-        "roles": project_roles(project),
-        "same_process": same_process,
-    }
-    if predecessor is not None:
-        predecessor = without_role_grant(predecessor)
-        weight, explicit = inheritable_queue_weight(predecessor)
-        previous_role = recorded_agent_role(predecessor)
-        if previous_role is None and agent_session_role_value(predecessor) == "code":
-            previous_role = WORKER_ROLE
-        request["predecessor"] = {
-            "weight": weight,
-            "weight_explicit": explicit
-            or predecessor.get("queue_weight_explicit") is True,
-            "agent_role": previous_role,
-        }
-    resolved = require_rust_binding("resolve_turn_queue_weight")(request)
-    return TurnQueueWeight(
-        weight=float(resolved["weight"]),
-        explicit=resolved["explicit"] is True,
-        source=str(resolved["source"]),
-        role=resolved["agent_role"],
-        starts_role=resolved["starts_role"] is True,
-        acquires_claim=resolved["claim_action"] == "acquire",
-        capacity=resolved.get("capacity"),
-        capacity_multiplier=resolved.get("capacity_multiplier"),
-        description=resolved.get("description"),
-    )

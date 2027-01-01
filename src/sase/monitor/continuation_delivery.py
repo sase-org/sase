@@ -16,7 +16,12 @@ from sase.monitor.delivery import (
     delivery_key,
     load_delivery_record,
 )
-from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT, inheritable_queue_weight
+from sase.core.runner_slots import (
+    DEFAULT_QUEUE_WEIGHT,
+    inheritable_queue_weight,
+    project_roles,
+)
+from sase.core.runner_slots.queue_roles import queue_role_lines, read_queue_roles
 from sase.macro.queue_directive import (
     format_queue_directive,
     reauthor_capacity_for_prefix,
@@ -284,8 +289,12 @@ def clear_monitor_continuation_env(
         runtime.pop(key, None)
 
 
-def queue_launch_prefix(meta: Mapping[str, Any]) -> str:
-    """Return a live ``%queue`` prefix carrying parent weight/priority/capacity."""
+def queue_launch_prefix(meta: Mapping[str, Any], project: str | None = None) -> str:
+    """Return live ``%queue`` lines carrying the parent's own fields and role lines.
+
+    A launch refuses a role that *project* no longer defines, so such a role's
+    line stays out. The follow-up still inherits it from the parent's record.
+    """
 
     weight, _explicit = inheritable_queue_weight(meta)
     # Every turn now records its weight. Keep the ordinary implicit default
@@ -305,15 +314,24 @@ def queue_launch_prefix(meta: Mapping[str, Any]) -> str:
         explicit=explicit,
         weight=weight,
     )
-    if weight is None and priority is None and capacity is None and multiplier is None:
-        return ""
-    formatted = format_queue_directive(
-        capacity=capacity,
-        capacity_multiplier=multiplier,
-        priority=priority,
-        weight=weight,
-    )
-    return f"{formatted}\n" if formatted else ""
+    lines = queue_role_lines(_launchable_queue_roles(meta, project))
+    if not (weight is None and priority is None and capacity is multiplier is None):
+        formatted = format_queue_directive(
+            capacity=capacity,
+            capacity_multiplier=multiplier,
+            priority=priority,
+            weight=weight,
+        )
+        lines = [*([formatted] if formatted else []), *lines]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _launchable_queue_roles(
+    meta: Mapping[str, Any], project: str | None
+) -> dict[str, dict[str, Any]]:
+    queue_roles = read_queue_roles(meta)
+    known = project_roles(project) if queue_roles else {}
+    return {role: fields for role, fields in queue_roles.items() if role in known}
 
 
 def launch_wire_extra(meta: Mapping[str, Any]) -> dict[str, Any]:

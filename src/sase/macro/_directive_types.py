@@ -171,6 +171,8 @@ class PromptDirectives:
             keyword, or None when omitted.
         queue_weight_explicit: Whether `queue_weight` came from an authored
             directive rather than the default effective capacity weight.
+        queue_roles: Queue fields from ``%queue(..., role=...)`` lines, by role
+            name. They apply to every turn of that role in the session.
         hold: Canonical fields parsed from repeatable ``%hold`` directives,
             or None when no enabled hold directive was authored.
         if_code: Structured `%if::` fence body when typed launch units are on.
@@ -246,6 +248,9 @@ class PromptDirectives:
     wait_priority: int | None = None
     queue_weight: float | None = None
     queue_weight_explicit: bool = False
+    queue_roles: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     hold: Mapping[str, Any] | None = None
     dispatch: str | None = None
     agent_tab: str | None = None
@@ -262,6 +267,7 @@ class PromptDirectives:
         self.model_alias_overrides = MappingProxyType(dict(self.model_alias_overrides))
         self.proc_options = MappingProxyType(dict(self.proc_options))
         self.wait_targets = MappingProxyType(dict(self.wait_targets))
+        self.queue_roles = MappingProxyType(dict(self.queue_roles))
         if self.hold is not None:
             self.hold = MappingProxyType(dict(self.hold))
         if self.queue_capacity is None:

@@ -345,6 +345,9 @@ class AgentMetaWire:
     # Trailing additive fields; omitted when absent.
     agent_role: str | None = None
     role_grant: dict[str, Any] | None = None
+    # Queue fields that the prompt gave to each role
+    # (`sase.core.runner_slots.queue_roles`).
+    queue_roles: dict[str, Any] | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

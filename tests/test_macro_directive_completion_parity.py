@@ -197,7 +197,15 @@ def test_ace_and_lsp_directive_argument_rows_match(
 
 
 _CAPACITY_VALUES = ["1", "100", "1.5x", "3/4"]
-_QUEUE_ARGUMENTS = ["capacity=", "p=", "priority=", "w=", "weight=", *_CAPACITY_VALUES]
+_QUEUE_ARGUMENTS = [
+    "capacity=",
+    "p=",
+    "priority=",
+    "w=",
+    "weight=",
+    "role=",
+    *_CAPACITY_VALUES,
+]
 
 
 @pytest.mark.parametrize(
@@ -208,6 +216,7 @@ _QUEUE_ARGUMENTS = ["capacity=", "p=", "priority=", "w=", "weight=", *_CAPACITY_
         ("%q:", _CAPACITY_VALUES),
         ("%q(capacity=", _CAPACITY_VALUES),
         ("%q:3/", ["3/4"]),
+        ("%q(5, role=", ["default", "planner", "researcher", "worker"]),
     ],
 )
 def test_ace_and_lsp_queue_argument_rows_match(

@@ -285,17 +285,28 @@ turn that continues in the same role or names no role keeps the previous turn's 
 weight and claim. This includes an approval override across questions, gates, pipes and
 monitors.
 
-A new role takes its [configured weight](config/agents-and-runners.md#roles). For
-example, a phase that plans first switches to `worker` when its coder starts. A heavier
-coder in the same process releases the planner's capacity before queuing for its own.
-Each turn records `agent_role` in `agent_meta.json`. Restarts, retries and edited
-relaunches keep the role, except that a new `%role` in the prompt replaces any role but
-`worker`. The host sets `worker`, so a prompt cannot make a coder lighter with `%role`.
+A new role takes the weight from its [role line](macros/directive-syntax.md#queue-role),
+such as `%q(w=2, role=worker)`, or else its
+[configured weight](config/agents-and-runners.md#roles). For example, a phase that plans
+first switches to `worker` when its coder starts. A heavier coder in the same process
+releases the planner's capacity before queuing for its own. Each turn records
+`agent_role` in `agent_meta.json`. Restarts, retries and edited relaunches keep the
+role, except that a new `%role` in the prompt replaces any role but `worker`. The host
+sets `worker`, so a prompt cannot make a coder lighter with `%role`.
 
 The queue keeps the requested weight and checks the role's capacity on each poll. A role
-budget rises to the worker's weight when needed, up to the machine limit. An explicit
-capacity on the approval panel or in the prompt takes precedence and can exceed the
-machine limit.
+budget rises to the worker's weight when needed, up to the machine limit.
+
+Capacity, priority and weight are looked up separately. The first match wins:
+
+1. An edit of the queued agent, or the approval panel
+2. A plain `%queue` in the turn's own prompt
+3. A role line for the turn's role, from its own prompt or from the turn before it
+4. [`roles`](config/agents-and-runners.md#roles) in config, for capacity and weight
+5. The default
+
+A capacity from the first three was typed, so it can exceed the machine limit. One from
+`roles` can't. `queue_roles` in `agent_meta.json` holds a session's role lines.
 
 ## Ask for a role during a turn {#role-request}
 
@@ -314,8 +325,9 @@ sase role request worker 'Run cargo test to confirm the claim race, then finish 
 | **Refused**        | It can never fit, or the role or the turn is not valid | Nothing changes, and the command exits with an error       |
 
 - **A request is checked against the whole machine,** not against the role's own
-  capacity. A queued agent that could start now goes first, and a matching
-  [hold](#held-agents) stops the extra units.
+  capacity or its [role line](macros/directive-syntax.md#queue-role). A queued agent
+  that could start now goes first, and a matching [hold](#held-agents) stops the extra
+  units.
 - **A grant ends with the turn.** Later turns go back to the weight and role from before
   it. A monitor that the turn starts keeps the units until its command is done, unless
   it is a `-w 0` monitor.

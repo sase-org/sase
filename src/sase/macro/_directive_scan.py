@@ -390,9 +390,11 @@ def _has_queue_admission_directive(prompt: str) -> bool:
 
 
 def _has_queue_runners_directive(prompt: str) -> bool:
+    # A role line budgets the turns of that role, not this launch.
     return _has_protected_pattern_match(
         prompt,
-        r"(?:^|\s)%(?:queue|q)(?::`?[0-9]+`?|\(\s*(?:[0-9]+|capacity\s*=)|\([^)]*,\s*capacity\s*=)",
+        r"(?:^|\s)%(?:queue|q)(?::`?[0-9]+`?"
+        r"|\((?![^)]*\brole\s*=)(?:\s*(?:[0-9]+|capacity\s*=)|[^)]*,\s*capacity\s*=))",
         required_substring="%",
     )
 

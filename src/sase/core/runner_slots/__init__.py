@@ -49,13 +49,11 @@ from ._queue_weight import (
     PLANNER_ROLE,
     WORKER_ROLE,
     AGENT_ROLE_KEY,
-    TurnQueueWeight,
     inheritable_queue_weight,
     project_role_config_path,
     project_roles,
     agent_role_name,
     recorded_agent_role,
-    resolve_turn_queue_weight,
     valid_queue_weight,
 )
 from ._scan_cache import (
@@ -74,6 +72,10 @@ if TYPE_CHECKING:
         machine_capacity_file_path as machine_capacity_file_path,
         machine_capacity_file_payload as machine_capacity_file_payload,
         write_machine_capacity_file as write_machine_capacity_file,
+    )
+    from ._turn_queue_weight import (
+        TurnQueueWeight as TurnQueueWeight,
+        resolve_turn_queue_weight as resolve_turn_queue_weight,
     )
     from ._capacity_gauge import (
         capacity_gauge_cells as capacity_gauge_cells,
@@ -140,6 +142,7 @@ _LAZY_EXPORTS = {
     "MachineCapacityRecordInputs": "sase.core.runner_slots._machine_capacity",
     "MachineCapacityReport": "sase.core.runner_slots._machine_capacity",
     "RUNNER_SLOT_SCAN_OPTIONS": "sase.core.runner_slots._scan",
+    "TurnQueueWeight": "sase.core.runner_slots._turn_queue_weight",
     "collect_runner_slot_records": "sase.core.runner_slots._scan",
     "machine_capacity_file_path": "sase.core.runner_slots._capacity_file",
     "machine_capacity_file_payload": "sase.core.runner_slots._capacity_file",
@@ -147,6 +150,7 @@ _LAZY_EXPORTS = {
     "machine_capacity_report_from_records": "sase.core.runner_slots._machine_capacity",
     "machine_capacity_report_to_json_dict": "sase.core.runner_slots._machine_capacity",
     "record_liveness_probe": "sase.core.runner_slots._scan",
+    "resolve_turn_queue_weight": "sase.core.runner_slots._turn_queue_weight",
     "write_machine_capacity_file": "sase.core.runner_slots._capacity_file",
 }
 

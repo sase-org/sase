@@ -182,6 +182,7 @@ class AgentArtifactListMetaWire:
     escalation_lineage: dict[str, Any] | None = None
     agent_role: str | None = None
     role_grant: dict[str, Any] | None = None
+    queue_roles: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

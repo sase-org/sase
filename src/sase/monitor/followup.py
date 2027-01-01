@@ -402,7 +402,7 @@ def launch_followup_agent(
         )
         # Autonomy rides structural inheritance (the follow-up inherits the
         # starter member's live record); no %auto prefix is re-emitted.
-        prefix = queue_launch_prefix(meta)
+        prefix = queue_launch_prefix(meta, project_name)
         return f"{prefix}{vcs_prefix}{prompt}" if prefix or vcs_prefix else prompt
 
     try:

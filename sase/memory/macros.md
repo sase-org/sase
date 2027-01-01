@@ -44,7 +44,7 @@ description:
 | `%id:<n>`                           | `%i`   | Agent ID; bare auto-name; `%id(<suffix>, session=<parent>)` session child                                                                                                                                                                                                    |
 | `%clan:<name>`                      | `%c`   | Rootless parallel clan; member names must be inside `<clan>.` hood                                                                                                                                                                                                           |
 | `%wait:<n>`                         | `%w`   | Dependency; bare = last named; `%wait(time=5m)` / `#t:5m` time floor; `%wait(agent, target=session\|turn)` pins session or current turn                                                                                                                                      |
-| `%queue:<n>`                        | `%q`   | Runner-queue admission: positional `capacity` (`N`, `<M>x`, or `A/B`); `(capacity=, priority=/p=, weight=/w=)`                                                                                                                                                               |
+| `%queue:<n>`                        | `%q`   | Runner-queue admission: positional `capacity` (`N`, `<M>x`, or `A/B`); `(capacity=, priority=/p=, weight=/w=, role=)`; `role=<name>` saves the fields for the session's turns of that role, such as a planner's coder                                                        |
 | `%hold:<sel>` / `%hold()`           |        | Reverse-`%wait` admission hold on other queued agents and undispatched procs; running work immune                                                                                                                                                                            |
 | `%proc:<cmd>` / `%proc::`           |        | Beta stand-alone process unit; `%queue` fields gate dispatch only, never held after dispatch                                                                                                                                                                                 |
 | `%dispatch:<alias>`                 |        | Remote launch on an enrolled machine; exactly one selector, `local` reserved; details: [[dispatch.md]]                                                                                                                                                                       |
@@ -75,7 +75,10 @@ launch's weight. Occupied load plus that weight must fit within that effective l
 `%q:1` waits for zero occupied load for weights of at least 1 (smaller weights can share
 it); authored `capacity=0` is rejected. Each canonical field may occur once per launch
 unit across occurrences/aliases; disjoint fields compose, e.g.
-`%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires `%wait`'s
+`%w(builder, time=5m) %q(1, p=20)`. With `role=<name>`, each field may occur once per
+role, as in `%q:10 %q(20, role=worker)`: 10 for this launch, 20 for its workers. The
+line applies to the role a turn was given, never to one it asked for, and a plain
+`%queue` in the turn's own prompt wins. Bare/empty `%q` never acquires `%wait`'s
 previous-agent meaning.
 
 `%hold` is the reverse of `%wait`: instead of making a new launch wait for other work,

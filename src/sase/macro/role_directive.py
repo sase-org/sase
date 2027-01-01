@@ -1,13 +1,16 @@
-"""The ``%role`` directive: its value, and the roles that a project defines."""
+"""Role names in a prompt: the ``%role`` directive, and ``role=`` on ``%queue``."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from sase.core.rust import require_rust_binding
 
 from ._exceptions import DirectiveError
 from ._parsing import find_matching_paren_for_args, parse_args
+
+_ROLE_MENTION = re.compile(r"%role|%q(?:ueue)?\([^()]*\brole\s*=")
 
 
 def collect_role_occurrence(
@@ -41,12 +44,24 @@ def collect_role_occurrence(
 
 def require_project_role(role: str | None, project: str | None) -> None:
     """Refuse a ``%role`` that *project* does not define, and list those it does."""
-    if role is None:
-        return
+    if role is not None:
+        _require_project_roles([role], project, spelling="%role:{}")
+
+
+def require_project_queue_roles(names: Iterable[str], project: str | None) -> None:
+    """Refuse a ``%queue(role=...)`` that *project* does not define."""
+    _require_project_roles(names, project, spelling="%queue(role={})")
+
+
+def _require_project_roles(
+    names: Iterable[str], project: str | None, *, spelling: str
+) -> None:
     from sase.core.runner_slots import project_roles
 
-    roles = project_roles(project)
-    if role in roles:
+    names = list(names)
+    roles = project_roles(project) if names else {}
+    role = next((name for name in names if name not in roles), None)
+    if role is None:
         return
     where = "this project"
     if project:
@@ -54,7 +69,7 @@ def require_project_role(role: str | None, project: str | None) -> None:
 
         where = load_project_ref_display_snapshot().label_for_ref(project) or project
     raise DirectiveError(
-        f"%role:{role} is not a role of {where}. Its roles are "
+        f"{spelling.format(role)} is not a role of {where}. Its roles are "
         f"{', '.join(sorted(roles))}. Define another one under `roles` in sase.yml."
     )
 
@@ -65,15 +80,18 @@ def require_known_prompt_role(prompt: str, project: str | None) -> None:
     This reads only what the prompt itself says, before anything starts. The
     runner checks again, with the macros expanded.
     """
-    if "%role" not in prompt:
+    if _ROLE_MENTION.search(prompt) is None:
         return
     from .directives import extract_prompt_directives
 
-    require_project_role(extract_prompt_directives(prompt)[1].agent_role, project)
+    directives = extract_prompt_directives(prompt)[1]
+    require_project_role(directives.agent_role, project)
+    require_project_queue_roles(directives.queue_roles, project)
 
 
 __all__ = [
     "collect_role_occurrence",
     "require_known_prompt_role",
+    "require_project_queue_roles",
     "require_project_role",
 ]

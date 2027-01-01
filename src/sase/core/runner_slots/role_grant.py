@@ -111,7 +111,7 @@ def role_grant_again(grant: Mapping[str, Any]) -> dict[str, Any]:
 
 def role_weight(role: str, project: str | None) -> float:
     """Return the weight that a new turn of *role* takes in *project*."""
-    from ._queue_weight import resolve_turn_queue_weight
+    from ._turn_queue_weight import resolve_turn_queue_weight
 
     return resolve_turn_queue_weight(
         predecessor=None, turn_role=role, project=project

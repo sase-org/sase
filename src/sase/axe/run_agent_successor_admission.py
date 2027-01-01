@@ -203,4 +203,20 @@ def prompt_role(prompt: str, project: str | None) -> str | None:
     return directives.agent_role
 
 
-__all__ = ["admit_inprocess_successor", "prompt_queue_weight", "prompt_role"]
+def prompt_queue_roles(prompt: str, project: str | None) -> dict[str, Any]:
+    """Return the role lines of a successor's own prompt."""
+    from sase.macro.role_directive import require_project_queue_roles
+
+    directives = _prompt_directives(prompt)
+    if directives is None:
+        return {}
+    require_project_queue_roles(directives.queue_roles, project)
+    return dict(directives.queue_roles)
+
+
+__all__ = [
+    "admit_inprocess_successor",
+    "prompt_queue_roles",
+    "prompt_queue_weight",
+    "prompt_role",
+]

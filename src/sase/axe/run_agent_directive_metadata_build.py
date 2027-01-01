@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from sase.axe._run_agent_directive_metadata_shared import (
@@ -24,6 +25,11 @@ from sase.core.process_identity import process_identity_token
 from sase.core.runner_slots import (
     AGENT_ROLE_KEY,
     resolve_turn_queue_weight,
+)
+from sase.core.runner_slots.queue_roles import (
+    QUEUE_ROLES_KEY,
+    merge_queue_roles,
+    read_queue_roles,
 )
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
@@ -236,6 +242,12 @@ def build_agent_meta(
         )
     _qualify_agent_identity_metadata(agent_meta)
     _apply_launch_bindings(agent_meta, inputs, agent_session_attach_plan)
+    _apply_queue_roles(
+        agent_meta,
+        inputs,
+        own=directives.queue_roles,
+        agent_session_attach_plan=agent_session_attach_plan,
+    )
     # The commit stamp tells a phase that implements from one that plans first.
     _apply_queue_weight(
         agent_meta,
@@ -405,6 +417,25 @@ def _read_parent_agent_meta(
     return parent_meta if isinstance(parent_meta, dict) else None
 
 
+def _apply_queue_roles(
+    agent_meta: dict[str, Any],
+    inputs: AgentMetadataInputs,
+    *,
+    own: Mapping[str, Any],
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan | None,
+) -> None:
+    """Start with the role lines of the turn before, and add this prompt's.
+
+    A re-exec already recorded both, so it starts with its own record.
+    """
+    inherited = read_queue_roles(inputs.preserved)
+    if not inherited and agent_session_attach_plan is not None:
+        inherited = read_queue_roles(_predecessor_record(agent_session_attach_plan))
+    queue_roles = merge_queue_roles(inherited, dict(own))
+    if queue_roles:
+        agent_meta[QUEUE_ROLES_KEY] = queue_roles
+
+
 def _apply_queue_weight(
     agent_meta: dict[str, Any],
     inputs: AgentMetadataInputs,
@@ -451,9 +482,7 @@ def _apply_queue_weight(
         turn_role = grant["role"]
 
     predecessor = (
-        _queue_weight_predecessor(
-            agent_session_attach_plan, host_composed=host_composed
-        )
+        _queue_weight_predecessor(agent_session_attach_plan)
         if agent_session_attach_plan is not None
         else None
     )
@@ -462,6 +491,8 @@ def _apply_queue_weight(
         turn_role=turn_role,
         prompt_weight=prompt_weight,
         project=inputs.project_name,
+        queue_roles=agent_meta.get(QUEUE_ROLES_KEY),
+        borrowed_role=grant is not None,
     )
     if resolved.source == "default" and not turn_role and "queue_weight" in preserved:
         # Upgrading an already queued turn without a role keeps its request.
@@ -471,7 +502,9 @@ def _apply_queue_weight(
     # the conflict from admission. The host has no one to show it to.
     # Taking another role is not such a weight, even at the default one.
     may_own_claim = (
-        host_composed or grant is not None or resolved.source in ("role", "default")
+        host_composed
+        or grant is not None
+        or resolved.source in ("role_line", "role", "default")
     )
     stamp_turn_queue_weight(
         agent_meta,
@@ -481,10 +514,22 @@ def _apply_queue_weight(
     )
 
 
+def _predecessor_record(
+    agent_session_attach_plan: AgentSessionAttachLaunchPlan,
+) -> dict[str, Any] | None:
+    record: dict[str, Any] | None = None
+    if getattr(agent_session_attach_plan, "host_composed", False):
+        # The attach parent is the session's first turn, not the one before.
+        record = _read_agent_meta(
+            _host_composed_predecessor_dir(agent_session_attach_plan)
+        )
+    if record is None:
+        record = _read_parent_agent_meta(agent_session_attach_plan)
+    return record
+
+
 def _queue_weight_predecessor(
     agent_session_attach_plan: AgentSessionAttachLaunchPlan,
-    *,
-    host_composed: bool,
 ) -> dict[str, Any]:
     """Return the record that this turn continues, or ``{}`` when none is readable.
 
@@ -493,14 +538,7 @@ def _queue_weight_predecessor(
     known once a ``capacity_only`` runner-slot scan drops the directory of a
     predecessor that is done.
     """
-    record: dict[str, Any] | None = None
-    if host_composed:
-        # The attach parent is the session's first turn, not the one before.
-        record = _read_agent_meta(
-            _host_composed_predecessor_dir(agent_session_attach_plan)
-        )
-    if record is None:
-        record = _read_parent_agent_meta(agent_session_attach_plan)
+    record = _predecessor_record(agent_session_attach_plan)
     if record is None:
         return {}
     if record.get("queue_weight_invalid") is True:

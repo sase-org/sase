@@ -69,7 +69,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
             "time",
             "unit",
         ),
-        "queue": ("capacity", "p", "priority", "w", "weight"),
+        "queue": ("capacity", "p", "priority", "w", "weight", "role"),
         "if": ("should_run",),
         "proc": (
             "bash",

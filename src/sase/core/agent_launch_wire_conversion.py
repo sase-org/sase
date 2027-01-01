@@ -102,7 +102,12 @@ def agent_launch_wire_to_json_dict(record: Any) -> Any:
         ):
             if agent_payload.get(key) is None:
                 agent_payload.pop(key, None)
-        for key in ("identity_force_reuse", "clan_declared", "queue_weight_explicit"):
+        for key in (
+            "identity_force_reuse",
+            "clan_declared",
+            "queue_weight_explicit",
+            "queue_roles",
+        ):
             if not agent_payload.get(key):
                 agent_payload.pop(key, None)
         return agent_launch_wire_to_json_dict(agent_payload)

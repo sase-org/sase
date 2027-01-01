@@ -9,7 +9,7 @@ The implementation is split by responsibility:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from sase.artifacts import create_artifacts_directory
@@ -150,6 +150,7 @@ def create_followup_artifacts(
     timestamp: str | None = None,
     prompt_queue_weight: float | None = None,
     prompt_role: str | None = None,
+    prompt_queue_roles: Mapping[str, Any] | None = None,
 ) -> str:
     _sync_patchable_dependencies()
     return _artifacts.create_followup_artifacts(
@@ -167,6 +168,7 @@ def create_followup_artifacts(
         timestamp=timestamp,
         prompt_queue_weight=prompt_queue_weight,
         prompt_role=prompt_role,
+        prompt_queue_roles=prompt_queue_roles,
     )
 
 
