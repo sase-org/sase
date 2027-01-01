@@ -230,17 +230,18 @@ from that preserved position.
   `zZ`, and the direct level keys); and `,/` deck search does not cover roster rows.
 - **SASE CONTEXT / BEAD**: Shown for epic phase workers and task workers. For an epic
   phase worker, the lane is limited to its selected phase. Its fields are `Phase Title`,
-  `Description`, `Size`, `Epic Plan`, and `Epic Title`, in that order. The phase title
-  comes from the same validated, frontmatter-ordered phase entry, is normalized to one
+  `Description`, optional `Notes` and `Attachments`, `Size`, `Epic Plan`, and
+  `Epic Title`, in that order. The phase title comes from the same validated, frontmatter-ordered phase entry, is normalized to one
   line, wraps losslessly, and renders a quiet `unavailable` for missing, unreadable,
   damaged, or out-of-range entries. Exact validated sizes use literal blue `small`, gold
   `medium`, or rose `large` chips; missing/unreadable/damaged plans, explicit invalid
   sizes, and out-of-range phase ordinals also show a quiet `unavailable` size. Modern
-  explicit phase metadata avoids bead-store reads. The parent goal, dependencies, and
+  explicit phase metadata avoids bead-store reads, though an existing lookup of the exact
+  phase bead also supplies its notes and attachments. The parent goal, dependencies, and
   peer phases are never rendered, and the parent plan does not become a generic
   artifact. For a task worker, the fields are `Task Title`, any task-type sections,
-  `Description`, optional `Notes`, `Size`, `Task Type`, optional `+1 Reports` /
-  `+1 Evidence`, and `Created`. Task and flag descriptions keep their authored line
+  `Description`, optional `Notes` and `Attachments`, `Size`, `Task Type`, optional
+  `+1 Reports` / `+1 Evidence`, and `Created`. Task and flag descriptions keep their authored line
   breaks. A multi-line `Notes` value (both bead types) or `+1 Evidence` value (task
   only) collapses to a one-line `N lines (zz to show)` digest at metadata fold level 1
   and renders in full at levels 2-3; single-line values never fold.
@@ -252,6 +253,10 @@ from that preserved position.
   shows its first 12 lines and then `+N more lines (zz to show)`, and a multi-line
   `Description` folds to the same digest as `Notes`. Levels 2-3 and the `V` pager show
   everything. An empty `Description` is omitted when the bead has sections.
+
+  `Attachments` lists the bead's files, the first five at fold level 1. `v` numbers them,
+  and their names in the lane's text
+  ([opening one](../work-units/bead-attachments.md#viewing)).
 - **SASE CONTEXT / PLAN**: Shown for the epic-authoring planner, epic lander, and task
   workers with a distinct authored plan when direct metadata or a confirmed legacy epic
   association resolves a plan. Phase workers deliberately omit the parent epic lane; no

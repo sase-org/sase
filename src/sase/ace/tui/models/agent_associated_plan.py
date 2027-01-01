@@ -18,7 +18,7 @@ from sase.agent.bead_display import (
     normalize_bead_text,
 )
 from sase.bead.flag_fields import flag_fields, is_flag_bead
-from sase.bead.model import BeadTier, Issue, IssueType
+from sase.bead.model import BeadNoteAttachment, BeadTier, Issue, IssueType
 from sase.bead.section_presentation import resolve_bead_sections
 from sase.bead_type_presentation import BeadTypeValue
 from sase.phase_size_presentation import normalize_phase_size
@@ -553,6 +553,7 @@ def _resolve_bead_plan_association(
     if issue is None:
         return _ResolvedPlanAssociation(None)
     notes = _normalize_bead_notes(issue.notes_text)
+    attachments = _issue_attachments(issue)
     is_phase = issue.issue_type is IssueType.PHASE
     is_epic = issue.issue_type is IssueType.PLAN and issue.tier is BeadTier.EPIC
     is_flag = is_flag_bead(issue)
@@ -590,6 +591,7 @@ def _resolve_bead_plan_association(
             created_at=issue.created_at if is_phase else "",
             bead_summary=bead_summary,
             notes=notes,
+            attachments=attachments,
         )
     return _ResolvedPlanAssociation(
         _resolve_plan_reference(design, agent),
@@ -601,6 +603,7 @@ def _resolve_bead_plan_association(
         created_at=issue.created_at if is_phase else "",
         bead_summary=bead_summary,
         notes=notes,
+        attachments=attachments,
     )
 
 
@@ -637,7 +640,15 @@ def _resolve_bead_issue_association(
         created_at=issue.created_at if is_phase else "",
         bead_summary=_plan_free_bead_summary(issue) if is_task or is_flag else None,
         notes=_normalize_bead_notes(issue.notes_text),
+        attachments=_issue_attachments(issue),
     )
+
+
+def _issue_attachments(issue: Issue) -> tuple[BeadNoteAttachment, ...]:
+    """Return the files *issue* holds now, one record per name."""
+    from sase.bead.attachments.lifecycle import roster_for_issue
+
+    return tuple(roster_for_issue(issue).values())
 
 
 def _plan_free_bead_summary(issue: Issue) -> BeadSummary:
@@ -663,6 +674,7 @@ def _plan_free_bead_summary(issue: Issue) -> BeadSummary:
         flag_remove_by_release=None if fields is None else fields.remove_by_release,
         task_type=issue.task_type,
         sections=resolve_bead_sections(issue),
+        attachments=_issue_attachments(issue),
     )
 
 

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.text import Text
@@ -25,6 +26,7 @@ class BeadSectionValue:
 
     section: BeadSectionSummary
     digest: bool
+    attachment_hints: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def logical_text(self) -> Text:
@@ -54,16 +56,28 @@ class BeadSectionValue:
             return 0
         return max(0, len(self.section.lines) - BEAD_SECTION_DIGEST_LINES)
 
-    def _visible_lines(self) -> tuple[BeadSectionLine, ...]:
+    def shown_source_lines(self) -> tuple[str, ...]:
+        """Return the authored lines this detail level shows."""
         lines = self.section.lines
-        if self.digest:
-            lines = lines[:BEAD_SECTION_DIGEST_LINES]
-        return tuple(
+        return lines[:BEAD_SECTION_DIGEST_LINES] if self.digest else lines
+
+    def _visible_lines(self) -> tuple[BeadSectionLine, ...]:
+        lines = tuple(
             tinted_section_lines(
-                lines,
+                self.shown_source_lines(),
                 accent_color=self.section.accent_color,
                 headings=self.section.headings,
             )
+        )
+        if not self.attachment_hints:
+            return lines
+        from ._agent_bead_attachments import mark_attachment_names
+
+        # Markers go in after the tint, which reads the authored line, and before
+        # the wrap, which has to measure them.
+        return tuple(
+            replace(line, text=mark_attachment_names(line.text, self.attachment_hints))
+            for line in lines
         )
 
 

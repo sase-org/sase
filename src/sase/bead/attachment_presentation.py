@@ -22,6 +22,15 @@ if TYPE_CHECKING:
 
 _ATTACHMENT_TOKEN_RE = re.compile(r"@attachment:([^\s]+)")
 
+LOCAL_BYTES_STATES = frozenset(
+    {"pending_upload", "local_only", "origin_only", "blocked"}
+)
+"""States whose bytes can be on this machine without a shared copy.
+
+A queued or blocked upload can outlive its local file, so the state alone does
+not prove that the bytes are there.
+"""
+
 PUBLIC_BADGE = "🌐"
 PRIVATE_BADGE = "🔒"
 
@@ -234,7 +243,7 @@ def attachment_status_lines(
                 lines.append(badge)
         return lines
     resolved_origin = resolve_badge_origin(sha256, origin)
-    if state in ("pending_upload", "local_only", "origin_only", "blocked"):
+    if state in LOCAL_BYTES_STATES:
         view = attachment_view_path(sha256, name)
         if view is not None:
             lines.append(view)
@@ -410,6 +419,7 @@ def extract_attachment_tokens(text: str) -> list[str]:
 
 
 __all__ = [
+    "LOCAL_BYTES_STATES",
     "PRIVATE_BADGE",
     "PUBLIC_BADGE",
     "attachment_availability",

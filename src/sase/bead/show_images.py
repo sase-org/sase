@@ -170,23 +170,19 @@ def render_cell_thumbnail(view_path: str, *, columns: int, rows: int) -> str | N
         return None
 
 
-def sanitize_text_line(line: str, *, width: int = 120) -> str:
-    """Strip control/bidi/ANSI carriers from one preview line."""
-    cleaned: list[str] = []
-    for char in line:
-        if char in {"\n", "\t"}:
-            cleaned.append(" " if char == "\t" else "")
-            continue
-        code = ord(char)
-        if code < 32 or code == 127:
-            continue
-        if 0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069:
-            continue
-        if char in {"\u200e", "\u200f", "\u061c", "\x1b"}:
-            continue
-        cleaned.append(char)
-    text = "".join(cleaned).rstrip()
-    if len(text) > width:
+# Control, DEL, and bidi characters vanish; a tab becomes one space.
+_UNSAFE_CHARS: dict[int, str | None] = {
+    **dict.fromkeys((*range(32), 127)),
+    **dict.fromkeys((*range(0x202A, 0x202F), *range(0x2066, 0x206A))),
+    **dict.fromkeys((0x200E, 0x200F, 0x061C)),
+    ord("\t"): " ",
+}
+
+
+def sanitize_text_line(line: str, *, width: int | None = 120) -> str:
+    """Strip control/bidi/ANSI carriers from one line; ``width=None`` never cuts it."""
+    text = line.translate(_UNSAFE_CHARS).rstrip()
+    if width is not None and len(text) > width:
         text = text[: max(0, width - 1)] + "…"
     return text
 

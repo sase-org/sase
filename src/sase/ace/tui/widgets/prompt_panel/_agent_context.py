@@ -134,6 +134,18 @@ def append_agent_context_section(
     def append_bead_lane(lane: Text) -> None:
         if bead_section is None:
             return
+        if (
+            hint_state is not None
+            and bead_section.summary.attachments
+            and not bead_section.attachment_hints
+        ):
+            from ._agent_bead_attachments import number_attachments
+
+            bead_section.attachment_hints = number_attachments(
+                bead_section.summary.id,
+                bead_section.visible_attachment_names(),
+                hint_state,
+            )
         actual_path = bead_section.summary.actual_plan_path
         if (
             hint_state is not None

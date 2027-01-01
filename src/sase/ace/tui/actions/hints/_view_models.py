@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.memory.legacy_glossary_read_report import GlossaryReadReportSpec
 from sase.memory.memory_read_report import MemoryReadReportSpec
@@ -14,6 +14,9 @@ from ...widgets.prompt_panel._agent_display_state import CommitViewSpec
 from ._link_context_capture import CapturedLinkContext
 from sase.pager.document import PagerSection
 from sase.pager.link_context import LinkResolutionContext
+
+if TYPE_CHECKING:
+    from ._view_attachments import OpenedAttachment
 
 type HintReportSpec = (
     SlowToolCallReportSpec | GlossaryReadReportSpec | MemoryReadReportSpec
@@ -46,6 +49,8 @@ class MaterializedReports:
     bead_sections: tuple[PagerSection, ...] = ()
     bead_failures: tuple[str, ...] = ()
     unresolved_plan_refs: tuple[str, ...] = ()
+    attachments: tuple[OpenedAttachment, ...] = ()
+    attachment_failures: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

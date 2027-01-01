@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from sase.bead.model import TaskPlusOneEvidence
+from sase.bead.model import BeadNoteAttachment, TaskPlusOneEvidence
 from sase.bead.section_presentation import (
     BeadSectionSummary as BeadSectionSummary,
     normalize_bead_notes as normalize_bead_notes,
@@ -56,6 +56,7 @@ class BeadSummary:
     flag_remove_by_release: str | None = None
     task_type: str = ""
     sections: tuple[BeadSectionSummary, ...] = ()
+    attachments: tuple[BeadNoteAttachment, ...] = ()
 
     @property
     def plus_one_count(self) -> int:
@@ -135,3 +136,4 @@ class ResolvedPlanAssociation:
     created_at: str = ""
     bead_summary: BeadSummary | None = None
     notes: str | None = None
+    attachments: tuple[BeadNoteAttachment, ...] = ()

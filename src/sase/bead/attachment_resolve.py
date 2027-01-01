@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,87 @@ def roster_for_bead_id(
     return issue, roster
 
 
+def attachment_roster(
+    bead_id: str, *, project_key: str | None = None
+) -> tuple[BeadOperationContext, dict[str, BeadNoteAttachment]]:
+    """Read *bead_id* once and return its routing context and attachment roster.
+
+    Raises ``KeyError`` when the bead is unknown and ``RuntimeError`` when no
+    bead store can be routed to.
+    """
+    from sase.bead.cli_common import resolve_bead_operation_context
+    from sase.bead.operation_context import resolve_operation_context_for_project
+
+    bead_context = (
+        resolve_operation_context_for_project(project_key)
+        if project_key is not None
+        else resolve_bead_operation_context([bead_id], exit_on_error=False)
+    )
+    _issue, roster = roster_for_bead_id(bead_id, bead_context=bead_context)
+    return bead_context, roster
+
+
+def open_attachment(
+    bead_id: str, name: str, roster: Mapping[str, BeadNoteAttachment]
+) -> Path:
+    """Return the view path of one attachment in an already read *roster*.
+
+    Call it inside a ``fetch_context``: that supplies the shared stores, and the
+    error names the origin machine or the store that denied the fetch.
+    Raises ``KeyError`` for an unknown name and ``FileNotFoundError`` when no
+    usable copy can be reached.
+    """
+    attachment = roster.get(name)
+    if attachment is None:
+        raise KeyError(f"attachment not found: {name} on {bead_id}")
+    from sase.bead.attachment_presentation import (
+        LOCAL_BYTES_STATES,
+        attachment_availability,
+        attachment_view_path,
+    )
+    from sase.bead.attachments.fetch import local_object_verified
+
+    state = attachment_availability(
+        attachment.sha256,
+        size_bytes=attachment.size_bytes,
+        origin=attachment.origin,
+        name=attachment.name,
+        visibility=attachment.visibility,
+    )
+    if state == "cached" or (
+        state in LOCAL_BYTES_STATES and local_object_verified(attachment.sha256)
+    ):
+        view = attachment_view_path(attachment.sha256, attachment.name)
+        if view is not None:
+            return Path(view)
+    raise FileNotFoundError(_unavailable_message(bead_id, attachment, state))
+
+
+def _unavailable_message(
+    bead_id: str, attachment: BeadNoteAttachment, state: str
+) -> str:
+    """Say why *attachment* cannot be opened, with the badge ``show`` uses."""
+    from sase.bead.attachment_presentation import dispatch_fetch_hint
+    from sase.bead.attachments.fetch import (
+        attachment_badge,
+        resolve_badge_origin,
+        resolve_badge_repo,
+    )
+
+    origin = resolve_badge_origin(attachment.sha256, attachment.origin)
+    badge = attachment_badge(
+        state,
+        size_bytes=attachment.size_bytes,
+        bead_id=bead_id,
+        name=attachment.name,
+        origin=origin,
+        repo=resolve_badge_repo(attachment.sha256),
+    ) or attachment_badge("unavailable")
+    message = f"attachment {attachment.name} is {badge} on {bead_id}"
+    hint = dispatch_fetch_hint(origin) if state == "origin_only" else None
+    return message if hint is None else f"{message}. {hint}"
+
+
 def materialize_attachment_view(
     bead_id: str, name: str, *, project_key: str | None = None
 ) -> Path:
@@ -59,46 +141,10 @@ def materialize_attachment_view(
     when no local or shared copy exists.
     """
     from sase.bead.attachments.fetch import fetch_context
-    from sase.bead.cli_common import resolve_bead_operation_context
-    from sase.bead.operation_context import resolve_operation_context_for_project
 
-    bead_context = (
-        resolve_operation_context_for_project(project_key)
-        if project_key is not None
-        else resolve_bead_operation_context([bead_id], exit_on_error=False)
-    )
-    _issue, roster = roster_for_bead_id(bead_id, bead_context=bead_context)
-    attachment = roster.get(name)
-    if attachment is None:
-        raise KeyError(f"attachment not found: {name} on {bead_id}")
-    sha256 = str(getattr(attachment, "sha256", ""))
-    attachment_name = str(getattr(attachment, "name", name))
-    size_bytes = getattr(attachment, "size_bytes", None)
-    origin = getattr(attachment, "origin", None)
-    try:
-        from sase.bead.attachment_presentation import (
-            attachment_availability,
-            attachment_view_path,
-        )
-    except Exception as exc:
-        raise FileNotFoundError(f"attachment unavailable: {name}") from exc
+    bead_context, roster = attachment_roster(bead_id, project_key=project_key)
     with fetch_context(mode="force", bead_context=bead_context):
-        state = attachment_availability(
-            sha256,
-            size_bytes=size_bytes if isinstance(size_bytes, int) else None,
-            origin=origin if isinstance(origin, str) else None,
-            name=attachment_name,
-        )
-        if state != "cached":
-            raise FileNotFoundError(
-                f"attachment {name} is ✕ unavailable offline on this machine"
-            )
-        view = attachment_view_path(sha256, attachment_name)
-    if view is None:
-        raise FileNotFoundError(
-            f"attachment {name} is ✕ unavailable offline on this machine"
-        )
-    return Path(view)
+        return open_attachment(bead_id, name, roster)
 
 
 def viewable_media_specs(issue: object, current_name: str) -> tuple[object, ...]:
@@ -171,7 +217,9 @@ def viewable_media_specs(issue: object, current_name: str) -> tuple[object, ...]
 
 
 __all__ = [
+    "attachment_roster",
     "materialize_attachment_view",
+    "open_attachment",
     "roster_for_bead_id",
     "split_attachment_ref",
     "viewable_media_specs",

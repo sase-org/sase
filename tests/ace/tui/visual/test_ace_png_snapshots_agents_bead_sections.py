@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
@@ -21,6 +22,7 @@ from sase.ace.tui.widgets.prompt_panel._agent_bead_section import (
     ResponsiveBeadSection,
     bead_detail_level,
 )
+from tests._bead_attachment_fixtures import attachment
 from tests.ace.tui._bead_section_fixtures import bob_issue, install_bob_task_type
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patch_startup_loaders,
@@ -70,6 +72,49 @@ def test_redo_bead_lane_png_snapshot(
         _LaneExporter(width),
         f"agents_bead_sections_redo_{width}col",
         title="BEAD lane sections",
+    )
+
+
+class _HintedLaneExporter:
+    """Render a lane with ``v`` markers on, at rest and then expanded."""
+
+    def export_svg(self, title: str | None = None, simplify: bool = True) -> str:
+        del simplify
+        console = Console(
+            record=True,
+            width=80,
+            force_terminal=True,
+            color_system="truecolor",
+            file=StringIO(),
+        )
+        issue = bob_issue(
+            fields={"bob_task": "Title\n\nNotes:\n- image-1.png\n- See trace.zip."}
+        )
+        files = (
+            attachment("image-1.png", b"x" * 2048, image=(40, 20), visibility="public"),
+            *(attachment(f"run-{number}.log") for number in range(1, 5)),
+            attachment("trace.zip"),
+        )
+        summary = replace(_plan_free_bead_summary(issue), attachments=files)
+        for level in (FoldLevel.COLLAPSED, FoldLevel.EXPANDED):
+            section = ResponsiveBeadSection(
+                summary, detail=bead_detail_level(level, AGENT_FOLD_SCALE)
+            )
+            names = section.visible_attachment_names()
+            section.attachment_hints = {
+                name: number for number, name in enumerate(names, start=1)
+            }
+            console.print(section)
+        return console.export_svg(title=title or "", unique_id="bead-attachments")
+
+
+def test_bead_lane_attachment_hints_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+) -> None:
+    ace_png_visual.assert_page_png(
+        _HintedLaneExporter(),
+        "agents_bead_sections_attachment_hints_80col",
+        title="BEAD lane attachments",
     )
 
 

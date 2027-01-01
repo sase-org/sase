@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import IntEnum
+from typing import NamedTuple
 
 from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, RenderResult
@@ -47,11 +49,14 @@ from ._fold_language import append_fold_glyph
 BEAD_SECTION_ID = "bead"
 BEAD_SECTION_LABEL = "BEAD"
 BEAD_SECTION_MAX_WIDTH = 80
+_ATTACHMENT_DIGEST_COUNT = 5
+_ATTACHMENTS_LABEL = "Attachments"
 _BEAD_FIELD_LABELS = (
     "Phase Title",
     "Flag Title",
     "Description",
     "Notes",
+    _ATTACHMENTS_LABEL,
     "Epic Plan",
     "Epic Title",
     "Flag Key",
@@ -66,7 +71,14 @@ _LABEL_CHROME_WIDTH = cell_len("  : ")
 BEAD_FIELD_LABEL_WIDTH = _LABEL_CHROME_WIDTH + max(map(cell_len, _BEAD_FIELD_LABELS))
 BEAD_PLAN_STATE_STYLE = "dim italic #FF8787"
 
-type _BeadRow = tuple[str, Text | BeadSectionValue]
+
+class _BeadRow(NamedTuple):
+    """One labeled value of the lane, before any hint markers go in."""
+
+    label: str
+    value: Text | BeadSectionValue
+    #: Shown prose, where a file name may be mentioned.
+    prose: bool = False
 
 
 class _BeadDetail(IntEnum):
@@ -85,6 +97,8 @@ def bead_detail_level(level: FoldLevel, scale: FoldScale) -> _BeadDetail:
 def bead_summary_has_foldable_rows(summary: BeadSummary) -> bool:
     """Return whether ``summary`` has BEAD rows that the resting level folds."""
     if any(map(bead_section_is_foldable, summary.sections)):
+        return True
+    if len(summary.attachments) > _ATTACHMENT_DIGEST_COUNT:
         return True
     return any(
         _value_is_foldable(value)
@@ -110,6 +124,8 @@ class ResponsiveBeadSection:
     hint_number: int | None = None
     detail: _BeadDetail = _BeadDetail.FULL
     include_header: bool = True
+    #: Hint number per attachment name. Empty outside ``v`` mode.
+    attachment_hints: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def logical_text(self) -> Text:
@@ -179,74 +195,131 @@ class ResponsiveBeadSection:
         )
         return text
 
-    def _rows(self, label_width: int) -> tuple[_BeadRow, ...]:
+    def visible_attachment_names(self) -> tuple[str, ...]:
+        """Return the files this detail level names, in the order it does."""
+        # Loaded at its use sites: this module is on the TUI's startup import
+        # path, and most beads have no files.
+        from ._agent_bead_attachments import attachment_names_in
+
+        names = [attachment.name for attachment in self.summary.attachments]
+        visible: dict[str, None] = {}
+        for label, value, prose in self._fields():
+            if isinstance(value, BeadSectionValue):
+                shown = "\n".join(value.shown_source_lines())
+                visible.update(dict.fromkeys(attachment_names_in(shown, names)))
+            elif prose:
+                visible.update(dict.fromkeys(attachment_names_in(value.plain, names)))
+            elif label == _ATTACHMENTS_LABEL:
+                visible.update(dict.fromkeys(names[: self._listed_attachment_count()]))
+        return tuple(visible)
+
+    def _rows(
+        self, label_width: int
+    ) -> tuple[tuple[str, Text | BeadSectionValue], ...]:
         return tuple(
-            (_padded_label(label, label_width), value)
-            for label, value in self._fields()
+            (
+                _padded_label(label, label_width),
+                self._marked(value) if prose and isinstance(value, Text) else value,
+            )
+            for label, value, prose in self._fields()
         )
+
+    def _marked(self, value: Text) -> Text:
+        if not self.attachment_hints:
+            return value
+        from ._agent_bead_attachments import mark_attachment_names
+
+        return mark_attachment_names(value, self.attachment_hints)
 
     def _fields(self) -> tuple[_BeadRow, ...]:
         if self._is_flag_summary():
             return (
-                ("Flag Title", self._bead_title_value()),
+                _BeadRow("Flag Title", self._bead_title_value()),
                 *self._section_fields(),
                 *self._description_fields(),
-                ("Flag Key", self._flag_key_value()),
-                ("Remove By", self._flag_removal_value()),
-                ("Task Type", self._task_type_value()),
+                _BeadRow("Flag Key", self._flag_key_value()),
+                _BeadRow("Remove By", self._flag_removal_value()),
+                _BeadRow("Task Type", self._task_type_value()),
                 *self._notes_fields(),
-                ("Created", self._created_value()),
+                *self._attachment_fields(),
+                _BeadRow("Created", self._created_value()),
             )
         if self.summary.bead_type == "task":
             fields: list[_BeadRow] = [
-                ("Task Title", self._bead_title_value()),
+                _BeadRow("Task Title", self._bead_title_value()),
                 *self._section_fields(),
                 *self._description_fields(),
                 *self._notes_fields(),
+                *self._attachment_fields(),
             ]
             if self.summary.size is not None:
-                fields.append(("Size", self._size_value()))
-            fields.append(("Task Type", self._task_type_value()))
+                fields.append(_BeadRow("Size", self._size_value()))
+            fields.append(_BeadRow("Task Type", self._task_type_value()))
             if self.summary.plus_one_count:
-                fields.append(("+1 Reports", self._plus_one_count_value()))
+                fields.append(_BeadRow("+1 Reports", self._plus_one_count_value()))
                 fields.append(
-                    (
-                        "+1 Evidence",
-                        self._foldable_value(self._plus_one_evidence_value()),
-                    )
+                    self._foldable_row("+1 Evidence", self._plus_one_evidence_value())
                 )
-            fields.append(("Created", self._created_value()))
+            fields.append(_BeadRow("Created", self._created_value()))
             return tuple(fields)
         return (
-            ("Phase Title", self._bead_title_value()),
+            _BeadRow("Phase Title", self._bead_title_value()),
             *self._description_fields(),
             *self._notes_fields(),
-            ("Size", self._size_value()),
-            ("Epic Plan", self._plan_value()),
-            ("Epic Title", self._title_value()),
-            ("Created", self._created_value()),
+            *self._attachment_fields(),
+            _BeadRow("Size", self._size_value()),
+            _BeadRow("Epic Plan", self._plan_value()),
+            _BeadRow("Epic Title", self._title_value()),
+            _BeadRow("Created", self._created_value()),
         )
 
     def _section_fields(self) -> tuple[_BeadRow, ...]:
         """Return the promoted request rows that lead the lane."""
         digest = self.detail is _BeadDetail.DIGEST
         return tuple(
-            (section.label, BeadSectionValue(section, digest=digest))
+            _BeadRow(
+                section.label,
+                BeadSectionValue(
+                    section, digest=digest, attachment_hints=self.attachment_hints
+                ),
+            )
             for section in self.summary.sections
         )
 
     def _description_fields(self) -> tuple[_BeadRow, ...]:
         """Return the Description row, demoted when a section holds the request."""
+        value = self._description_value()
         if not self.summary.sections:
-            return (("Description", self._description_value()),)
+            authored = bool(self.summary.description)
+            return (_BeadRow("Description", value, prose=authored),)
         if not self.summary.description:
             return ()
-        return (("Description", self._foldable_value(self._description_value())),)
+        return (self._foldable_row("Description", value),)
 
     def _notes_fields(self) -> tuple[_BeadRow, ...]:
         if not self._has_notes():
             return ()
-        return (("Notes", self._foldable_value(self._notes_value())),)
+        return (self._foldable_row("Notes", self._notes_value()),)
+
+    def _attachment_fields(self) -> tuple[_BeadRow, ...]:
+        attachments = self.summary.attachments
+        if not attachments:
+            return ()
+        from ._agent_bead_attachments import attachment_list_text
+
+        listed = self._listed_attachment_count()
+        value = attachment_list_text(
+            attachments[:listed],
+            hidden=len(attachments) - listed,
+            hints=self.attachment_hints,
+        )
+        return (_BeadRow(_ATTACHMENTS_LABEL, value),)
+
+    def _listed_attachment_count(self) -> int:
+        count = len(self.summary.attachments)
+        if self.detail is _BeadDetail.DIGEST:
+            return min(count, _ATTACHMENT_DIGEST_COUNT)
+        return count
 
     def _has_notes(self) -> bool:
         return bool(self.summary.notes and self.summary.notes.strip())
@@ -271,17 +344,17 @@ class ResponsiveBeadSection:
             values.append(self._plus_one_evidence_value())
         return tuple(values)
 
-    def _foldable_value(self, value: Text) -> Text:
-        """Return ``value`` or its one-line folded digest for this detail tier."""
+    def _foldable_row(self, label: str, value: Text) -> _BeadRow:
+        """Return ``value``, or its one-line folded digest for this detail tier."""
         if self.detail is not _BeadDetail.DIGEST:
-            return value
+            return _BeadRow(label, value, prose=True)
 
         lines = value.plain.splitlines()
         # Fold the unbounded append-only logs, and a Description that sits below a
         # promoted section, never identity fields. Single authored lines stay inline
         # even when they wrap visually, preserving lossless content.
         if len(lines) <= 1:
-            return value
+            return _BeadRow(label, value, prose=True)
 
         text = Text()
         append_fold_glyph(text, FoldLevel.COLLAPSED)
@@ -289,7 +362,7 @@ class ResponsiveBeadSection:
             f"{count_phrase(len(lines), 'line')} ({FOLD_HINT})",
             style=COLOR_TRUNCATION,
         )
-        return text
+        return _BeadRow(label, text)
 
     def _description_value(self) -> Text:
         if self.summary.description:

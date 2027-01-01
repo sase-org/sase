@@ -103,6 +103,12 @@ _PATH_LABEL_EXEMPTIONS = (
         "Storage key passed to hidden_sidecar_clone_dir to find the agents sidecar.",
     ),
     _PathLabelExemption(
+        "src/sase/ace/tui/actions/hints/_view_attachments.py",
+        "open_picked_attachments",
+        "project_file_parent_name(captured.project_file)",
+        "Canonical key that routes an attachment pick to the bead's store.",
+    ),
+    _PathLabelExemption(
         "src/sase/ace/tui/actions/agents/_notification_navigation.py",
         "navigate_to_patch_tab",
         "Path(project_file).parent.name",

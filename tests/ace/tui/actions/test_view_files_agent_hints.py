@@ -245,8 +245,9 @@ async def test_immediate_agent_hint_submission_waits_for_rendered_mapping(
         *,
         link_context: object = None,
         bead_sections: object = (),
+        attachment_sections: object = None,
     ) -> object:
-        del link_context, bead_sections
+        del link_context, bead_sections, attachment_sections
         return document
 
     monkeypatch.setattr(

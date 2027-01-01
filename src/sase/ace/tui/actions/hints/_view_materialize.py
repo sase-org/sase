@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.memory.legacy_glossary_read_report import (
     GlossaryReadReportSpec,
@@ -18,6 +18,7 @@ from sase.pager.document import PagerSection
 from sase.pager.resolve import resolve_link
 
 from ...artifact_reads import ArtifactReadRefSpec
+from ...bead_hint_targets import is_attachment_hint_target
 from ...llm_calls.report import write_tool_call_report
 from ._artifact_ref_repair import repair_artifact_read_path
 from ._link_context_capture import CapturedLinkContext, link_context_from_capture
@@ -27,6 +28,9 @@ from ._view_target_repair import (
     resolve_logical_plan_target,
 )
 from ...widgets.prompt_panel._file_path_hints import logical_plan_hint_target
+
+if TYPE_CHECKING:
+    from ._view_attachments import OpenedAttachment
 
 
 def memory_version_pin_sections(
@@ -197,8 +201,13 @@ def materialize_selected_view_files(
     artifact_read_ref_items: tuple[tuple[str, ArtifactReadRefSpec], ...],
     captured_link_context: CapturedLinkContext,
     bead_ids: tuple[str, ...] = (),
+    *,
+    for_view: bool = True,
 ) -> MaterializedReports:
-    """Materialize reports, repair artifact-read paths, and drop stale files."""
+    """Materialize reports, repair artifact-read paths, and drop stale files.
+
+    *for_view* is false for editor and copy requests, which only need paths.
+    """
     link_context = link_context_from_capture(captured_link_context)
     bead_sections: list[PagerSection] = []
     bead_failures: list[str] = []
@@ -218,7 +227,28 @@ def materialize_selected_view_files(
     missing: list[str] = []
     unresolved_plan_refs: list[str] = []
     plan_resolution_cache: dict[str, str | None] = {}
+    picked_attachments: dict[str, OpenedAttachment | str] = {}
+    if attachment_refs := [path for path in files if is_attachment_hint_target(path)]:
+        from ._view_attachments import open_picked_attachments
+
+        picked_attachments = open_picked_attachments(
+            attachment_refs,
+            captured=captured_link_context,
+            link_context=link_context,
+            for_view=for_view,
+        )
+    attachments: list[OpenedAttachment] = []
+    attachment_failures: list[str] = []
     for file_path in files:
+        picked = picked_attachments.get(file_path)
+        if isinstance(picked, str):
+            attachment_failures.append(picked)
+            continue
+        if picked is not None:
+            attachments.append(picked)
+            materialized.append(picked.path)
+            continue
+
         logical_plan_ref = logical_plan_hint_target(file_path)
         if logical_plan_ref is not None:
             if logical_plan_ref not in plan_resolution_cache:
@@ -283,4 +313,6 @@ def materialize_selected_view_files(
         tuple(bead_sections),
         tuple(bead_failures),
         tuple(dict.fromkeys(unresolved_plan_refs)),
+        tuple(attachments),
+        tuple(dict.fromkeys(attachment_failures)),
     )

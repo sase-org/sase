@@ -270,55 +270,21 @@ def _resolve_attachment_artifact_link(
                 edit_line=line,
             )
         )
-    if is_probably_text(path, logical_filename=path.name):
-        sanitized = _sanitized_attachment_text(path)
-        if sanitized is not None:
-            from rich.text import Text
+    from sase.pager._attachment_document import attachment_document
 
-            from sase.pager.document import PagerDocument, PagerOrigin, PagerSection
-
-            section = PagerSection(
-                identity=result.canonical_reference,
-                title=f"{bead_id}/{name}",
-                kind="file",
-                body=Text(sanitized),
-                subject_ref=result.canonical_reference,
-                known_kinds=(),
-            )
-            document = PagerDocument(
-                sections=(section,),
-                title=f"{bead_id}/{name}",
-                origin=PagerOrigin.FILE,
-                link_context=link_context,
-            )
-            from sase.pager._resolve_common import file_link_target as _file_target
-
-            _ = _file_target
-            return LinkResolution(
-                target=LinkTarget(
-                    kind=LinkTargetKind.DOCUMENT,
-                    document=document,
-                    scroll_line=line,
-                    edit_path=path,
-                    edit_line=line,
-                )
-            )
-        return LinkResolution(
-            target=file_link_target(
-                path,
-                requested_line=line,
-                context=link_context,
-                logical_filename=path.name,
-                category=artifact_syntax_category(
-                    kind_type=result.parsed.kind_type, kind="attachment"
-                ),
-                subject_ref=result.canonical_reference,
-                paint_links=paint_links,
-            )
-        )
+    document, _is_text = attachment_document(
+        result.canonical_reference,
+        path,
+        link_context=link_context,
+        paint_links=paint_links,
+    )
     return LinkResolution(
-        target=card_link_target(
-            result, path=path, context=link_context, paint_links=paint_links
+        target=LinkTarget(
+            kind=LinkTargetKind.DOCUMENT,
+            document=document,
+            scroll_line=line,
+            edit_path=path,
+            edit_line=line,
         )
     )
 
@@ -385,30 +351,6 @@ def _attachment_state_diagnostic(bead_id: str, name: str) -> str | None:
         return message
     except Exception:
         return None
-
-
-def _sanitized_attachment_text(path: Path) -> str | None:
-    """Return sanitized UTF-8 text, or ``None`` when binary/unreadable."""
-    try:
-        if path.stat().st_size > 5 * 1024 * 1024:
-            return None
-        raw = path.read_bytes()
-    except OSError:
-        return None
-    if b"\x00" in raw[:8192]:
-        return None
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-    try:
-        from sase.bead.show_images import sanitize_text_line
-
-        return "\n".join(sanitize_text_line(line) for line in text.splitlines()) + (
-            "\n" if text.endswith("\n") else ""
-        )
-    except Exception:
-        return text
 
 
 def _fragment_line(fragment: ArtifactRefFragment | None) -> int | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Iterable
 from typing import Any
 
@@ -13,7 +14,10 @@ from ....hints import parse_numeric_hint_selection, parse_view_input
 from ....hint_types import ViewFilesResult
 from ...artifact_reads import ArtifactReadRefSpec
 from ...llm_calls.report import SlowToolCallReportSpec
-from sase.ace.tui.bead_hint_targets import bead_id_from_hint_target
+from sase.ace.tui.bead_hint_targets import (
+    bead_id_from_hint_target,
+    is_attachment_hint_target,
+)
 from sase.ace.tui.tool_runs.hints import run_id_from_hint_target
 from sase.ace.tui.tool_runs.links_jumps import (
     TOOLRUN_JUMP_TARGET_PREFIX,
@@ -250,14 +254,21 @@ class ViewInputProcessingMixin(CommitHintProcessingMixin):
             if (request.copy_to_clipboard or request.open_in_editor)
             else request.bead_ids
         )
-        outcome = await asyncio.to_thread(
-            materialize_selected_view_files,
-            request.files,
-            prepared.report_items,
-            prepared.artifact_read_ref_items,
-            request.captured_link_context,
-            bead_ids_for_resolution,
-        )
+        notice: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
+        if any(map(is_attachment_hint_target, request.files)):
+            from ._view_attachments import slow_fetch_notice
+
+            notice = slow_fetch_notice(self)
+        with notice:
+            outcome = await asyncio.to_thread(
+                materialize_selected_view_files,
+                request.files,
+                prepared.report_items,
+                prepared.artifact_read_ref_items,
+                request.captured_link_context,
+                bead_ids_for_resolution,
+                for_view=not (request.copy_to_clipboard or request.open_in_editor),
+            )
 
         # The request remains valid across navigation, but no UI effects should
         # be dispatched after the application has begun shutting down.
@@ -281,6 +292,8 @@ class ViewInputProcessingMixin(CommitHintProcessingMixin):
             )
         for bead_failure in outcome.bead_failures:
             self.notify(bead_failure, severity="warning")  # type: ignore[attr-defined]
+        for attachment_failure in outcome.attachment_failures:
+            self.notify(attachment_failure, severity="warning")  # type: ignore[attr-defined]
 
         tool_run_jump_ids = tuple(getattr(request, "tool_run_jump_ids", ()) or ())
         if tool_run_jump_ids:
@@ -369,15 +382,21 @@ class ViewInputProcessingMixin(CommitHintProcessingMixin):
                 self.notify("No selected files could be opened", severity="warning")  # type: ignore[attr-defined]
             return
 
-        from ...graphics import is_supported_image_path, is_supported_video_path
+        from ._view_attachments import media_selection
 
-        if any(is_supported_image_path(f) or is_supported_video_path(f) for f in files):
+        media = media_selection(files, outcome.attachments)
+        if media is not None:
+            if media.left_out:
+                self.notify(  # type: ignore[attr-defined]
+                    f"Not shown alongside media: {', '.join(media.left_out)}",
+                    severity="warning",
+                )
             if outcome.bead_sections:
                 self.notify(  # type: ignore[attr-defined]
                     "Selected beads are not shown alongside media",
                     severity="warning",
                 )
-            self._view_files_with_artifact_file_viewer(files)  # type: ignore[attr-defined]
+            self._view_files_with_artifact_file_viewer(media.files)  # type: ignore[attr-defined]
             return
 
         try:
@@ -387,6 +406,9 @@ class ViewInputProcessingMixin(CommitHintProcessingMixin):
                 request.commit_specs,
                 link_context=outcome.link_context,
                 bead_sections=(*outcome.bead_sections, *version_sections),
+                attachment_sections={
+                    item.path: item.sections for item in outcome.attachments
+                },
             )
         except OSError as exc:
             self.notify(  # type: ignore[attr-defined]

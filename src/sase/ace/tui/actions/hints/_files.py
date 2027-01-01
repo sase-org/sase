@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -60,19 +60,28 @@ def build_pager_document(
     *,
     link_context: LinkResolutionContext | None = None,
     bead_sections: Sequence[PagerSection] = (),
+    attachment_sections: Mapping[str, Sequence[PagerSection]] | None = None,
 ) -> PagerDocument:
     """Read every selected file and assemble one `PagerDocument`.
 
     Does real file I/O (design doc phase `ace` step 1) and so must run off
     the event loop (`tui_perf` rule 1) — callers dispatch this through
     ``asyncio.to_thread`` before touching UI state. Bead sections come from
-    the caller and are already resolved off-thread.
+    the caller and are already resolved off-thread. So are *attachment_sections*,
+    keyed by their path in *files*; those files are never read as plain text here.
     """
     resolved_context = default_link_context() if link_context is None else link_context
     known_kinds = known_kinds_from_link_context(resolved_context)
+    prepared = attachment_sections or {}
     document = document_from_paths(
-        files, link_context=resolved_context, known_kinds=known_kinds
+        [path for path in files if path not in prepared],
+        link_context=resolved_context,
+        known_kinds=known_kinds,
     )
+    if prepared:
+        from ._view_attachments import with_attachment_sections
+
+        document = with_attachment_sections(document, files, prepared)
     if not commit_specs and not bead_sections:
         return document
     commit_sections = (
@@ -630,27 +639,22 @@ class FileViewingMixin(HintMixinBase):
         except Exception as exc:  # noqa: BLE001 - keep pager failures inside ACE
             self.notify(f"Could not open pager: {exc}", severity="error")  # type: ignore[attr-defined]
 
-    def _view_files_with_artifact_file_viewer(self, files: list[str]) -> None:
-        """View selected files through the terminal artifact viewer.
+    def _view_files_with_artifact_file_viewer(
+        self, files: Sequence[tuple[str, str]]
+    ) -> None:
+        """View ``(path, view mode)`` pairs through the terminal artifact viewer.
 
-        Used when the selection contains at least one supported image or video
-        so media binaries render through the artifact viewer instead of being
-        piped through ``bat``/``cat``. Non-media files in a mixed selection keep
-        the artifact viewer's existing mode detection (Markdown, PDF, text).
+        Used when the selection contains at least one supported image, video, or
+        PDF so media binaries render through the artifact viewer instead of being
+        piped through ``bat``/``cat``. The mode travels along because the viewer
+        follows symlinks, and an attachment's target has no extension to go by.
         Requires suspend, matching the pager flow.
         """
-        from ...graphics import (
-            ArtifactFileViewSpec,
-            is_supported_image_path,
-            view_artifact_files,
-        )
+        from ...graphics import ArtifactFileViewSpec, view_artifact_files
 
         specs = [
-            ArtifactFileViewSpec(
-                f,
-                kind="image" if is_supported_image_path(f) else "file",
-            )
-            for f in files
+            ArtifactFileViewSpec(path, kind="file" if mode == "text" else mode)
+            for path, mode in files
         ]
         with self.suspend():  # type: ignore[attr-defined]
             result = view_artifact_files(specs)

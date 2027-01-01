@@ -194,7 +194,7 @@ def main_sections(km: KeymapRegistry) -> Sections:
                 (d(a.open_agent_cleanup_panel), "Open cleanup panel"),
                 (d(a.edit_spec), "Edit chat(s) / open remote content"),
                 (d(a.edit_panel), "Edit focused deck in editor"),
-                (d(a.view_files), "Hint files/tool calls/commits/clans"),
+                (d(a.view_files), "Hint files/attachments/commits"),
                 (d(a.view_agent_metadata), "Page metadata, prompts & reply"),
                 ("p (commit view)", "Toggle attached local plan / commit"),
                 (d(a.zoom_panel), "Zoom deck (hides nodes)"),

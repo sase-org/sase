@@ -252,6 +252,14 @@ opens the only available attachment). Attachment chips are labeled pager links i
 existing viewer, and `attachment:<bead-id>/<name>` refs resolve wherever artifact refs
 do.
 
+On the Agents tab, `v` numbers the files of the selected agent's bead in the `BEAD`
+lane's `Attachments` field, and puts the same number beside a file's name wherever the
+lane's text mentions it. Files folded away get no number; press `zz` first to list them
+all. Typing a number opens the file, downloading it first when needed: a supported
+image, video, or PDF in the terminal media viewer, UTF-8 text in the pager, and anything
+else as a card with its type and path. `1@` opens the read-only snapshot in the editor,
+and `1%` copies its path.
+
 ### Troubleshooting badges
 
 Prose always renders; a preview or fetch failure never fails `show`/`read`. Every

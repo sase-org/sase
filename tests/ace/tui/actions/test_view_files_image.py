@@ -90,7 +90,7 @@ async def test_video_only_selection_uses_artifact_file_viewer(
 
     await app._process_view_input("1")
 
-    assert calls == [[ArtifactFileViewSpec(str(video), kind="file")]]
+    assert calls == [[ArtifactFileViewSpec(str(video), kind="video")]]
     app._view_files_with_pager_screen.assert_not_called()
     app.notify.assert_not_called()
 
@@ -117,7 +117,7 @@ async def test_mixed_selection_routes_all_files_in_order(
     assert calls == [
         [
             ArtifactFileViewSpec(str(image), kind="image"),
-            ArtifactFileViewSpec(str(notes), kind="file"),
+            ArtifactFileViewSpec(str(notes), kind="markdown"),
         ]
     ]
     app._view_files_with_pager_screen.assert_not_called()
