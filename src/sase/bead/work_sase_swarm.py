@@ -50,6 +50,10 @@ from sase.macro.directives import (
 )
 from sase.macro.input_binding import input_for_position
 from sase.macro.models import Macro
+from sase.macro.queue_role_lines import (
+    add_queue_role_lines,
+    take_queue_role_lines,
+)
 from sase.macro.sase_block import (
     SaseBlockAnalysis,
     SaseBlockResolvedMacro,
@@ -386,7 +390,10 @@ def _surviving_segments(
     after: str,
     task_id: str,
 ) -> list[str]:
-    """Split the expansion; surrounding text joins the first segment."""
+    """Split the expansion; surrounding text joins the first segment.
+
+    Queue role lines *before* the swarm reach the other segments too.
+    """
     pieces = [
         piece for piece in split_segments_protecting_fences(expanded) if piece.strip()
     ]
@@ -394,7 +401,11 @@ def _surviving_segments(
         raise SaseBlockCompileError(
             f"Declared swarm expansion produced no segments for task {task_id}"
         )
-    pieces[0] = f"{before}{pieces[0]}{after}"
+    role_lines = take_queue_role_lines(before)[1]
+    pieces = [
+        f"{before}{pieces[0]}{after}",
+        *(add_queue_role_lines(piece.lstrip(), role_lines) for piece in pieces[1:]),
+    ]
     return [piece.strip() for piece in pieces]
 
 

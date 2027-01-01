@@ -226,6 +226,7 @@ def prompt_wait_spec(
         capacity_multiplier=result.capacity_multiplier,
         epic_follow_agents=follow,
         turn_target_agents=turn_target_agents,
+        clear_priority=result.update_priority and result.priority is None,
     )
 
 

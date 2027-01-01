@@ -17,6 +17,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,7 @@ from sase.axe.run_agent_wait_slot_state import (
     marker_queue_capacity_multiplier_state,
     marker_queue_weight_state,
     marker_runner_condition_state,
+    queue_capacity_cleared,
 )
 from sase.axe.runner_idle_memory import (
     IDLE_TRIM_INTERVAL_SECONDS,
@@ -174,24 +176,27 @@ def _try_claim_runner_slot(
         directive_threshold is not None
         or directive_queue_capacity_multiplier is not None
     )
-    if role and (queue_roles or not capacity_typed):
+    if role:
         from sase.turns.settlement import project_name_from_artifacts_dir
 
-        role_defaults = resolve_turn_queue_weight(
+        look_up = partial(
+            resolve_turn_queue_weight,
             predecessor=None,
             turn_role=role,
             project=project_name_from_artifacts_dir(artifacts_dir),
-            queue_roles=queue_roles,
             # A role that a light agent asked for may use the whole machine.
             borrowed_role=queued_role_grant(agent_meta) is not None,
         )
+        # The configured limit also applies after an edit removed a typed one.
+        role_defaults = look_up()
         # A role line counts as typed: it may pass the machine's limit, and it
         # beats the priority that holding other agents implies.
-        if not capacity_typed and role_defaults.capacity_source == "role_line":
-            directive_threshold = role_defaults.capacity
-            directive_queue_capacity_multiplier = role_defaults.capacity_multiplier
+        line = look_up(queue_roles=queue_roles) if queue_roles else role_defaults
+        if not capacity_typed and line.capacity_source == "role_line":
+            directive_threshold = line.capacity
+            directive_queue_capacity_multiplier = line.capacity_multiplier
         if directive_priority is None:
-            directive_priority = role_defaults.priority
+            directive_priority = line.priority
 
     holds_after: list[dict[str, Any]] = []
     holds_pruned: list[dict[str, Any]] = []
@@ -216,8 +221,13 @@ def _try_claim_runner_slot(
         )
         # A saved role default is a snapshot for the other waiters. An
         # explicit edit clears its origin and wins over subsequent polls.
+        cleared = queue_capacity_cleared(waiting_data)
         budget_marker = waiting_data
-        if waiting_data and waiting_data.get("queue_capacity_from_role"):
+        if (
+            waiting_data
+            and waiting_data.get("queue_capacity_from_role")
+            and not cleared
+        ):
             budget_marker = None
         from_role = False
         queue_capacity: int | None = None
@@ -374,6 +384,7 @@ def _try_claim_runner_slot(
                 queue_capacity_explicit,
                 queue_capacity_multiplier,
                 from_role,
+                cleared,
             )
             marker.pop("runner_limit_unavailable", None)
             if eligible_since is None:

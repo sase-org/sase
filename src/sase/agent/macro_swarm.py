@@ -30,10 +30,15 @@ from sase.agent.project_axis import (
     reject_previous_agent_reference,
     split_segment_by_project,
 )
+from sase.macro._directive_scan import has_proc_directive
 from sase.macro._parsing import MacroReference, MacroReferenceMarker
 from sase.macro._processor_lexical import registered_project_namespaces
 from sase.macro.loader import get_all_macros
 from sase.macro.models import Macro
+from sase.macro.queue_role_lines import (
+    add_queue_role_lines,
+    take_queue_role_lines,
+)
 from sase.macro.segment_separators import macro_has_segment_separators
 
 
@@ -144,9 +149,10 @@ def _expand_embedded_macro_swarm_reference(
             else []
         )
 
-    first = segment[: ref.start] + sub_segments[0] + segment[ref.end :]
-    follow_ups = prepend_inherited_vcs_ref(
-        sub_segments[1:], leading_vcs_ref_text(segment)
+    first = _put_before(segment[: ref.start], sub_segments[0]) + segment[ref.end :]
+    follow_ups = _copy_queue_role_lines(
+        prepend_inherited_vcs_ref(sub_segments[1:], leading_vcs_ref_text(segment)),
+        take_queue_role_lines(segment[: ref.start])[1],
     )
     return _expand_macro_swarms_with_metadata(
         [first, *follow_ups],
@@ -178,7 +184,8 @@ def _expand_multiple_embedded_macro_swarm_references(
 
     The leading prose before the first reference attaches to the first generated
     segment only.  Text between references and after the last reference is
-    intentionally discarded.
+    intentionally discarded, except that each swarm gets every queue role line
+    before it.
     """
     if max_depth <= 0:
         raise _MacroSwarmDepthError(
@@ -189,7 +196,11 @@ def _expand_multiple_embedded_macro_swarm_references(
     leading_prose = segment[: refs[0].start]
     inherited_vcs_ref = leading_vcs_ref_text(segment)
     expanded: list[_ExpandedMacroSwarmSegment] = []
+    role_lines: tuple[str, ...] = ()
+    previous_end = 0
     for index, ref in enumerate(refs):
+        role_lines += take_queue_role_lines(segment[previous_end : ref.start])[1]
+        previous_end = ref.end
         call = build_macro_call(ref, [])
         group = _next_template_group(call.name, group_counter)
         current_swarm_macros = _append_swarm_macro(swarm_macros, call.name)
@@ -202,13 +213,17 @@ def _expand_multiple_embedded_macro_swarm_references(
         if not sub_segments:
             continue
         if index == 0:
-            sub_segments[0] = f"{leading_prose}{sub_segments[0]}"
-            inherited_tail = prepend_inherited_vcs_ref(
-                sub_segments[1:], inherited_vcs_ref
+            sub_segments[0] = _put_before(leading_prose, sub_segments[0])
+            inherited_tail = _copy_queue_role_lines(
+                prepend_inherited_vcs_ref(sub_segments[1:], inherited_vcs_ref),
+                role_lines,
             )
             sub_segments = [sub_segments[0], *inherited_tail]
         else:
-            sub_segments = prepend_inherited_vcs_ref(sub_segments, inherited_vcs_ref)
+            sub_segments = _copy_queue_role_lines(
+                prepend_inherited_vcs_ref(sub_segments, inherited_vcs_ref),
+                role_lines,
+            )
         expanded.extend(
             _expand_macro_swarms_with_metadata(
                 sub_segments,
@@ -245,7 +260,7 @@ def expand_macro_swarms_with_metadata(
           contains ``---`` separators, substitute the call's args into the
           macro body and split the result on ``---``.  The call site's
           leading directives (e.g. ``%id:custom``) attach to the *first*
-          sub-segment only.
+          sub-segment only. ``%queue(..., role=...)`` lines reach every one.
         * If the segment contains multiple macro swarm references, each
           reference fans out in document order.  Leading prose attaches to the
           first generated segment; inter-reference and trailing prose is
@@ -384,7 +399,13 @@ def _expand_macro_swarms_with_metadata(
                 sub_segments, call.leading_vcs_ref_text
             )
             if call.leading_directive_prefix:
-                sub_segments[0] = f"{call.leading_directive_prefix}{sub_segments[0]}"
+                sub_segments = [
+                    _put_before(call.leading_directive_prefix, sub_segments[0]),
+                    *_copy_queue_role_lines(
+                        sub_segments[1:],
+                        take_queue_role_lines(call.leading_directive_prefix)[1],
+                    ),
+                ]
             recursively_expanded = _expand_macro_swarms_with_metadata(
                 sub_segments,
                 catalogs=catalogs,
@@ -462,6 +483,25 @@ def _expand_macro_swarms_with_metadata(
             )
 
     return expanded
+
+
+def _put_before(text: str, member: str) -> str:
+    """Attach the call site's leading *text* to a swarm's first *member*."""
+    if has_proc_directive(member):
+        # A proc has no role. The line is for the members that do.
+        text, _role_lines = take_queue_role_lines(text)
+    return f"{text}{member}"
+
+
+def _copy_queue_role_lines(members: list[str], lines: tuple[str, ...]) -> list[str]:
+    """Give each of *members* that is an agent the role lines of its swarm.
+
+    A swarm inside a member passes them on, because they then precede its call.
+    """
+    return [
+        member if has_proc_directive(member) else add_queue_role_lines(member, lines)
+        for member in members
+    ]
 
 
 def _next_template_group(name: str, group_counter: Iterator[int]) -> str:

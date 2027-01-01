@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -16,6 +17,7 @@ from sase.agent.launch_bead import (
     launch_bead_fields_from_env,
 )
 from sase.axe.queue_weight_stamp import (
+    SASE_QUEUE_ROLES_ENV,
     SASE_QUEUE_WEIGHT_ROLE_ENV,
     queue_weight_role_env,
 )
@@ -310,6 +312,59 @@ def test_a_relaunched_coder_is_still_a_coder(
         role_suffix="--code",
     )
     assert relaunch(prompt) == [_role_env("worker")]
+
+
+@pytest.mark.parametrize("edited", ["Implement it", "%q(6, role=worker)\nImplement it"])
+def test_a_relaunched_coder_keeps_the_line_of_its_session(
+    world: CancelWorld, relaunch: Relaunch, edited: str
+) -> None:
+    name = f"{CLAN}.1"
+    first = world.turn(name=f"{name}--plan", workflow_name=name, **PHASE)
+    coder = world.turn(
+        name=f"{name}--code",
+        workflow_name=name,
+        agent_session_role="code",
+        parent_timestamp=Path(first).name,
+        queue_roles={"worker": {"queue_capacity": 20}},
+    )
+    (Path(coder) / "raw_prompt.md").write_text("Implement it", encoding="utf-8")
+    prompt = prepare_kill_and_edit_prompt(
+        edited, f"{name}--code", agent_session_name=name, role_suffix="--code"
+    )
+    [env] = relaunch(prompt) or [None]
+    assert env is not None
+    # A value that the edited prompt sets wins over it in the new agent.
+    assert json.loads(env[SASE_QUEUE_ROLES_ENV]) == {"worker": {"queue_capacity": 20}}
+
+
+def test_a_line_removed_from_the_edited_prompt_stays_removed(
+    world: CancelWorld, relaunch: Relaunch
+) -> None:
+    name = f"{CLAN}.1"
+    first = world.turn(
+        name=f"{name}--plan",
+        workflow_name=name,
+        queue_roles={"worker": {"queue_capacity": 20}},
+    )
+    (Path(first) / "raw_prompt.md").write_text(
+        f"%id:{name} %q(20, role=worker)\nPlan it", encoding="utf-8"
+    )
+    world.turn(
+        name=f"{name}--code",
+        workflow_name=name,
+        agent_session_role="code",
+        parent_timestamp=Path(first).name,
+        queue_roles={"worker": {"queue_capacity": 20}},
+    )
+    prompt = prepare_kill_and_edit_prompt(
+        f"%id:{name}\nPlan it",
+        f"{name}--plan",
+        agent_session_name=name,
+        role_suffix="--plan",
+        is_agent_session_root=True,
+    )
+    [env] = relaunch(prompt) or [None]
+    assert SASE_QUEUE_ROLES_ENV not in (env or {})
 
 
 def test_a_failing_lookup_is_logged_and_does_not_stop_the_launch(

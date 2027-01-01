@@ -385,8 +385,12 @@ def _write_waiting_marker(
         if patch.wait_until is not None:
             existing["wait_until"] = patch.wait_until
         if patch.update_wait_runners:
-            from sase.axe.run_agent_wait_markers import queue_capacity_marker_fields
+            from sase.axe.run_agent_wait_markers import (
+                QUEUE_CAPACITY_CLEARED_KEY,
+                queue_capacity_marker_fields,
+            )
 
+            existing.pop(QUEUE_CAPACITY_CLEARED_KEY, None)
             existing.pop("queue_capacity", None)
             existing.pop("queue_capacity_explicit", None)
             existing.pop("queue_capacity_multiplier", None)

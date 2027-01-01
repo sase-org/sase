@@ -58,5 +58,7 @@ class AgentMetadataInputs:
     agent_role: str | None = None
     #: The granted role that a new attempt at a queued turn starts with.
     role_grant: dict[str, Any] | None = None
+    #: Role lines of the agent that this launch replaces or continues.
+    queue_roles: dict[str, dict[str, Any]] | None = None
     project_name: str | None = None
     artifacts_timestamp: str | None = None

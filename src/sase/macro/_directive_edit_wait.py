@@ -12,6 +12,7 @@ from ._directive_edit_core import (
     set_prompt_directive,
 )
 from ._exceptions import DirectiveError
+from .queue_role_lines import add_queue_role_lines, take_queue_role_lines
 from .queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
@@ -36,6 +37,10 @@ class PromptWaitDirective:
     capacity_multiplier: float | None = None
     epic_follow_agents: tuple[str, ...] | None = None
     turn_target_agents: tuple[str, ...] = ()
+    #: An omitted capacity or priority keeps the one that the prompt has, unless
+    #: the edit removed it.
+    clear_capacity: bool = False
+    clear_priority: bool = False
 
     def __bool__(self) -> bool:
         return bool(
@@ -81,38 +86,47 @@ def set_prompt_wait_and_queue(
     prompt: str,
     wait_spec: PromptWaitDirective | None,
 ) -> str:
-    """Return *prompt* with wait and runner-slot queue directives rewritten."""
+    """Return *prompt* with wait and plain queue directives rewritten.
+
+    Role lines stay, because they are about later turns and not this launch.
+    """
+    prompt, role_lines = take_queue_role_lines(prompt)
     wait_replacement = _format_wait_directive(wait_spec) if wait_spec else None
-    weight = (
-        wait_spec.weight
-        if wait_spec is not None and wait_spec.weight is not None
-        else prompt_queue_weight(prompt)
-    )
+    priority, weight = _existing_queue_priority_and_weight(prompt)
+    if wait_spec is None or wait_spec.clear_priority:
+        priority = None
+    if wait_spec is not None and wait_spec.priority is not None:
+        priority = wait_spec.priority
+    if wait_spec is not None and wait_spec.weight is not None:
+        weight = wait_spec.weight
     if wait_spec is None:
         capacity: int | None = None
         capacity_multiplier: float | None = None
     elif wait_spec.capacity is not None or wait_spec.capacity_multiplier is not None:
         capacity = wait_spec.capacity
         capacity_multiplier = wait_spec.capacity_multiplier
+    elif wait_spec.clear_capacity:
+        capacity = capacity_multiplier = None
     else:
         capacity, capacity_multiplier = _existing_queue_capacity(prompt)
     queue_replacement = format_queue_directive(
         capacity=capacity,
         capacity_multiplier=capacity_multiplier,
-        priority=wait_spec.priority if wait_spec else None,
+        priority=priority,
         weight=weight,
     )
     replacement = (
         "\n".join(part for part in (wait_replacement, queue_replacement) if part)
         or None
     )
-    return set_prompt_directive(
+    rewritten = set_prompt_directive(
         prompt,
         {"wait", "queue"},
         replacement,
         remove_deprecated=True,
         remove_time_macros=True,
     )
+    return add_queue_role_lines(rewritten, role_lines)
 
 
 def set_prompt_queue(
@@ -123,13 +137,14 @@ def set_prompt_queue(
     weight: float | None = None,
     capacity_multiplier: float | None = None,
 ) -> str:
-    """Return *prompt* with only the runner-slot queue directive rewritten."""
+    """Return *prompt* with only its plain queue directives rewritten."""
+    prompt, role_lines = take_queue_role_lines(prompt)
     resolved_weight = weight if weight is not None else prompt_queue_weight(prompt)
     resolved_capacity = capacity
     resolved_multiplier = capacity_multiplier
     if resolved_capacity is None and resolved_multiplier is None:
         resolved_capacity, resolved_multiplier = _existing_queue_capacity(prompt)
-    return set_prompt_directive(
+    rewritten = set_prompt_directive(
         prompt,
         {"queue"},
         format_queue_directive(
@@ -141,6 +156,7 @@ def set_prompt_queue(
         remove_deprecated=False,
         remove_time_macros=False,
     )
+    return add_queue_role_lines(rewritten, role_lines)
 
 
 def set_prompt_queue_capacity(

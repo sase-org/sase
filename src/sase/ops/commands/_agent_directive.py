@@ -569,6 +569,8 @@ def _prompt_mutator_from_spec(spec: object) -> Any:
                 else None
             ),
             turn_target_agents=tuple(wait.get("turn_target_agents") or ()),
+            clear_capacity=wait.get("clear_capacity") is True,
+            clear_priority=wait.get("clear_priority") is True,
         )
         return lambda prompt: set_prompt_wait_and_queue(prompt, directive)
     if kind == "set_queue":

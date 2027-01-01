@@ -319,6 +319,9 @@ Capacity, priority and weight are looked up separately. The first match wins:
 4. [`roles`](config/agents-and-runners.md#roles) in config, for capacity and weight
 5. The default
 
+Removing the limit of a queued agent is an edit too. Neither the prompt's limit nor the
+role line comes back for that turn, but a limit from `roles` still applies.
+
 A capacity from the first three was typed, so it can exceed the machine limit. One from
 `roles` can't. `queue_roles` in `agent_meta.json` holds a session's role lines.
 

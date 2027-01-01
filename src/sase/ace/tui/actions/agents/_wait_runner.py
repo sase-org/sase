@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from sase.agent.status_buckets import runner_slot_display_status
+from sase.macro.directive_edit import PromptWaitDirective
 
 from ..proc_actions import TrackedProcCompletion
 from ._wait_helpers import prompt_wait_spec
@@ -117,23 +118,28 @@ class AgentWaitRunnerMixin:
             if callable(refresh):
                 refresh(source="agent-runner-wait-persist-failed")
 
-        wait_payload = None
-        if wait_spec is not None:
-            wait_payload = {
-                "agents": list(wait_spec.agents),
-                "beads": list(wait_spec.beads),
-                "hoods": list(wait_spec.hoods),
-                "priority": wait_spec.priority,
-                "capacity": wait_spec.capacity,
-                "capacity_multiplier": wait_spec.capacity_multiplier,
-                "time_token": wait_spec.time_token,
-                "epic_follow_agents": (
-                    list(wait_spec.epic_follow_agents)
-                    if wait_spec.epic_follow_agents is not None
-                    else None
-                ),
-                "turn_target_agents": list(wait_spec.turn_target_agents),
-            }
+        # Without any condition left the edit still says what it removed, so that
+        # the prompt keeps a typed priority that nobody touched.
+        prompt_spec = wait_spec or PromptWaitDirective(priority=effective_priority)
+        wait_payload = {
+            "agents": list(prompt_spec.agents),
+            "beads": list(prompt_spec.beads),
+            "hoods": list(prompt_spec.hoods),
+            "priority": prompt_spec.priority,
+            "clear_priority": update_wait_priority and prompt_spec.priority is None,
+            "capacity": prompt_spec.capacity,
+            "capacity_multiplier": prompt_spec.capacity_multiplier,
+            "clear_capacity": (
+                prompt_spec.capacity is None and prompt_spec.capacity_multiplier is None
+            ),
+            "time_token": prompt_spec.time_token,
+            "epic_follow_agents": (
+                list(prompt_spec.epic_follow_agents)
+                if prompt_spec.epic_follow_agents is not None
+                else None
+            ),
+            "turn_target_agents": list(prompt_spec.turn_target_agents),
+        }
         submitted = submit_agent_directive(
             self,
             artifacts_dir=artifacts_dir,

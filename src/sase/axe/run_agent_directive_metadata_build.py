@@ -426,11 +426,14 @@ def _apply_queue_roles(
 ) -> None:
     """Start with the role lines of the turn before, and add this prompt's.
 
-    A re-exec already recorded both, so it starts with its own record.
+    A new attempt at a turn was also handed the lines of the attempt before it.
+    A re-exec already recorded them all, so it starts with its own record.
     """
     inherited = read_queue_roles(inputs.preserved)
-    if not inherited and agent_session_attach_plan is not None:
-        inherited = read_queue_roles(_predecessor_record(agent_session_attach_plan))
+    if not inherited:
+        if agent_session_attach_plan is not None:
+            inherited = read_queue_roles(_predecessor_record(agent_session_attach_plan))
+        inherited = merge_queue_roles(inherited, inputs.queue_roles)
     queue_roles = merge_queue_roles(inherited, dict(own))
     if queue_roles:
         agent_meta[QUEUE_ROLES_KEY] = queue_roles

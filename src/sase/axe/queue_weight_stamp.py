@@ -19,6 +19,10 @@ from sase.core.runner_slots import (
     agent_role_name,
     recorded_agent_role,
 )
+from sase.core.runner_slots.queue_roles import (
+    QUEUE_ROLES_KEY,
+    read_queue_roles,
+)
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
     queued_role_grant,
@@ -32,9 +36,17 @@ from sase.plan_chain import agent_session_role_value
 SASE_QUEUE_WEIGHT_ROLE_ENV = "SASE_QUEUE_WEIGHT_ROLE"
 #: Host-only launch value for a new attempt at a turn that waited for its role.
 SASE_ROLE_GRANT_ENV = "SASE_ROLE_GRANT"
+#: Host-only launch value with the role lines that the child's own prompt lacks.
+SASE_QUEUE_ROLES_ENV = "SASE_QUEUE_ROLES"
 RUNNER_CLAIM_OWNER_KEY = "runner_claim_owner_key"
 
 _CODER_AGENT_SESSION_ROLE = "code"
+#: The fields of a role line by the value they spell. Capacity has two spellings.
+_QUEUE_ROLE_VALUES = (
+    frozenset({"queue_capacity", "queue_capacity_multiplier"}),
+    frozenset({"priority"}),
+    frozenset({"weight"}),
+)
 
 
 def queue_weight_role_env(role: str) -> dict[str, str]:
@@ -44,8 +56,51 @@ def queue_weight_role_env(role: str) -> dict[str, str]:
     return {SASE_QUEUE_WEIGHT_ROLE_ENV: role}
 
 
-def relaunch_queue_weight_role_env(meta: Mapping[str, Any]) -> dict[str, str]:
-    """Return the launch value for a new attempt at *meta*'s work.
+def queue_roles_env(
+    meta: Mapping[str, Any], *, replayed_prompt: str | None = None
+) -> dict[str, str]:
+    """Return the launch value that hands *meta*'s role lines on to the child.
+
+    A value that the child's own prompt sets wins over it. *replayed_prompt* is
+    the prompt of *meta*'s turn when a person may have edited it for the child.
+    What that prompt said is then theirs to change or remove, so it stays out.
+    """
+    roles = read_queue_roles(meta)
+    for role, own in _prompt_queue_roles(replayed_prompt if roles else None).items():
+        fields = roles.get(role, {})
+        for keys in _QUEUE_ROLE_VALUES:
+            if not keys.isdisjoint(own):
+                for key in keys:
+                    fields.pop(key, None)
+    roles = {role: fields for role, fields in roles.items() if fields}
+    return {SASE_QUEUE_ROLES_ENV: json.dumps(roles)} if roles else {}
+
+
+def _prompt_queue_roles(prompt: str | None) -> Mapping[str, Mapping[str, Any]]:
+    if not prompt:
+        return {}
+    from sase.macro._exceptions import MacroError
+    from sase.macro.directives import extract_prompt_directives
+
+    try:
+        return extract_prompt_directives(prompt)[1].queue_roles
+    except MacroError:
+        return {}
+
+
+def consume_queue_roles_env() -> dict[str, dict[str, Any]]:
+    """Pop the role lines, so that no launch of this agent inherits them."""
+    raw = os.environ.pop(SASE_QUEUE_ROLES_ENV, None)
+    try:
+        return read_queue_roles({QUEUE_ROLES_KEY: json.loads(raw)}) if raw else {}
+    except ValueError:
+        return {}
+
+
+def relaunch_queue_weight_role_env(
+    meta: Mapping[str, Any], *, replayed_prompt: str | None = None
+) -> dict[str, str]:
+    """Return the role and the role lines for a new attempt at *meta*'s work.
 
     A restart or retry replays the prompt, but not the epic launch values or the
     session that told the first attempt its role. An epic worker launched before
@@ -54,17 +109,20 @@ def relaunch_queue_weight_role_env(meta: Mapping[str, Any]) -> dict[str, str]:
 
     A turn that started as a role it was granted starts as that role again, and
     still gives it up when it ends. One that grew while it ran starts light.
+
+    See :func:`queue_roles_env` for *replayed_prompt*.
     """
+    lines = queue_roles_env(meta, replayed_prompt=replayed_prompt)
     grant = queued_role_grant(meta)
     if grant is not None:
-        return {SASE_ROLE_GRANT_ENV: json.dumps(role_grant_again(grant))}
+        return {SASE_ROLE_GRANT_ENV: json.dumps(role_grant_again(grant)), **lines}
     meta = without_role_grant(meta)
     role = (
         recorded_agent_role(meta)
         or session_weight_role(agent_session_role_value(meta))
         or (None if meta.get("parent_timestamp") else epic_weight_role(meta))
     )
-    return queue_weight_role_env(role) if role is not None else {}
+    return {**(queue_weight_role_env(role) if role is not None else {}), **lines}
 
 
 def consume_queue_weight_role_env(
@@ -154,13 +212,16 @@ def stamp_turn_queue_weight(
 
 __all__ = [
     "RUNNER_CLAIM_OWNER_KEY",
+    "SASE_QUEUE_ROLES_ENV",
     "SASE_QUEUE_WEIGHT_ROLE_ENV",
     "SASE_ROLE_GRANT_ENV",
     "choose_turn_role",
+    "consume_queue_roles_env",
     "consume_queue_weight_role_env",
     "consume_role_grant_env",
     "current_turn_record",
     "epic_weight_role",
+    "queue_roles_env",
     "queue_weight_role_env",
     "relaunch_queue_weight_role_env",
     "session_weight_role",

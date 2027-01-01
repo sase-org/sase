@@ -14,6 +14,7 @@ from typing import Any
 
 from sase.axe.commit_expectation_stamp import consume_commit_expectation_request
 from sase.axe.queue_weight_stamp import (
+    consume_queue_roles_env,
     consume_queue_weight_role_env,
     consume_role_grant_env,
 )
@@ -83,6 +84,7 @@ def extract_directives_and_write_meta(
     commit_expectation_request = consume_commit_expectation_request()
     requested_queue_weight_role = consume_queue_weight_role_env()
     role_grant = consume_role_grant_env()
+    handed_on_queue_roles = consume_queue_roles_env()
 
     # Parse user-prompt frontmatter to extract local macros.
     from sase.agent.multi_prompt import parse_multi_prompt
@@ -254,6 +256,7 @@ def extract_directives_and_write_meta(
         commit_expectation_request=commit_expectation_request,
         agent_role=requested_queue_weight_role,
         role_grant=role_grant,
+        queue_roles=handed_on_queue_roles,
         project_name=project_name,
         artifacts_timestamp=os.path.basename(artifacts_dir.rstrip("/")) or None,
     )

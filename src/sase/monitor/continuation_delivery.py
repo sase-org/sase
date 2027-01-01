@@ -20,8 +20,10 @@ from sase.core.runner_slots import (
     DEFAULT_QUEUE_WEIGHT,
     inheritable_queue_weight,
     project_roles,
+    recorded_agent_role,
 )
 from sase.core.runner_slots.queue_roles import queue_role_lines, read_queue_roles
+from sase.core.runner_slots.role_grant import without_role_grant
 from sase.macro.queue_directive import (
     format_queue_directive,
     reauthor_capacity_for_prefix,
@@ -296,6 +298,7 @@ def queue_launch_prefix(meta: Mapping[str, Any], project: str | None = None) -> 
     line stays out. The follow-up still inherits it from the parent's record.
     """
 
+    meta = _without_line_values(meta)
     weight, _explicit = inheritable_queue_weight(meta)
     # Every turn now records its weight. Keep the ordinary implicit default
     # out of the prompt so it does not become an authored override.
@@ -326,6 +329,26 @@ def queue_launch_prefix(meta: Mapping[str, Any], project: str | None = None) -> 
     return "".join(f"{line}\n" for line in lines)
 
 
+def _without_line_values(meta: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return *meta* without the plain limit and priority that its role line sets.
+
+    Those were for that one turn, from its own prompt or an edit in the queue. The
+    follow-up is a later turn of the role, so it goes back to the line.
+    """
+    line = read_queue_roles(meta).get(
+        recorded_agent_role(without_role_grant(meta)) or "", {}
+    )
+    dropped: set[str] = set()
+    if not line.keys().isdisjoint(("queue_capacity", "queue_capacity_multiplier")):
+        dropped.update(
+            ("queue_capacity", "queue_capacity_explicit", "queue_capacity_multiplier"),
+            ("wait_runners", "wait_runners_explicit"),
+        )
+    if "priority" in line:
+        dropped.update(("wait_priority", "queue_priority"))
+    return {key: value for key, value in meta.items() if key not in dropped}
+
+
 def _launchable_queue_roles(
     meta: Mapping[str, Any], project: str | None
 ) -> dict[str, dict[str, Any]]:
@@ -337,6 +360,7 @@ def _launchable_queue_roles(
 def launch_wire_extra(meta: Mapping[str, Any]) -> dict[str, Any]:
     """Return admission-journal extras from the monitor's launch wires."""
 
+    meta = _without_line_values(meta)
     extra: dict[str, Any] = {}
     weight, explicit = inheritable_queue_weight(meta)
     if weight is not None:

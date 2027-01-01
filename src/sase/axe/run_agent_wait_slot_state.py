@@ -6,9 +6,11 @@ continuous-eligibility values ``_try_claim_runner_slot`` uses to decide
 admission.
 """
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from sase.axe.run_agent_wait_markers import QUEUE_CAPACITY_CLEARED_KEY
 from sase.core.runner_slots import DEFAULT_WAIT_PRIORITY, valid_queue_weight
 
 
@@ -23,10 +25,36 @@ def invalid_queue_weight_error(source: str, value: object) -> RunnerSlotAdmissio
     )
 
 
+def queue_capacity_cleared(waiting_data: Mapping[str, Any] | None) -> bool:
+    """Return whether an edit removed this queued turn's typed limit.
+
+    The edit leaves ``queue_capacity_explicit: false`` without a number. A poll
+    of a turn that never had a limit writes a zero beside it. A poll after the
+    edit writes :data:`QUEUE_CAPACITY_CLEARED_KEY`, which also outlives the
+    snapshot of a role's configured limit.
+    """
+    if waiting_data is None or "slot_requested_at" not in waiting_data:
+        return False
+    marked = waiting_data.get(QUEUE_CAPACITY_CLEARED_KEY) is True
+    if waiting_data.get("queue_capacity_from_role"):
+        return marked
+    return (
+        waiting_data.get("queue_capacity_explicit") is False
+        and waiting_data.get("queue_capacity_multiplier") is None
+        and (
+            marked
+            or waiting_data.get("queue_capacity", waiting_data.get("wait_runners"))
+            is None
+        )
+    )
+
+
 def marker_runner_condition_state(
     waiting_data: dict[str, Any] | None,
     directive_threshold: int | None,
 ) -> tuple[int | None, bool]:
+    if queue_capacity_cleared(waiting_data):
+        return None, False
     if waiting_data is not None and "slot_requested_at" in waiting_data:
         explicit = (
             waiting_data.get("queue_capacity_explicit") is True
@@ -60,6 +88,8 @@ def marker_queue_capacity_multiplier_state(
     """Return marker-preferred authored multiplier when no integer wins."""
     from sase.macro.queue_directive import resolve_authored_queue_capacity_multiplier
 
+    if queue_capacity_cleared(waiting_data):
+        return None
     if waiting_data is not None and "slot_requested_at" in waiting_data:
         if integer_capacity is not None:
             return None

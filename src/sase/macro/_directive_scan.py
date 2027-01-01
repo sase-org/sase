@@ -330,6 +330,11 @@ def has_typed_launch_directive(prompt: str) -> bool:
     )
 
 
+def has_proc_directive(prompt: str) -> bool:
+    """Return whether *prompt* has an active ``%proc`` directive."""
+    return any(name == "proc" for name, _match, _text in _active_directives(prompt))
+
+
 def has_hold_directive(prompt: str) -> bool:
     """Return whether *prompt* has an active ``%hold`` directive."""
     return any(name == "hold" for name, _match, _text in _active_directives(prompt))

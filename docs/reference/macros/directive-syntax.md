@@ -304,6 +304,15 @@ gate. A role line in a later prompt replaces only the values it sets. A plain `%
 the turn's own prompt wins over the line, and the line wins over `roles` in config. See
 [the full order](../runner-slots.md#which-weight-a-turn-claims).
 
+A role line before a [swarm](multi-agent-prompts.md) reaches every agent in it. A plain
+`%queue` there reaches only the first one. This also holds for the swarm of a task bead.
+
+Changing the queue settings of a waiting agent keeps its role lines. A new limit for a
+waiting worker is for that turn only, so its later turns go back to the line. Restarts,
+retries and edited relaunches keep the line too, unless you take it out of the prompt you
+edit. The prompt that continues a hijacked agent can't contain one, because that agent
+already has its session's lines.
+
 The line matches the role a turn was given, never one it
 [asked for](../runner-slots.md#role-request). A planner that asks for `worker` still
 gets the role's configured weight, the whole machine as its limit, and its own priority.

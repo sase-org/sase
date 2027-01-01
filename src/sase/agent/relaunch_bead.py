@@ -9,7 +9,8 @@ same reason: a relaunched member only joins its clan, so no prompt names it.
 Its queue weight role goes along too. A prompt does not say that its agent is an
 epic phase, a lander, or a coder, so without the role a relaunched one would run
 at the weight of a planner. The role describes the work and not the swarm, so an
-agent keeps it when it leaves its clan.
+agent keeps it when it leaves its clan. The queue role lines of its session go with
+the role, because a later turn's own prompt does not repeat them.
 
 ``sase run`` asks here for launches that the TUI submits, and a phone retry asks
 for the agent it names. ``sase agent restart``, automatic retries, the hijack
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -125,28 +127,36 @@ def _find_replaced_agent_env(segment: str) -> dict[str, str]:
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
     from sase.finalizers.commit_expectation_facts import project_name_for_artifacts_dir
+    from sase.legacy_xprompt_names import read_raw_prompt_text
 
     agent = find_named_agent(replaced, include_dead=True)
     if agent is None:
         return {}
     meta = read_live_agent_meta(agent.artifacts_dir)
     role_meta: Mapping[str, Any] = meta
+    role_dir = agent.artifacts_dir
     if directive.force_reuse and directive.agent_session_attach_parent is None:
         # A session's name stands for its latest turn, but kill-and-edit replays
         # the prompt of its first: a planner again, not the coder after it.
-        role_meta = _first_turn_meta(agent.artifacts_dir, meta)
+        role_dir, role_meta = _first_turn(agent.artifacts_dir, meta)
+    replayed_prompt = read_raw_prompt_text(Path(role_dir))
     if directive.bead_id and directive.clan is None:
-        return relaunch_queue_weight_role_env(role_meta)
+        return relaunch_queue_weight_role_env(
+            role_meta, replayed_prompt=replayed_prompt
+        )
     return _handed_on_env(
         directive,
         meta,
         project_name_for_artifacts_dir(agent.artifacts_dir),
         role_meta=role_meta,
+        replayed_prompt=replayed_prompt,
     )
 
 
-def _first_turn_meta(artifacts_dir: str, meta: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return the metadata of the turn that started *meta*'s session.
+def _first_turn(
+    artifacts_dir: str, meta: Mapping[str, Any]
+) -> tuple[str, Mapping[str, Any]]:
+    """Return the directory and metadata of the turn that started *meta*'s session.
 
     This is the earliest turn whose record is still there.
     """
@@ -158,19 +168,20 @@ def _first_turn_meta(artifacts_dir: str, meta: Mapping[str, Any]) -> Mapping[str
 
     path = parse_agent_artifact_path(artifacts_dir)
     if path is None:
-        return meta
+        return artifacts_dir, meta
     seen = {path.timestamp}
     while (parent := meta.get("parent_timestamp")) and parent not in seen:
         seen.add(parent)
-        earlier = read_live_agent_meta(
+        earlier_dir = str(
             resolve_agent_artifact_timestamp_path(
                 path.project_name, path.workflow_dir_name, parent
             )
         )
+        earlier = read_live_agent_meta(earlier_dir)
         if not earlier:
             break
-        meta = earlier
-    return meta
+        artifacts_dir, meta = earlier_dir, earlier
+    return artifacts_dir, meta
 
 
 def _named_agent(segment: str) -> Any | None:
@@ -187,16 +198,20 @@ def _handed_on_env(
     project: str | None,
     *,
     role_meta: Mapping[str, Any] | None = None,
+    replayed_prompt: str | None = None,
 ) -> dict[str, str]:
     """Return what *meta*'s agent hands on to the launch that *directive* names.
 
-    *role_meta* is the turn whose prompt is replayed, when that is another one.
+    *role_meta* is the turn whose prompt is replayed, when that is another one,
+    and *replayed_prompt* that prompt as it was before a person could edit it.
     """
     from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.axe.queue_weight_stamp import relaunch_queue_weight_role_env
 
-    role_env = relaunch_queue_weight_role_env(meta if role_meta is None else role_meta)
+    role_env = relaunch_queue_weight_role_env(
+        meta if role_meta is None else role_meta, replayed_prompt=replayed_prompt
+    )
     if project is None or not _stays_in_clan(directive, meta.get("agent_clan")):
         return role_env
     return {

@@ -104,6 +104,7 @@ SETTLED_LAUNCH_VALUES: frozenset[str] = frozenset(
         "SASE_LAUNCH_LOGICAL_ID",
         "SASE_LAUNCH_UNIT",
         "SASE_PHASE_BEAD_ID",
+        "SASE_QUEUE_ROLES",
         "SASE_QUEUE_WEIGHT_ROLE",
         "SASE_ROLE_GRANT",
         "SASE_SWARM_OWNER",

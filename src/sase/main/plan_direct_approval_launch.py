@@ -43,7 +43,7 @@ def _host_composed_attach_env(
     own prompt. An expected session attach that cannot be resolved raises
     so the launch ladder records the failure instead of quietly dropping
     inheritance. A coder that cannot join the session still keeps the
-    planner's launch bead.
+    planner's launch bead and role lines.
     """
     if placement.mode != "session":
         from sase.agent.launch_bead import (
@@ -51,6 +51,7 @@ def _host_composed_attach_env(
             continued_launch_bead_env,
         )
         from sase.axe.agent_meta import read_live_agent_meta
+        from sase.axe.queue_weight_stamp import queue_roles_env
         from sase.bead.swarm_owner import swarm_owner_refusal
 
         planner_dir = placement.planner_artifacts_dir
@@ -63,10 +64,13 @@ def _host_composed_attach_env(
             and launch_bead.strip()
             and swarm_owner_refusal(launch_bead, artifacts_dir=planner_dir) is not None
         )
-        return continued_launch_bead_env(
-            planner_meta,
-            include_swarm_owner=not planner_owns_bead,
-        )
+        return {
+            **continued_launch_bead_env(
+                planner_meta,
+                include_swarm_owner=not planner_owns_bead,
+            ),
+            **queue_roles_env(planner_meta),
+        }
     from dataclasses import replace as _replace
 
     from sase.agent._agent_session_attach_directives import (

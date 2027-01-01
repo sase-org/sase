@@ -20,6 +20,7 @@ from sase.axe.run_agent_wait_markers import (
 from sase.axe.run_agent_wait_slot_state import (
     RunnerSlotAdmissionError,
     invalid_queue_weight_error,
+    queue_capacity_cleared,
     valid_queue_weight,
 )
 from sase.core.agent_scan_wire import AgentArtifactRecordWire
@@ -72,6 +73,7 @@ def park_for_unavailable_limit(
         queue_capacity_explicit,
         queue_capacity_multiplier,
         queue_capacity_from_role,
+        queue_capacity_cleared(waiting_data),
     )
     marker.update(
         {

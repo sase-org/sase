@@ -159,6 +159,9 @@ class AgentWaitApplyMixin:
                             "beads": list(wait_spec.beads),
                             "hoods": list(wait_spec.hoods),
                             "priority": wait_spec.priority,
+                            "clear_priority": (
+                                update_wait_priority and wait_spec.priority is None
+                            ),
                             "epic_follow_agents": (
                                 list(wait_spec.epic_follow_agents)
                                 if wait_spec.epic_follow_agents is not None

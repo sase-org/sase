@@ -35,6 +35,10 @@ def read_json_dict(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+#: Set by each poll of a queued turn whose typed limit an edit removed.
+QUEUE_CAPACITY_CLEARED_KEY = "queue_capacity_cleared"
+
+
 def queue_capacity_marker_fields(
     queue_capacity: int | None,
     *,
@@ -60,6 +64,7 @@ def slot_marker_with_capacity(
     explicit: bool,
     multiplier: float | None,
     from_role: bool,
+    cleared: bool = False,
 ) -> dict[str, Any]:
     """Replace the old budget as a unit, including when a multiplier disappears."""
     marker = dict(previous or {})
@@ -70,6 +75,7 @@ def slot_marker_with_capacity(
         "wait_runners",
         "wait_runners_explicit",
         "queue_capacity_from_role",
+        QUEUE_CAPACITY_CLEARED_KEY,
     ):
         marker.pop(key, None)
     marker.update(
@@ -81,6 +87,8 @@ def slot_marker_with_capacity(
     )
     if from_role:
         marker["queue_capacity_from_role"] = True
+    if cleared:
+        marker[QUEUE_CAPACITY_CLEARED_KEY] = True
     return marker
 
 

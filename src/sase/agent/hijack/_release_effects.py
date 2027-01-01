@@ -363,7 +363,7 @@ def _default_execute_restart(plan: Any) -> Any:
 
 
 def _carry_launch_bead(record: Mapping[str, Any], reuse_plan: Any) -> None:
-    """Launch the replacement for the held agent's bead, clan tribe, and role."""
+    """Launch the replacement for the held agent's bead, clan tribe, role, and role lines."""
     from sase.agent.clan_membership import continued_clan_tribe_env
     from sase.agent.launch_bead import relaunched_launch_bead_env
     from sase.axe.agent_meta import read_live_agent_meta

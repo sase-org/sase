@@ -99,6 +99,8 @@ def conflicting_launch_directives(prompt_text: str) -> list[str]:
     )
     if any(getattr(directives, name, None) is not None for name in queue_fields):
         conflicts.append("%queue budget")
+    if getattr(directives, "queue_roles", None):
+        conflicts.append("%queue role line")
     try:
         if has_typed_launch_directive(prompt_text):
             conflicts.append("typed launch branch")
