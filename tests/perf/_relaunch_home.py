@@ -20,7 +20,7 @@ import sqlite3
 
 from tests.perf._relaunch_worker import MARKER
 
-RUNS = "projects/bench/artifacts/ace-run"
+GENERATED_PROJECT = "bench"
 DEAD_PID = 999_999_999
 _ARTIFACT_FILES = frozenset(
     {"agent_meta.json", "done.json", "waiting.json", "workflow_state.json"}
@@ -65,12 +65,39 @@ def new_home(root: Path, *, config_from: Path | None = None) -> Path:
     return home
 
 
+def runs_dir(home: Path, project: str) -> Path:
+    """Return where *project* keeps the folders of its agents."""
+    return home / "projects" / project / "artifacts/ace-run"
+
+
+def largest_project(home: Path) -> str:
+    """Return the project of *home* with the most run folders.
+
+    Only a project with its own spec file counts, because a cleanup names it.
+    """
+    names = [
+        project.name
+        for project in _directories(home / "projects")
+        if (project / f"{project.name}.sase").is_file()
+    ]
+    return max(names, key=lambda name: (run_count(home, name), name))
+
+
+def run_count(home: Path, project: str) -> int:
+    """Return how many run folders *project* has."""
+    return sum(
+        len(_directories(shard))
+        for shard, _artifacts in _project_shards(home / "projects" / project)
+    )
+
+
 def generate_archive(home: Path, *, artifacts: int, bundles: int) -> None:
     """Fill *home* with finished agents and dismissed bundles."""
+    runs = runs_dir(home, GENERATED_PROJECT)
     for index in range(artifacts):
         day = 1 + index % 28
         suffix = f"202601{day:02d}{index:06d}"
-        run = home / RUNS / "202601" / f"{day:02d}" / suffix
+        run = runs / "202601" / f"{day:02d}" / suffix
         run.mkdir(parents=True)
         name = f"old-{index}"
         _write_json(
@@ -132,14 +159,18 @@ def copy_home(source: Path, home: Path) -> int:
 def _shards(source: Path) -> Iterator[tuple[Path, bool]]:
     """Split the archive into directories, and say which hold artifacts."""
     for project in _directories(source / "projects"):
-        for workflow in _directories(project / "artifacts"):
-            for shard in _directories(workflow):
-                if len(shard.name) == 6:
-                    yield from ((day, True) for day in _directories(shard))
-                else:
-                    yield shard, True
+        yield from _project_shards(project)
     for shard in _directories(source / "dismissed_bundles"):
         yield shard, False
+
+
+def _project_shards(project: Path) -> Iterator[tuple[Path, bool]]:
+    for workflow in _directories(project / "artifacts"):
+        for shard in _directories(workflow):
+            if len(shard.name) == 6:
+                yield from ((day, True) for day in _directories(shard))
+            else:
+                yield shard, True
 
 
 def _directories(path: Path) -> list[Path]:

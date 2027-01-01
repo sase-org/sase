@@ -114,7 +114,7 @@ def test_save_marked_group_uses_tracked_task_and_refreshes_on_success() -> None:
         patch("sase.ace.dismissed_agents.save_dismissed_agent_group"),
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
         patch(
-            "sase.ace.tui.actions.agents._marking.sync_dismissed_agent_artifact_index"
+            "sase.ace.tui.actions.agents._marking.update_dismissed_agent_artifact_index"
         ),
     ):
         completion = run_tracked_proc(app, task)
@@ -196,7 +196,7 @@ def test_save_marked_group_persists_refs_in_display_order() -> None:
             side_effect=lambda group: recent_groups.append(group) or group,
         ),
         patch(
-            "sase.ace.tui.actions.agents._marking.sync_dismissed_agent_artifact_index"
+            "sase.ace.tui.actions.agents._marking.update_dismissed_agent_artifact_index"
         ),
     ):
         mock_bundle.side_effect = lambda agent: saved_bundles.append(agent) or True
@@ -244,7 +244,7 @@ def test_blank_save_preserves_generated_group_title() -> None:
         ),
         patch("sase.ace.dismissed_agents.record_recent_dismissed_agent_group"),
         patch(
-            "sase.ace.tui.actions.agents._marking.sync_dismissed_agent_artifact_index"
+            "sase.ace.tui.actions.agents._marking.update_dismissed_agent_artifact_index"
         ),
     ):
         assert len(app.tracked_procs) == 1

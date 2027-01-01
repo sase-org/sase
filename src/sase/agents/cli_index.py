@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from rich.console import Console
 
 from sase.core.agent_artifact_index_lifecycle import (
     build_dismissed_agent_projection_inputs,
+    sync_dismissed_agent_artifact_index_report,
 )
 from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.core.agent_scan_facade import (
@@ -20,11 +22,11 @@ from sase.core.agent_scan_facade import (
     prune_hidden_terminal_agent_artifact_index_rows,
     rebuild_agent_artifact_index,
     reconcile_agent_artifact_index_dismissed_agent_session_members,
-    replace_agent_artifact_index_dismissed_agents,
     vacuum_agent_artifact_index,
     verify_agent_artifact_index,
 )
 from sase.core.agent_scan_wire import (
+    AgentArtifactIndexDismissalReconcileWire,
     AgentArtifactIndexQueryWire,
     agent_scan_wire_to_json_dict,
 )
@@ -299,9 +301,7 @@ def _handle_agents_index_gc(args: argparse.Namespace) -> None:
     preflight = verify_agent_artifact_index(index_path, projects_root)
     if dry_run:
         dismissed, dismissed_bundle_skipped = _load_dismissed_identities_for_gc()
-        agent_session_reconcile = _agent_session_dismissal_reconcile_payload(
-            index_path, dry_run=True
-        )
+        agent_session_reconcile = _dry_run_agent_session_reconcile_counts(index_path)
         payload = {
             "corrupt_rows": preflight.corrupt_rows,
             "dismissed_agent_session_candidate_rows": agent_session_reconcile[
@@ -346,11 +346,22 @@ def _handle_agents_index_gc(args: argparse.Namespace) -> None:
         return
 
     update = rebuild_agent_artifact_index(index_path, projects_root)
-    dismissed, dismissed_bundle_skipped = _load_dismissed_identities_for_gc()
-    hidden_update = replace_agent_artifact_index_dismissed_agents(index_path, dismissed)
-    agent_session_reconcile = _agent_session_dismissal_reconcile_payload(
-        index_path, dry_run=False
+    # A forced sync rewrites the whole table. It reads the sources again when a
+    # kill or wipe lands while it checks the bundles, and leaves a verified start.
+    dismissed_rows_before = agent_artifact_index_status(
+        index_path
+    ).dismissed_agents_rows
+    dismissal_sync = sync_dismissed_agent_artifact_index_report(
+        index_path=index_path, force=True, run_active_tier_maintenance=False
     )
+    if not dismissal_sync.synced:
+        print(
+            "Error: the artifact rows were rebuilt, but the dismissed agents were "
+            f"not synced: {dismissal_sync.failure} ({index_path})",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    agent_session_reconcile = _agent_session_reconcile_counts(dismissal_sync.reconcile)
     prune_update = prune_hidden_terminal_agent_artifact_index_rows(index_path)
 
     payload = agent_scan_wire_to_json_dict(update)
@@ -377,13 +388,13 @@ def _handle_agents_index_gc(args: argparse.Namespace) -> None:
             "dismissed_agent_session_rows_skipped_no_dismissed_root": agent_session_reconcile[
                 "rows_skipped_no_dismissed_root"
             ],
-            "dismissed_rows_replaced": hidden_update.rows_deleted,
+            "dismissed_rows_replaced": dismissed_rows_before,
             "dry_run": False,
             "missing_rows_indexed": preflight.missing_rows,
             "revived_bundles_purged": revived_bundles_purged,
             "rows_deleted": preflight.extra_rows,
-            "rows_hidden": hidden_update.rows_indexed,
-            "rows_skipped": update.rows_skipped + dismissed_bundle_skipped,
+            "rows_hidden": dismissal_sync.dismissed_identities,
+            "rows_skipped": update.rows_skipped + dismissal_sync.skipped_bundle_rows,
             "stale_rows_rewritten": preflight.stale_rows,
         }
     )
@@ -404,25 +415,24 @@ def _handle_agents_index_gc(args: argparse.Namespace) -> None:
     )
 
 
-def _agent_session_dismissal_reconcile_payload(
-    index_path: Path,
-    *,
-    dry_run: bool,
-) -> dict[str, int]:
-    """Return agent-session-dismissal reconciliation counts, treating old cores as zero."""
-    keys = {
-        "candidate_rows": 0,
-        "rows_backfilled": 0,
-        "rows_skipped_decode_errors": 0,
-        "rows_skipped_live_or_unknown": 0,
-        "rows_skipped_no_dismissed_root": 0,
-    }
+def _dry_run_agent_session_reconcile_counts(index_path: Path) -> dict[str, int]:
+    """Count the session members a gc would back-fill, treating old cores as zero."""
     try:
         report = reconcile_agent_artifact_index_dismissed_agent_session_members(
-            index_path, dry_run=dry_run
+            index_path, dry_run=True
         )
     except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
-        return keys
+        report = None
+    return _agent_session_reconcile_counts(report)
+
+
+def _agent_session_reconcile_counts(
+    report: AgentArtifactIndexDismissalReconcileWire | None,
+) -> dict[str, int]:
+    if report is None:
+        report = AgentArtifactIndexDismissalReconcileWire(
+            schema_version=0, index_path=""
+        )
     return {
         "candidate_rows": report.candidate_rows,
         "rows_backfilled": report.rows_backfilled,

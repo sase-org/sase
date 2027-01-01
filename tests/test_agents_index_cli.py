@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from sase.agents.cli_index import handle_agents_index
+from sase.core.agent_artifact_index_lifecycle import DismissedProjectionSyncReport
 from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.core.agent_scan_wire import (
     AgentArtifactIndexDismissalReconcileWire,
@@ -33,16 +34,17 @@ def _index_args(subcommand: str) -> argparse.Namespace:
     )
 
 
+def _status(*, dismissed_agents_rows: int = 0) -> AgentArtifactIndexStatusWire:
+    return AgentArtifactIndexStatusWire(
+        schema_version=1,
+        index_path="/tmp/index.sqlite",
+        dismissed_agents_rows=dismissed_agents_rows,
+    )
+
+
 def test_index_gc_syncs_dismissed_identities_and_reports_counts(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    dismissed = [
-        AgentCleanupIdentityWire(
-            agent_type="run",
-            cl_name="unknown",
-            raw_suffix="20260520101010",
-        )
-    ]
     with (
         patch(
             "sase.agents.cli_index.verify_agent_artifact_index",
@@ -67,18 +69,26 @@ def test_index_gc_syncs_dismissed_identities_and_reports_counts(
             ),
         ),
         patch(
-            "sase.agents.cli_index._load_dismissed_identities_for_gc",
-            return_value=(dismissed, 0),
+            "sase.agents.cli_index.agent_artifact_index_status",
+            return_value=_status(dismissed_agents_rows=7),
         ),
         patch(
-            "sase.agents.cli_index.replace_agent_artifact_index_dismissed_agents",
-            return_value=AgentArtifactIndexUpdateWire(
-                schema_version=1,
-                index_path="/tmp/index.sqlite",
-                projects_root="",
-                rows_indexed=1,
+            "sase.agents.cli_index.sync_dismissed_agent_artifact_index_report",
+            return_value=DismissedProjectionSyncReport(
+                synced=True,
+                dismissed_identities=5,
+                skipped_bundle_rows=2,
+                reconcile=AgentArtifactIndexDismissalReconcileWire(
+                    schema_version=1,
+                    index_path="/tmp/index.sqlite",
+                    candidate_rows=9,
+                    rows_backfilled=4,
+                    rows_skipped_live_or_unknown=3,
+                    rows_skipped_no_dismissed_root=1,
+                    rows_skipped_decode_errors=1,
+                ),
             ),
-        ) as mock_hide,
+        ) as mock_sync,
         patch(
             "sase.agents.cli_index.prune_hidden_terminal_agent_artifact_index_rows",
             return_value=AgentArtifactIndexUpdateWire(
@@ -92,14 +102,25 @@ def test_index_gc_syncs_dismissed_identities_and_reports_counts(
     ):
         handle_agents_index(_index_args("gc"))
 
-    mock_hide.assert_called_once_with(Path("/tmp/index.sqlite"), dismissed)
+    mock_sync.assert_called_once_with(
+        index_path=Path("/tmp/index.sqlite"),
+        force=True,
+        run_active_tier_maintenance=False,
+    )
     mock_prune.assert_called_once_with(Path("/tmp/index.sqlite"))
     payload = json.loads(capsys.readouterr().out)
     assert payload["rows_indexed"] == 3
     assert payload["rows_deleted"] == 1
-    assert payload["rows_hidden"] == 1
+    assert payload["rows_hidden"] == 5
+    assert payload["rows_skipped"] == 2
+    assert payload["dismissed_rows_replaced"] == 7
     assert payload["missing_rows_indexed"] == 1
     assert payload["hidden_terminal_rows_pruned"] == 4
+    assert payload["dismissed_agent_session_candidate_rows"] == 9
+    assert payload["dismissed_agent_session_rows_backfilled"] == 4
+    assert payload["dismissed_agent_session_rows_skipped_live_or_unknown"] == 3
+    assert payload["dismissed_agent_session_rows_skipped_no_dismissed_root"] == 1
+    assert payload["dismissed_agent_session_rows_skipped_decode_errors"] == 1
 
 
 def test_index_gc_rebuilds_after_corrupt_preflight_report(
@@ -129,16 +150,12 @@ def test_index_gc_rebuilds_after_corrupt_preflight_report(
             ),
         ) as mock_rebuild,
         patch(
-            "sase.agents.cli_index._load_dismissed_identities_for_gc",
-            return_value=([], 0),
+            "sase.agents.cli_index.agent_artifact_index_status",
+            return_value=_status(),
         ),
         patch(
-            "sase.agents.cli_index.replace_agent_artifact_index_dismissed_agents",
-            return_value=AgentArtifactIndexUpdateWire(
-                schema_version=1,
-                index_path="/tmp/index.sqlite",
-                projects_root="",
-            ),
+            "sase.agents.cli_index.sync_dismissed_agent_artifact_index_report",
+            return_value=DismissedProjectionSyncReport(synced=True),
         ),
         patch(
             "sase.agents.cli_index.prune_hidden_terminal_agent_artifact_index_rows",
@@ -204,8 +221,8 @@ def test_index_gc_dry_run_reports_without_mutating(
         ),
         patch("sase.agents.cli_index.rebuild_agent_artifact_index") as mock_rebuild,
         patch(
-            "sase.agents.cli_index.replace_agent_artifact_index_dismissed_agents"
-        ) as mock_hide,
+            "sase.agents.cli_index.sync_dismissed_agent_artifact_index_report"
+        ) as mock_sync,
         patch(
             "sase.agents.cli_index.prune_hidden_terminal_agent_artifact_index_rows"
         ) as mock_prune,
@@ -213,7 +230,7 @@ def test_index_gc_dry_run_reports_without_mutating(
         handle_agents_index(args)
 
     mock_rebuild.assert_not_called()
-    mock_hide.assert_not_called()
+    mock_sync.assert_not_called()
     mock_prune.assert_not_called()
     payload = json.loads(capsys.readouterr().out)
     assert payload["dry_run"] is True

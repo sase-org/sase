@@ -20,7 +20,8 @@ _REVIEWED_DISMISSED_SAVE_CONTEXTS: dict[str, tuple[str, ...]] = {
     "src/sase/core/dismissed_agents_facade.py:remove_dismissed_agents": (),
     "src/sase/ace/tui/actions/agents/_dismiss_persistence.py:add_dismissed_batch": (),
     "src/sase/ace/tui/actions/agents/_revive_state.py:_persist_revived_dismissals": (),
-    # ``execute_wipe_plan`` force-syncs the projection after this write.
+    # ``execute_wipe_plan`` applies the small update after this write. It forces
+    # a full sync only when a removal is not proven.
     "src/sase/agent/names/_wipe_execute.py:_remove_dismissed_index_entries": (),
     "src/sase/ace/tui/actions/agents/_dismiss_memory.py:_persist_dismissed_agent": (
         _SYNC_DISMISSED_INDEX,
@@ -36,7 +37,7 @@ _REVIEWED_DISMISSED_SAVE_CONTEXTS: dict[str, tuple[str, ...]] = {
         _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_kill_persistence.py:persist_bulk_kill_side_effects": (
-        _SYNC_DISMISSED_INDEX,
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_loading_apply.py:_apply_loaded_agents_prepared_inner": (
         _SCHEDULE_DISMISSED_INDEX,
@@ -45,10 +46,10 @@ _REVIEWED_DISMISSED_SAVE_CONTEXTS: dict[str, tuple[str, ...]] = {
         _SCHEDULE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_marking.py:_persist_marked_agent_group_save": (
-        _SYNC_DISMISSED_INDEX,
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ops/commands/_agent_cleanup.py:_apply_cleanup_payload": (
-        _SYNC_DISMISSED_INDEX,
+        _UPDATE_DISMISSED_INDEX,
     ),
     "src/sase/ace/tui/actions/agents/_revive_execution.py:_do_revive_agent": (
         _SYNC_DISMISSED_INDEX,

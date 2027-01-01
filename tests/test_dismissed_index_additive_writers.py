@@ -25,7 +25,9 @@ from sase.axe.run_agent_runner_lifecycle import auto_dismiss_completed_agent
 from sase.core.agent_types import AgentType
 from sase.ops.commands._agent_cleanup import apply_cleanup_payload_for_result
 
-_SYNC = "sase.core.agent_artifact_index_lifecycle.sync_dismissed_agent_artifact_index"
+_UPDATE = (
+    "sase.core.agent_artifact_index_lifecycle.update_dismissed_agent_artifact_index"
+)
 
 _FIRST = (AgentType.RUNNING, "feature_one", "20260601010101")
 _SECOND = (AgentType.RUNNING, "feature_two", "20260601020202")
@@ -54,7 +56,7 @@ def test_two_cleanup_payloads_leave_the_union_in_either_order(reverse: bool) -> 
     if reverse:
         payloads.reverse()
 
-    with patch(_SYNC):
+    with patch(_UPDATE):
         for payload in payloads:
             success, message, _ = apply_cleanup_payload_for_result(payload)
             assert success, message
@@ -71,7 +73,7 @@ def test_legacy_snapshot_payload_is_only_ever_added() -> None:
         "dismissed_identities": json_identities([_FIRST, _SECOND]),
     }
 
-    with patch(_SYNC):
+    with patch(_UPDATE):
         success, message, _ = apply_cleanup_payload_for_result(payload)
 
     assert success, message
@@ -79,15 +81,19 @@ def test_legacy_snapshot_payload_is_only_ever_added() -> None:
 
 
 @pytest.mark.usefixtures("dismissed_file")
-def test_index_sync_receives_the_set_that_is_on_disk() -> None:
-    """The artifact index syncs what the merge left on disk, not one batch."""
+def test_index_update_receives_its_own_batch_after_it_is_on_disk() -> None:
+    """The artifact index gets this batch alone, and only once it is persisted."""
     add_dismissed_agents({_THIRD})
+    on_disk: list[set[Any]] = []
 
-    with patch(_SYNC) as sync_index:
+    with patch(
+        _UPDATE, side_effect=lambda **_: on_disk.append(load_dismissed_agents())
+    ) as update_index:
         success, message, _ = apply_cleanup_payload_for_result(_cleanup_payload(_FIRST))
 
     assert success, message
-    sync_index.assert_called_once_with({_FIRST, _THIRD})
+    update_index.assert_called_once_with(added={_FIRST})
+    assert on_disk == [{_FIRST, _THIRD}]
 
 
 @pytest.mark.usefixtures("dismissed_file")

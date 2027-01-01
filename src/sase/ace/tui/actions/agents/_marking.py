@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sase.core.agent_artifact_index_lifecycle import (
-    sync_dismissed_agent_artifact_index,
+    update_dismissed_agent_artifact_index,
 )
 
 from ._dismiss_cleanup import AgentIdentity
@@ -54,10 +54,9 @@ def _persist_marked_agent_group_save(
         [{"cl_name": agent.cl_name, "raw_suffix": agent.raw_suffix} for agent in agents]
     )
 
-    dismissed = add_dismissed_batch(added)
-    if dismissed is not None:
+    if add_dismissed_batch(added) is not None:
         try:
-            sync_dismissed_agent_artifact_index(dismissed, added=added)
+            update_dismissed_agent_artifact_index(added=added)
         except Exception:
             pass
 

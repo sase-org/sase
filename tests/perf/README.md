@@ -31,8 +31,16 @@ Every step is a real process in a private temporary `SASE_HOME`. Signals only re
 sleepers that the benchmark started, the only program it runs is `git` below its own
 directory, and the agent runner is a made-up pid. The default archive is generated.
 `--copy-home` copies the needed stores of a real home instead, moves every path into the
-copy, and needs about 3 GB for athena. `--source-root` measures another checkout. The
-results and how to read them are in the
+copy, and needs about 3 GB for athena. The agents to relaunch belong to the copied
+project with the most run folders, because parts of a cleanup grow with the project. In
+a generated home they belong to its only project, `bench`. `--source-root` measures
+another checkout.
+
+`refused_programs` counts what the benchmark kept from starting. In a generated home it
+is 0 for a cleanup and 2 for a launch, which probes `systemd-run`. In a copy it is about
+27 for a cleanup and 44 for a launch, because both also look up the `git` remotes of the
+real checkouts. Those lookups take about 0.1 s in a real relaunch. The results and how
+to read them are in the
 [perf runbook](../../docs/contribute/perf-runbook.md#agent-relaunch-timings).
 
 ## Prompt Search

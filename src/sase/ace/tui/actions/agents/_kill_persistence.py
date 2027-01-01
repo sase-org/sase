@@ -24,7 +24,7 @@ from ._killing_utils import (
 )
 from sase.core.agent_artifact_index_lifecycle import (
     delete_agent_artifact_index_artifacts,
-    sync_dismissed_agent_artifact_index,
+    update_dismissed_agent_artifact_index,
 )
 
 KillKind = Literal["running", "hook", "mentor", "crs", "workflow", "monitor"]
@@ -94,7 +94,7 @@ def persist_bulk_kill_side_effects(
     """Apply filesystem/project-file side effects for a bulk kill operation.
 
     *publish_dismissal* merges *added* into the dismissed-agents index and
-    syncs the artifact index after the side effects. The bulk kill
+    applies it to the artifact index after the side effects. The bulk kill
     transaction publishes the dismissal before terminating processes and
     passes False so the identities are not published twice.
     """
@@ -141,10 +141,9 @@ def persist_bulk_kill_side_effects(
     if recent_group is not None:
         record_recent_dismissed_agent_group(recent_group)
     if publish_dismissal:
-        dismissed = add_dismissed_batch(added)
-        if dismissed is not None:
+        if add_dismissed_batch(added) is not None:
             try:
-                sync_dismissed_agent_artifact_index(dismissed)
+                update_dismissed_agent_artifact_index(added=added)
             except Exception:
                 pass
 

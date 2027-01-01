@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from tests._agent_dismiss_helpers import make_agent
 
@@ -431,6 +434,102 @@ def test_delete_failed_dependency_leaves_waiter_untouched(  # type: ignore[no-un
 
     assert not (waiter_dir / "ready.json").exists()
     assert json.loads((waiter_dir / "waiting.json").read_text()) == original_waiting
+
+
+def _write_run(runs: Path, timestamp: str, name: str) -> Path:
+    run = runs / timestamp
+    run.mkdir(parents=True)
+    (run / "agent_meta.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+    return run
+
+
+def _write_completed_run(runs: Path, timestamp: str, name: str) -> Path:
+    run = _write_run(runs, timestamp, name)
+    (run / "done.json").write_text(
+        json.dumps({"outcome": "completed"}), encoding="utf-8"
+    )
+    return run
+
+
+def _write_waiter(runs: Path, timestamp: str, name: str, *, waits_for: str) -> Path:
+    run = _write_run(runs, timestamp, name)
+    (run / "waiting.json").write_text(
+        json.dumps({"waiting_for": [waits_for], "timestamp": timestamp}),
+        encoding="utf-8",
+    )
+    return run
+
+
+def _delete_and_count_index_builds(artifacts_dir: Path) -> int:
+    """Delete one agent's artifacts and count the project-wide index builds."""
+    from sase.ace.tui.actions.agents._killing_utils import delete_agent_artifacts
+    from sase.core import wait_dependency_resolution
+
+    with (
+        patch(
+            "sase.ace.tui.actions.agents._killing_utils."
+            "delete_agent_artifact_index_artifacts"
+        ),
+        patch.object(
+            wait_dependency_resolution,
+            "build_wait_dependency_index",
+            wraps=wait_dependency_resolution.build_wait_dependency_index,
+        ) as build,
+    ):
+        delete_agent_artifacts(str(artifacts_dir))
+    assert not (artifacts_dir / "done.json").exists()
+    return build.call_count
+
+
+@pytest.fixture
+def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("SASE_HOME", str(tmp_path / ".sase"))
+    return tmp_path / ".sase/projects/proj/artifacts/ace-run"
+
+
+def test_delete_without_a_waiter_builds_no_dependency_index(runs: Path) -> None:
+    finished = _write_completed_run(runs, "20260706130831", "b")
+    _write_completed_run(runs, "20260706130900", "other")
+
+    assert _delete_and_count_index_builds(finished) == 0
+
+
+def test_delete_with_an_unrelated_waiter_builds_no_dependency_index(
+    runs: Path,
+) -> None:
+    finished = _write_completed_run(runs, "20260706130831", "b")
+    waiter = _write_waiter(runs, "20260706131004", "waiter", waits_for="other")
+    before = (waiter / "waiting.json").read_text(encoding="utf-8")
+
+    assert _delete_and_count_index_builds(finished) == 0
+
+    assert not (waiter / "ready.json").exists()
+    assert (waiter / "waiting.json").read_text(encoding="utf-8") == before
+
+
+def test_two_waiters_of_one_deletion_share_one_dependency_index(runs: Path) -> None:
+    finished = _write_completed_run(runs, "20260706130831", "b")
+    waiters = [
+        _write_waiter(runs, "20260706131004", "first", waits_for="b"),
+        _write_waiter(runs, "20260706131005", "second", waits_for="b"),
+    ]
+
+    assert _delete_and_count_index_builds(finished) == 1
+
+    for waiter in waiters:
+        ready = json.loads((waiter / "ready.json").read_text(encoding="utf-8"))
+        assert ready == {"resolved_deps": ["b"]}
+
+
+def test_each_deletion_builds_its_own_dependency_index(runs: Path) -> None:
+    """The second deletion must see that the first agent is gone."""
+    first = _write_completed_run(runs, "20260706130831", "b")
+    second = _write_completed_run(runs, "20260706130900", "c")
+    _write_waiter(runs, "20260706131004", "waits-for-b", waits_for="b")
+    _write_waiter(runs, "20260706131005", "waits-for-c", waits_for="c")
+
+    assert _delete_and_count_index_builds(first) == 1
+    assert _delete_and_count_index_builds(second) == 1
 
 
 def test_bulk_dismiss_fallback_batches_artifact_index_deletes(tmp_path) -> None:  # type: ignore[no-untyped-def]

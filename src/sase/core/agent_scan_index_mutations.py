@@ -8,15 +8,13 @@ operation lock. Index reads live in
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from sase.core._agent_scan_shared import options_to_dict
 from sase.core.agent_artifact_index_lock import agent_artifact_index_operation_lock
 from sase.core.agent_artifact_index_lock import try_agent_artifact_index_operation_lock
-from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
-from sase.core.agent_cleanup_wire import agent_cleanup_wire_to_json_dict
 from sase.core.agent_scan_wire import AgentArtifactIndexDismissalReconcileWire
 from sase.core.agent_scan_wire import AgentArtifactIndexDismissalResultWire
 from sase.core.agent_scan_wire import AgentArtifactIndexUpdateWire
@@ -135,33 +133,6 @@ def prune_hidden_terminal_agent_artifact_index_rows(
     return agent_artifact_index_update_from_dict(payload)
 
 
-def replace_agent_artifact_index_dismissed_agents(
-    index_path: Path | str,
-    dismissed: Sequence[AgentCleanupIdentityWire],
-    *,
-    force: bool = False,
-) -> AgentArtifactIndexUpdateWire:
-    """Replace the artifact index's dismissed identity table.
-
-    The Rust core diffs the incoming identities against the stored table
-    unless *force* is true, which keeps the unconditional full-table rewrite.
-    """
-    with agent_artifact_index_operation_lock():
-        rust_replace = require_rust_binding(
-            "replace_agent_artifact_index_dismissed_agents"
-        )
-        identities = agent_cleanup_wire_to_json_dict(list(dismissed))
-        index = str(index_path)
-        if force:
-            try:
-                payload: dict[str, Any] = rust_replace(index, identities, True)
-            except TypeError:
-                payload = rust_replace(index, identities)
-        else:
-            payload = rust_replace(index, identities)
-    return agent_artifact_index_update_from_dict(payload)
-
-
 def update_agent_artifact_index_dismissals(
     index_path: Path | str,
     request: Mapping[str, Any],
@@ -197,7 +168,6 @@ __all__ = [
     "prune_hidden_terminal_agent_artifact_index_rows",
     "rebuild_agent_artifact_index",
     "reconcile_agent_artifact_index_dismissed_agent_session_members",
-    "replace_agent_artifact_index_dismissed_agents",
     "terminalize_stale_active_agent_artifact_index_rows",
     "update_agent_artifact_index_dismissals",
     "upsert_agent_artifact_index_row",

@@ -111,15 +111,25 @@ def _resolve_waiters_before_artifact_delete(artifacts_dir: str) -> None:
     except Exception:
         return
 
-    dependency_index = None
-    if name_succeeded or identity_succeeded:
-        try:
-            dependency_index = build_wait_dependency_index(
-                project_name,
-                projects_root=projects_root,
-            )
-        except Exception:
-            dependency_index = None
+    dependency_index: WaitDependencyIndex | None = None
+
+    def shared_dependency_index() -> WaitDependencyIndex | None:
+        """Build the index for the first waiter that needs it, then reuse it.
+
+        It covers every run of the project and takes seconds on a large one,
+        and most deleted agents have no waiter. It lives for one deletion
+        only, because the next one must see that this agent is gone.
+        """
+        nonlocal dependency_index
+        if dependency_index is None:
+            try:
+                dependency_index = build_wait_dependency_index(
+                    project_name,
+                    projects_root=projects_root,
+                )
+            except Exception:
+                return None
+        return dependency_index
 
     closed_bead_ids: frozenset[str] | None = None
     closed_bead_ids_resolved = False
@@ -167,20 +177,13 @@ def _resolve_waiters_before_artifact_delete(artifacts_dir: str) -> None:
 
         armed_targets = armed_wait_epic_targets(waiting_data)
         if deleted_name is not None and deleted_name in armed_targets:
-            if dependency_index is None:
-                try:
-                    dependency_index = build_wait_dependency_index(
-                        project_name,
-                        projects_root=projects_root,
-                    )
-                except Exception:
-                    dependency_index = None
-            if dependency_index is not None:
+            armed_index = shared_dependency_index()
+            if armed_index is not None:
                 if _resolve_armed_waiter_for_dismiss(
                     waiting_data,
                     waiter_dir=waiter_dir,
                     armed_target=deleted_name,
-                    dependency_index=dependency_index,
+                    dependency_index=armed_index,
                     project_name=project_name,
                     projects_root=projects_root,
                     closed_bead_ids=closed_bead_ids,
@@ -200,7 +203,7 @@ def _resolve_waiters_before_artifact_delete(artifacts_dir: str) -> None:
         if not name_succeeded and not identity_succeeded:
             continue
         ready_data = _ready_data_for_completed_dependency(
-            dependency_index,
+            shared_dependency_index(),
             waiting_for=waiting_for,
             wait_for_artifacts=wait_for_artifacts,
             wait_for_beads=wait_for_beads,

@@ -9,10 +9,9 @@ from pathlib import Path
 import json
 import os
 
-from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.core.agent_scan_facade import (
     rebuild_agent_artifact_index,
-    replace_agent_artifact_index_dismissed_agents,
+    update_agent_artifact_index_dismissals,
 )
 
 
@@ -111,15 +110,21 @@ def write_owner_roster_fixture(
     _sync_stopped_at(artifacts)
     index = home / "agent_artifact_index.sqlite"
     rebuild_agent_artifact_index(index, projects)
-    replace_agent_artifact_index_dismissed_agents(
+    state = update_agent_artifact_index_dismissals(index, {"operation": "state"})
+    update_agent_artifact_index_dismissals(
         index,
-        [
-            AgentCleanupIdentityWire(
-                agent_type="run",
-                cl_name="unknown",
-                raw_suffix=dismissed_ts,
-            )
-        ],
+        {
+            "operation": "sync",
+            "expected_generation": state.generation,
+            "identities": [
+                {
+                    "agent_type": "run",
+                    "cl_name": "unknown",
+                    "raw_suffix": dismissed_ts,
+                }
+            ],
+            "complete": False,
+        },
     )
     observations = {
         "lane": "alive",

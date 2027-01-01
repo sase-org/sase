@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
+from sase.core.agent_artifact_index_lifecycle import DismissedProjectionSyncReport
 from sase.core.agent_scan_wire import (
+    AgentArtifactIndexStatusWire,
     AgentArtifactIndexUpdateWire,
     AgentArtifactIndexVerifyWire,
 )
@@ -432,20 +434,19 @@ def test_dispatch_index_gc_json(capsys: pytest.CaptureFixture[str]) -> None:
             ),
         ) as mock_rebuild,
         patch(
-            "sase.agents.cli_index._load_dismissed_identities_for_gc",
-            return_value=([], 2),
-        ),
-        patch(
-            "sase.agents.cli_index.replace_agent_artifact_index_dismissed_agents",
-            return_value=AgentArtifactIndexUpdateWire(
+            "sase.agents.cli_index.agent_artifact_index_status",
+            return_value=AgentArtifactIndexStatusWire(
                 schema_version=1,
                 index_path="/tmp/index.sqlite",
-                projects_root="",
-                rows_indexed=5,
-                rows_deleted=3,
-                rows_skipped=0,
+                dismissed_agents_rows=3,
             ),
-        ) as mock_hide,
+        ),
+        patch(
+            "sase.agents.cli_index.sync_dismissed_agent_artifact_index_report",
+            return_value=DismissedProjectionSyncReport(
+                synced=True, dismissed_identities=5, skipped_bundle_rows=2
+            ),
+        ) as mock_sync,
         patch(
             "sase.agents.cli_index.prune_hidden_terminal_agent_artifact_index_rows",
             return_value=AgentArtifactIndexUpdateWire(
@@ -463,7 +464,7 @@ def test_dispatch_index_gc_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert excinfo.value.code == 0
     mock_verify.assert_called_once()
     mock_rebuild.assert_called_once()
-    mock_hide.assert_called_once()
+    mock_sync.assert_called_once()
     mock_prune.assert_called_once()
     payload = json.loads(capsys.readouterr().out)
     assert payload["index_path"] == "/tmp/index.sqlite"

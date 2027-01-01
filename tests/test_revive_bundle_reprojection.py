@@ -26,6 +26,7 @@ from sase.ace.dismissed_agents import (
 )
 from sase.ace.dismissed_bundle_index import query_summaries
 from sase.core.agent_artifact_index_lifecycle import (
+    DismissedProjectionSyncReport,
     build_dismissed_agent_projection_inputs,
 )
 from sase.main.parser import create_parser
@@ -273,6 +274,7 @@ def test_index_gc_purges_revived_bundles_before_rebuild(
     """`gc --purge-revived-bundles` marks orphan bundles visible before rebuild."""
     from sase.agents.cli_index import handle_agents_index
     from sase.core.agent_scan_wire import (
+        AgentArtifactIndexStatusWire,
         AgentArtifactIndexUpdateWire,
         AgentArtifactIndexVerifyWire,
     )
@@ -314,12 +316,14 @@ def test_index_gc_purges_revived_bundles_before_rebuild(
                 return_value=update_wire,
             ),
             patch(
-                "sase.agents.cli_index._load_dismissed_identities_for_gc",
-                return_value=([], 0),
+                "sase.agents.cli_index.agent_artifact_index_status",
+                return_value=AgentArtifactIndexStatusWire(
+                    schema_version=1, index_path=str(tmp_path / "index.sqlite")
+                ),
             ),
             patch(
-                "sase.agents.cli_index.replace_agent_artifact_index_dismissed_agents",
-                return_value=update_wire,
+                "sase.agents.cli_index.sync_dismissed_agent_artifact_index_report",
+                return_value=DismissedProjectionSyncReport(synced=True),
             ),
         ):
             handle_agents_index(args)

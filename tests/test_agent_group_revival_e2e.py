@@ -54,7 +54,7 @@ async def test_mark_save_preview_and_revive_saved_agent_group(
         ),
     )
     monkeypatch.setattr(
-        "sase.ace.tui.actions.agents._marking.sync_dismissed_agent_artifact_index",
+        "sase.ace.tui.actions.agents._marking.update_dismissed_agent_artifact_index",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
@@ -228,7 +228,7 @@ async def test_lowercase_s_dispatches_by_active_tab(
     _patch_dismissed_archive_paths(monkeypatch, tmp_path)
     _patch_local_cleanup_submit(monkeypatch)
     monkeypatch.setattr(
-        "sase.ace.tui.actions.agents._marking.sync_dismissed_agent_artifact_index",
+        "sase.ace.tui.actions.agents._marking.update_dismissed_agent_artifact_index",
         lambda *_args, **_kwargs: None,
     )
 

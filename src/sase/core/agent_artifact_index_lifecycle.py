@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -48,7 +48,10 @@ from sase.core.agent_scan_facade import (
     terminalize_stale_active_agent_artifact_index_rows,
     update_agent_artifact_index_dismissals,
 )
-from sase.core.agent_scan_wire import AgentArtifactIndexDismissalResultWire
+from sase.core.agent_scan_wire import (
+    AgentArtifactIndexDismissalReconcileWire,
+    AgentArtifactIndexDismissalResultWire,
+)
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +61,9 @@ _DISMISSED_PROJECTION_META_VERSION = 2
 _MAX_SYNC_ATTEMPTS = 5
 _STALE_ACTIVE_TERMINALIZE_AFTER_SECONDS = 24 * 60 * 60
 _STALE_ACTIVE_TERMINALIZE_MAX_ROWS = 10_000
+
+_INDEX_MISSING = "the artifact index does not exist"
+_INDEX_UNAVAILABLE = "the artifact index is busy or cannot be used"
 
 # SQLite error messages that indicate on-disk corruption (as opposed to
 # transient lock/timeout failures, which must never trigger a quarantine).
@@ -94,9 +100,15 @@ class DismissedProjectionSyncReport:
     or terminalized index also counts as changed. ``healed`` is
     True when a corrupt index was quarantined and rebuilt during the
     sync; ``quarantined_path`` then points at the preserved corrupt copy.
+
+    ``failure`` says why ``synced`` is False. ``dismissed_identities``,
+    ``skipped_bundle_rows`` and ``reconcile`` describe a full sync that wrote
+    the table: the identities it read, the bundles it could not index, and the
+    core's counts for the session members.
     """
 
     synced: bool
+    failure: str | None = None
     changed: bool = False
     healed: bool = False
     quarantined_path: Path | None = None
@@ -105,6 +117,13 @@ class DismissedProjectionSyncReport:
     terminalized_active_rows: int = 0
     hidden_terminal_rows_retained: int = 0
     hidden_terminal_rows_pruned: int = 0
+    dismissed_identities: int = 0
+    skipped_bundle_rows: int = 0
+    reconcile: AgentArtifactIndexDismissalReconcileWire | None = None
+
+
+def _failed(reason: str) -> DismissedProjectionSyncReport:
+    return DismissedProjectionSyncReport(synced=False, failure=reason)
 
 
 def sync_dismissed_agent_artifact_index(
@@ -157,7 +176,7 @@ def sync_dismissed_agent_artifact_index_report(
     """
     index = _resolve_index_path(index_path)
     if not index.is_file():
-        return DismissedProjectionSyncReport(synced=False)
+        return _failed(_INDEX_MISSING)
 
     verify_bundles = added is None or dismissed is None
     try:
@@ -191,7 +210,7 @@ def update_dismissed_agent_artifact_index(
     """
     index = _resolve_index_path(index_path)
     if not index.is_file():
-        return DismissedProjectionSyncReport(synced=False)
+        return _failed(_INDEX_MISSING)
     request = {
         "operation": "update",
         "added": _identities_to_json(identity_to_wire(row) for row in added),
@@ -202,7 +221,7 @@ def update_dismissed_agent_artifact_index(
     try:
         result = _dismissal_operation(index, request)
         if result is None:
-            return DismissedProjectionSyncReport(synced=False)
+            return _failed(_INDEX_UNAVAILABLE)
         if result.needs_full_sync:
             return _sync_projection(index, verify_bundles=True, force=False)
         return _report_from_result(result)
@@ -222,7 +241,7 @@ def maintain_agent_artifact_index_active_tier(
     """
     index = _resolve_index_path(index_path)
     if not index.is_file():
-        return DismissedProjectionSyncReport(synced=False)
+        return _failed(_INDEX_MISSING)
     try:
         return _run_active_tier_maintenance(
             index, DismissedProjectionSyncReport(synced=True)
@@ -249,11 +268,10 @@ def _sync_projection(
     the index generation are read after it, and the core refuses the result if
     another writer changed the dismissals in between.
     """
-    failed = DismissedProjectionSyncReport(synced=False)
     if not force:
         state = _dismissal_operation(index, {"operation": "state"})
         if state is None:
-            return failed
+            return _failed(_INDEX_UNAVAILABLE)
         if _projection_is_current(state, require_verified=verify_bundles):
             return DismissedProjectionSyncReport(synced=True, changed=False)
 
@@ -265,16 +283,16 @@ def _sync_projection(
     for attempt in range(1, _MAX_SYNC_ATTEMPTS + 1):
         state = _dismissal_operation(index, {"operation": "state"})
         if state is None:
-            return failed
+            return _failed(_INDEX_UNAVAILABLE)
         try:
             inputs = read_dismissed_projection_inputs()
         except (OSError, ValueError):
             log.warning("dismissed agents file is unreadable", exc_info=True)
-            return failed
+            return _failed("the dismissed agents file is unreadable")
         if verify_bundles and not inputs.bundle_identities_known:
             # Replacing the table now would drop every bundle-only identity.
             log.warning("dismissed bundle index is unreadable; sync skipped")
-            return failed
+            return _failed("the dismissed bundle index is unreadable")
 
         sources_unchanged = dismissed_projection_source_signatures() == (
             inputs.dismissed_agents_signature,
@@ -304,11 +322,15 @@ def _sync_projection(
             },
         )
         if result is None:
-            return failed
+            return _failed(_INDEX_UNAVAILABLE)
         if not result.conflict:
-            return _report_from_result(result)
+            return replace(
+                _report_from_result(result),
+                dismissed_identities=len(inputs.identities),
+                skipped_bundle_rows=verification.skipped_bundle_rows,
+            )
     log.warning("agent artifact index dismissed sync lost %s races", _MAX_SYNC_ATTEMPTS)
-    return failed
+    return _failed("other processes kept changing the dismissed agents")
 
 
 def _dismissal_operation(
@@ -346,6 +368,7 @@ def _report_from_result(
         dismissal_agent_session_rows_skipped_live_or_unknown=(
             0 if reconcile is None else reconcile.rows_skipped_live_or_unknown
         ),
+        reconcile=reconcile,
     )
 
 
@@ -357,7 +380,7 @@ def _heal_corrupt_index_and_resync(
     if quarantined is None:
         # Another process won the quarantine race (or the rename failed);
         # a missing index is skipped harmlessly, exactly like today.
-        return DismissedProjectionSyncReport(synced=False)
+        return _failed("the artifact index is corrupt and could not be moved aside")
     log.warning(
         "agent artifact index corrupt; quarantined to %s and rebuilding",
         quarantined,
@@ -368,24 +391,12 @@ def _heal_corrupt_index_and_resync(
         report = _run_active_tier_maintenance(index, report)
     except (_CorruptArtifactIndexError, *_INDEX_ERRORS):
         log.exception("agent artifact index rebuild after quarantine failed")
-        return DismissedProjectionSyncReport(
-            synced=False, healed=True, quarantined_path=quarantined
+        return replace(
+            _failed("the corrupt artifact index could not be rebuilt"),
+            healed=True,
+            quarantined_path=quarantined,
         )
-    return DismissedProjectionSyncReport(
-        synced=report.synced,
-        changed=True,
-        healed=True,
-        quarantined_path=quarantined,
-        dismissal_agent_session_rows_backfilled=(
-            report.dismissal_agent_session_rows_backfilled
-        ),
-        dismissal_agent_session_rows_skipped_live_or_unknown=(
-            report.dismissal_agent_session_rows_skipped_live_or_unknown
-        ),
-        terminalized_active_rows=report.terminalized_active_rows,
-        hidden_terminal_rows_retained=report.hidden_terminal_rows_retained,
-        hidden_terminal_rows_pruned=report.hidden_terminal_rows_pruned,
-    )
+    return replace(report, changed=True, healed=True, quarantined_path=quarantined)
 
 
 def _run_active_tier_maintenance(
@@ -425,17 +436,9 @@ def _run_active_tier_maintenance(
     )
     if terminalized <= 0 and pruned <= 0:
         return report
-    return DismissedProjectionSyncReport(
-        synced=report.synced,
+    return replace(
+        report,
         changed=True,
-        healed=report.healed,
-        quarantined_path=report.quarantined_path,
-        dismissal_agent_session_rows_backfilled=(
-            report.dismissal_agent_session_rows_backfilled
-        ),
-        dismissal_agent_session_rows_skipped_live_or_unknown=(
-            report.dismissal_agent_session_rows_skipped_live_or_unknown
-        ),
         terminalized_active_rows=terminalized,
         hidden_terminal_rows_retained=retained,
         hidden_terminal_rows_pruned=pruned,

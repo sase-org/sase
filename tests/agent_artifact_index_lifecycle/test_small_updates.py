@@ -8,8 +8,6 @@ import pytest
 
 import sase.core.agent_artifact_index_lifecycle as lifecycle
 from sase.ace.dismissed_agents import add_dismissed_agents
-from sase.core.agent_scan_facade import replace_agent_artifact_index_dismissed_agents
-from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 
 from .helpers import DismissalStores, forbid, identity
 
@@ -76,8 +74,14 @@ def test_update_without_a_verified_baseline_runs_one_full_sync(
 ) -> None:
     _seed(stores)
     if json_only_table:
-        replace_agent_artifact_index_dismissed_agents(
-            stores.index, [AgentCleanupIdentityWire("run", "d", D)]
+        lifecycle.update_agent_artifact_index_dismissals(
+            stores.index,
+            {
+                "operation": "sync",
+                "expected_generation": stores.state().generation,
+                "identities": [{"agent_type": "run", "cl_name": "d", "raw_suffix": D}],
+                "complete": False,
+            },
         )
 
     report = stores.cleanup(identity("c", C))

@@ -2064,6 +2064,10 @@ How to read them:
   Python has started and the command is imported, which adds 2 to 3 s to each proc. For
   the whole time, compare the `kill` and `launch` procs in `sase proc list`.
 - Dismissals run `notifications` inside `side_effects`, so do not add the two up.
+- `side_effects` takes 2 to 3 s for one agent. More than that means one of three things.
+  The cleanup names many agents. Or other agents wait for the ones that it removes: then
+  each removed agent needs one dependency index of its whole project, which takes about
+  7 s for 20,000 runs. Or the host is busy.
 - The registry stages nest below `wipe` and `launch`. `registry_source_scan_counts` has
   `parsed_source_files` and `reused_source_files`. After the first use, only the files
   that changed are parsed.
@@ -2090,7 +2094,35 @@ instead and never changes that home; see `tests/perf/README.md` for what is stub
 it on a quiet host, because the scans are slow once other work has pushed the files out
 of memory.
 
-### Results on athena (sase-29f.1.6)
+### Results in a large project (sase-29f.1)
+
+The landing of `sase-29f.1` measured athena again on 2026-12-31, with the old agents in
+the project with the most runs: `sase`, with 20,000. Each number is the wall time of a
+whole proc, or of the slowest of four. "Before" is one round of `ca6fea19b4`. "Now" is
+two rounds for one agent and four rounds for four. Both used the same benchmark code.
+
+| Case                       | Cleanup before | Cleanup now   | `sase run` before | `sase run` now | Goal        |
+| -------------------------- | -------------- | ------------- | ----------------- | -------------- | ----------- |
+| finished agent, alone      | 12.8 s         | 5.3 to 5.7 s  | 21 s              | 22 to 24 s     | 10 s / 30 s |
+| session of two turns       | 11.4 s         | 5.1 to 5.7 s  | 25 s              | 25 to 30 s     | 10 s / 30 s |
+| finished agent, four       | 18.1 s         | 5.4 to 7.5 s  | 34 s              | 34 to 51 s     | 10 s / 60 s |
+| session of two turns, four | 25.3 s         | 6.6 to 12.2 s | 48 s              | 42 to 77 s     | 10 s / 60 s |
+
+- **What changed.** A cleanup built a dependency index of the whole project for every
+  finished agent that it removed, even when nobody waited for that agent. Now it builds
+  the index only for a waiter that needs it. `side_effects` of one agent went from 9 to
+  10 s down to 2.3 to 2.7 s. `sase run` did not change.
+- **Missed goals.** Four sessions at once missed the cleanup goal in two of four rounds,
+  with 12.2 and 11.0 s, and the launch goal in one, with 77 s. Both times they ran last.
+  In the first of these rounds the load was 33 and the host stalled for 9 s on memory
+  and 8 s on the disk. Run first, they took 7.6 and 6.6 s, and 42 and 49 s to launch.
+- **Raw results:** `~/.sase/perf/agent_relaunch_sase-29f.1_landing_*` on athena.
+
+### Results in a small project (sase-29f.1.6)
+
+These older numbers put the agents into the nearly empty project `bench`. They show the
+launches and the cleanup of a running agent, but not what a cleanup costs in a large
+project.
 
 Bead `sase-29f.1.6` measured private copies of athena's stores on 2026-12-31: 31,000
 artifact folders, 86,500 bundles, and 40,000 names. Both versions ran the same

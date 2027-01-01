@@ -140,9 +140,10 @@ def test_agent_persist_cleanup_applies_json_identities(
         return set(identities)
 
     monkeypatch.setattr("sase.ace.dismissed_agents.add_dismissed_agents", fake_add)
+    updates: list[Any] = []
     monkeypatch.setattr(
-        "sase.core.agent_artifact_index_lifecycle.sync_dismissed_agent_artifact_index",
-        lambda *_a, **_k: None,
+        "sase.core.agent_artifact_index_lifecycle.update_dismissed_agent_artifact_index",
+        lambda *, added: updates.append(set(added)),
     )
     args = create_parser().parse_args(
         [
@@ -159,6 +160,7 @@ def test_agent_persist_cleanup_applies_json_identities(
     monkeypatch.setattr("sase.logs.log_tui_launch_timing", records.append)
     assert handle_agent_operation(args) == 0
     assert saved
+    assert updates == saved
     assert records[-1]["event"] == "launch_timing"
     assert records[-1]["operation"] == "agent_cleanup"
     assert records[-1]["outcome"] == "ok"

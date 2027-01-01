@@ -221,10 +221,11 @@ def _apply_cleanup_payload(payload: Mapping[str, Any]) -> set[tuple[Any, ...]]:
     if added:
         from sase.ace.dismissed_agents import add_dismissed_agents
         from sase.core.agent_artifact_index_lifecycle import (
-            sync_dismissed_agent_artifact_index,
+            update_dismissed_agent_artifact_index,
         )
 
-        sync_dismissed_agent_artifact_index(add_dismissed_agents(added))
+        add_dismissed_agents(added)
+        update_dismissed_agent_artifact_index(added=added)
     if cleanup_plan is not None:
         from sase.ace.tui.actions.agents._dismiss_persistence import (
             persist_cleanup_side_effect_intents,

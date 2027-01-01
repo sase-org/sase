@@ -9,7 +9,8 @@ finished one and a session of two turns, alone and four at once. ``_relaunch_wor
     python tests/perf/bench_agent_relaunch.py --copy-home ~/.sase
 
 The first form generates an archive. The second copies the needed stores of a
-real home, and never changes that home. Both delete their files at the end.
+real home, and never changes that home. Its targets go into the copied project
+with the most run folders. Both delete their files at the end.
 The ``first_use`` state is the first relaunch after an upgrade, with
 cold files. ``--source-root`` measures another checkout, such as an older one.
 """
@@ -55,6 +56,8 @@ class Bench:
     root: Path
     home: Path
     source_root: Path = _REPO_ROOT
+    # The project that the old agents belong to.
+    project: str = homes.GENERATED_PROJECT
     timeout: float = 1800.0
     verified: bool = False
     _steps: int = 0
@@ -247,6 +250,7 @@ def _targets(
 ) -> list[dict[str, Any]]:
     requests = bench.root / "requests"
     requests.mkdir(exist_ok=True)
+    project_file = bench.home / "projects" / bench.project / f"{bench.project}.sase"
     now = datetime.now()
     targets = []
     for index in range(count):
@@ -254,9 +258,9 @@ def _targets(
         session = members = None
         if kind == "session":
             session, name = relaunch, f"{relaunch}--plan"
-        run = _run_dir(bench.home, now + timedelta(seconds=index))
+        run = _run_dir(bench, now + timedelta(seconds=index))
         if session is not None:
-            later = _run_dir(bench.home, now + timedelta(seconds=count + index))
+            later = _run_dir(bench, now + timedelta(seconds=count + index))
             members = [{"name": f"{session}--code", "artifacts_dir": str(later)}]
         targets.append(
             {
@@ -265,7 +269,7 @@ def _targets(
                 "session": session,
                 "members": members or [],
                 "artifacts_dir": str(run),
-                "project_file": str(bench.home / "projects/bench/bench.sase"),
+                "project_file": str(project_file),
                 "pid": bench.sleeper() if kind == "running" else 0,
                 "cleanup_request": str(requests / f"{relaunch}-cleanup.json"),
                 "launch_request": str(requests / f"{relaunch}-launch.json"),
@@ -274,9 +278,10 @@ def _targets(
     return targets
 
 
-def _run_dir(home: Path, moment: datetime) -> Path:
+def _run_dir(bench: Bench, moment: datetime) -> Path:
     suffix = f"{moment:%Y%m%d%H%M%S}"
-    return home / homes.RUNS / suffix[:6] / suffix[6:8] / suffix
+    runs = homes.runs_dir(bench.home, bench.project)
+    return runs / suffix[:6] / suffix[6:8] / suffix
 
 
 def _require_replaced(home: Path, targets: list[dict[str, Any]]) -> None:
@@ -320,6 +325,7 @@ def open_bench(
                 bench.step("build-index", "build-index")
             else:
                 bench.verified = homes.has_verified_projection(home)
+                bench.project = homes.largest_project(home)
             yield bench
         finally:
             bench.stop_sleepers()
@@ -346,6 +352,7 @@ def run_bench(
         bundles=bundles,
         source_root=source_root,
     ) as bench:
+        target_project_runs = homes.run_count(bench.home, bench.project)
         rounds = product(range(repeat), states, at_once, kinds)
         for number, state, count, kind in rounds:
             batch = run_batch(
@@ -361,6 +368,7 @@ def run_bench(
         "tool": "bench_agent_relaunch",
         "source_root": str(source_root),
         "copied": copy_from is not None,
+        "target_project_runs": target_project_runs,
         "artifacts": artifacts if copy_from is None else None,
         "bundles": bundles if copy_from is None else None,
         "batches": batches,

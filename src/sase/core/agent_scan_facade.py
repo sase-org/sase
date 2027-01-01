@@ -40,7 +40,6 @@ from sase.core.agent_alias_history_wire import AgentAliasHistoryWire
 from sase.core.agent_artifact_index_lock import DEFAULT_READ_LOCK_TIMEOUT_SECONDS
 from sase.core.agent_artifact_index_lock import agent_artifact_index_operation_lock
 from sase.core.agent_artifact_index_lock import try_agent_artifact_index_operation_lock
-from sase.core.agent_cleanup_wire import AgentCleanupIdentityWire
 from sase.core.agent_output_variable_history_wire import (
     AgentOutputVariableHistoryQueryWire,
 )
@@ -288,18 +287,6 @@ def prune_hidden_terminal_agent_artifact_index_rows(
     _sync_mutations_patchables()
     return mutations_impl.prune_hidden_terminal_agent_artifact_index_rows(
         index_path, hot_rows=hot_rows
-    )
-
-
-def replace_agent_artifact_index_dismissed_agents(
-    index_path: Path | str,
-    dismissed: Sequence[AgentCleanupIdentityWire],
-    *,
-    force: bool = False,
-) -> AgentArtifactIndexUpdateWire:
-    _sync_mutations_patchables()
-    return mutations_impl.replace_agent_artifact_index_dismissed_agents(
-        index_path, dismissed, force=force
     )
 
 
@@ -559,7 +546,6 @@ __all__ = [
     "query_related_agent_artifact_dirs_bounded",
     "rebuild_agent_artifact_index",
     "reconcile_agent_artifact_index_dismissed_agent_session_members",
-    "replace_agent_artifact_index_dismissed_agents",
     "scan_agent_artifact_dirs",
     "scan_agent_artifact_dirs_list",
     "scan_agent_artifacts",
