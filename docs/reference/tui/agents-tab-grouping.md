@@ -311,8 +311,8 @@ budget: `8 queued (2 c8, 1 c7, 3 c6, 2 c5)` means two agents wait on the machine
 8, one on a budget of 7, three on 6, and two on 5. When any queued agent has no budget of
 its own, the first pair counts those agents under the limit shown on the cap chip, and
 includes agents whose budget resolves to that same number. When the machine limit is
-known, a multiplier counts under its whole number of units, rounded down and at least 1,
-so `0.5x` joins `c16` at a limit of 32. A pair turns gold when its displayed number
+known, a multiplier counts under its whole number of units, so `0.5x` joins `c16` at a
+limit of 32. A pair turns gold when its displayed number
 exceeds the machine limit (or an unresolved multiplier exceeds `1x`); the cap chip
 tooltip and the inspector show the same badges as the rows, so `c24` and `c24*` stay
 separate there. A share with no known machine limit reads `c?`. Explicit budgets follow highest first,
@@ -388,8 +388,8 @@ same on the clan row and in the CLAN `Queue:` field; two queued members stay gen
 Authored capacity renders as a quiet `cN` badge beside the existing `wN` weight badge.
 A multiplier or fraction shows its units with a star, such as `c12*` for `0.6x` at a
 limit of 20 or `c20*` for `5/8` at a limit of 32. The units
-follow the limit in effect now, including a temporary override. They are the plain
-product, so the detail pane says `raised from …` when the agent's weight needs more. A share
+follow the limit in effect now, including a temporary override. They are rounded up to a
+whole unit, and the detail pane says `raised from …` when the agent's weight needs more. A share
 on a row from another machine shows `c?`, because those machines do not report their
 limit. A live session shows the share of the turn that holds its units.
 

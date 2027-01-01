@@ -365,7 +365,7 @@ async def test_capacity_one_displays_run_alone_and_is_submitted_for_epic() -> No
 @pytest.mark.parametrize("choice", ["approve", "tale", "epic", "legend"])
 @pytest.mark.parametrize(
     ("text", "capacity", "label"),
-    [("3", 3, "3"), (".6x", QueueCapacityMultiplier(0.6), "0.6x (19.2 units now)")],
+    [("3", 3, "3"), (".6x", QueueCapacityMultiplier(0.6), "0.6x (20 units now)")],
 )
 async def test_c_key_sets_and_submits_capacity(
     choice: Literal["approve", "tale", "epic", "legend"],

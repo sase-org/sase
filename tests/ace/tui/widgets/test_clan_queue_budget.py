@@ -302,8 +302,8 @@ def _shares(*budgets: tuple[float | None, float | None]) -> Agent:
         (
             ((1 / 999, 32), (1 / 1000, 32)),
             [
-                "Queue: own limits vary: 0.03* ×1 · 0.03* ×1",
-                "       0.03* = 1/1000 · 0.03* = 1/999 of the machine limit 32",
+                "Queue: own limits vary: 1* ×1 · 1* ×1",
+                "       1* = 1/1000 · 1* = 1/999 of the machine limit 32",
             ],
         ),
     ],

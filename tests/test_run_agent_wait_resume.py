@@ -584,7 +584,8 @@ def test_a_queue_edited_while_parked_comes_back_as_it_was(tmp_path: Path) -> Non
                     update_wait_priority=True,
                     wait_priority=7,
                     update_queue_weight=True,
-                    queue_weight=0.75,
+                    # The edited budget of 1.5x rounds up to 2 units.
+                    queue_weight=1.25,
                     queue_weight_explicit=True,
                 ),
             )
@@ -597,7 +598,7 @@ def test_a_queue_edited_while_parked_comes_back_as_it_was(tmp_path: Path) -> Non
     marker = json.loads((waiter / "waiting.json").read_text())
     assert marker["slot_requested_at"] == parked["slot_requested_at"]
     assert (marker["wait_priority"], marker["wait_priority_explicit"]) == (7, True)
-    assert (marker["queue_weight"], marker["queue_weight_explicit"]) == (0.75, True)
+    assert (marker["queue_weight"], marker["queue_weight_explicit"]) == (1.25, True)
     assert marker["queue_capacity_multiplier"] == 1.5
     assert "queue_capacity" not in marker
 

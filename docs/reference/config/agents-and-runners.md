@@ -112,10 +112,10 @@ positive-integer value as the launch's own admission budget, replacing the globa
 for that launch only. Once admitted, the launch holds an ordinary weighted claim, so
 occupied capacity can honestly exceed the global budget until work drains.
 
-Multipliers and fractions scale with the effective limit, including any active override.
-At a limit of `5`, `%q:1.5x` allows `7.5` units and `%q(3/4)` allows `3.75`. Each poll
-recalculates the budget. `sase bead work -c/--capacity` takes both forms. Multipliers
-accept up to two decimal places.
+Multipliers and fractions scale with the effective limit, including any active override,
+and round up to a whole unit. At a limit of `5`, `%q:1.5x` allows `8` units and
+`%q(3/4)` allows `4`. Each poll recalculates the budget. `sase bead work -c/--capacity`
+takes both forms. Multipliers accept up to two decimal places.
 
 When upgrading from an unweighted scheduler build, restart sase's TUI and the service
 host and let already running agent processes finish or relaunch them under the new

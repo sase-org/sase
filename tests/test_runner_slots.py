@@ -94,10 +94,10 @@ def test_multiplier_waiter_projects_resolved_admission_limit() -> None:
     (waiter,) = live_runner_slot_waiters([record], _always_live, effective_limit=5.0)
 
     assert snapshot["waiters"][0]["queue_capacity_multiplier"] == 1.5
-    assert snapshot["waiters"][0]["admission_limit"] == 7.5
+    assert snapshot["waiters"][0]["admission_limit"] == 8.0
     assert waiter.queue_capacity is None
     assert waiter.queue_capacity_multiplier == 1.5
-    assert waiter.admission_limit == 7.5
+    assert waiter.admission_limit == 8.0
 
 
 def test_fraction_waiter_tracks_live_limit_without_rewriting_the_budget() -> None:
@@ -108,7 +108,11 @@ def test_fraction_waiter_tracks_live_limit_without_rewriting_the_budget() -> Non
     assert waiter.waiting is not None
     marker = replace(waiter.waiting, queue_capacity_multiplier=0.625)
     records = [busy, replace(waiter, waiting=marker)]
-    for limit, budget, eligible in [(20, 12.5, False), (32, 20.0, True)]:
+    for limit, budget, eligible in [
+        (19, 12.0, False),
+        (20, 13.0, True),
+        (32, 20.0, True),
+    ]:
         snapshot = runner_capacity_snapshot(
             records, _always_live, effective_limit=limit
         )

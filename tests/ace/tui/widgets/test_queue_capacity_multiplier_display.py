@@ -94,7 +94,7 @@ def test_badge_style_marks_multiplier_above_one_over_limit() -> None:
 def test_agent_row_renders_multiplier_badge() -> None:
     text = Text()
     assert append_agent_queue_badges(text, _multiplier_agent()) is True
-    assert "c7.5*" in text.plain
+    assert "c8*" in text.plain
 
 
 @pytest.mark.parametrize("weight", [1.0, 2.0])
@@ -134,13 +134,27 @@ def test_queued_row_renders_multiplier_badge() -> None:
         is_selected=False,
     )
 
-    assert "c7.5* (QUEUED #2/3)" in left.plain
+    assert "c8* (QUEUED #2/3)" in left.plain
+
+
+def test_a_fraction_rounds_up_on_the_row_and_in_the_detail_header() -> None:
+    agent = _multiplier_agent(
+        queue_capacity_multiplier=5 / 8,
+        runner_effective_limit=20.0,
+        runner_slot_queue_position=1,
+        runner_slot_queue_size=1,
+    )
+
+    left, _, _ = format_agent_option(agent, 0, is_selected=False)
+    assert "c13* (QUEUED #1/1)" in left.plain
+    header, _ = build_header_text(agent, cheap=True)
+    assert "own limit 13* = 5/8 of the machine limit 20\n" in header.plain
 
 
 def test_detail_header_shows_multiplier_budget_and_resolved_units() -> None:
     header, _ = build_header_text(_multiplier_agent(), cheap=True)
 
-    assert "own limit 7.5* = 1.5x of the machine limit 5\n" in header.plain
+    assert "own limit 8* = 1.5x of the machine limit 5\n" in header.plain
 
 
 def test_queue_ladder_entry_badges_multiplier() -> None:
@@ -155,7 +169,7 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         status="QUEUED",
     )
 
-    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c7.5*")
+    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c8*")
     assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c?")
 
     text = Text()
@@ -167,7 +181,7 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         runner_slot_queue_size=1,
     )
     assert append_agent_queue_badges(text, agent) is True
-    assert "c7.5*" in text.plain
+    assert "c8*" in text.plain
 
     header, _ = build_header_text(
         agent,
@@ -181,7 +195,7 @@ def test_queue_ladder_entry_badges_multiplier() -> None:
         ),
     )
     # Once in the queue ladder; the detail fields spell the budget out.
-    assert header.plain.count("c7.5*") == 1
+    assert header.plain.count("c8*") == 1
 
 
 def test_render_key_changes_when_multiplier_changes() -> None:
@@ -295,10 +309,10 @@ def test_loaded_multiplier_renders_badge_and_header() -> None:
 
     text = Text()
     assert append_agent_queue_badges(text, agent) is True
-    assert "c7.5*" in text.plain
+    assert "c8*" in text.plain
 
     header, _ = build_header_text(agent, cheap=True)
-    assert "own limit 7.5* = 1.5x of the machine limit 5\n" in header.plain
+    assert "own limit 8* = 1.5x of the machine limit 5\n" in header.plain
 
 
 def test_loaded_multiplier_capacity_record_stays_implicit() -> None:
@@ -321,7 +335,7 @@ def test_queue_ladder_entry_badges_implicit_multiplier() -> None:
         status="QUEUED",
     )
 
-    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c7.5*")
+    assert _queue_entry_capacity_badge_width(entry, 5.0) == len("c8*")
     assert _queue_entry_capacity_badge_width(entry, 0.0) == len("c?")
 
     text = Text()
@@ -333,7 +347,7 @@ def test_queue_ladder_entry_badges_implicit_multiplier() -> None:
         runner_slot_queue_size=1,
     )
     assert append_agent_queue_badges(text, agent) is True
-    assert "c7.5*" in text.plain
+    assert "c8*" in text.plain
 
 
 def test_waiting_digests_show_loaded_multiplier() -> None:
@@ -346,8 +360,8 @@ def test_waiting_digests_show_loaded_multiplier() -> None:
     clan_digest = build_agent_member_digest(
         agent, label=".alpha", agent_session_depth=0
     )
-    assert "c7.5*" in clan_digest.waiting
-    assert "c7.5*" in agent_roster_digest(agent).waiting
+    assert "c8*" in clan_digest.waiting
+    assert "c8*" in agent_roster_digest(agent).waiting
     agent.runner_effective_limit = None
     assert "c?" in agent_roster_digest(agent).waiting
 
@@ -435,13 +449,13 @@ def test_a_lifted_integer_shows_requested_and_effective_units(
     ("multiplier", "limit", "plain", "number_style"),
     [
         (0.75, 32.0, "c24*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
-        (0.6, 32.0, "c19.2*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.6, 32.0, "c20*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
         (0.625, 32.0, "c20*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
-        # Rust rounds to hundredths, and the row adds no rounding of its own.
-        (1 / 3, 32.0, "c10.67*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
-        (0.1, 32.0, "c3.2*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        # Rust rounds up to a whole unit, and the row adds no rounding of its own.
+        (1 / 3, 32.0, "c11*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
+        (0.1, 32.0, "c4*", QUEUE_CAPACITY_BADGE_NUMBER_STYLE),
         (33 / 32, 32.0, "c33*", _OVER_LIMIT),
-        (1.15, 3.0, "c3.45*", _OVER_LIMIT),
+        (1.15, 3.0, "c4*", _OVER_LIMIT),
         (1.5, 32.0, "c48*", _OVER_LIMIT),
     ],
 )

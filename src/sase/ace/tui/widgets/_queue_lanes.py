@@ -34,7 +34,7 @@ def _join_drawn_lanes(
     """Join authored lanes that draw the same badge, keeping the first position.
 
     Two shares can read the same: both ``c?`` without a machine limit, or both
-    ``c0.03*`` after rounding. Unlabelled lanes pass through unchanged.
+    ``c1*`` after rounding up. Unlabelled lanes pass through unchanged.
     """
     joined: list[CapacityQueueLane] = []
     positions: dict[str, int] = {}
@@ -79,17 +79,14 @@ def fold_queue_lanes(
 
 
 def _header_explicit_lane(lane: CapacityQueueLane) -> CapacityQueueLane:
-    """Convert a resolved multiplier lane to its whole-unit header budget."""
-    if (
-        lane.units is None
-        or lane.limit is None
-        or not math.isfinite(lane.units)
-        or not math.isfinite(lane.limit)
-        or lane.limit <= 0.0
-    ):
+    """Name a resolved multiplier lane by its units, as a fixed budget is named.
+
+    The Rust core already rounds the units up to a whole number. They are
+    written in full, so large budgets that differ never merge.
+    """
+    if lane.units is None or not math.isfinite(lane.units):
         return lane
-    whole = max(1, math.floor(lane.units))
-    return CapacityQueueLane(str(whole), lane.count, whole > lane.limit)
+    return CapacityQueueLane(str(int(lane.units)), lane.count, lane.over_limit)
 
 
 def _header_queue_lanes(

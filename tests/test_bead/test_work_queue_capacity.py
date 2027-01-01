@@ -264,7 +264,7 @@ def test_a_multiplier_above_every_weight_raises_nothing(
     }
     assert result.raised == ()
     assert format_multiplier_capacity_line(capacity, result.machine_limit) == (
-        "  Capacity: 0.6x of this machine's limit (32) = 19.2 units now"
+        "  Capacity: 0.6x of this machine's limit (32) = 20 units now"
     )
 
 
@@ -272,7 +272,8 @@ def test_a_multiplier_above_every_weight_raises_nothing(
 def test_a_multiplier_reports_a_raise_without_writing_it(
     source: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patch_limit(monkeypatch, 32)
+    # 0.1x of 24 rounds up to 3, which is still below a weight of 4.
+    _patch_limit(monkeypatch, 24)
     extras = None
     if source == "role":
         agent = "sase-zp.1"

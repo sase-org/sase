@@ -68,15 +68,15 @@ also a migration error naming `capacity=`. `%queue`/`%q` accept a positive `capa
 `weight`. Capacity accepts fixed positive units `N` (whole numbers), a positive `<M>x`
 multiplier with up to two decimal places, or a fraction `A/B` (both parts 1 to 1000, no
 spaces). Each poll applies the exact share to the live `max_running_agents` limit, then
-rounds to hundredths of a unit (minimum 0.01 for a positive limit). Shares read back as
-trimmed multipliers when exact (`3/4` becomes `0.75x`), otherwise as reduced fractions
-(`20/32` becomes `5/8`). A fixed `N` replaces the global limit for this launch.
-Admission raises a smaller budget to the launch's weight. Occupied load plus that weight
-must fit within that effective limit. `%q:1` waits for zero occupied load for weights of
-at least 1 (smaller weights can share it); authored `capacity=0` is rejected. Each
-canonical field may occur once per launch unit across occurrences/aliases; disjoint
-fields compose, e.g. `%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires
-`%wait`'s previous-agent meaning.
+rounds up to a whole unit. Shares read back as trimmed multipliers when exact (`3/4`
+becomes `0.75x`), otherwise as reduced fractions (`20/32` becomes `5/8`). A fixed `N`
+replaces the global limit for this launch. Admission raises a smaller budget to the
+launch's weight. Occupied load plus that weight must fit within that effective limit.
+`%q:1` waits for zero occupied load for weights of at least 1 (smaller weights can share
+it); authored `capacity=0` is rejected. Each canonical field may occur once per launch
+unit across occurrences/aliases; disjoint fields compose, e.g.
+`%w(builder, time=5m) %q(1, p=20)`. Bare/empty `%q` never acquires `%wait`'s
+previous-agent meaning.
 
 `%hold` is the reverse of `%wait`: instead of making a new launch wait for other work,
 it makes matching _other_ work wait. While a hold is active, every agent it matches

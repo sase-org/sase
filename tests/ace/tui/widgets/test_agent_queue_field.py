@@ -265,25 +265,36 @@ def test_a_queued_share_is_worked_out_on_its_own_line() -> None:
 
 
 @pytest.mark.parametrize(
-    ("multiplier", "admission", "badge", "explanation"),
+    ("multiplier", "weight", "admission", "badge", "explanation"),
     [
-        (0.625, 20.0, "c20*", "20* = 5/8 of the machine limit 32"),
-        (0.6, 19.2, "c19.2*", "19.2* = 0.6x of the machine limit 32"),
-        (1 / 3, 10.67, "c10.67*", "10.67* = 1/3 of the machine limit 32"),
-        (1.5, 48.0, "c48*", "48* = 1.5x of the machine limit 32"),
+        (0.625, 4.0, 20.0, "c20*", "20* = 5/8 of the machine limit 32"),
+        (0.6, 4.0, 20.0, "c20*", "20* = 0.6x of the machine limit 32"),
+        (1 / 3, 4.0, 11.0, "c11*", "11* = 1/3 of the machine limit 32"),
+        (1.5, 4.0, 48.0, "c48*", "48* = 1.5x of the machine limit 32"),
+        (0.1, 4.0, 4.0, "c4*", "4* = 0.1x of the machine limit 32"),
         (
             0.1,
-            4.0,
-            "c3.2*",
-            "3.2* = 0.1x of the machine limit 32 · raised to 4 to fit its weight",
+            5.0,
+            5.0,
+            "c4*",
+            "4* = 0.1x of the machine limit 32 · raised to 5 to fit its weight",
         ),
     ],
 )
 @pytest.mark.parametrize("reported", [True, False])
 def test_the_field_explains_the_number_on_the_row(
-    multiplier: float, admission: float, badge: str, explanation: str, reported: bool
+    multiplier: float,
+    weight: float,
+    admission: float,
+    badge: str,
+    explanation: str,
+    reported: bool,
 ) -> None:
-    agent = _scaled(multiplier, runner_admission_limit=admission if reported else None)
+    agent = _scaled(
+        multiplier,
+        queue_weight=weight,
+        runner_admission_limit=admission if reported else None,
+    )
     lines = _field(agent).splitlines()
     assert _badge(agent) == badge
     star = "" if "raised" in explanation else "*"
@@ -662,7 +673,7 @@ def test_a_finished_row_shows_only_what_it_was_launched_with(status: str) -> Non
     assert _field(raised) == "needed 4 units · own limit 2"
     scaled = _charged(None, status=status, queue_capacity_multiplier=0.6)
     assert _field(scaled) == (
-        "own limit 0.6x of the machine limit (19.2* at the current limit of 32)"
+        "own limit 0.6x of the machine limit (20* at the current limit of 32)"
     )
 
 
@@ -671,7 +682,7 @@ def test_a_finished_row_shows_only_what_it_was_launched_with(status: str) -> Non
     [
         (
             {"queue_capacity_multiplier": 0.6},
-            "own limit 19.2* = 0.6x of the machine limit 32",
+            "own limit 20* = 0.6x of the machine limit 32",
         ),
         (
             {"queue_capacity_multiplier": 0.6, "runner_effective_limit": None},
@@ -679,8 +690,12 @@ def test_a_finished_row_shows_only_what_it_was_launched_with(status: str) -> Non
         ),
         (
             {"queue_capacity_multiplier": 0.1, "queue_weight": 4.0},
-            "needs 4 units · own limit 4, raised from 3.2* to fit its weight"
-            " · 3.2* = 0.1x of the machine limit 32",
+            "needs 4 units · own limit 4* = 0.1x of the machine limit 32",
+        ),
+        (
+            {"queue_capacity_multiplier": 0.1, "queue_weight": 5.0},
+            "needs 5 units · own limit 5, raised from 4* to fit its weight"
+            " · 4* = 0.1x of the machine limit 32",
         ),
         (
             {
@@ -931,7 +946,9 @@ def test_long_text_wraps_under_the_value_column(
 ) -> None:
     if kind != "clan":
         header, _ = build_header_text(
-            _waiter() if kind == "agent" else _scaled(0.1, runner_admission_limit=4.0),
+            _waiter()
+            if kind == "agent"
+            else _scaled(0.1, queue_weight=5.0, runner_admission_limit=5.0),
             cheap=True,
             detach_identity=detached,
         )

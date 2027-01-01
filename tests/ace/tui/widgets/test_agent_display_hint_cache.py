@@ -256,9 +256,9 @@ def test_a_share_that_rounds_the_same_still_replaces_the_cached_explanation() ->
     panel.app = fold_app(FoldLevel.EXPANDED)
     cache_detail_header_summary(panel, agent, DetailHeaderSummary())
     panel.update_display_with_hints(agent)
-    assert "0.03* = 1/999 of" in plain_of(panel.captured[-1])
+    assert "1* = 1/999 of" in plain_of(panel.captured[-1])
 
     agent.queue_capacity_multiplier = 1 / 1000
     assert not panel.hint_document_is_current(agent)
     panel.update_display_with_hints(agent)
-    assert "0.03* = 1/1000 of" in plain_of(panel.captured[-1])
+    assert "1* = 1/1000 of" in plain_of(panel.captured[-1])

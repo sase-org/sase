@@ -90,8 +90,8 @@ def test_folding_pools_two_or_more_authored_budgets(
 
 _UNKNOWN = (CapacityQueueLane("0.6x", 2), CapacityQueueLane("0.5x", 1))
 _ROUNDED = (
-    CapacityQueueLane("1/999", 1, limit=32.0, units=0.03),
-    CapacityQueueLane("1/1000", 3, limit=32.0, units=0.03),
+    CapacityQueueLane("1/999", 1, limit=32.0, units=1.0),
+    CapacityQueueLane("1/1000", 3, limit=32.0, units=1.0),
 )
 
 
@@ -99,7 +99,7 @@ _ROUNDED = (
     ("lanes", "full", "one_named"),
     [
         (_UNKNOWN, "3 c?", "3 c?"),
-        (_ROUNDED, "4 c0.03*", "4 c0.03*"),
+        (_ROUNDED, "4 c1*", "4 c1*"),
         ((_FOUR, *_UNKNOWN, _FIVE), "1 c4, 3 c?, 2 c5", "1 c4, 5 c*"),
         # A chosen 24 and a share that comes to 24 are different budgets.
         (
@@ -353,7 +353,7 @@ def _header_pair_style(text: Text, token: str) -> str:
         (
             32.0,
             (_int_waiter(20), _mul_waiter(0.6), _int_waiter(19)),
-            "3 queued (1 c20, 2 c19)",
+            "3 queued (2 c20, 1 c19)",
             "3 queued (3 c*)",
         ),
         (
@@ -378,7 +378,7 @@ def _header_pair_style(text: Text, token: str) -> str:
                 _mul_waiter(0.5),
                 _int_waiter(3),
             ),
-            "5 queued (1 c6, 1 c5, 2 c4, 1 c3)",
+            "5 queued (1 c6, 2 c5, 1 c4, 1 c3)",
             "5 queued (5 c*)",
         ),
         (
@@ -397,7 +397,7 @@ def _header_pair_style(text: Text, token: str) -> str:
                 _mul_waiter(0.5),
                 _int_waiter(16),
             ),
-            "6 queued (3 c32, 1 c19, 2 c16)",
+            "6 queued (3 c32, 1 c20, 2 c16)",
             "6 queued (3 c32, 3 c*)",
         ),
     ],
@@ -455,32 +455,42 @@ def test_header_gold_follows_displayed_whole_units(with_default: bool) -> None:
     if with_default:
         assert _header_pair_style(over_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
 
-    floored_waiters = _snapshot_waiters(*base, _mul_waiter(1.05), limit=8.0)
-    floored_lanes = capacity_queue_lanes(floored_waiters, effective_limit=8.0)
-    floored_text = collect_rich_text(_panel(len(floored_waiters), *floored_lanes))
-    expected_count = 2 if with_default else 1
-    assert floored_text.plain.startswith(
-        f"5 [2 running · {expected_count} queued ({expected_count} c8)]"
+    rounded_waiters = _snapshot_waiters(*base, _mul_waiter(1.05), limit=8.0)
+    rounded_lanes = capacity_queue_lanes(rounded_waiters, effective_limit=8.0)
+    rounded_text = collect_rich_text(_panel(len(rounded_waiters), *rounded_lanes))
+    expected = "2 queued (1 c8, 1 c9)" if with_default else "1 queued (1 c9)"
+    assert rounded_text.plain.startswith(f"5 [2 running · {expected}]")
+    assert (
+        _header_pair_style(rounded_text, "c9") == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
     )
-    assert _header_pair_style(floored_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
 
 
-def test_folded_star_turns_blue_when_floored_multiplier_no_longer_exceeds_limit() -> (
-    None
-):
+def test_folded_star_is_gold_when_a_multiplier_rounds_above_the_limit() -> None:
     waiters = _snapshot_waiters(_mul_waiter(1.05), _int_waiter(7), limit=8.0)
     lanes = capacity_queue_lanes(waiters, effective_limit=8.0)
     assert lanes[0].over_limit is True
     panel = _panel(len(waiters), *lanes)
     full_text = collect_rich_text(panel)
-    assert full_text.plain.startswith("5 [2 running · 2 queued (1 c8, 1 c7)]")
-    assert _header_pair_style(full_text, "c8") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    assert full_text.plain.startswith("5 [2 running · 2 queued (1 c9, 1 c7)]")
+    assert _header_pair_style(full_text, "c9") == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
     assert _header_pair_style(full_text, "c7") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
     with patch.object(panel, "update"):
         panel.set_queue_breakdown_mode("folded")
     folded_text = collect_rich_text(panel)
     assert folded_text.plain.startswith("5 [2 running · 2 queued (2 c*)]")
-    assert _header_pair_style(folded_text, "c*") == QUEUE_CAPACITY_BADGE_NUMBER_STYLE
+    assert (
+        _header_pair_style(folded_text, "c*") == QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE
+    )
+
+
+def test_header_keeps_large_unit_counts_apart() -> None:
+    lanes = tuple(
+        CapacityQueueLane(label, 1, True, limit=8.0, units=units)
+        for label, units in (("2x", 1_000_000_001.0), ("3x", 1_000_000_002.0))
+    )
+    assert collect_rich_text(_panel(2, *lanes)).plain.startswith(
+        "5 [2 running · 2 queued (1 c1000000001, 1 c1000000002)]"
+    )
 
 
 def test_small_multiplier_stays_c1_beside_legacy_zero() -> None:

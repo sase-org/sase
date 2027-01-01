@@ -16,9 +16,10 @@ from .queue_directive import QueueCapacityMultiplier, format_queue_capacity_mult
 def queue_multiplier_units(multiplier: object, effective_limit: object) -> float | None:
     """Return the capacity units that a multiplier comes to at a machine limit.
 
-    This is only the product, rounded by the Rust core. Admission can still raise
-    it to the agent's weight; see ``queue_admission_limit``. ``None`` when the
-    multiplier is invalid or the limit is unknown or not above zero.
+    This is only the product, rounded up to a whole unit by the Rust core.
+    Admission can still raise it to the agent's weight; see
+    ``queue_admission_limit``. ``None`` when the multiplier is invalid or the
+    limit is unknown or not above zero.
     """
     if isinstance(effective_limit, bool) or not isinstance(
         effective_limit, (int, float)

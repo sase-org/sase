@@ -331,9 +331,9 @@ launches stay `QUEUED` unless you override that limit for one launch with `%queu
 - A fraction of the limit (`%q(3/4)`, `%q:1/3`, `%q(20/32, w=2)`). Use two whole
   numbers from 1 to 1000 without spaces. Shares above one (`3/2`) work too.
 
-Each poll multiplies the current limit by the exact share, then rounds to hundredths
-(ties up, minimum 0.01 for positive limits). `20/32` gives 20 units at limit 32 and
-12.5 at limit 20, enough for twelve one-unit agents.
+Each poll multiplies the current limit by the exact share and rounds up to a whole
+unit. `20/32` gives 20 units at a limit of 32, and 13 at a limit of 20, enough for
+thirteen one-unit agents.
 
 The `Queue:` field and generated prompts use exact multipliers (`3/4` becomes `0.75x`) or reduced
 fractions when two decimals won't suffice (`20/32` becomes `5/8`). Use `5/8` instead

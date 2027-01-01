@@ -147,19 +147,26 @@ def test_work_dry_run_summarizes_a_multiplier_capacity(
         "sase.bead.work_queue_capacity.get_max_running_agents", lambda: 32
     )
 
-    bead_cli.handle_bead_work(
-        make_args(epic_id, dry_run=True, yes=True, capacity="0.1x", weight=4)
-    )
+    def preview(weight: int) -> tuple[str, str]:
+        bead_cli.handle_bead_work(
+            make_args(epic_id, dry_run=True, yes=True, capacity="0.1x", weight=weight)
+        )
+        summary, dry_query = capsys.readouterr().out.split(
+            "--- Multi-prompt (dry run) ---\n", 1
+        )
+        return summary, dry_query
 
-    summary, dry_query = capsys.readouterr().out.split(
-        "--- Multi-prompt (dry run) ---\n", 1
-    )
-    units = summary.index(
-        "  Capacity: 0.1x of this machine's limit (32) = 3.2 units now\n"
-    )
-    assert units < summary.index("  Capacity: requested 0.1x · ")
-    assert summary.count("raised to 4 (queue weight 4.0)") == len(phase_ids) + 1
+    units_line = "  Capacity: 0.1x of this machine's limit (32) = 4 units now\n"
+
+    summary, dry_query = preview(4)
+    assert units_line in summary
+    assert "raised to" not in summary
     assert dry_query.count("%queue(capacity=0.1x, weight=4)") == len(phase_ids) + 1
+
+    summary, dry_query = preview(5)
+    assert summary.index(units_line) < summary.index("  Capacity: requested 0.1x · ")
+    assert summary.count("raised to 5 (queue weight 5.0)") == len(phase_ids) + 1
+    assert dry_query.count("%queue(capacity=0.1x, weight=5)") == len(phase_ids) + 1
 
 
 def test_work_dry_run_resolves_fraction_capacity(

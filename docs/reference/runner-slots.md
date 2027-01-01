@@ -102,9 +102,9 @@ budget, and `queue_capacity_explicit` says whether it was authored;
 `queue_capacity_multiplier` stores a multiplier or fraction of the effective
 `max_running_agents` value as a number (`20/32` is stored as `0.625`). Older
 `wait_runners` records still read as the legacy spelling. A `1.5x` multiplier resolves
-to `7.5` against an effective limit of `5` (lifted to the launch's own weight when the
+to `8` against an effective limit of `5` (lifted to the launch's own weight when the
 resolved budget is smaller) and is recalculated on each queue poll. The TUI badge shows
-the product with a star, `c7.5*`, rounded to hundredths (`1/3` of 32 is `c10.67*`). The
+the product, rounded up to a whole unit, with a star, `c8*` (`1/3` of 32 is `c11*`). The
 star means "worked out from the machine limit". A share whose machine limit is not known
 shows `c?`. The [`Queue:` field](#queue-field) gives the calculation and any lift to
 weight. After upgrading, restart the TUI and service host. Older readers can treat
@@ -236,7 +236,7 @@ Queue: #1 of 3 · 2m19s in queue
 | Share                     | What the field says                                                     |
 | ------------------------- | ----------------------------------------------------------------------- |
 | Held, waiting, or running | `own limit 24* = 0.75x of the machine limit 32`                         |
-| Raised to the weight      | `3.2* = 0.1x of the machine limit 32 · raised to 4 to fit its weight`   |
+| Raised to the weight      | `4* = 0.1x of the machine limit 32 · raised to 5 to fit its weight`     |
 | Finished                  | `own limit 0.75x of the machine limit (24* at the current limit of 32)` |
 | On another machine        | `own limit 0.75x of apollo's machine limit`                             |
 | Machine limit not known   | `own limit 0.75x of the machine limit`                                  |

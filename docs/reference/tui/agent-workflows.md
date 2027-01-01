@@ -275,7 +275,7 @@ defaults.
 - **Capacity** — Approve and Tale set the coder's queue budget. Epic and Legend set
   the budget for each agent they launch. Enter a positive whole number of units
   such as `3`, or a multiple of the machine's limit such as `0.6x`. When the limit
-  is available, the row shows the current units, for example `0.6x (19.2 units now)`
+  is available, the row shows the current units, for example `0.6x (20 units now)`
   at a limit of 32. The queue recalculates the budget while the agent waits.
   A budget of `1` waits for zero occupied load if the agent weighs at least 1.
   Lighter agents can share that budget. Leave the field blank to keep queue

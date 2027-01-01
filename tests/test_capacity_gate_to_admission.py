@@ -469,7 +469,7 @@ def test_gate_multiplier_admits_against_the_live_limit(
         directives = _expanded_directives(segment)
         assert directives.wait_runners is None
         assert directives.queue_capacity_multiplier == 0.6
-        for limit, budget in [(20, 12.0), (10, 6.0)]:
+        for limit, budget in [(32, 20.0), (20, 12.0), (10, 6.0)]:
             _check_multiplier_boundary(gate_home, index, directives, limit, budget)
 
 
