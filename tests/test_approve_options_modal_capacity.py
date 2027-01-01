@@ -6,12 +6,14 @@ from typing import Literal
 import pytest
 from textual.widgets import Static
 
+from sase.ace.tui.modals._approve_options_inputs import (
+    _CapacityInputModal,
+    _CapacityInputResult,
+)
 from sase.ace.tui.modals.approve_options_modal import (
     ApproveOptionsEditPrompt,
     ApproveOptionsModal,
     ApproveOptionsResult,
-    _CapacityInputModal,
-    _CapacityInputResult,
 )
 from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
 from sase.macro.queue_directive import QueueCapacity, QueueCapacityMultiplier

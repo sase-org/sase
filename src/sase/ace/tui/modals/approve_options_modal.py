@@ -12,8 +12,6 @@ from textual.widgets import Static
 
 from sase.macro.queue_directive import (
     QueueCapacity,
-    QueueCapacityMultiplier,
-    validate_queue_capacity_or_multiplier,
     validate_queue_weight,
 )
 from sase.plan_approval_choices import (
@@ -21,10 +19,20 @@ from sase.plan_approval_choices import (
     custom_modal_choice_for_key,
     require_plan_approval_choice,
 )
-from sase.wait_spec import WaitSpecError, format_wait_spec, parse_wait_spec
 
+from ._approve_options_format import (
+    canonical_capacity,
+    canonical_wait_spec,
+    format_capacity_display,
+    format_wait_display,
+    model_display_label,
+)
+from ._approve_options_inputs import (
+    open_capacity_editor,
+    open_wait_spec_editor,
+    open_weight_editor,
+)
 from .approval_weight import (
-    ROLE_LINE_SOURCE,
     WeightPreview,
     display_weight,
     weight_defaults,
@@ -33,144 +41,6 @@ from .plan_approval_results import (
     PlanApprovalChoice,
     approval_protocol_for_choice,
 )
-from ..widgets.single_line_vim_text_area import SingleLineVimTextArea
-
-
-def _format_provider_model_with_effort(
-    provider: str | None,
-    model: str,
-    effort: str | None,
-) -> str:
-    """Format ``PROVIDER(model)`` with a uniform ``@ <effort>`` suffix."""
-    from sase.llm_provider.registry import format_provider_model_label
-
-    base = format_provider_model_label(provider, model)
-    if effort:
-        return f"{base} @ {effort}"
-    return base
-
-
-def _tale_followup_lane(
-    plan_file: str | None,
-) -> tuple[str | None, str, str | None, bool]:
-    """Resolve the default follow-up model for the plan under review."""
-    from sase.llm_provider.config import (
-        MEDIUM_MODEL_ALIAS_NAME,
-        role_model_directive_value,
-    )
-    from sase.llm_provider.registry import resolve_model_provider
-    from sase.macro.effort import split_model_effort
-
-    if plan_file:
-        from sase.tale_followup_routing import validated_tale_followup_model_route
-
-        try:
-            route = validated_tale_followup_model_route(plan_file)
-        except Exception:
-            return None, "invalid tale plan", None, False
-        clean_directive, effort = split_model_effort(route.directive)
-        try:
-            provider, model = resolve_model_provider(clean_directive)
-        except Exception:
-            return None, route.directive, effort, route.explicit_model
-        return provider, model, effort, route.explicit_model
-    directive = role_model_directive_value(MEDIUM_MODEL_ALIAS_NAME)
-    clean_directive, effort = split_model_effort(directive)
-    try:
-        provider, model = resolve_model_provider(clean_directive)
-    except Exception:
-        return None, directive, effort, False
-    return provider, model, effort, False
-
-
-def _model_display_label(
-    coder_model: str | None,
-    choice: PlanApprovalChoice,
-    *,
-    plan_file: str | None = None,
-) -> str:
-    """Format the follow-up model for display in the modal.
-
-    When no model is chosen, the displayed default resolves to the model the
-    handoff will actually use. Epic execution models live in plan frontmatter,
-    so Epic approval has no follow-up-model picker lane.
-    """
-    from sase.llm_provider.registry import resolve_model_provider
-    from sase.macro.effort import split_model_effort
-
-    if coder_model is None:
-        if choice in {"epic", "legend"}:
-            return f"Configured by {choice} plan frontmatter"
-        coder_provider, coder_lane_model, effort, explicit = _tale_followup_lane(
-            plan_file
-        )
-        label = _format_provider_model_with_effort(
-            coder_provider, coder_lane_model, effort
-        )
-        if explicit:
-            return f"Plan model — {label}"
-        return f"Follow-up — {label}"
-
-    clean_coder_model, effort = split_model_effort(coder_model)
-    provider, model = resolve_model_provider(clean_coder_model)
-    return _format_provider_model_with_effort(provider, model, effort)
-
-
-def _canonical_wait_spec(wait_spec: str | None) -> str | None:
-    """Return the canonical display/submission form for a wait spec."""
-    text = wait_spec.strip() if isinstance(wait_spec, str) else ""
-    if not text:
-        return None
-    return format_wait_spec(parse_wait_spec(text))
-
-
-def _canonical_capacity(capacity: QueueCapacity | str | None) -> QueueCapacity | None:
-    """Return a validated capacity budget, or ``None`` for omission."""
-    if capacity is None:
-        return None
-    return validate_queue_capacity_or_multiplier(capacity)
-
-
-def _format_capacity_display(
-    capacity: QueueCapacity | None, preview: WeightPreview, machine_limit: int | None
-) -> str:
-    """Render the compact Capacity row for the custom approval modal."""
-    if capacity is None:
-        if preview.capacity is None:
-            return "Default"
-        if preview.capacity_source == ROLE_LINE_SOURCE:
-            limit = _format_role_line_capacity(preview.capacity, machine_limit)
-        else:
-            limit = _format_capacity(preview.capacity, preview.minimum, machine_limit)
-        return f"Default · {limit} ({preview.capacity_source})"
-    return _format_capacity(capacity, preview.minimum, machine_limit)
-
-
-def _format_role_line_capacity(
-    capacity: QueueCapacity, machine_limit: int | None
-) -> str:
-    """Render a role line's limit as the Agents tab does: ``0.5x = 16 units``."""
-    if isinstance(capacity, QueueCapacityMultiplier):
-        from sase.macro.queue_units import queue_multiplier_units
-
-        units = queue_multiplier_units(capacity.value, machine_limit)
-        if units is not None:
-            return f"{capacity} = {display_weight(units)} units"
-    return str(capacity)
-
-
-def _format_capacity(
-    capacity: QueueCapacity, min_weight: float, machine_limit: int | None
-) -> str:
-    if isinstance(capacity, QueueCapacityMultiplier):
-        from sase.macro.queue_units import queue_multiplier_units
-
-        units = queue_multiplier_units(capacity.value, machine_limit)
-        if units is not None:
-            return f"{capacity} ({display_weight(units)} units now)"
-    if capacity == 1 and min_weight >= 1:
-        return "1 (run alone)"
-    return str(capacity)
 
 
 def _short_display(value: str | None) -> str:
@@ -224,167 +94,6 @@ class ApproveOptionsEditPrompt:
         return approval_protocol_for_choice(self.choice).run_coder
 
 
-@dataclass(frozen=True)
-class _WaitSpecInputResult:
-    """Result from the wait-spec editor."""
-
-    wait_spec: str | None
-
-
-class _WaitSpecInput(SingleLineVimTextArea):
-    """Single-line vim editor for approval wait specs."""
-
-
-class _WaitSpecInputModal(ModalScreen[_WaitSpecInputResult | None]):
-    """Modal for entering an optional approval wait spec."""
-
-    BINDINGS = [
-        ("escape", "cancel", "Cancel"),
-    ]
-
-    def __init__(self, initial: str | None = None) -> None:
-        super().__init__()
-        self.add_class("approval-wait-input-modal")
-        self._initial = _canonical_wait_spec(initial) or ""
-
-    def compose(self) -> ComposeResult:
-        with Container(id="approve-wait-container"):
-            yield Static("[bold cyan]Wait For[/bold cyan]", id="approve-wait-title")
-            yield Static(
-                "Comma-separated agent names, turn=<agent>, bead=<id>, "
-                "and hood=<name> entries.",
-                id="approve-wait-hint",
-            )
-            yield _WaitSpecInput(
-                self._initial,
-                placeholder="agent.name, turn=other.agent, "
-                "bead=sase-64.3, hood=sase-11l",
-                id="approve-wait-input",
-            )
-            yield Static("", id="approve-wait-error")
-            yield Static(
-                "[green]enter[/green]=Confirm  "
-                "[dim]blank clears[/dim]  "
-                "[dim]esc esc[/dim]=Cancel",
-                id="approve-wait-footer",
-            )
-
-    def on_mount(self) -> None:
-        input_widget = self.query_one("#approve-wait-input", _WaitSpecInput)
-        input_widget.focus()
-        if self._initial:
-            input_widget.cursor_location = input_widget.document.end
-        input_widget._update_vim_mode_display()
-
-    def on_single_line_vim_text_area_submitted(
-        self, event: SingleLineVimTextArea.Submitted
-    ) -> None:
-        event.stop()
-        text = event.value.strip()
-        if not text:
-            self.dismiss(_WaitSpecInputResult(None))
-            return
-        try:
-            self.dismiss(_WaitSpecInputResult(_canonical_wait_spec(text)))
-        except WaitSpecError as exc:
-            self.query_one("#approve-wait-error", Static).update(str(exc))
-            self.notify(str(exc), severity="error")
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
-
-@dataclass(frozen=True)
-class _CapacityInputResult:
-    """Result from the approval capacity editor."""
-
-    capacity: QueueCapacity | None
-
-
-@dataclass(frozen=True)
-class _WeightInputResult:
-    weight: float | None
-
-
-class _QueueInputModal[T](ModalScreen[T | None]):
-    """One-line editor shared by the two approval queue settings."""
-
-    BINDINGS = [("escape", "cancel", "Cancel")]
-    field: str
-    hint: str
-
-    def __init__(self, initial: float | QueueCapacityMultiplier | None = None) -> None:
-        super().__init__()
-        self.add_class("approval-capacity-input-modal")
-        if isinstance(initial, QueueCapacityMultiplier):
-            self._initial = str(initial)
-        else:
-            self._initial = "" if initial is None else display_weight(initial)
-
-    def compose(self) -> ComposeResult:
-        prefix = f"approve-{self.field}"
-        with Container(id=f"{prefix}-container"):
-            yield Static(
-                f"[bold cyan]{self.field.title()}[/bold cyan]", id=f"{prefix}-title"
-            )
-            yield Static(self.hint, id=f"{prefix}-hint")
-            yield SingleLineVimTextArea(
-                self._initial, placeholder="Default", id=f"{prefix}-input"
-            )
-            yield Static("", id=f"{prefix}-error")
-            yield Static(
-                "[green]enter[/green]=Confirm  "
-                "[dim]blank clears[/dim]  "
-                "[dim]esc esc[/dim]=Cancel",
-                id=f"{prefix}-footer",
-            )
-
-    def on_mount(self) -> None:
-        input_widget = self.query_one(SingleLineVimTextArea)
-        input_widget.focus()
-        if self._initial:
-            input_widget.cursor_location = input_widget.document.end
-        input_widget._update_vim_mode_display()
-
-    def _parse(self, text: str) -> T:
-        raise NotImplementedError
-
-    def on_single_line_vim_text_area_submitted(
-        self, event: SingleLineVimTextArea.Submitted
-    ) -> None:
-        event.stop()
-        try:
-            self.dismiss(self._parse(event.value.strip()))
-        except ValueError as exc:
-            self.query_one(f"#approve-{self.field}-error", Static).update(str(exc))
-            self.notify(str(exc), severity="error")
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
-
-class _CapacityInputModal(_QueueInputModal[_CapacityInputResult]):
-    field = "capacity"
-    hint = (
-        "Units, such as 3, or a multiple of this machine's limit, such as 0.6x. "
-        "A budget of 1 runs weights of 1 or more alone. Blank keeps queue defaults."
-    )
-
-    def _parse(self, text: str) -> _CapacityInputResult:
-        return _CapacityInputResult(_canonical_capacity(text or None))
-
-
-class _WeightInputModal(_QueueInputModal[_WeightInputResult]):
-    field = "weight"
-    hint = (
-        "Units this launch holds while it runs. A planner weighs 1. "
-        "Blank uses the default; 0 adds no load."
-    )
-
-    def _parse(self, text: str) -> _WeightInputResult:
-        return _WeightInputResult(validate_queue_weight(text) if text else None)
-
-
 class ApproveOptionsModal(
     ModalScreen[ApproveOptionsResult | ApproveOptionsEditPrompt | None],
 ):
@@ -426,8 +135,8 @@ class ApproveOptionsModal(
         self._choice = choice or _choice_from_legacy_flags(commit_plan, run_coder)
         self._coder_prompt = coder_prompt
         self._coder_model = coder_model
-        self._wait_spec = _canonical_wait_spec(wait_spec)
-        self._capacity = _canonical_capacity(capacity)
+        self._wait_spec = canonical_wait_spec(wait_spec)
+        self._capacity = canonical_capacity(capacity)
         self._weight = validate_queue_weight(weight) if weight is not None else None
         self._planner_action_data = planner_action_data
         self._defaults: tuple[WeightPreview, WeightPreview] | None = None
@@ -466,7 +175,7 @@ class ApproveOptionsModal(
                 classes="approve-options-capacity-label",
             )
             yield Static(
-                _format_capacity_display(
+                format_capacity_display(
                     self._capacity, self._weight_preview(), self._machine_limit
                 ),
                 id="approval-capacity-display",
@@ -531,7 +240,7 @@ class ApproveOptionsModal(
         preview = self._weight_preview()
         self.query_one("#approval-weight-display", Static).update(preview.label)
         self.query_one("#approval-capacity-display", Static).update(
-            _format_capacity_display(self._capacity, preview, self._machine_limit)
+            format_capacity_display(self._capacity, preview, self._machine_limit)
         )
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:
@@ -683,7 +392,7 @@ class ApproveOptionsModal(
 
     def _model_display_label(self) -> str:
         """Format the current follow-up model for display, with planner context."""
-        return _model_display_label(
+        return model_display_label(
             self._coder_model,
             self._choice,
             plan_file=self._plan_file,
@@ -695,7 +404,7 @@ class ApproveOptionsModal(
         model_display.update(self._model_display_label())
 
     def _wait_display_label(self) -> str:
-        return _short_display(_format_wait_display(self._wait_spec))
+        return _short_display(format_wait_display(self._wait_spec))
 
     def _update_wait_display(self) -> None:
         wait_display = self.query_one("#approval-wait-display", Static)
@@ -704,40 +413,29 @@ class ApproveOptionsModal(
     def action_edit_wait(self) -> None:
         """Open the approval wait-spec editor."""
 
-        def on_wait_dismiss(result: _WaitSpecInputResult | None) -> None:
-            if result is None:
-                return
-            self._wait_spec = result.wait_spec
+        def on_submit(wait_spec: str | None) -> None:
+            self._wait_spec = wait_spec
             self._update_wait_display()
 
-        self.app.push_screen(
-            _WaitSpecInputModal(self._wait_spec),
-            on_wait_dismiss,
-        )
+        open_wait_spec_editor(self.app, self._wait_spec, on_submit)
 
     def action_edit_capacity(self) -> None:
         """Open the capacity editor for the selected approval."""
 
-        def on_capacity_dismiss(result: _CapacityInputResult | None) -> None:
-            if result is None:
-                return
-            self._capacity = result.capacity
+        def on_submit(capacity: QueueCapacity | None) -> None:
+            self._capacity = capacity
             self._update_queue_display()
 
-        self.app.push_screen(
-            _CapacityInputModal(self._capacity),
-            on_capacity_dismiss,
-        )
+        open_capacity_editor(self.app, self._capacity, on_submit)
 
     def action_edit_weight(self) -> None:
         """Edit the load held by the coder or each epic worker."""
 
-        def on_weight_dismiss(result: _WeightInputResult | None) -> None:
-            if result is not None:
-                self._weight = result.weight
-                self._update_queue_display()
+        def on_submit(weight: float | None) -> None:
+            self._weight = weight
+            self._update_queue_display()
 
-        self.app.push_screen(_WeightInputModal(self._weight), on_weight_dismiss)
+        open_weight_editor(self.app, self._weight, on_submit)
 
     def action_edit_prompt(self) -> None:
         """Dismiss with edit-prompt sentinel so the caller can delegate to PromptInputBar."""
@@ -764,30 +462,6 @@ class ApproveOptionsModal(
                 weight=self._weight,
             )
         )
-
-
-def _format_wait_display(wait_spec: str | None) -> str | None:
-    """Render the compact Wait-for row, marking turn entries as ``(turn)``."""
-    if not wait_spec:
-        return None
-    try:
-        parsed = parse_wait_spec(wait_spec)
-    except WaitSpecError:
-        return wait_spec
-    if not parsed.turn_target_agents:
-        return wait_spec
-    turn_set = set(parsed.turn_target_agents)
-    agent_set = set(parsed.agents)
-    parts = [agent for agent in parsed.agents if agent not in turn_set]
-    parts.extend(f"{agent} (turn)" for agent in parsed.agents if agent in turn_set)
-    parts.extend(
-        f"{agent} (turn)"
-        for agent in parsed.turn_target_agents
-        if agent not in agent_set
-    )
-    parts.extend(f"bead={bead_id}" for bead_id in parsed.beads)
-    parts.extend(f"hood={hood}" for hood in parsed.hoods)
-    return ",".join(parts)
 
 
 def _choice_from_legacy_flags(

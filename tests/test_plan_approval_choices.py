@@ -115,6 +115,8 @@ def test_retired_choice_tables_stay_removed() -> None:
     source_files = [
         root / "src/sase/ace/tui/modals/plan_approval_modal.py",
         root / "src/sase/ace/tui/modals/approve_options_modal.py",
+        root / "src/sase/ace/tui/modals/_approve_options_format.py",
+        root / "src/sase/ace/tui/modals/_approve_options_inputs.py",
     ]
     retired_names = {
         "_PLAN_APPROVAL_CHOICE_PROTOCOL",

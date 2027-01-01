@@ -2,12 +2,14 @@
 
 from textual.widgets import Static
 
+from sase.ace.tui.modals._approve_options_inputs import (
+    _WaitSpecInputModal,
+    _WaitSpecInputResult,
+)
 from sase.ace.tui.modals.approve_options_modal import (
     ApproveOptionsEditPrompt,
     ApproveOptionsModal,
     ApproveOptionsResult,
-    _WaitSpecInputModal,
-    _WaitSpecInputResult,
 )
 from sase.ace.tui.widgets.single_line_vim_text_area import SingleLineVimTextArea
 
