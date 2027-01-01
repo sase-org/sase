@@ -7,6 +7,7 @@ from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.fleet_agents import project_fleet_agents
 from sase.ace.tui.widgets._agent_list_rendering import format_agent_option
 from sase.agent.status_buckets import agent_status_bucket
+from sase.core.agent_cleanup_targets import agent_cleanup_status, agent_is_dismissable
 from tests.ace.tui.fleet_fixture import fleet_host_response, fleet_summary
 
 
@@ -432,3 +433,31 @@ def test_remote_custom_gate_label_does_not_make_its_session_running() -> None:
     for name in ("remote-session--gate", "remote-session"):
         row = by_name[name]
         assert (row.status, agent_status_bucket(row)) == ("ANSWERED", "Done"), name
+
+
+def test_remote_monitor_label_stays_on_its_session() -> None:
+    """A peer cannot say whether a follow-up is coming, so nothing changes."""
+    summaries = _remote_agent_session_summaries()
+    root, monitor = summaries[0], summaries[2]
+    root["presentation"] = {"owner_status": True}
+    root["status"] = "DONE"
+    monitor["status"] = "TESTED"
+    monitor["presentation"] = {
+        "owner_status": True,
+        "agent_session_role": "monitor",
+        "monitor_id": "m1",
+        "monitor_state": "completed",
+        "turn_start_status": "TESTING",
+        "turn_stop_status": "TESTED",
+    }
+
+    projection = project_fleet_agents(
+        catalog_response=fleet_host_response(alias="apollo", summaries=(root, monitor))
+    )
+
+    by_name = {row.agent_name: row for row in projection.fleet_rows}
+    rows = [by_name["remote-session--mon"], by_name["remote-session"]]
+    assert rows[0].is_monitor
+    for row in rows:
+        assert row.status == agent_cleanup_status(row) == "TESTED"
+        assert not agent_is_dismissable(row)

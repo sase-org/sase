@@ -40,10 +40,8 @@ from .agent_status import HIJACK_SETTLED_STATUSES
 from .agent_session_members import (
     agent_row_is_in_flight,
     agent_session_member_headline_index,
-    monitor_row_lane_bucket,
     row_is_agent_session_turn,
     row_is_not_adopted_handoff,
-    row_shows_settled_gate_label,
 )
 from .failure_focus import failure_focus_for_agent
 from .finalizer_row_state import row_status_is_finalizing
@@ -57,9 +55,10 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
 
     A mirrored settled monitor keeps its label but contributes its lane
     (handoff) bucket, so a failed check with a launched or pending
-    continuation never files the session as failed. A custom gate that was
-    answered with no follow-up ended the session, so the container reads
-    ``DONE`` while the gate row keeps its authored label.
+    continuation never files the session as failed. A monitor that finished
+    successfully, or a custom gate that was answered, with no follow-up ended
+    the session, so the container reads ``DONE`` while the turn's own row keeps
+    its authored label.
     """
     parent.status = child.status
     parent.status_bucket = child.status_bucket
@@ -72,15 +71,9 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
     parent.recovery_stale_pending = child.recovery_stale_pending
     copy_missing_display_metadata(parent, child)
     if child.is_monitor:
-        parent.status_bucket = monitor_row_lane_bucket(child)
-        parent.monitor_start_status = child.monitor_start_status
-        parent.monitor_stop_status = child.monitor_stop_status
-        parent.monitor_state = child.monitor_state
-        parent.gate_start_status = None
-        parent.gate_stop_status = None
-        parent.gate_state = None
-        parent.gate_execution_active = False
-        parent.gate_finalize_proc_id = None
+        from ._agent_settled_turns import mirror_monitor_turn
+
+        mirror_monitor_turn(parent, child)
     elif child.is_gate:
         parent.gate_start_status = child.gate_start_status
         parent.gate_stop_status = child.gate_stop_status
@@ -101,6 +94,7 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
         parent.monitor_start_status = None
         parent.monitor_stop_status = None
         parent.monitor_state = None
+        parent.monitor_settling = False
     else:
         # A later non-turn child must not keep a previously mirrored pair
         # on the container; agents-tab styling keys off status matching a
@@ -108,6 +102,7 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
         parent.monitor_start_status = None
         parent.monitor_stop_status = None
         parent.monitor_state = None
+        parent.monitor_settling = False
         parent.gate_start_status = None
         parent.gate_stop_status = None
         parent.gate_state = None
@@ -307,8 +302,11 @@ def apply_status_overrides(
     child timestamps, plan metadata, diff paths, and meta_* fields back to the
     root for detail panels, labels concrete post-gate handoff rows, and leaves
     pending plan/question status publication to gate-turn rows.  A mirrored
-    settled monitor keeps its label but contributes its lane (handoff) bucket.
+    settled monitor contributes its lane (handoff) bucket, and its label too
+    unless it successfully ended the session.
     """
+    from ._agent_settled_turns import row_shows_settled_turn_label
+
     all_agents = [*agents, *(workflow_agent_steps or [])]
     # Cached rows come through here again. A root that showed a waiting member has
     # that member's status and is not a waiter itself, however early it started.
@@ -592,7 +590,7 @@ def apply_status_overrides(
             agent
             for agent in candidates
             if agent.status in {"WAITING", "QUEUED"}
-            and not row_shows_settled_gate_label(agent)
+            and not row_shows_settled_turn_label(agent)
             and not (agent is parent and id(parent) in mirrored_waiter_roots)
         ]
         if waiting:

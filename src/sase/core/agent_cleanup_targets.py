@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from sase.core.agent_cleanup_wire import (
+    DISMISSABLE_STATUSES,
     AgentCleanupIdentityWire,
     AgentCleanupTargetWire,
 )
@@ -22,6 +23,42 @@ def _iso_or_none(value: Any) -> str | None:
     if callable(isoformat):
         return str(isoformat())
     return str(value)
+
+
+def agent_cleanup_status(agent: Any) -> str:
+    """Return the status word that decides whether *agent* is killed or dismissed.
+
+    A monitor's stop label is free text, so a row that shows one says nothing
+    about whether work is left. For a settled monitor, and for a session row
+    that shows its label, return ``DONE`` or ``FAILED`` from the row's status
+    bucket. Every other row keeps its own status: a running, settling, held or
+    hijacked monitor, a session whose follow-up is launching, and any row from
+    another machine. Pure: reads only fields already on the row.
+    """
+    status = str(getattr(agent, "status", ""))
+    monitor_state = getattr(agent, "monitor_state", None)
+    if not monitor_state or getattr(agent, "fleet_origin_alias", None):
+        return status
+
+    from sase.monitor_session_end import monitor_row_is_settling
+    from sase.monitor_state import monitor_state_is_terminal
+
+    if not monitor_state_is_terminal(monitor_state) or monitor_row_is_settling(agent):
+        return status
+    if not getattr(agent, "is_monitor", False) and (
+        getattr(agent, "is_child_row", False)
+        or status != getattr(agent, "monitor_stop_status", None)
+    ):
+        return status
+
+    from sase.agent.status_buckets import agent_status_bucket
+
+    return {"Done": "DONE", "Failed": "FAILED"}.get(agent_status_bucket(agent), status)
+
+
+def agent_is_dismissable(agent: Any) -> bool:
+    """Return whether *agent*'s work is over, so cleanup dismisses it."""
+    return agent_cleanup_status(agent) in DISMISSABLE_STATUSES
 
 
 def agent_to_cleanup_target(agent: Any) -> AgentCleanupTargetWire:
@@ -41,7 +78,7 @@ def agent_to_cleanup_target(agent: Any) -> AgentCleanupTargetWire:
             raw_suffix=raw_suffix,
         ),
         agent_type=str(agent_type_value),
-        status=str(agent.status),
+        status=agent_cleanup_status(agent),
         pid=agent.pid,
         workflow=agent.workflow,
         parent_workflow=agent.parent_workflow,

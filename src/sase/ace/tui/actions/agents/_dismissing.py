@@ -142,7 +142,7 @@ class AgentDismissingMixin(CleanupProcMixin, AgentDismissMemoryMixin):
     ) -> None:
         """Dismiss all done/failed agents from a candidate list."""
         from ._clan_cleanup import expand_clan_containers_for_cleanup
-        from ._core import DISMISSABLE_STATUSES
+        from sase.core.agent_cleanup_targets import agent_is_dismissable
 
         agents = expand_clan_containers_for_cleanup(
             agents,
@@ -150,9 +150,7 @@ class AgentDismissingMixin(CleanupProcMixin, AgentDismissMemoryMixin):
         )
 
         dismissable = [
-            a
-            for a in agents
-            if a.status in DISMISSABLE_STATUSES and a.raw_suffix is not None
+            a for a in agents if agent_is_dismissable(a) and a.raw_suffix is not None
         ]
 
         if not dismissable:

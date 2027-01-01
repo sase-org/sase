@@ -523,10 +523,17 @@ def test_only_a_real_rank_or_status_puts_a_row_in_the_queue() -> None:
         monitor_start_status="QUEUED",
         monitor_state="running",
     )
-    assert gate.is_gate and monitor.is_monitor
-    assert not row_is_queued(gate)
-    assert not row_is_queued(monitor)
-    assert _field(gate) == _field(monitor) == ""
+    settled = make_agent(
+        status="QUEUED",
+        agent_session_role="monitor",
+        role_suffix="--mon",
+        monitor_stop_status="QUEUED",
+        monitor_state="failed",
+    )
+    assert gate.is_gate and monitor.is_monitor and settled.is_monitor
+    for row in (gate, monitor, settled):
+        assert not row_is_queued(row)
+        assert _field(row) == ""
 
 
 def test_a_ranked_waiting_row_hides_its_satisfied_dependencies() -> None:

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_panel_index import (
     AgentPanelIndex,
     _PanelSlice,
     build_agent_panel_index,
 )
+from tests._monitor_ended_session_helpers import monitor_ended_rows
 
 _DISMISSABLE = {
     "DONE",
@@ -165,6 +167,20 @@ def test_completed_count_counts_dismissable_statuses_only() -> None:
         _agent(raw_suffix="d", status="WAIT"),
     ]
     index = build_agent_panel_index(agents, dismissable_statuses=_DISMISSABLE)
+    assert index.completed_count == 2
+
+
+def test_completed_count_reads_a_settled_monitor_by_state_once() -> None:
+    root, monitor = monitor_ended_rows(state="failed", clan="crew")
+    running, _ = monitor_ended_rows("beta", monitor_followup_outcome="launched")
+    clan = project_clan_tree([monitor])[0]
+    assert clan.is_clan_container and clan.runtime_children == [monitor]
+    assert root.status == monitor.status == "TESTED"
+
+    index = build_agent_panel_index(
+        [clan, root, monitor, running], dismissable_statuses=_DISMISSABLE
+    )
+
     assert index.completed_count == 2
 
 

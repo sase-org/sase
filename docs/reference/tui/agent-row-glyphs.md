@@ -77,6 +77,10 @@ stalled monitor handoff: a red `⚠` replaces the exit-code badge when a termina
 monitor's supervisor never reported a real exit code, and an amber `⚑` follows the row
 when its `--next` follow-up was dropped or launched degraded — a monitor can finish
 cleanly and still strand its follow-up. See [Monitors](../automation/monitors.md).
+When a monitor successfully ends its session, the session row reads `DONE` and only the
+monitor row keeps the stop label; see
+[Sessions that end on a monitor](../automation/monitor-operations.md#sessions-that-end-on-a-monitor)
+for the exceptions.
 
 A Failed clan row carries a cause chip right after the status parentheses:
 `· <member> <cause>`, where the cause is the finalizer chip (for example

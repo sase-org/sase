@@ -364,6 +364,27 @@ labeled as untrusted program output rather than a prior conversation. An implici
 `%wait` on a monitor fork target releases on that monitor's terminal state — completed,
 failed, timed out, stopped, or lost — not only on a clean completion.
 
+### Sessions that end on a monitor
+
+A session shows `DONE` when its last turn is a monitor that finished successfully and no
+follow-up was recorded, or when the host completed the session, even if it accepted a
+failed check. The monitor turn keeps its own stop label, such as `TESTED`.
+
+The session keeps that label in every other case: the monitor failed, timed out, was
+stopped or was lost, or its follow-up was launched, could not launch, was suppressed or
+was hijacked. Two sessions keep the label even after a success:
+
+- One that ends on an epic or legend launch monitor (`EPIC CREATED`, `LEGEND CREATED`).
+- One on another machine, which does not report whether a follow-up is coming.
+
+A monitor's label never decides between dismiss and kill; its state does. A settled
+monitor row is dismissed. So is a session that ended on that monitor, whether it reads
+`DONE` or still shows the label of a failed, timed-out, lost or stopped monitor. You can
+restore a dismissed session from the Archive. A monitor that is still running or
+settling, a handoff that was not adopted, and a session whose follow-up is launching are
+not treated as finished. The same rule sets the `cleanup (N done)` count, the cleanup
+panel's counts and filters, and "dismiss completed".
+
 ## Visibility
 
 A stalled monitor handoff — a supervisor that never reported a real outcome, or a

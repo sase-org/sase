@@ -5,8 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from sase.ace.tui.modals import ConfirmDismissAllModal, ConfirmKillAllModal
+from sase.ace.tui.models._agent_tree import project_clan_tree
 from sase.ace.tui.models.agent import AgentType
 
+from tests._monitor_ended_session_helpers import monitor_ended_rows
 from tests.ace.tui._agent_marking_helpers import _FakeMarkApp, _make_agent
 
 
@@ -64,6 +67,43 @@ def test_bulk_kill_partitions_and_clears_marks() -> None:
         app.pushed_callbacks[0](True)
 
     mock_bulk.assert_called_once_with([running], [done], [], [])
+
+
+def test_marked_monitor_ended_sessions_are_dismissed_not_killed() -> None:
+    """Two finished sessions whose last turn was a monitor, as in the report."""
+    passed, passed_monitor = monitor_ended_rows("sase-29m")
+    failed, failed_monitor = monitor_ended_rows("sase-27v", state="failed")
+    assert (passed.status, failed.status) == ("DONE", "TESTED")
+    app = _FakeMarkApp([passed, passed_monitor, failed, failed_monitor])
+    app._marked_agents = {passed.identity, failed.identity}
+
+    with patch.object(app, "_do_bulk_kill_agents") as mock_bulk:
+        app._bulk_kill_marked_agents()
+        (modal,) = app.pushed_modals
+        assert isinstance(modal, ConfirmDismissAllModal)
+        assert "Dismiss: 2 sase agents" in modal.agent_description
+        assert "Kill" not in modal.agent_description
+        app.pushed_callbacks[0](True)
+
+    mock_bulk.assert_called_once_with([], [passed, failed], [], [])
+
+
+def test_marked_clan_dismisses_its_settled_monitor_and_kills_running_work() -> None:
+    root, monitor = monitor_ended_rows(clan="crew")
+    clan = project_clan_tree([root, monitor])[0]
+    assert clan.is_clan_container
+    running = _make_agent(raw_suffix="20240101120000", pid=111)
+    app = _FakeMarkApp([clan, root, monitor, running])
+    app._marked_agents = {clan.identity, running.identity}
+
+    with patch.object(app, "_do_bulk_kill_agents") as mock_bulk:
+        app._bulk_kill_marked_agents()
+        assert isinstance(app.pushed_modals[0], ConfirmKillAllModal)
+        app.pushed_callbacks[0](True)
+
+    (killable, dismissable, *_rest) = mock_bulk.call_args.args
+    assert killable == [running]
+    assert {row.identity for row in dismissable} == {root.identity, monitor.identity}
 
 
 def test_bulk_kill_cancel_preserves_marks() -> None:

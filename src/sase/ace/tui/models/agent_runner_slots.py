@@ -52,7 +52,6 @@ from ._agent_runner_slot_types import (
     format_scaled_capacity,
 )
 from .agent import Agent
-from .agent_session_members import row_shows_settled_gate_label
 
 
 def _memoized_pid_probe() -> Callable[[int], bool]:
@@ -135,6 +134,7 @@ def _refresh_runner_slot_context_fallback(
 ) -> RunnerCapacitySnapshot:
     """Refresh queue status when no configured capacity limit is available."""
     from ._agent_clan import apply_clan_container_status, clan_members
+    from ._agent_settled_turns import row_shows_settled_turn_label
 
     lane_candidates = _lane_candidates(agents)
     running_count = _display_running_lane_count(lane_candidates)
@@ -217,7 +217,7 @@ def _refresh_runner_slot_context_fallback(
         if not slot_queued:
             source = agent.wait_display_source
             slot_queued = source is not None and id(source) in queue_positions
-        if not slot_queued and row_shows_settled_gate_label(agent):
+        if not slot_queued and row_shows_settled_turn_label(agent):
             continue
         agent.status = runner_slot_display_status(
             agent.status,
@@ -251,6 +251,7 @@ def _apply_runner_capacity_snapshot(
 ) -> RunnerCapacitySnapshot:
     """Apply a Rust runner-capacity snapshot to mutable TUI agent rows."""
     from ._agent_clan import apply_clan_container_status, clan_members
+    from ._agent_settled_turns import row_shows_settled_turn_label
     from ._agent_runner_slot_report import report_capacity_snapshot_fields
     from sase.core.runner_slots import capacity_queue_lanes
 
@@ -368,7 +369,7 @@ def _apply_runner_capacity_snapshot(
         if not slot_queued:
             source = agent.wait_display_source
             slot_queued = source is not None and id(source) in queue_positions
-        if not slot_queued and row_shows_settled_gate_label(agent):
+        if not slot_queued and row_shows_settled_turn_label(agent):
             continue
         agent.status = runner_slot_display_status(
             agent.status,

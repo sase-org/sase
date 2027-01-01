@@ -241,7 +241,7 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                 present_confirmed = [
                     agent for agent in confirmed_candidates if agent is not None
                 ]
-                from ._core import DISMISSABLE_STATUSES
+                from sase.core.agent_cleanup_targets import agent_is_dismissable
                 from sase.procs import ACTIVE_PROC_STATUSES
 
                 exact_agents, confirmed_prompts, newly_live = (
@@ -283,14 +283,14 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
                     if agent.identity not in member_ids
                     and not getattr(agent, "is_gate", False)
                     and agent.pid is not None
-                    and agent.status not in DISMISSABLE_STATUSES
+                    and not agent_is_dismissable(agent)
                 ]
                 dismissable = [
                     agent
                     for agent in exact_agents
                     if agent.identity not in member_ids
                     and (
-                        agent.status in DISMISSABLE_STATUSES
+                        agent_is_dismissable(agent)
                         or (agent.pid is None and not getattr(agent, "is_gate", False))
                         or _gate_is_dismissable(agent)
                     )
@@ -405,7 +405,7 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
         before clan expansion or remote filtering.
         """
         from ._clan_cleanup import clan_members_for_container
-        from ._core import DISMISSABLE_STATUSES
+        from sase.core.agent_cleanup_targets import agent_is_dismissable
 
         # Capture the explicit container selection before expansion; the
         # confirmed kill persists cancellation before any signal work.
@@ -478,12 +478,12 @@ class AgentMarkedKillMixin(AgentMarkNavigationMixin):
             for a in agents
             if not getattr(a, "is_gate", False)
             and a.pid is not None
-            and a.status not in DISMISSABLE_STATUSES
+            and not agent_is_dismissable(a)
         ]
         dismissable: list[Agent] = [
             a
             for a in agents
-            if a.status in DISMISSABLE_STATUSES
+            if agent_is_dismissable(a)
             or (a.pid is None and not getattr(a, "is_gate", False))
             or _gate_is_dismissable(a)
         ]

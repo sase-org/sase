@@ -16,11 +16,14 @@ from sase.core.agent_cleanup_facade import (
     agents_to_cleanup_targets,
     plan_agent_cleanup,
 )
+from sase.core.agent_cleanup_targets import (
+    agent_cleanup_status,
+    agent_is_dismissable,
+)
 from sase.core.agent_cleanup_wire import (
     AGENT_CLEANUP_WIRE_SCHEMA_VERSION,
     CLEANUP_MODE_KILL_AND_DISMISS,
     CLEANUP_SCOPE_CUSTOM_SELECTION,
-    DISMISSABLE_STATUSES,
     AgentCleanupPlanWire,
     AgentCleanupRequestWire,
 )
@@ -221,15 +224,15 @@ class AgentCleanupCustomModal(ModalScreen[AgentCleanupCustomResult | None]):
         return plan_agent_cleanup(agents_to_cleanup_targets(self._targets), request)
 
     def _matches(self, agent: Agent) -> bool:
-        if self._status_filter == "done" and agent.status not in DISMISSABLE_STATUSES:
+        if self._status_filter == "done" and not agent_is_dismissable(agent):
             return False
         if self._status_filter == "running" and (
-            agent.pid is None or agent.status in DISMISSABLE_STATUSES
+            agent.pid is None or agent_is_dismissable(agent)
         ):
             return False
-        if self._status_filter == "failed" and agent.status != "FAILED":
+        if self._status_filter == "failed" and agent_cleanup_status(agent) != "FAILED":
             return False
-        if self._status_filter == "waiting" and agent.status not in {
+        if self._status_filter == "waiting" and agent_cleanup_status(agent) not in {
             "WAITING",
             "QUEUED",
         }:

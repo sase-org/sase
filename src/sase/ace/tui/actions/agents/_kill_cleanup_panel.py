@@ -46,7 +46,10 @@ class AgentCleanupPanelMixin:
 
     def _build_agent_cleanup_panel_state(self) -> AgentCleanupPanelState:
         """Build count state for the cleanup panel turn."""
-        from ._core import DISMISSABLE_STATUSES
+        from sase.core.agent_cleanup_targets import (
+            agent_cleanup_status,
+            agent_is_dismissable,
+        )
         from ...modals import AgentCleanupPanelState
 
         from ._clan_cleanup import expand_clan_containers_for_cleanup
@@ -67,7 +70,7 @@ class AgentCleanupPanelMixin:
                 1
                 for agent in agents
                 if agent.pid is not None
-                and agent.status not in DISMISSABLE_STATUSES
+                and not agent_is_dismissable(agent)
                 and not gate_decision_is_live(agent)
             )
 
@@ -75,11 +78,11 @@ class AgentCleanupPanelMixin:
             return sum(
                 1
                 for agent in agents
-                if agent.status in DISMISSABLE_STATUSES and agent.raw_suffix is not None
+                if agent_is_dismissable(agent) and agent.raw_suffix is not None
             )
 
         def failed_count(agents: list[Agent]) -> int:
-            return sum(1 for agent in agents if agent.status == "FAILED")
+            return sum(1 for agent in agents if agent_cleanup_status(agent) == "FAILED")
 
         group_count = 0
         group = self._get_focused_group()  # type: ignore[attr-defined]

@@ -398,8 +398,7 @@ class EntryRelaunchMixin:
             relaunch_hold_target_for_agent,
         )
 
-        from ..agents._core import DISMISSABLE_STATUSES
-
+        from sase.core.agent_cleanup_targets import agent_is_dismissable
         from sase.core.agent_cleanup_wire import AgentCleanupPlanWire
 
         def focused_plan(row: Agent) -> AgentCleanupPlanWire | None:
@@ -417,9 +416,9 @@ class EntryRelaunchMixin:
                 on_initiated(False)
 
         def initiate(current: Agent, plan: AgentCleanupPlanWire | None) -> None:
-            dismiss = (
-                current.status in DISMISSABLE_STATUSES or current.pid is None
-            ) and not (plan and plan.kill_items)
+            dismiss = (agent_is_dismissable(current) or current.pid is None) and not (
+                plan and plan.kill_items
+            )
             if (
                 plan is not None
                 and not plan.kill_items
@@ -470,7 +469,7 @@ class EntryRelaunchMixin:
             abort(f"Could not plan agent cleanup: {exc}")
             return
         if not (plan and plan.kill_items) and (
-            agent.status in DISMISSABLE_STATUSES or agent.pid is None
+            agent_is_dismissable(agent) or agent.pid is None
         ):
             initiate(agent, plan)
             return

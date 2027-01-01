@@ -220,8 +220,8 @@ def test_nested_monitor_remains_in_visible_agent_session_row_order() -> None:
     assert monitor.parent_timestamp == coder.raw_suffix
 
 
-def test_nested_terminal_successful_monitor_root_mirrors_stop_label() -> None:
-    """A completed nested monitor still projects its configured stop label."""
+def test_nested_successful_monitor_ends_its_root_as_done() -> None:
+    """A passed nested monitor ends the session; only its own row keeps the label."""
     root = _plan_root()
     coder = _completed_code_child(root)
     monitor = _nested_monitor(
@@ -238,8 +238,9 @@ def test_nested_terminal_successful_monitor_root_mirrors_stop_label() -> None:
     _apply_status_overrides([root, coder, monitor])
 
     assert monitor.parent_timestamp == coder.raw_suffix
-    assert root.status == "MONITORED"
+    assert root.status == "DONE"
     assert root.status_bucket == "Done"
+    assert monitor.status == "MONITORED"
     _assert_mirrored_monitor_pair(root, monitor)
 
 
@@ -322,8 +323,8 @@ def test_plain_agent_session_running_monitor_root_mirrors_start_label() -> None:
     _assert_mirrored_monitor_pair(root, monitor)
 
 
-def test_plain_agent_session_settled_monitor_root_mirrors_stop_label() -> None:
-    """A plain session whose newest shell is a settled monitor shows the stop label."""
+def test_plain_agent_session_successful_monitor_ends_its_root_as_done() -> None:
+    """A plain session that ends on a passed monitor reads DONE."""
     root = _plain_agent_session_root()
     starter = _completed_plain_child(root)
     monitor = _nested_monitor(
@@ -339,9 +340,10 @@ def test_plain_agent_session_settled_monitor_root_mirrors_stop_label() -> None:
 
     _apply_status_overrides([root, starter, monitor])
 
-    assert root.status == "TESTED"
+    assert root.status == "DONE"
     assert root.status_bucket == "Done"
     assert agent_status_bucket(root) == "Done"
+    assert monitor.status == "TESTED"
     _assert_mirrored_monitor_pair(root, monitor)
 
 
@@ -390,7 +392,8 @@ def test_later_active_followup_clears_previously_mirrored_pair() -> None:
     )
 
     _apply_status_overrides([root, starter, monitor])
-    assert root.status == "TESTED"
+    assert root.status == "DONE"
+    assert monitor.status == "TESTED"
     _assert_mirrored_monitor_pair(root, monitor)
 
     resumed = Agent(

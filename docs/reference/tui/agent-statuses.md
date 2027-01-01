@@ -58,6 +58,9 @@ A custom gate can use any label, including `ANSWERED`, and its gate turn keeps t
 label. When the gate was answered and asked for no follow-up, nothing else is coming, so
 the session shows `DONE`.
 
+A session whose monitor ended it successfully also shows `DONE`. See
+[Sessions that end on a monitor](../automation/monitor-operations.md#sessions-that-end-on-a-monitor).
+
 Approval labels appear when the gate records the decision. A subsequent failure
 executing the gate action changes the label to `PLAN FAILED`, `EPIC FAILED`, or
 `LEGEND FAILED`. For commit-only actions, `PLAN COMMITTED` appears after the

@@ -83,6 +83,8 @@ def build_agent_panel_index(
     merge_tribe_panels: bool = False,
 ) -> AgentPanelIndex:
     """Build an :class:`AgentPanelIndex` for ``agents``."""
+    from sase.core.agent_cleanup_targets import agent_cleanup_status
+
     keys_per_agent = panel_key_per_agent(agents, merge_tribe_panels=merge_tribe_panels)
     panels: dict[PanelKey, _PanelSlice] = {}
     non_child_indices: list[int] = []
@@ -109,7 +111,7 @@ def build_agent_panel_index(
             tuple(agent.runtime_children) if agent.is_clan_container else (agent,)
         )
         for candidate in completed_candidates:
-            if candidate.status in dismissable:
+            if agent_cleanup_status(candidate) in dismissable:
                 completed_identities.add(candidate.identity)
     return AgentPanelIndex(
         keys_per_agent=keys_per_agent,

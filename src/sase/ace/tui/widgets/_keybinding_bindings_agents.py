@@ -391,6 +391,8 @@ class AgentBindingsMixin:
         if agent.status != "HIJACKED":
             bindings.append((self._kd("agents_retry"), "retry"))
 
+        from sase.core.agent_cleanup_targets import agent_is_dismissable
+
         # --- Status-dependent actions ---
         if agent.status == "HIJACKED":
             if marked_count == 0:
@@ -408,14 +410,14 @@ class AgentBindingsMixin:
         elif agent.status == "WAITING INPUT":
             bindings.append((self._kd("accept_proposal"), "answer"))
             if marked_count == 0:
-                if agent.pid is None:
+                if agent.pid is None or agent_is_dismissable(agent):
                     bindings.append((x, "dismiss"))
                 else:
                     bindings.append((x, "kill"))
         else:
             # RUNNING or other active statuses
             if marked_count == 0:
-                if agent.pid is None:
+                if agent.pid is None or agent_is_dismissable(agent):
                     bindings.append((x, "dismiss"))
                 else:
                     bindings.append((x, "kill"))

@@ -17,13 +17,13 @@ from sase.agent.status_buckets import (
 )
 from sase.macro.queue_directive import format_queue_capacity_multiplier
 
+from ._agent_settled_turns import row_shows_settled_turn_label
 from .agent import Agent, wait_display_agent
 from .agent_session_members import (
     concrete_agent_session_turn_rows,
     current_agent_session_turn_row,
     is_sequential_agent_session_container,
     row_displays_live_monitor,
-    row_shows_settled_gate_label,
 )
 
 FINISHED_BUCKETS = frozenset({"Done", "Failed"})
@@ -91,7 +91,7 @@ def row_is_queued(agent: Agent) -> bool:
         return True
     return (
         agent.status == QUEUED_STATUS
-        and not row_shows_settled_gate_label(waiter)
+        and not row_shows_settled_turn_label(waiter)
         and not row_displays_live_monitor(waiter)
     )
 

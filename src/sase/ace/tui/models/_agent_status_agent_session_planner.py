@@ -78,7 +78,10 @@ def copy_missing_display_metadata(parent: Agent, child: Agent) -> None:
         if parent.monitor_stop_status is None:
             parent.monitor_stop_status = child.monitor_stop_status
         if parent.monitor_state is None:
+            from sase.monitor_session_end import monitor_row_is_settling
+
             parent.monitor_state = child.monitor_state
+            parent.monitor_settling = monitor_row_is_settling(child)
     if child.is_gate:
         if parent.gate_start_status is None:
             parent.gate_start_status = child.gate_start_status

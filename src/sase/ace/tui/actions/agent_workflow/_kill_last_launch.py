@@ -532,7 +532,7 @@ class KillAndEditLastLaunchMixin:
                 present_confirmed = [
                     agent for agent in confirmed_candidates if agent is not None
                 ]
-                from ..agents._core import DISMISSABLE_STATUSES
+                from sase.core.agent_cleanup_targets import agent_is_dismissable
                 from ..agents._marking_kill import (
                     filter_live_decision_gate_pairs,
                     gate_is_waiting,
@@ -578,14 +578,14 @@ class KillAndEditLastLaunchMixin:
                     if agent.identity not in member_ids
                     and not getattr(agent, "is_gate", False)
                     and agent.pid is not None
-                    and agent.status not in DISMISSABLE_STATUSES
+                    and not agent_is_dismissable(agent)
                 ]
                 dismissable = [
                     agent
                     for agent in exact_agents
                     if agent.identity not in member_ids
                     and (
-                        agent.status in DISMISSABLE_STATUSES
+                        agent_is_dismissable(agent)
                         or (agent.pid is None and not getattr(agent, "is_gate", False))
                         or _is_gate_dismissable(agent)
                     )

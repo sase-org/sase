@@ -331,7 +331,7 @@ def _relaunch_hold_targets_for_results(
 def _split_deferred_kill_targets(
     agents: Sequence[Agent],
 ) -> tuple[list[Agent], list[Agent]]:
-    from ..agents._core import DISMISSABLE_STATUSES
+    from sase.core.agent_cleanup_targets import agent_is_dismissable
 
     killable: list[Agent] = []
     dismissable: list[Agent] = []
@@ -339,7 +339,7 @@ def _split_deferred_kill_targets(
         status = getattr(agent, "status", "")
         if (
             status in _ADMISSION_DEFERRED_STATUSES
-            or status in DISMISSABLE_STATUSES
+            or agent_is_dismissable(agent)
             or getattr(agent, "pid", None) is None
         ):
             dismissable.append(agent)

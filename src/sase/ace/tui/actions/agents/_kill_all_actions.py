@@ -37,7 +37,7 @@ class AgentKillAllActionsMixin:
     ) -> None:
         """Kill running and dismiss done agents from a candidate list."""
         from ._clan_cleanup import expand_clan_containers_for_cleanup
-        from ._core import DISMISSABLE_STATUSES
+        from sase.core.agent_cleanup_targets import agent_is_dismissable
         from ._remote_lifecycle import is_remote_fleet_agent
 
         original_selection = list(agents)
@@ -70,14 +70,10 @@ class AgentKillAllActionsMixin:
         pending_ids = {agent.identity for agent in pending_gates}
         others = [agent for agent in others if agent.identity not in pending_ids]
         killable = [
-            a
-            for a in others
-            if a.pid is not None and a.status not in DISMISSABLE_STATUSES
+            a for a in others if a.pid is not None and not agent_is_dismissable(a)
         ]
         dismissable = [
-            a
-            for a in others
-            if a.status in DISMISSABLE_STATUSES and a.raw_suffix is not None
+            a for a in others if agent_is_dismissable(a) and a.raw_suffix is not None
         ]
 
         if not killable and not dismissable and not named_procs and not pending_gates:
