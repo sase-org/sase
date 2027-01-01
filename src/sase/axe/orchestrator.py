@@ -447,9 +447,12 @@ class Orchestrator:
 
             # Imported here because the TUI imports this module at startup and
             # never publishes; the publisher pulls in the whole capacity report.
-            from .capacity_publisher import MachineCapacityPublisher
+            from .capacity_days import new_capacity_day_recorder
+            from .capacity_publisher import MachineCapacityPublisher, log_to_stderr
 
-            capacity_publisher = MachineCapacityPublisher()
+            capacity_publisher = MachineCapacityPublisher(
+                day_recorder=new_capacity_day_recorder(log_to_stderr)
+            )
             capacity_publisher.start()
 
             try:

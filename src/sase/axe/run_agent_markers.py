@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -62,16 +63,25 @@ def record_run_started_at(
     agent_meta: dict[str, Any],
     *,
     slot_wait_started_at: float | None = None,
+    slot_wait_started_monotonic: float | None = None,
 ) -> str:
     """Persist the execution-loop start timestamp if it has not been recorded.
 
     When first stamping ``run_started_at``, also stamp ``admission_latency_s``
     (``run_started_at`` minus ``wait_completed_at``, for runs that crossed a
     wait barrier) and ``runner_slot_wait_s`` (``run_started_at`` minus the
-    instant the runner entered ``wait_for_runner_slot``). The disk-stamp
-    short-circuit writes nothing new, keeping the stamp idempotent.
+    instant the runner entered ``wait_for_runner_slot``). Pass
+    ``slot_wait_started_monotonic`` too, and the wait is measured on that clock,
+    which nobody can set. The disk-stamp short-circuit writes nothing new,
+    keeping the stamp idempotent.
     """
     from datetime import UTC, datetime
+
+    slot_wait_s = (
+        None
+        if slot_wait_started_monotonic is None
+        else time.monotonic() - slot_wait_started_monotonic
+    )
 
     meta_path = os.path.join(artifacts_dir, "agent_meta.json")
     disk_meta: dict[str, Any] | None = None
@@ -91,6 +101,8 @@ def record_run_started_at(
     memory_run_started_at = agent_meta.get("run_started_at")
     if isinstance(memory_run_started_at, str) and memory_run_started_at:
         run_started_at = memory_run_started_at
+        # That start is not now, so only its own clock can say how long it waited.
+        slot_wait_s = None
     else:
         run_started_at = datetime.now(UTC).isoformat()
         agent_meta["run_started_at"] = run_started_at
@@ -103,7 +115,9 @@ def record_run_started_at(
             merged_meta["admission_latency_s"] = (
                 run_started_epoch - wait_completed_epoch
             )
-        if isinstance(slot_wait_started_at, (int, float)) and not isinstance(
+        if slot_wait_s is not None:
+            merged_meta["runner_slot_wait_s"] = slot_wait_s
+        elif isinstance(slot_wait_started_at, (int, float)) and not isinstance(
             slot_wait_started_at, bool
         ):
             merged_meta["runner_slot_wait_s"] = run_started_epoch - float(

@@ -105,6 +105,31 @@ Omissions are typed incompleteness, never guessed zeros. Host samples capture mo
 elapsed time, loadavg, logical CPU count, and Linux PSI `some avg10` at start,
 approximately every 10 seconds, and finish.
 
+## Capacity metrics
+
+The scheduler adds up machine capacity over time in three counters without labels:
+
+| Metric                                   | Meaning                                   |
+| ---------------------------------------- | ----------------------------------------- |
+| `sase_capacity_used_unit_seconds_total`  | Units in use, times seconds               |
+| `sase_capacity_limit_unit_seconds_total` | The machine limit in units, times seconds |
+| `sase_capacity_measured_seconds_total`   | Seconds that were measured                |
+
+**They bypass the accumulators and the flusher.** The flusher dates a delta when it
+flushes, drains each counter on its own, and can drop a batch.
+`axe/capacity_intervals.py` instead saves each interval between two readings through
+`telemetry/intervals.py`: all three deltas in one transaction, dated by the last second
+they cover, and split at local midnight. Do not increment these counters anywhere else.
+
+**Each second counts at most once.** Only the scheduler writes them. After a restart or
+a failed save it reads the newest saved second back and credits nothing before it, so an
+insert that may have worked is never repeated blindly.
+
+`axe/capacity_days.py` turns them into the
+[recorded days](../reference/runner-slots.md#capacity-days) on its own thread, away from
+the 15-second reading. Retention still applies: in a zone that is not a whole number of
+hours from UTC, a day older than the five-minute rollups cannot be rebuilt.
+
 ### Retention and rollups
 
 Raw samples support recent health queries. As raw data ages, the store folds it into
@@ -356,10 +381,10 @@ loaded keeps the prior result visible while marking the refresh as failed.
 
 ## Metric catalog and integration
 
-The catalog contains 40 counters, gauges, and histograms across eight groups: Agent
-Lifecycle, LLM Provider, Finalizers, Axe Orchestrator, Hooks/Mentors/Workflows,
-VCS/Workspace, Gate Turn, and Tool Runs. Run `sase telemetry list` for the authoritative
-metric names, kinds, and labels.
+The catalog contains 45 counters, gauges, and histograms across nine groups: Agent
+Lifecycle, LLM Provider, Finalizers, Axe Orchestrator, Machine Capacity,
+Hooks/Mentors/Workflows, VCS/Workspace, Gate Turn, and Tool Runs. Run
+`sase telemetry list` for the authoritative metric names, kinds, and labels.
 
 Instrumentation remains at debugging and health boundaries: agent runner
 setup/finalization, LLM invocation, commit finalizers, axe and routine loops, hook and

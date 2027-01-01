@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sase.agent.bead_cancel import refuse_canceled_start
+from sase.agent.start_refusal import StartRefusedError
 from sase.axe.agent_meta import read_live_agent_meta
+from sase.axe.capacity_queue_waits import forget_queue_wait, record_queue_wait
 from sase.axe.queue_weight_stamp import RUNNER_CLAIM_OWNER_KEY
 from sase.axe.run_agent_helpers_artifacts import update_meta_fields
 from sase.axe.run_agent_markers import record_run_started_at
@@ -71,6 +73,7 @@ def admit_inprocess_successor(ctx: AgentExecContext, state: LoopState) -> None:
     weight = float(meta.get("queue_weight", DEFAULT_QUEUE_WEIGHT))
     queue = _prompt_directives(state.current_prompt)
     slot_wait_started_at = time.time()
+    slot_wait_started_monotonic = time.monotonic()
     released = _release_own_turns(artifacts_dir)
 
     def claim() -> str:
@@ -81,7 +84,10 @@ def admit_inprocess_successor(ctx: AgentExecContext, state: LoopState) -> None:
         if isinstance(ctx.agent_meta, dict):
             ctx.agent_meta[RUNNER_CLAIM_OWNER_KEY] = timestamp
         return record_run_started_at(
-            artifacts_dir, meta, slot_wait_started_at=slot_wait_started_at
+            artifacts_dir,
+            meta,
+            slot_wait_started_at=slot_wait_started_at,
+            slot_wait_started_monotonic=slot_wait_started_monotonic,
         )
 
     try:
@@ -106,7 +112,12 @@ def admit_inprocess_successor(ctx: AgentExecContext, state: LoopState) -> None:
         raise
 
     # The queue can hold a successor for hours, so ask again now that it is over.
-    refuse_canceled_start(artifacts_dir)
+    try:
+        refuse_canceled_start(artifacts_dir)
+    except StartRefusedError:
+        forget_queue_wait(artifacts_dir)
+        raise
+    record_queue_wait(artifacts_dir)
     mark_lifecycle_phase(artifacts_dir, "provider_running")
 
 

@@ -136,9 +136,14 @@ mobile_gateway:
 
 Each entry in `mobile_gateway.capacity_logins` (for example `["owner@example.com"]`) is
 passed to `sase_gateway` as `--capacity-login LOGIN`, allowing that Tailscale login to
-read `GET /api/v1/capacity` on a loopback gateway without a paired device token. When
-the list is empty, no `--capacity-login` flag is added so older gateways continue to
-start. See [integrations configuration](../config/integrations.md#mobile_gateway).
+read `GET /api/v1/capacity` and `GET /api/v1/capacity/days` on a loopback gateway
+without a paired device token. It opens no other route. When the list is empty, no
+`--capacity-login` flag is added so older gateways continue to start. See
+[integrations configuration](../config/integrations.md#mobile_gateway).
+
+The first route serves the current reading, and the second serves
+[the recorded days](../runner-slots.md#capacity-days). The gateway only reads the files
+that the scheduler writes.
 
 ## Push Hints
 
@@ -317,8 +322,8 @@ curl -sS http://127.0.0.1:7629/api/v1/session \
 ```
 
 Only `GET /api/v1/health` and `POST /api/v1/session/pair/finish` are unauthenticated;
-`GET /api/v1/capacity` also accepts a Tailscale login listed in
-`mobile_gateway.capacity_logins` on a loopback gateway.
+`GET /api/v1/capacity` and `GET /api/v1/capacity/days` also accept a Tailscale login
+listed in `mobile_gateway.capacity_logins` on a loopback gateway.
 `POST /api/v1/session/pair/start` is gone. All other routes require this bearer token.
 
 ## Storage And Revocation

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sase.axe.capacity_queue_waits import forget_queue_wait
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
 from sase.axe.run_agent_phases import build_done_marker
 from sase.axe.run_agent_runner_bootstrap import RunnerBootstrap
@@ -41,6 +42,7 @@ def end_not_started(
             stop_reason=reason,
         ),
     )
+    forget_queue_wait(state.artifacts_dir)
     print(f"Not started: {reason}")
     state.current_artifacts_dir = state.artifacts_dir
     state.success = True

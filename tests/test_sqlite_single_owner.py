@@ -27,6 +27,7 @@ SRC_ROOT = REPO_ROOT / "src" / "sase"
 # Modules allowed to open a stdlib sqlite3 connection, each mapped to the
 # Python-owned database it serves.
 ALLOWLIST = {
+    "axe.capacity_queue_waits": "capacity_queue_waits.sqlite",
     "history.chat_catalog_provenance.cache": "chats_catalog.sqlite",
     "llm_provider._subprocess_agy": "external agy conversation DBs (read-only)",
     "migration_kit.sqlite_backup": (

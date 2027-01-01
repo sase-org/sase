@@ -184,6 +184,38 @@ admitted, later work can still start whenever its own admission budgets permit. 
 records translate to the launch's own weight so already-parked upgrades keep the same
 run-alone behavior.
 
+## Recorded capacity days {#capacity-days}
+
+While [telemetry](../contribute/telemetry.md#capacity-metrics) is on, the scheduler
+records how much of this machine's capacity was in use on each local day, and how many
+agents queued. Every five minutes it replaces `~/.sase/machine_capacity_days.json`,
+which only you can read. The file holds up to 62 days, oldest first, counting today. The
+mobile gateway serves it at `GET /api/v1/capacity/days`.
+
+| Field                | Meaning                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `day`                | The local date, in the file's `timezone`                                           |
+| `finished`           | `true` once the day is over and all its time and starts are counted                |
+| `day_seconds`        | The day's length: 86400, or 82800 or 90000 when the clocks change                  |
+| `measured_seconds`   | How much of the day was measured                                                   |
+| `used_unit_seconds`  | Units in use times seconds. Divide by `limit_unit_seconds` for the average share   |
+| `limit_unit_seconds` | The machine limit times seconds                                                    |
+| `queued`             | Agents that started this day after waiting at least 60 seconds for capacity        |
+| `queue_wait_seconds` | How long those agents waited for capacity, all together, even if it began days ago |
+
+- **Time that was not measured stays out.** That covers sleep, a stopped scheduler, a
+  clock change by hand, and any time when the accounting is blocked or unknown. A day
+  without any measurement has no entry.
+- **A queued agent counts once, on the day it starts.** An agent canceled while it
+  waited never counts. Neither does a turn that shares its session's claim.
+- **A total is never guessed.** If a lookup fails, the day keeps its last totals and
+  stays unfinished until a later pass works.
+- **A new `timezone` setting recounts the days** when the scheduler restarts. It never
+  relabels them.
+
+`~/.sase/capacity_queue_waits.sqlite` is the private list behind the queue totals. It
+keeps each wait for the same 62 days, so cleaning up old runs does not change a day.
+
 ## The Queue field {#queue-field}
 
 The deck header puts everything about an agent's units in one `Queue:` field. Three

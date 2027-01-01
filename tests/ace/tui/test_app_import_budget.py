@@ -163,6 +163,7 @@ _DEFERRED_MODULES = (
     "sase.axe.standing_store",
     # Only a running scheduler publishes capacity, and the queue breakdown loads
     # once somebody queues with a budget.
+    "sase.axe.capacity_days",
     "sase.axe.capacity_publisher",
     "sase.core.runner_slots._capacity_queue_lanes",
     "sase.core.runner_slots._capacity_view",

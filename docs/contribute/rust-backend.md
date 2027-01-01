@@ -673,6 +673,7 @@ the standing rule is:
 | `<git-dir>/sase/bead-read-model/<key>.sqlite` | Rust core | `sase_core_rs` bindings only |
 | `beads.db` (bead-store mutation lock file)    | Rust core | `sase_core_rs` bindings only |
 | `chats_catalog.sqlite`                        | Python    | stdlib `sqlite3` only        |
+| `capacity_queue_waits.sqlite`                 | Python    | stdlib `sqlite3` only        |
 | External agy conversation DBs                 | Python    | stdlib `sqlite3` only        |
 
 `beads.db` is the Rust bead-mutation lock file, not a Python SQLite mirror. The

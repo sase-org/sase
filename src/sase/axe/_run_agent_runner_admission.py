@@ -12,6 +12,7 @@ import time
 from dataclasses import asdict
 
 from sase.axe.agent_meta import overlay_live_auto_keys
+from sase.axe.capacity_queue_waits import record_queue_wait
 from sase.axe.run_agent_directives_flow import select_runner_model
 from sase.axe.run_agent_exec_markers import write_done_marker_and_update_index
 from sase.axe.run_agent_phases import (
@@ -232,6 +233,7 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
 
     hold = getattr(bootstrap.info, "hold", None)
     slot_wait_started_at = time.time()
+    slot_wait_started_monotonic = time.monotonic()
     state.run_started_at = wait_for_runner_slot(
         state.artifacts_dir,
         state.cl_name,
@@ -251,12 +253,14 @@ def _admit_and_launch(state: RunnerRunState, bootstrap: RunnerBootstrap) -> None
             state.artifacts_dir,
             bootstrap.agent_meta,
             slot_wait_started_at=slot_wait_started_at,
+            slot_wait_started_monotonic=slot_wait_started_monotonic,
         ),
     )
 
     # The queue can hold a run for hours, so ask again now that it is over.
     if end_canceled_start(state, bootstrap) or end_unneeded_recovery(state, bootstrap):
         return
+    record_queue_wait(state.artifacts_dir)
     _finalize_paced_model(state, bootstrap)
     state.active_agent_started = True
     _bump_spawn_telemetry(state)

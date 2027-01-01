@@ -81,7 +81,9 @@ def write_machine_capacity_file(
     *,
     path: Path | None = None,
 ) -> bool:
-    """Atomically write *payload* to ``machine_capacity.json`` with mode 0600.
+    """Atomically write *payload* to *path* with mode 0600.
+
+    *path* defaults to ``machine_capacity.json``.
 
     Returns ``True`` when the file was replaced, or ``False`` when the
     test-state write guard refused a pytest write to the real ``~/.sase``.

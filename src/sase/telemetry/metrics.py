@@ -45,6 +45,16 @@ AXE_LUMBERJACK_RESTARTS: StubCounter = StubCounter()
 AXE_ERRORS: StubCounter = StubCounter()
 
 # ---------------------------------------------------------------------------
+# Machine Capacity
+#
+# Never incremented here: ``sase.axe.capacity_intervals`` writes each measured
+# interval straight to the store, dated by when it was measured.
+# ---------------------------------------------------------------------------
+CAPACITY_USED_UNIT_SECONDS: StubCounter = StubCounter()
+CAPACITY_LIMIT_UNIT_SECONDS: StubCounter = StubCounter()
+CAPACITY_MEASURED_SECONDS: StubCounter = StubCounter()
+
+# ---------------------------------------------------------------------------
 # Hooks / Mentors / Workflows
 # ---------------------------------------------------------------------------
 HOOK_EXECUTIONS: StubCounter = StubCounter()
@@ -247,6 +257,31 @@ METRIC_DEFS: list[tuple[str, str, str, str, list[str], dict]] = [
         "sase_axe_errors_total",
         "Total axe errors",
         ["error_type"],
+        {},
+    ),
+    # -- Machine Capacity --
+    (
+        "CAPACITY_USED_UNIT_SECONDS",
+        "counter",
+        "sase_capacity_used_unit_seconds_total",
+        "Agent capacity units in use, times the seconds they were in use",
+        [],
+        {},
+    ),
+    (
+        "CAPACITY_LIMIT_UNIT_SECONDS",
+        "counter",
+        "sase_capacity_limit_unit_seconds_total",
+        "Agent capacity limit in units, times the seconds it was in force",
+        [],
+        {},
+    ),
+    (
+        "CAPACITY_MEASURED_SECONDS",
+        "counter",
+        "sase_capacity_measured_seconds_total",
+        "Seconds for which agent capacity was measured",
+        [],
         {},
     ),
     # -- Hooks / Mentors / Workflows --

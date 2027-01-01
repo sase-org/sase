@@ -4305,7 +4305,7 @@
         },
         "capacity_logins": {
           "type": "array",
-          "description": "Tailscale logins allowed to read GET /api/v1/capacity on a loopback gateway without a device token.",
+          "description": "Tailscale logins allowed to read GET /api/v1/capacity and GET /api/v1/capacity/days on a loopback gateway without a device token.",
           "items": {
             "type": "string",
             "minLength": 1,
