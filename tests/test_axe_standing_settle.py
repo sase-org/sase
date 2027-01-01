@@ -294,6 +294,55 @@ def test_a_check_that_cannot_tell_settles_nothing_and_is_reported_once(
     assert verdict(agents) == "missed"
 
 
+UNTRIED = "nothing has tried the fix yet"
+
+
+@pytest.mark.parametrize(
+    ("found", "expected"), [([], "fixed"), ([LARGE], "missed")], ids=["gone", "left"]
+)
+def test_an_undecided_check_waits_for_two_days_and_then_for_its_answer(
+    agents: AgentWorld, found: list[dict[str, str]], expected: str
+) -> None:
+    agents.standing.task()
+    agents.launch()
+    agents.standing.reports(status="undecided", reason=UNTRIED)
+    agents.end("split")
+    agents.settle()
+    agents.make_older(hours=7)
+    agents.settle()
+    assert agents.standing.tick().status == "no_op"
+    assert (verdict(agents), agents.standing.names) == ("", ["split"])
+    [waiting] = agents.open
+    assert (waiting.last_question, notices()) == (UNTRIED, [])
+
+    agents.make_older(hours=41)
+    for _ in range(2):
+        agents.settle()
+    [notice] = notices()
+    assert f"Why: {UNTRIED}" in notice.notes[1]
+
+    agents.standing.reports(findings=found)
+    agents.settle()
+    assert (verdict(agents), agents.open) == (expected, [])
+
+
+def test_an_error_after_an_undecided_check_is_reported_after_six_hours(
+    agents: AgentWorld,
+) -> None:
+    agents.standing.task()
+    agents.launch()
+    agents.standing.reports(status="undecided", reason=UNTRIED)
+    agents.end("split")
+    agents.settle()
+    agents.make_older(hours=7)
+    agents.settle()
+    assert notices() == []
+    agents.standing.reports(status="check_error", reason="GitHub is down")
+    agents.settle()
+    [notice] = notices()
+    assert "Why: GitHub is down" in notice.notes[1]
+
+
 # --- The brakes ---------------------------------------------------------------------
 
 

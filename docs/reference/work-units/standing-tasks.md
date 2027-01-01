@@ -90,14 +90,17 @@ which you review the run. The plugin starts the agent, and its bead is the run.
 - The bead can't hold that verdict, so it stays with the scheduler's state on the
   machine that runs the job. Two misses on an item and three misses in a row have the
   same effect as for other runs.
-- No other run starts before that verdict. If it is still missing after six hours, SASE
-  sends one notification with the reason. Resuming the task goes on without it.
+- No other run starts before that verdict. If it is still missing after six hours, or
+  after two days while the check is `undecided`, SASE sends one notification with the
+  reason. Resuming the task goes on without it.
 - If no plugin can make or find the task, the job reports an error and launches nothing.
   It never starts an unreviewed run instead.
 
 A check can still fail right after a good fix, for example when only the next nightly
-job can prove it. Such a check should report `check_error` until it can tell, or the fix
-counts as a miss.
+job can prove it. Such a check should report
+[`undecided`](#report-that-it-is-too-early-to-tell) with a reason until it can tell, or
+the fix counts as a miss. That is not an error: the run keeps waiting for its verdict,
+and no other run starts. Keep `check_error` for a check that did not work.
 
 ### Report findings
 
@@ -119,6 +122,29 @@ result.write(context=invocation.context)
 `load_job_invocation`. `context.set_aside` lists the items that no run may work on for
 now. Skip those and propose the next one. A job that reports no `findings` counts as one
 finding for the whole project whenever it proposes a launch.
+
+### Report that it is too early to tell
+
+A check that works but can't answer yet reports `undecided` with a `reason`. An older
+SASE rejects this status, so ask the SDK first:
+
+```python
+status = "undecided" if invocation.can_report_undecided else "check_error"
+result = JobResultBuilder(status=status, reason="no nightly build has tried the fix yet")
+result.write(context=invocation.context)
+```
+
+`can_report_undecided` is true when the runner set `accepts_undecided` in the
+[job context](../automation/scheduler-jobs.md#script-jobs) and the script's own
+`sase-core-rs` knows the status. The two can come from different environments.
+
+- The result must omit `findings`, since even an empty list claims that everything is
+  true. It can't propose launches either.
+- The job run ends as `no_op` with that reason. It is no error, and `run_every` counts
+  from it as usual.
+- With `checkpoint: on_action_success` the committed checkpoint stays where it was. The
+  other policies have already advanced. A skipped trigger counts as true, so a job that
+  waits for outside evidence needs a trigger that fires again.
 
 ## Check or start a run yourself
 
@@ -200,8 +226,9 @@ threshold, `fixed` proves even less, because the trigger wouldn't fire anyway.
 
 SASE sends one notification when an item is set aside and when the task pauses. It also
 sends one when no agent of a run has started after six hours, with what the run waits
-for, and one when a run ended six hours ago and could not be checked. Each names the
-bead and the command to run next.
+for, and one when a run ended six hours ago and could not be checked. While the check is
+`undecided`, that last one waits for two days. Each names the bead and the command to
+run next.
 
 ### Compare before you switch
 

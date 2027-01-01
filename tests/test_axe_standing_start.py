@@ -167,6 +167,14 @@ def test_check_says_what_is_false_and_starts_nothing(desk: Desk) -> None:
     assert state.read_chop_run_index(ROUTINE, "files") == []
 
 
+def test_an_undecided_check_is_no_error_but_no_answer_either(desk: Desk) -> None:
+    task = desk.world.task()
+    desk.world.reports(status="undecided", reason="nothing has tried the fix yet")
+    assert desk.standing("check", task.id) == 1
+    assert "○ cannot tell: nothing has tried the fix yet" in desk.said()
+    assert (desk.world.names, desk.world.runs(task)) == ([], [])
+
+
 def test_check_observed_needs_no_bead_and_shows_the_differences(desk: Desk) -> None:
     world = desk.world
     world.chop = replace(world.chop, runs=StandingRunsConfig(per_day=1, observe=True))
@@ -380,6 +388,16 @@ def test_approval_after_the_statement_became_true_closes_the_request(
     closed = desk.world.bead(request.id)
     assert closed.task_type_fields["verdict"] == "already_true"
     assert (closed.status, closed.resolution) == (Status.CLOSED, Resolution.CANCELED)
+    assert desk.world.names == []
+
+
+def test_approval_while_the_check_is_undecided_keeps_the_request(desk: Desk) -> None:
+    request = desk.request(desk.world.task())
+    desk.world.reports(status="undecided", reason="nothing has tried the fix yet")
+    with pytest.raises(TaskBeadWorkError, match="nothing has tried the fix yet"):
+        desk.approve(request)
+    kept = desk.world.bead(request.id)
+    assert (kept.status, kept.resolution) == (Status.READY, None)
     assert desk.world.names == []
 
 

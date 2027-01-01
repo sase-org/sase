@@ -471,3 +471,66 @@ def test_a_verdict_that_never_comes_is_reported_and_can_be_skipped(
         )
     assert "asked for a run" in str(review.tick().reason)
     assert review.verdict(bead) == {}
+
+
+@pytest.fixture
+def wait(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], None]:
+    """Make ``wait(hours)`` the time since now, for the next checks."""
+    real = standing_settle._now
+
+    def wait(hours: int) -> None:
+        later = timedelta(hours=hours)
+        monkeypatch.setattr(standing_settle, "_now", lambda: real() + later)
+
+    return wait
+
+
+UNTRIED = "nothing has tried the fix yet"
+
+
+@pytest.mark.parametrize(
+    ("found", "expected"), [([], "fixed"), ([LARGE], "missed")], ids=["gone", "left"]
+)
+def test_an_undecided_check_waits_for_two_days_and_then_for_its_answer(
+    review: ReviewWorld,
+    wait: Callable[[int], None],
+    found: list[dict[str, str]],
+    expected: str,
+) -> None:
+    review.tick()
+    bead = review.draft()
+    review.close(bead)
+    review.open_task = ""
+    standing = review.agents.standing
+    standing.reports(status="undecided", reason=UNTRIED)
+    wait(7)
+    assert review.tick().status == "no_op"
+    assert (review.verdict(bead), len(review.asked), notices()) == ({}, 1, [])
+
+    wait(48)
+    for _ in range(2):
+        review.tick()
+    [notice] = notices()
+    assert bead.id in notice.notes[0] and UNTRIED in notice.notes[1]
+    assert (review.verdict(bead), len(review.asked)) == ({}, 1)
+
+    standing.reports(findings=found)
+    review.settle(due=True)
+    assert review.verdict(bead)["verdict"] == expected
+
+
+def test_an_error_after_an_undecided_check_is_reported_after_six_hours(
+    review: ReviewWorld, wait: Callable[[int], None]
+) -> None:
+    review.tick()
+    bead = review.draft()
+    review.close(bead)
+    standing = review.agents.standing
+    standing.reports(status="undecided", reason=UNTRIED)
+    wait(7)
+    review.settle(due=True)
+    assert notices() == []
+    standing.reports(status="check_error", reason="GitHub is down")
+    review.settle(due=True)
+    [notice] = notices()
+    assert "GitHub is down" in notice.notes[1]

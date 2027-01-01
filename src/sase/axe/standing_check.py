@@ -32,6 +32,9 @@ class StandingCheck:
     itemized: bool = True
     """The job names its findings. Otherwise the project is the only one."""
 
+    undecided: bool = False
+    """The check ran well, and only time can tell. Nothing is wrong with it."""
+
 
 def without_threshold(chop: ChopConfig) -> ChopConfig:
     """Return the job with a trigger that fires on the smallest change."""
@@ -130,6 +133,8 @@ def _read_result(path: Path, *, project: str) -> StandingCheck:
     said = str(result.get("reason") or result.get("summary") or "").strip()
     if result["status"] == "check_error":
         return StandingCheck(None, said or "the job could not check")
+    if result["status"] == "undecided":
+        return StandingCheck(None, said, undecided=True)
     proposed = result.get("proposed_launches") or []
     return StandingCheck(
         findings_of(result, project=project, proposed=len(proposed)),

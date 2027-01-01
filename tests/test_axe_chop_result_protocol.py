@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from sase.axe.chop_policy import apply_chop_once_per
 from sase.axe.chop_proposals import (
     plan_chop_proposals,
@@ -114,6 +116,43 @@ def test_structured_no_op_is_persisted_with_run_local_context(
         "workspace": "gh:sase-org/sase",
     }
     assert context["vars"] == {"prompt": "Update docs"}
+
+
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_an_undecided_result_is_a_no_op_with_its_reason(
+    temp_state_dir: Path, tmp_path: Path, exit_code: int
+) -> None:
+    reason = "nothing has tried the fix yet"
+    document = {"schema_version": 1, "status": "undecided", "reason": reason}
+    make_script(
+        tmp_path,
+        "probe",
+        f"printf '%s' '{json.dumps(document)}' > \"$SASE_CHOP_RESULT_FILE\"\n"
+        f"exit {exit_code}\n",
+    )
+
+    with patch("sase.axe.chop_runner.find_all_patches", return_value=[]):
+        outcome = run_configured_chop_once(
+            lumberjack_name="checks",
+            chop=ChopConfig(name="probe", description=""),
+            axe_config=_config(tmp_path),
+        )
+
+    assert outcome.run_id is not None
+    entry = read_chop_run("checks", "probe", outcome.run_id)
+    assert entry is not None
+    for saved in (outcome, entry):
+        assert saved.result is not None
+        assert saved.result["status"] == "undecided"
+        assert "findings" not in saved.result
+    if exit_code:
+        # A script that broke after it wrote its result is still broken.
+        assert (outcome.status, entry.status) == ("failure", "failure")
+        assert outcome.error is not None
+        return
+    assert (outcome.status, outcome.reason, outcome.error) == ("no_op", reason, None)
+    assert (entry.status, entry.reason, entry.error) == ("no_op", reason, None)
+    assert not outcome.proposals and not entry.launches
 
 
 def test_invalid_result_fails_closed_as_check_error(

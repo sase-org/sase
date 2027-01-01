@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -56,9 +56,24 @@ if TYPE_CHECKING:
 #: How long a run may wait for its first agent, or for its verdict, before a
 #: person hears about it.
 _NOTICE_AFTER = timedelta(hours=6)
+#: The same for a check that works but is undecided. What it waits for, such as a
+#: nightly job, often comes once a day.
+_UNDECIDED_NOTICE_AFTER = timedelta(days=2)
 _PAUSE_REASON = "3 misses in a row"
 #: The most commits that a return lists.
 _MAX_EVIDENCE = 20
+
+
+@dataclass(frozen=True)
+class _OpenQuestion:
+    """Why a run has no verdict yet."""
+
+    reason: str
+    undecided: bool = False
+
+    @property
+    def notice_after(self) -> timedelta:
+        return _UNDECIDED_NOTICE_AFTER if self.undecided else _NOTICE_AFTER
 
 
 def tend_open_runs(
@@ -101,9 +116,13 @@ def tend_open_runs(
                 run = replace(run, ended_at=_now().isoformat())
                 run.save()
             try:
-                open_question = agents.gap or _settle(run, chop, agents, check)
+                open_question = (
+                    _OpenQuestion(agents.gap)
+                    if agents.gap
+                    else _settle(run, chop, agents, check)
+                )
             except (StandingRefusal, StandingStoreError) as exc:
-                open_question = str(exc)
+                open_question = _OpenQuestion(str(exc))
             if open_question:
                 _report_silence(run, open_question)
 
@@ -124,18 +143,18 @@ def _settle(
     chop: ChopConfig,
     agents: RunAgents,
     check: Callable[..., StandingCheck],
-) -> str:
+) -> _OpenQuestion | None:
     """Settle *run*, or return why that is not possible yet."""
     if not run.observe and _is_over(run):
-        return ""
+        return None
     if missing := _missing_commit(run, chop, agents.commits):
-        return missing
+        return _OpenQuestion(missing)
     checked = check(project=run.project)
     findings = checked.findings
     if findings is None:
-        return checked.reason
+        return _OpenQuestion(checked.reason, checked.undecided)
     if findings and not checked.itemized and run.items != [run.project]:
-        return "the job does not name its findings any more"
+        return _OpenQuestion("the job does not name its findings any more")
     end = _end_of(run, agents)
     if run.observe:
         from .standing_observe import observe_end
@@ -144,7 +163,7 @@ def _settle(
         today = "unknown" if entry is None else entry.status
         observe_end(run, end, findings, today=today)
         run.forget()
-        return ""
+        return None
 
     holder = f"standing:{run.label}"
     with leased_standing_store(run.project, holder=holder) as store:
@@ -152,11 +171,11 @@ def _settle(
         history = [] if task is None else recent_runs(store.beads_dir, task, chop.runs)
         bead = _bead_of(run, history)
         if task is None or bead is None:
-            return f"its bead is not in the store of {run.project}"
+            return _OpenQuestion(f"its bead is not in the store of {run.project}")
         if bead.status is Status.CLOSED:
             store.publish()
             _finish(run, task, bead)
-            return ""
+            return None
         decision = decide_verdict(
             task,
             [other for other in history if other.id != bead.id],
@@ -166,13 +185,13 @@ def _settle(
             findings=findings,
         )
         if decision["verdict"] is None:
-            return str(decision["reason"])
+            return _OpenQuestion(str(decision["reason"]))
         # A crash after the write must still lead to the notices.
         run = replace(run, decision=decision)
         run.save()
         bead = store.settle(bead, _settlement(run, decision, findings, agents.commits))
     _finish(run, task, bead)
-    return ""
+    return None
 
 
 def _tend_review(
@@ -186,12 +205,13 @@ def _tend_review(
     try:
         open_question = _judge(run, chop, task, bead, history, check)
     except (StandingRefusal, StandingStoreError) as exc:
-        open_question = str(exc)
+        open_question = _OpenQuestion(str(exc))
     if open_question:
-        _note_question(run, open_question)
+        _note_question(run, open_question.reason)
         ended_at = closed_at(bead).isoformat()
-        if _is_due(ended_at):
-            tell_unjudged(task, bead, bead_age_label(ended_at), open_question)
+        if _is_due(ended_at, open_question.notice_after):
+            age = bead_age_label(ended_at)
+            tell_unjudged(task, bead, age, open_question.reason)
 
 
 def _judge(
@@ -201,7 +221,7 @@ def _judge(
     bead: Issue,
     history: list[Issue],
     check: Callable[..., StandingCheck],
-) -> str:
+) -> _OpenQuestion | None:
     """Give *bead* its verdict, or return why that is not possible yet.
 
     The bead belongs to the review plugin and is closed already. So the verdict
@@ -210,14 +230,14 @@ def _judge(
     if run.decision is None or run.decision["bead"] != verdict_key(bead):
         agents = look_at_agents(run.project, bead.id, _started_at(bead))
         if agents.working:
-            return "its agent has not ended yet"
+            return _OpenQuestion("its agent has not ended yet")
         if question := agents.gap or _missing_commit(run, chop, agents.commits):
-            return question
+            return _OpenQuestion(question)
         checked = check(project=run.project)
         if checked.findings is None:
-            return checked.reason
+            return _OpenQuestion(checked.reason, checked.undecided)
         if checked.findings and not checked.itemized and run.items != [run.project]:
-            return "the job does not name its findings any more"
+            return _OpenQuestion("the job does not name its findings any more")
         decision = decide_verdict(
             task,
             [other for other in history if other.id != bead.id],
@@ -227,7 +247,7 @@ def _judge(
             findings=checked.findings,
         )
         if decision["verdict"] is None:
-            return str(decision["reason"])
+            return _OpenQuestion(str(decision["reason"]))
         run = decided(run, bead, decision)
     decision = run.decision or {}
     if decision["pause"] and task.status is not Status.CLOSED:
@@ -249,7 +269,7 @@ def _judge(
     if decision["verdict"] == "fixed":
         run.forget()
     # Otherwise a person may send the work back, and its next bead counts, too.
-    return ""
+    return None
 
 
 def _started_at(bead: Issue) -> str:
@@ -390,15 +410,17 @@ def _watch_queue(run: OpenRun) -> None:
     replace(run, noticed=[*run.noticed, "queued"]).save()
 
 
-def _report_silence(run: OpenRun, reason: str) -> None:
+def _report_silence(run: OpenRun, question: _OpenQuestion) -> None:
     """Note why a run is not settled, and tell a person after too long."""
-    run = _note_question(run, reason)
-    if run.observe or "unsettled" in run.noticed or not _is_due(run.ended_at):
+    run = _note_question(run, question.reason)
+    if run.observe or "unsettled" in run.noticed:
+        return
+    if not _is_due(run.ended_at, question.notice_after):
         return
     _, history = _published(run)
     bead = _bead_of(run, history)
     if bead is not None:
-        tell_unsettled(bead, bead_age_label(run.ended_at), reason)
+        tell_unsettled(bead, bead_age_label(run.ended_at), question.reason)
         replace(run, noticed=[*run.noticed, "unsettled"]).save()
 
 
@@ -436,8 +458,8 @@ def _bead_of(run: OpenRun, history: list[Issue]) -> Issue | None:
     )
 
 
-def _is_due(since: str) -> bool:
-    return bool(since) and _now() - datetime.fromisoformat(since) >= _NOTICE_AFTER
+def _is_due(since: str, after: timedelta = _NOTICE_AFTER) -> bool:
+    return bool(since) and _now() - datetime.fromisoformat(since) >= after
 
 
 def _now() -> datetime:

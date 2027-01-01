@@ -37,7 +37,9 @@ name, routine state directory, paths to serialized `all_changespecs.json` and
 `filtered_changespecs.json` files
 ([empty unless a job reads them](scheduler.md#routine-ticks)), the current `target`,
 configured `vars`, the run source (`scheduled`, `manual`, or `oneshot`), the `dry_run`
-flag, and the run-local result path. The result path is also exported as
+flag,
+[`accepts_undecided`](../work-units/standing-tasks.md#report-that-it-is-too-early-to-tell),
+and the run-local result path. The result path is also exported as
 `SASE_JOB_RESULT_FILE`; the source and dry-run flag are mirrored as `SASE_JOB_SOURCE`
 and `SASE_JOB_DRY_RUN` (`1` for true, `0` for false). `SASE_JOB_VERBOSE` enables opt-in
 debug output. Target fields are exported as `SASE_JOB_TARGET_<FIELD>` along with
@@ -90,13 +92,15 @@ writes a schema-versioned JSON document to `SASE_JOB_RESULT_FILE`:
 }
 ```
 
-Result `status` is `ok`, `no_op`, or `check_error`. Results can also carry a `reason`,
-integer `counters`, and relative `evidence` file paths. Each proposal requires `prompt`
-and `workspace`; optional fields are `id`, `agent_name`, `clan`, `clan_summary`,
-`tribe`, `model`, `effort`, `env`, `dedupe_key`, and `wait_on` (an earlier proposal
-index or ID). With `clan`, `agent_name` is the member ID and the runner owns concrete
-clan allocation plus the full `<clan>.<member>` identity. Clan proposals cannot also set
-`tribe`; the first accepted member declares the clan with the default job tribe.
+Result `status` is `ok`, `no_op`, `check_error`, or
+[`undecided`](../work-units/standing-tasks.md#report-that-it-is-too-early-to-tell).
+Results can also carry a `reason`, integer `counters`, and relative `evidence` file
+paths. Each proposal requires `prompt` and `workspace`; optional fields are `id`,
+`agent_name`, `clan`, `clan_summary`, `tribe`, `model`, `effort`, `env`, `dedupe_key`,
+and `wait_on` (an earlier proposal index or ID). With `clan`, `agent_name` is the member
+ID and the runner owns concrete clan allocation plus the full `<clan>.<member>`
+identity. Clan proposals cannot also set `tribe`; the first accepted member declares the
+clan with the default job tribe.
 
 Scheduled `proposed_launches` require a
 [standing task](../work-units/standing-tasks.md#how-a-job-starts-a-run); manual runs are
@@ -580,10 +584,11 @@ most relevant fields are `status`, `started_at`, `finished_at`, `duration_ms`,
 
 A run starts as `running`. Exit-code-only scripts end as `success`, `failure`,
 `timeout`, or `missing_script`. Policy rejections are `skipped`; structured healthy
-no-work and degraded probes are `no_op` and `check_error`. A result with accepted
-proposals moves to `launched`, then the housekeeping pass finalizes it as
-`action_succeeded` or `action_failed` from linked agent completion artifacts. `running`
-and `launched` are active states, so `finished_at` is `null` for both.
+no-work and degraded probes are `no_op` and `check_error`. `undecided` ends as `no_op`.
+A result with accepted proposals moves to `launched`, then the housekeeping pass
+finalizes it as `action_succeeded` or `action_failed` from linked agent completion
+artifacts. `running` and `launched` are active states, so `finished_at` is `null` for
+both.
 
 If a linked agent's process has stopped and its live `done.json` is absent, finalization
 looks for the top-level dismissed-agent archive entry with the same artifact timestamp.

@@ -246,7 +246,9 @@ def process_script_chop_result(
             chop_verbose=chop_verbose,
         )
 
-    if result_status == "no_op":
+    if result_status in {"no_op", "undecided"}:
+        undecided = result_status == "undecided"
+        reason = str(structured_result["reason"]) if undecided else None
         finalize_script_chop_run(
             lumberjack_name=lumberjack_name,
             chop_name=chop.name,
@@ -258,7 +260,10 @@ def process_script_chop_result(
             structured_result=structured_result,
             proposals=proposals,
             dry_run=dry_run,
+            reason=reason,
             preflight=preflight,
+            # What the trigger saw still waits for an answer.
+            checkpoint_event="action_failed" if undecided else None,
         )
         return ChopRunOutcome(
             lumberjack_name=lumberjack_name,
@@ -266,6 +271,7 @@ def process_script_chop_result(
             status="no_op",
             run_id=run_id,
             exit_code=0,
+            reason=reason,
             result=structured_result,
             proposals=tuple(proposals),
             dry_run=dry_run,

@@ -21,6 +21,7 @@ from sase.ace.patch import (
     MentorEntry,
     MentorStatusLine,
 )
+from sase.core.axe_chop_facade import supports_undecided_result
 from sase.core.state_write_guard import best_effort_test_state_write_allowed
 
 
@@ -46,6 +47,8 @@ class ChopScriptContext:
     vars: dict[str, Any] | None = None
     #: Findings of a standing job that no run may work on for now.
     set_aside: list[str] = field(default_factory=list)
+    #: The runner understands an ``undecided`` result. An older one does not say so.
+    accepts_undecided: bool = False
 
     def __post_init__(self) -> None:
         if self.routine_name and self.routine_name != self.lumberjack_name:
@@ -146,6 +149,7 @@ def prepare_chop_run_context(
     data["dry_run"] = dry_run
     data["target"] = dict(target or {})
     data["vars"] = dict(vars or {})
+    data["accepts_undecided"] = supports_undecided_result()
     if set_aside is not None:
         data["set_aside"] = list(set_aside)
     _atomic_json_write(data, destination)

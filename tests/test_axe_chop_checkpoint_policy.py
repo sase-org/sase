@@ -292,3 +292,50 @@ def test_runner_terminal_success_finalizes_pending_checkpoint(
     )
     checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
     assert checkpoint["entries"]["git.commits_since:demo"]["cursor"] == "def456"
+
+
+def test_an_undecided_result_keeps_the_committed_cursor(
+    temp_state_dir: Path,
+    tmp_path: Path,
+) -> None:
+    def run(cursor: str, document: dict[str, object]) -> dict[str, object]:
+        """Run the job after its trigger saw *cursor*, and return its checkpoint."""
+        result = json.dumps({"schema_version": 1, **document})
+        make_script(
+            tmp_path,
+            "checkpointed",
+            f"printf '%s' '{result}' > \"$SASE_CHOP_RESULT_FILE\"\n",
+        )
+        preflight = ChopPreflight(
+            outcome="fire",
+            reason="threshold reached",
+            checkpoint_enabled=True,
+            decision={
+                "checkpoint_key": "git.commits_since:demo",
+                "checkpoint_cursor": cursor,
+                "checkpoint_policy": "on_action_success",
+            },
+        )
+        with (
+            patch("sase.axe.chop_runner.find_all_patches", return_value=[]),
+            patch(
+                "sase.axe.chop_runner_script.evaluate_chop_preflight",
+                return_value=preflight,
+            ),
+        ):
+            outcome = run_configured_chop_once(
+                lumberjack_name="docs",
+                chop=ChopConfig(name="checkpointed", description=""),
+                axe_config=AxeConfig(chop_script_dirs=[str(tmp_path / "scripts")]),
+                source="scheduled",
+            )
+        assert outcome.status == "no_op"
+        job_dir = temp_state_dir / "lumberjacks" / "docs" / "chops" / "checkpointed"
+        checkpoint = json.loads((job_dir / "checkpoint.json").read_text("utf-8"))
+        return checkpoint["entries"]["git.commits_since:demo"]
+
+    assert run("first", {"status": "no_op"})["cursor"] == "first"
+    waiting = run("second", {"status": "undecided", "reason": "nothing tried it yet"})
+    assert (waiting["cursor"], waiting["pending_cursor"]) == ("first", None)
+    answered = run("third", {"status": "no_op"})
+    assert (answered["cursor"], answered["pending_cursor"]) == ("third", None)

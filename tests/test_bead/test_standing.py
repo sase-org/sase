@@ -431,6 +431,35 @@ def test_a_failed_check_says_what_its_headline_says(
     assert row.last_check is not None and row.last_check.summary == summary
 
 
+def test_an_undecided_check_leaves_the_task_open_and_says_why(
+    project_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure(monkeypatch, project_dir)
+    with BeadProject(project_dir) as project:
+        _task(project)
+    [job] = standing_inventory.configured_jobs(
+        standing_inventory.enabled_project_store_snapshots()
+    )
+    reason = "nothing has tried the fix yet"
+    state.write_chop_run(
+        state.ChopRunEntry(
+            run_id="check2",
+            lumberjack_name=job.routine,
+            chop_name=job.instance,
+            started_at="2026-07-02T11:59:00Z",
+            finished_at="2026-07-02T12:00:00Z",
+            duration_ms=1,
+            status="no_op",
+            reason=reason,
+            source="scheduled",
+            result={"status": "undecided", "reason": reason},
+        )
+    )
+    [row] = standing_inventory.standing_rows()
+    assert row.state == "open"
+    assert row.last_check is not None and row.last_check.summary == reason
+
+
 # --- Runs that wait for their first agent ----------------------------------------
 
 

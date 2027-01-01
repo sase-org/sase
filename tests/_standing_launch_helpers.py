@@ -83,6 +83,7 @@ class StandingWorld:
         *proposals: dict[str, Any],
         findings: list[dict[str, str]] | None = None,
         status: str = "ok",
+        reason: str | None = None,
     ) -> None:
         """Set what the job script reports from now on."""
         document: dict[str, Any] = {
@@ -93,6 +94,8 @@ class StandingWorld:
         }
         if findings is not None:
             document["findings"] = findings
+        if reason is not None:
+            document["reason"] = reason
         (self.tmp_path / "result.json").write_text(json.dumps(document))
 
     @property

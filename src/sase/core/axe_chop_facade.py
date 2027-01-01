@@ -8,6 +8,7 @@ Rust decision layer.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 from sase.core.rust import require_rust_binding
@@ -30,6 +31,23 @@ def validate_chop_result(result: Mapping[str, Any]) -> dict[str, Any]:
 
     binding = require_rust_binding("validate_chop_result")
     return dict(binding(dict(result)))
+
+
+@lru_cache(maxsize=1)
+def supports_undecided_result() -> bool:
+    """Return whether this process's core accepts the ``undecided`` status."""
+
+    try:
+        validate_chop_result(
+            {
+                "schema_version": CHOP_RESULT_SCHEMA_VERSION,
+                "status": "undecided",
+                "reason": "probe",
+            }
+        )
+    except ValueError:
+        return False
+    return True
 
 
 def validate_chop_report(report: Mapping[str, Any]) -> dict[str, Any]:

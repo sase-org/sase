@@ -186,7 +186,8 @@ def _check(args: argparse.Namespace) -> int:
         return 0
     checked = check_now(target)
     if checked.findings is None:
-        glyph, style = STANDING_STATE_STYLES["error"]
+        state = "open" if checked.undecided else "error"
+        glyph, style = STANDING_STATE_STYLES[state]
         console.print(Text(f"  {glyph} cannot tell: {checked.reason}", style=style))
         return 1
     if not checked.findings:

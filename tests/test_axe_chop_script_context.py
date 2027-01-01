@@ -65,6 +65,7 @@ class TestChopScriptContextRoundTrip:
 
         assert loaded.source == "scheduled"
         assert loaded.dry_run is False
+        assert loaded.accepts_undecided is False
 
     def test_unknown_context_fields_are_ignored(self, tmp_path):
         path = tmp_path / "future.json"

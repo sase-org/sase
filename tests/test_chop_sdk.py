@@ -6,12 +6,19 @@ import importlib
 import io
 import json
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 import sase.chops.builtin as builtin_registry
-from sase.axe.chop_script_context import ChopScriptContext, write_chop_context
+from sase.axe.chop_script_context import (
+    ChopScriptContext,
+    prepare_chop_run_context,
+    write_chop_context,
+)
 from sase.chops import ChopReport, Tone
 from sase.chops import with_worker_role as chops_with_worker_role
 from sase.chops.builtin import (
@@ -24,11 +31,13 @@ from sase.chops.sdk import (
     ChopResultBuilder,
     emit_summary,
     launch_proposal,
+    load_chop_invocation,
     parse_chop_arguments,
     parse_summary,
     resolve_chop_result_file,
     with_worker_role,
 )
+from sase.core import axe_chop_facade
 from sase.jobs import (
     JOB_RESULT_SCHEMA_VERSION,
     JobLogger,
@@ -462,3 +471,50 @@ def test_all_builtin_chop_modules_use_the_registry() -> None:
         importlib.import_module(f"sase.scripts.sase_chop_{name}")
 
     assert modules <= set(builtin_registry._BUILTIN_CHOPS)
+
+
+@contextmanager
+def _core(*, knows_undecided: bool) -> Iterator[None]:
+    """Stand for a process whose core does or does not know the status."""
+
+    probe = axe_chop_facade.supports_undecided_result
+    probe.cache_clear()
+    try:
+        if knows_undecided:
+            yield
+        else:
+            with patch.object(
+                axe_chop_facade, "validate_chop_result", side_effect=ValueError
+            ):
+                yield
+    finally:
+        probe.cache_clear()
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("runner", [False, True])
+@pytest.mark.parametrize("script", [False, True])
+def test_undecided_needs_a_runner_and_a_script_that_know_it(
+    tmp_path: Path, dry_run: bool, runner: bool, script: bool
+) -> None:
+    with _core(knows_undecided=runner):
+        context = prepare_chop_run_context(
+            str(_context(tmp_path, result_file=tmp_path / "result.json")),
+            result_file=str(tmp_path / "result.json"),
+            destination=str(tmp_path / "run.json"),
+            dry_run=dry_run,
+        )
+    with _core(knows_undecided=script):
+        invocation = load_chop_invocation(["--context", context])
+        assert invocation.context.accepts_undecided is runner
+        assert invocation.can_report_undecided is (runner and script)
+
+
+def test_an_undecided_result_is_written_without_findings(tmp_path: Path) -> None:
+    result = ChopResultBuilder(status="undecided", reason="nothing tried it yet")
+    document = result.write(tmp_path / "result.json")
+    assert document["status"] == "undecided"
+    assert "findings" not in document
+    result.findings = []
+    with pytest.raises(ValueError, match="findings"):
+        result.write(tmp_path / "result.json")

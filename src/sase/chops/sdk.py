@@ -21,13 +21,14 @@ from sase.axe.chop_env import resolve_aliased_env_value
 from sase.axe.chop_script_context import ChopScriptContext, read_chop_context
 from sase.core.axe_chop_facade import (
     CHOP_RESULT_SCHEMA_VERSION,
+    supports_undecided_result,
     validate_chop_report,
     validate_chop_result,
 )
 
 from .report import ChopReport, Tone
 
-ChopResultStatus = Literal["ok", "no_op", "check_error"]
+ChopResultStatus = Literal["ok", "no_op", "check_error", "undecided"]
 SummaryValue = int | str | None
 
 
@@ -46,6 +47,16 @@ class ChopInvocation:
     arguments: ChopArguments
     context: ChopScriptContext
     logger: ChopLogger
+
+    @property
+    def can_report_undecided(self) -> bool:
+        """Whether the result may have the status ``undecided``.
+
+        The runner can live in another environment, so both it and the core of this
+        process must know the status. If not, report ``check_error`` instead.
+        """
+
+        return self.context.accepts_undecided and supports_undecided_result()
 
 
 @dataclass(frozen=True)
