@@ -391,7 +391,9 @@ directive form `%wait:sase-1ss` is allowed because the ID follows a `:`.
 When the ID resolves, the card opens immediately in a loading state and fills itself
 off the UI thread: identity (epic / tale / plan / phase / task / flag), status and
 size chips, description, related beads, and a property grid for project, plan,
-assignee, owner, model, created, updated, closed, and notes. Plans show a progress
+assignee, owner, model, created, updated, closed, and the number of notes. The notes
+come last, in full and oldest first: the newest 20, with a count of any older ones,
+which `Enter` shows. Plans show a progress
 meter on the chip row (`N/M phases closed`) and a numbered `PHASES` list; other
 beads with children use `CHILDREN`. Lineage names the nearest ancestors as
 `Epic`, `Plan`, or `Parent`, and `Blocked by` / `Blocks` rows show each related
@@ -399,10 +401,13 @@ bead's status glyph, ID, and title. `y` copies the bead ID. When the bead has a
 resolvable plan file, `Y` copies its path, `o` opens it in `$EDITOR`, and `Z`
 hands it to the artifact viewer. `1`–`9` open the numbered child in the same
 card, `p` opens the parent, and `Backspace` returns to the previous bead (the
-title shows a `⌫` breadcrumb while there is history). `r` reloads the current
+title shows a `⌫` breadcrumb while there is history). `n` opens
+[Add note](../work-units/bead-attachments.md#from-the-beads-pane) for the bead shown,
+then reloads the card. `r` reloads the current
 bead; load failures stay in the card with `r` to retry. `Enter` opens the full
 bead detail in the pager on top of the card; bead IDs in the detail stay
-followable, and closing the pager returns to the card.
+followable, and closing the pager returns to the card. On the Agents tab,
+[`,v`](agents-tab-modes.md#view-bead) opens the same card for the highlighted row.
 
 `Ctrl+]` on a bead ID uses the same recognition and routing as `K`, including
 the miss, ambiguous, and unavailable messages, but never falls through to word

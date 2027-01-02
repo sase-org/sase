@@ -66,6 +66,36 @@ async def test_bead_preview_epic_card_png_snapshot(
         ace_png_visual.assert_page_png(page, snapshot_name, title=title)
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+async def test_bead_preview_why_and_notes_png_snapshots(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    theme: str,
+) -> None:
+    patch_startup_loaders(monkeypatch)
+
+    async with AcePage(query='"visual"', patches=patches()) as page:
+        await wait_for_startup(page)
+        page.app.theme = f"textual-{theme}"
+        page.app.push_screen(
+            BeadPreviewModal(
+                _visual_store(),
+                "bob-cli-kx.2",
+                preview=_visual_noted_preview(),
+                why="bob-cli-kx.2--mon is in clan bob-cli-kx, which works on this bead",
+            )
+        )
+        await page.expect_modal("BeadPreviewModal")
+        await wait_for_svg_contains(page, "1 older note")
+        await wait_for_visual_idle(page)
+
+        ace_png_visual.assert_page_png(
+            page,
+            f"bead_preview_card_why_notes_{theme}_120x40",
+            title=f"ACE bead preview card - why it opened and its notes, {theme} theme",
+        )
+
+
 async def test_bead_preview_phase_card_png_snapshot(
     ace_png_visual: AcePngSnapshotFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -371,6 +401,41 @@ def _visual_phase_preview() -> BeadPreview:
         plan_reference="gmail_archive_on_task_close.md",
         plan_source="parent",
         plan_path=str(Path.home() / "plans/202611/gmail_archive_on_task_close.md"),
+    )
+
+
+def _visual_noted_preview() -> BeadPreview:
+    """Return a bead with one more note than the card shows."""
+    texts = [
+        "Not shown: the card keeps the newest 20.",
+        "The archive call is idempotent now.\n\n- One archive per thread\n"
+        "- `bob gmail sync` prints what it did",
+        *(f"Checked thread {number}." for number in range(3, 22)),
+    ]
+    return BeadPreview(
+        issue=_issue(
+            id="bob-cli-kx.2",
+            title="Archive-on-close machinery in bob-cli",
+            status=Status.IN_PROGRESS,
+            description="Archive a bob-labelled thread exactly once on task close.",
+            notes=[
+                BeadNote(
+                    id=f"n{number}",
+                    timestamp=_UPDATED,
+                    author="bryan",
+                    text=text,
+                )
+                for number, text in enumerate(texts, start=1)
+            ],
+        ),
+        ancestors=(),
+        children=(),
+        depends_on=(),
+        blocks=(),
+        store=_visual_store(),
+        plan_reference=None,
+        plan_source=None,
+        plan_path=None,
     )
 
 

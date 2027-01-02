@@ -57,6 +57,7 @@ _LEADER_LABELS: dict[str, str] = {
     "reboot_details": "Show what came back after the reboot",
     "revert_agent": "Revert agent + opened repos",
     "add_bead_note": "Add a bead note",
+    "view_bead": "View bead",
     "kill_mentors": "Kill mentor workflows",
     "review_mentors": "Review mentor results",
     "agent_home": "Agent (home mode)",
@@ -104,6 +105,7 @@ _BEAD_ISSUE_LABELS: dict[str, str] = {
 _LEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "search_forward": ("find", "forward", "/", "metadata", "search"),
     "collapse_fold_by_hint": ("fold", "hint", "collapse", "tribe", "panels"),
+    "view_bead": ("show bead",),
 }
 
 # Per-mode fallback tab scoping (refined per-command for copy_mode).
@@ -119,6 +121,7 @@ _LEADER_TABS: dict[str, tuple[CommandTab, ...]] = {
     "kill_and_edit_last": AGENTS_ONLY,
     "revert_agent": AGENTS_ONLY,
     "add_bead_note": CL_AGENTS,
+    "view_bead": AGENTS_ONLY,
     "collapse_fold_by_hint": AGENTS_ONLY,
     "jump_to_next_unread_done_agent": AGENTS_ONLY,
     "jump_to_next_stopped_agent": AGENTS_ONLY,

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
+from ...models.agent import Agent
 from ...models.row_bead import NoRowBead, RowBead, bead_for_row
 from ._archive_actions import archive_ui_active, guard_archive_live_action
 
@@ -35,7 +37,18 @@ def add_note_to_selected_row(app: Any) -> None:
         return
     from ..bead_note_flow import open_bead_note
 
-    selected = app._get_selected_agent().identity
+    open_bead_note(
+        app,
+        found.project,
+        found.bead_id,
+        after_save=selected_detail_refresher(app),
+    )
+
+
+def selected_detail_refresher(app: Any) -> Callable[[], None]:
+    """Return what shows a new note in the detail of the row selected now."""
+    row = selected_inbox_row(app)
+    selected = None if row is None else row.identity
 
     def refresh_detail() -> None:
         # The person may have moved on while the note was saving.
@@ -45,14 +58,24 @@ def add_note_to_selected_row(app: Any) -> None:
         if row is not None and row.identity == selected:
             app._refresh_agents_display(list_changed=False, defer_detail=True)
 
-    open_bead_note(app, found.project, found.bead_id, after_save=refresh_detail)
+    return refresh_detail
+
+
+def selected_inbox_row(app: Any) -> Agent | None:
+    """Return the highlighted Inbox row, or ``None`` on a group heading."""
+    # A focused group heading leaves the row under it selected.
+    grouped = getattr(app, "_current_group_key", None) is not None
+    return None if grouped else app._get_selected_agent()
 
 
 def _selected_bead(app: Any) -> RowBead | NoRowBead:
-    # A focused group heading leaves the row under it selected.
-    grouped = getattr(app, "_current_group_key", None) is not None
-    row = None if grouped else app._get_selected_agent()
-    return bead_for_row(row, app._agents_with_children)
+    return bead_for_row(selected_inbox_row(app), app._agents_with_children)
 
 
-__all__ = ["add_note_to_selected_row", "beads_pane_active", "can_add_bead_note"]
+__all__ = [
+    "add_note_to_selected_row",
+    "beads_pane_active",
+    "can_add_bead_note",
+    "selected_detail_refresher",
+    "selected_inbox_row",
+]

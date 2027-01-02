@@ -59,13 +59,26 @@ def plus_one_evidence_markdown(issue: Issue) -> list[str]:
     return lines
 
 
-def note_markdown(issue: Issue, delivery: BeadDelivery | None = None) -> list[str]:
-    """Render each note, with how far it got when *delivery* knows."""
+def note_markdown(
+    issue: Issue, delivery: BeadDelivery | None = None, *, newest: int | None = None
+) -> list[str]:
+    """Render each note, with how far it got when *delivery* knows.
+
+    With *newest*, a longer log keeps only that many notes, under their own
+    numbers, and says that ``Enter`` shows the rest.
+    """
     if not issue.notes:
         return []
-    lines = ["", f"## {NOTE_SECTION_LABEL.title()} ({len(issue.notes)})", ""]
-    for ordinal, note in enumerate(issue.notes, start=1):
-        if ordinal > 1:
+    total = len(issue.notes)
+    older = 0 if newest is None else max(0, total - newest)
+    lines = ["", f"## {NOTE_SECTION_LABEL.title()} ({total})", ""]
+    if older:
+        plural = "" if older == 1 else "s"
+        lines.extend(
+            [f"*{older} older note{plural} not shown. Enter shows them all.*", ""]
+        )
+    for ordinal, note in enumerate(issue.notes[older:], start=older + 1):
+        if ordinal > older + 1:
             lines.append("")
         lines.extend([f"### {bead_note_label(note, ordinal, relative=True)}", ""])
         steps = DeliverySteps() if delivery is None else delivery.note_steps(note)

@@ -30,11 +30,17 @@ from ._bead_preview_related import (
 )
 from ._bead_preview_styles import (
     COLOR_LABEL,
-    COLOR_MUTED,
     BeadCardPalette,
     bead_card_palette,
 )
-from ._bead_preview_title import build_bead_loading_title, build_bead_title
+from ._bead_preview_title import (
+    build_bead_loading_title,
+    build_bead_title,
+    build_bead_why,
+)
+
+#: A bead with a long log would make the card slow to draw and to read.
+_SHOWN_NOTES = 20
 
 
 def build_bead_meta(
@@ -109,6 +115,13 @@ def bead_description_markdown(issue: Issue) -> str:
     return f"{sections}\n\n## Description\n\n{prose}" if prose else sections
 
 
+def bead_notes_markdown(issue: Issue) -> str:
+    """Return the newest notes in full, oldest first, or empty without notes."""
+    from sase.ace.tui.widgets.artifacts.beads_note_body import note_markdown
+
+    return "\n".join(note_markdown(issue, newest=_SHOWN_NOTES))
+
+
 def _abbreviate_home(path: str) -> str:
     """Replace the home directory prefix with ``~``."""
     home = str(Path.home())
@@ -144,7 +157,7 @@ def _closed_value(issue: Issue) -> str:
     return reason
 
 
-def _notes_value(issue: Issue) -> Text | None:
+def _notes_value(issue: Issue) -> str | None:
     notes = issue.notes
     if not notes:
         return None
@@ -152,17 +165,10 @@ def _notes_value(issue: Issue) -> Text | None:
     count = len(notes)
     age = bead_age_label(latest.timestamp)
     if age == "now":
-        summary = f"{count} · latest now"
-    elif age:
-        summary = f"{count} · latest {age} ago"
-    else:
-        summary = str(count)
-    text = Text(summary)
-    preview_lines = "\n".join((latest.text or "").splitlines()[:3]).strip()
-    if preview_lines:
-        text.append("\n")
-        text.append(preview_lines, style=COLOR_MUTED)
-    return text
+        return f"{count} · latest now"
+    if age:
+        return f"{count} · latest {age} ago"
+    return str(count)
 
 
 def _relative_age(value: str | None) -> str:
@@ -178,10 +184,12 @@ __all__ = [
     "BeadCardPalette",
     "bead_card_palette",
     "bead_description_markdown",
+    "bead_notes_markdown",
     "build_bead_loading_title",
     "build_bead_meta",
     "build_bead_related",
     "build_bead_title",
+    "build_bead_why",
     "children_are_phases",
     "numbered_child_count",
 ]

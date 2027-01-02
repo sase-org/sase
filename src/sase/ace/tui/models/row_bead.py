@@ -1,4 +1,4 @@
-"""Which bead a note reaches when a person selects an Agents-tab row.
+"""Which bead a note reaches, or a card shows, for a selected Agents-tab row.
 
 The footer asks this while a key is pressed, so nothing here reads a file.
 
@@ -33,6 +33,14 @@ class RowBead:
 
 
 @dataclass(frozen=True, slots=True)
+class BeadToView:
+    """The bead to show for a row, and one line that says why it is this one."""
+
+    bead: RowBead
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
 class NoRowBead:
     """Why a row has no bead, in words for the person who selected it."""
 
@@ -48,20 +56,16 @@ def bead_for_row(row: Agent | None, rows: Sequence[Agent]) -> RowBead | NoRowBea
     launched an epic, so the note would reach that epic's land agent.
     """
     if row is None:
-        return NoRowBead("Select an agent first.")
-    sessions = _LocalSessions(rows)
-    if row.is_clan_container:
-        return _clan_bead(row, sessions)
-    if row.fleet_origin_alias:
-        return NoRowBead(_remote_reason(row))
-
-    beads = sessions.beads(row)
-    if len(beads) == 1:
-        return beads.pop()
-    if beads:
+        return _nothing_selected()
+    if _is_away(row):
         return NoRowBead(
-            f"The turns of {_name(row)} follow different beads. Select one turn."
+            f"{_where(row)} To add a note, "
+            f'run `sase bead note {_likely_bead_id(row)} "<note>"` there.'
         )
+    sessions = _LocalSessions(rows)
+    found = _assigned_bead(row, sessions)
+    if found is not None:
+        return found
     lineage, gap = sessions.lineage(row)
     if gap is not None:
         return NoRowBead(gap)
@@ -71,6 +75,63 @@ def bead_for_row(row: Agent | None, rows: Sequence[Agent]) -> RowBead | NoRowBea
     if isinstance(clan_bead, RowBead):
         reason += f" Select its clan to add a note to {clan_bead.bead_id}."
     return NoRowBead(reason)
+
+
+def bead_to_view(row: Agent | None, rows: Sequence[Agent]) -> BeadToView | NoRowBead:
+    """Return the bead to show for the selected *row*, and why it is that one.
+
+    Where :func:`bead_for_row` has a bead, this is the same bead. Reading the
+    wrong bead does no harm, so a row without one also gets the bead it was
+    launched for, or else the one its clan works on.
+    """
+    if row is None:
+        return _nothing_selected()
+    if _is_away(row):
+        return NoRowBead(
+            f"{_where(row)} Run `sase bead show {_likely_bead_id(row)}` there."
+        )
+    sessions = _LocalSessions(rows)
+    found = _assigned_bead(row, sessions)
+    if isinstance(found, NoRowBead):
+        return found
+    if found is not None:
+        return BeadToView(found, f"{_name(row)} works on this bead")
+
+    # A turn whose parent is unknown still records some of this itself.
+    lineage, gap = sessions.lineage(row)
+    for turn in lineage:
+        if turn.launch_bead_id:
+            return BeadToView(
+                RowBead(_project(turn), turn.launch_bead_id),
+                f"{_name(row)} was launched for this bead",
+            )
+    clan = next((clan for turn in lineage if (clan := _clan_of(turn, rows))), None)
+    clan_bead = None if clan is None else _clan_bead(clan, sessions)
+    if clan is not None and isinstance(clan_bead, RowBead):
+        return BeadToView(
+            clan_bead,
+            f"{_name(row)} is in clan {_name(clan)}, which works on this bead",
+        )
+    return NoRowBead(gap or f"{_name(row)} follows no bead.")
+
+
+def _nothing_selected() -> NoRowBead:
+    return NoRowBead("Select an agent first.")
+
+
+def _assigned_bead(row: Agent, sessions: _LocalSessions) -> RowBead | NoRowBead | None:
+    """Return the bead a local *row* works on, or why SASE cannot choose one.
+
+    ``None`` means that the row's agent records no bead. A clan always answers.
+    """
+    if row.is_clan_container:
+        return _clan_bead(row, sessions)
+    beads = sessions.beads(row)
+    if len(beads) > 1:
+        return NoRowBead(
+            f"The turns of {_name(row)} follow different beads. Select one turn."
+        )
+    return beads.pop() if beads else None
 
 
 # Start times repeat across projects, so a project is always part of the key.
@@ -219,11 +280,8 @@ def _named_bead(turn: Agent) -> RowBead | None:
 
 def _clan_bead(clan: Agent, sessions: _LocalSessions) -> RowBead | NoRowBead:
     """Return the epic a clan works on, or the one bead its agents share."""
-    members = clan_members(clan)
     # Agents on other machines do not carry their bead here.
-    local = [member for member in members if not member.fleet_origin_alias]
-    if members and not local:
-        return NoRowBead(_remote_reason(clan))
+    local = [member for member in clan_members(clan) if not member.fleet_origin_alias]
     # The epic comes first: a clan with one loaded phase shares that phase.
     beads = {
         RowBead(_project(turn), turn.epic_bead_id)
@@ -257,12 +315,20 @@ def _project(row: Agent) -> str:
     return stranded_project_key_for_agent(row) or ""
 
 
-def _remote_reason(row: Agent) -> str:
-    bead_id = derive_agent_bead_id_from_name(_recorded_name(row)) or "<bead>"
-    return (
-        f"{_name(row)} is on {row.fleet_origin_alias or 'other machines'}. "
-        f'To add a note, run `sase bead note {bead_id} "<note>"` there.'
-    )
+def _is_away(row: Agent) -> bool:
+    """Return whether *row*, or every agent of a clan, is on another machine."""
+    if not row.is_clan_container:
+        return bool(row.fleet_origin_alias)
+    members = clan_members(row)
+    return bool(members) and all(member.fleet_origin_alias for member in members)
+
+
+def _where(row: Agent) -> str:
+    return f"{_name(row)} is on {row.fleet_origin_alias or 'other machines'}."
+
+
+def _likely_bead_id(row: Agent) -> str:
+    return derive_agent_bead_id_from_name(_recorded_name(row)) or "<bead>"
 
 
 def _recorded_name(row: Agent) -> str | None:
@@ -274,4 +340,4 @@ def _name(row: Agent) -> str:
     return _recorded_name(row) or "This row"
 
 
-__all__ = ["NoRowBead", "RowBead", "bead_for_row"]
+__all__ = ["BeadToView", "NoRowBead", "RowBead", "bead_for_row", "bead_to_view"]

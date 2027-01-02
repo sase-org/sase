@@ -1,4 +1,4 @@
-{"count": 3937, "rev": "48753a8c4c76", "schema": "sase.footprint.catalog/1"}
+{"count": 3939, "rev": "8700b5bf89ce", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -2643,6 +2643,7 @@
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.toggle_agents_repro_checks", "kind": "config", "label": "Toggle agents repro checks", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.update_everything", "kind": "config", "label": "Update everything", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.update_sase", "kind": "config", "label": "Update sase", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
+{"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.keys.view_bead", "kind": "config", "label": "View bead", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.modes.leader_mode.prefix", "kind": "config", "label": "Prefix", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.projects.clear_project_filter", "kind": "config", "label": "Clear project filter", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
 {"area": "config.ace", "id": "config:ace.keymaps.projects.clear_project_marks", "kind": "config", "label": "Clear project marks", "ns": "config", "parent": null, "src": "sase/default_config.yml"}
@@ -3562,6 +3563,7 @@
 {"area": "tui.leader", "id": "tui:leader.toggle_agents_repro_checks", "kind": "mode_key", "label": "Toggle Agents-tab repro checks", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.update_everything", "kind": "mode_key", "label": "Update Everything (no confirmation)", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.leader", "id": "tui:leader.update_sase", "kind": "mode_key", "label": "Update panel (SASE, providers)", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
+{"area": "tui.leader", "id": "tui:leader.view_bead", "kind": "mode_key", "label": "View bead", "ns": "tui", "parent": "tui:app.start_leader_mode", "src": null}
 {"area": "tui.logs", "id": "tui:logs", "kind": "action", "label": "Open logs panel", "ns": "tui", "parent": null, "src": "ace/action:open_log_panel"}
 {"area": "tui.machines", "id": "tui:machines", "kind": "action", "label": "Open machines", "ns": "tui", "parent": null, "src": "ace/action:open_machines_panel"}
 {"area": "tui.machines", "id": "tui:machines.check_status", "kind": "action", "label": "Check Status", "ns": "tui", "parent": null, "src": null}

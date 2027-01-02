@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from textual.app import App, ComposeResult
-from textual.widgets import Static
+from textual.widgets import Markdown, Static
 
 from sase.ace.testing import wait_for
 from sase.ace.tui.modals.bead_preview_modal import BeadPreviewModal
-from sase.ace.tui.models.bead_preview import BeadPreview, BeadStoreRef
-from sase.bead.model import BeadTier, Issue, IssueType, Status
+from sase.ace.tui.models.bead_preview import (
+    BeadPreview,
+    BeadStoreRef,
+    BeadStoreToFind,
+)
+from sase.bead.model import BeadNote, BeadTier, Issue, IssueType, Status
 from sase.pager.document import PagerDocument, PagerSection
+from sase.pager.link_context import LinkAnchor
 from sase.pager.link_scan import PagerOrigin
 from sase.pager.targets import LinkResolution, LinkTarget, LinkTargetKind
 
@@ -518,3 +525,249 @@ async def test_reload_owns_latest_parent_load_after_navigation(
 
         parent_release[1].set()
         await wait_for(pilot, lambda: modal._preview is latest_epic)
+
+
+_WHY = "crew.a is in clan crew, which works on this bead"
+
+
+def _shown(modal: BeadPreviewModal, widget_id: str) -> str:
+    """Return the text a widget of the card really shows now."""
+    widget = modal.query_one(widget_id, Static)
+    return "\n".join(
+        "".join(segment.text for segment in widget.render_line(y))
+        for y in range(widget.size.height)
+    )
+
+
+def _noted_issue(*texts: str, **overrides: object) -> Issue:
+    return _issue(
+        notes=[
+            BeadNote(
+                id=f"n{number}",
+                timestamp="2026-07-01T12:00:00+00:00",
+                author="bryan",
+                text=text,
+            )
+            for number, text in enumerate(texts, start=1)
+        ],
+        **overrides,
+    )
+
+
+def _patch_store_lookup(
+    monkeypatch: pytest.MonkeyPatch, beads_dir: Path | None, threads: list[int]
+) -> None:
+    def find(project: str) -> Path | None:
+        assert project == "gh_owner__alpha"
+        threads.append(threading.get_ident())
+        return beads_dir
+
+    monkeypatch.setattr("sase.bead.store_locator.canonical_beads_dir_for_project", find)
+    monkeypatch.setattr(
+        "sase.bead.workspace.resolve_primary_workspace_for_project",
+        lambda _project: Path("/work/alpha"),
+    )
+
+
+async def test_the_card_finds_its_store_off_the_ui_thread_and_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    threads: list[int] = []
+    _patch_store_lookup(monkeypatch, Path("/beads/alpha"), threads)
+    loads: list[tuple[str, BeadStoreRef]] = []
+
+    def load(bead_id: str, store: BeadStoreRef) -> BeadPreview:
+        threads.append(threading.get_ident())
+        loads.append((bead_id, store))
+        child = _phase_issue()
+        issue = child if bead_id == child.id else _issue()
+        children = () if issue is child else (child,)
+        return replace(_preview(issue=issue, children=children), store=store)
+
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.load_bead_preview", load
+    )
+    details = Mock(return_value=LinkResolution(unresolved_message="gone"))
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.bead_detail_link_resolution", details
+    )
+    modal = BeadPreviewModal(BeadStoreToFind("gh_owner__alpha", "alpha"), "sase-1aa")
+    async with _BeadModalTestApp(modal).run_test(size=(100, 30)) as pilot:
+        await wait_for(pilot, lambda: modal._preview is not None)
+        await pilot.press("1")
+        await wait_for(pilot, lambda: len(loads) == 2 and modal._preview is not None)
+        await pilot.press("r")
+        await wait_for(pilot, lambda: len(loads) == 3 and modal._preview is not None)
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: details.called)
+
+    found = BeadStoreRef(
+        "gh_owner__alpha", "alpha", Path("/beads/alpha"), Path("/work/alpha")
+    )
+    assert [store for _bead_id, store in loads] == [found] * 3
+    # One lookup and three loads.
+    assert len(threads) == 4
+    assert threading.get_ident() not in threads
+    assert details.call_args.kwargs["project_ref"] == "gh_owner__alpha"
+    [anchor] = details.call_args.kwargs["context"].anchors
+    assert anchor == LinkAnchor(Path("/work/alpha"))
+
+
+async def test_a_missing_store_and_a_missing_bead_are_named_and_can_be_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_store_lookup(monkeypatch, None, [])
+    load = Mock(side_effect=KeyError("sase-1aa"))
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.load_bead_preview", load
+    )
+    modal = BeadPreviewModal(BeadStoreToFind("gh_owner__alpha", "alpha"), "sase-1aa")
+    async with _BeadModalTestApp(modal).run_test(size=(100, 30)) as pilot:
+        await wait_for(pilot, lambda: modal._error is not None)
+        await pilot.pause()
+        assert _shown(modal, "#bead-preview-status").strip() == (
+            "SASE cannot find the bead store of alpha on this machine."
+        )
+        assert not load.called
+
+        _patch_store_lookup(monkeypatch, Path("/beads/alpha"), [])
+        await pilot.press("r")
+        await wait_for(pilot, lambda: load.called and modal._error is not None)
+        assert modal._error == "sase-1aa is not in the bead store of alpha."
+
+        load.side_effect = None
+        load.return_value = preview = _preview()
+        await pilot.press("r")
+        await wait_for(pilot, lambda: modal._preview is preview)
+
+
+async def test_the_why_line_belongs_to_the_bead_that_was_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    epic_issue, phase_issue = _issue(), _phase_issue()
+    epic = _preview(issue=epic_issue, children=(phase_issue,))
+    phase = _preview(issue=phase_issue, ancestors=(epic_issue,), plan_path=None)
+    release = {epic_issue.id: threading.Event(), phase_issue.id: threading.Event()}
+
+    def load(bead_id: str, _store: BeadStoreRef) -> BeadPreview:
+        assert release[bead_id].wait(timeout=_HANDSHAKE_TIMEOUT)
+        return epic if bead_id == epic_issue.id else phase
+
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.load_bead_preview", load
+    )
+    modal = BeadPreviewModal(_store(), epic_issue.id, why=f"[b]{_WHY}")
+    async with _BeadModalTestApp(modal).run_test(size=(100, 30)) as pilot:
+        # It is there while the card still loads.
+        await wait_for(
+            pilot, lambda: f"↳ [b]{_WHY}" in _shown(modal, "#bead-preview-title")
+        )
+        assert modal._preview is None
+        release[epic_issue.id].set()
+        await wait_for(
+            pilot, lambda: "Epic title" in _shown(modal, "#bead-preview-title")
+        )
+        lines = _shown(modal, "#bead-preview-title").splitlines()
+        assert "in progress" in lines[-2]
+        assert lines[-1].startswith(f"↳ [b]{_WHY}")
+
+        await pilot.press("1")
+        await wait_for(pilot, lambda: _WHY not in _shown(modal, "#bead-preview-title"))
+        assert modal._preview is None
+        release[phase_issue.id].set()
+        await wait_for(
+            pilot, lambda: "Phase one" in _shown(modal, "#bead-preview-title")
+        )
+        assert _WHY not in _shown(modal, "#bead-preview-title")
+
+        await pilot.press("backspace")
+        await wait_for(
+            pilot, lambda: f"↳ [b]{_WHY}" in _shown(modal, "#bead-preview-title")
+        )
+
+
+async def test_notes_come_last_and_no_empty_line_comes_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issue = _noted_issue("First line.\n\nSecond.\n\nThird.\n\nFourth line.")
+    plain = _phase_issue()
+    beads = {
+        issue.id: _preview(issue=issue, children=(plain,)),
+        plain.id: _preview(issue=plain, plan_path=None),
+    }
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.load_bead_preview",
+        lambda bead_id, _store: beads[bead_id],
+    )
+    modal = BeadPreviewModal(_store(), issue.id)
+    async with _BeadModalTestApp(modal).run_test(size=(100, 50)) as pilot:
+        notes = modal.query_one("#bead-preview-notes", Markdown)
+        await wait_for(pilot, lambda: "Fourth line." in notes.source)
+        await pilot.pause()
+        assert not modal.query_one("#bead-preview-status").display
+        scroll = modal.query_one("#bead-preview-scroll")
+        assert list(scroll.children)[-1] is notes
+        assert notes.region.height > 4
+
+        await pilot.press("1")
+        await wait_for(pilot, lambda: modal._preview is beads[plain.id])
+        await wait_for(pilot, lambda: notes.source == "")
+        await pilot.pause()
+        assert notes.region.height == 0
+
+
+async def test_n_adds_a_note_to_the_bead_shown_and_reads_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = _phase_issue()
+    release = threading.Event()
+    epics = [
+        _preview(issue=_noted_issue("Old."), children=(child,)),
+        _preview(issue=_noted_issue("Old.", "New."), children=(child,)),
+    ]
+    loaded: list[str] = []
+
+    def load(bead_id: str, _store: BeadStoreRef) -> BeadPreview:
+        assert release.wait(timeout=_HANDSHAKE_TIMEOUT)
+        loaded.append(bead_id)
+        if bead_id == child.id:
+            return _preview(issue=child, plan_path=None)
+        return epics[min(loaded.count(bead_id), 2) - 1]
+
+    monkeypatch.setattr(
+        "sase.ace.tui.modals.bead_preview_modal.load_bead_preview", load
+    )
+    opened = Mock()
+    monkeypatch.setattr("sase.ace.tui.actions.bead_note_flow.open_bead_note", opened)
+    after_note = Mock()
+    modal = BeadPreviewModal(_store(), "sase-1aa", after_note=after_note)
+    app = _BeadModalTestApp(modal)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.press("n")
+        assert not opened.called
+        assert "n note" not in modal._build_footer()
+        release.set()
+        await wait_for(pilot, lambda: modal._preview is epics[0])
+        assert "n note" in modal._build_footer()
+
+        await pilot.press("n")
+        assert opened.call_args.args == (app, "sase", "sase-1aa")
+        saved = opened.call_args.kwargs["after_save"]
+        saved()
+        # What the person reads stays there until the bead was read again.
+        assert modal._preview is epics[0]
+        await wait_for(pilot, lambda: modal._preview is epics[1])
+        assert after_note.call_count == 1
+
+        # The note was saved after the person went on to another bead.
+        await pilot.press("1")
+        await wait_for(pilot, lambda: modal._bead_id == child.id and modal._preview)
+        saved()
+        assert loaded == ["sase-1aa", "sase-1aa", child.id]
+        await pilot.press("backspace")
+        await wait_for(pilot, lambda: loaded[3:] == ["sase-1aa"])
+
+        await pilot.press("escape")
+        saved()
+        assert after_note.call_count == 3
+        assert len(loaded) == 4

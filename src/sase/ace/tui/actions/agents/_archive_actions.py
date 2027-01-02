@@ -15,6 +15,7 @@ read/navigation callers opt into the typed selection):
   readers, prompt/chat read access (``prompt_panel/_live_reply_follow`` stays
   live-only: it never follows an archived RUNNING row), copy readers in
   ``actions/clipboard/_agents.py`` and ``_palette._build_agent_context``,
+  the ``,v`` bead card (hydrated run only, never the parked Inbox row),
   and the fork/copy parent seam (hydrated read target only, no chooser).
 - live mutation (guarded with an explanatory toast): ``x`` kill,
   ``X`` cleanup panel, ``s`` save-marked group, ``w`` reword/wait,

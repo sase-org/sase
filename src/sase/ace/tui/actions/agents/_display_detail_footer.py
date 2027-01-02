@@ -210,6 +210,7 @@ class AgentFooterDisplayMixin:
             from ..agent_workflow._launch_records import latest_live_launch_record
             from ._bead_note import can_add_bead_note
             from ._hijack_decision import hijack_ingress_available_for_footer
+            from ._view_bead import can_view_bead
 
             footer_widget.update_leader_bindings(
                 current_tab="agents",
@@ -220,6 +221,7 @@ class AgentFooterDisplayMixin:
                     self, current_agent
                 ),
                 can_add_bead_note=can_add_bead_note(self),
+                can_view_bead=can_view_bead(self),
                 has_live_launch_record=latest_live_launch_record(self) is not None,
             )
         elif getattr(self, "_bang_mode_active", False):

@@ -6,17 +6,21 @@ import io
 from pathlib import Path
 from types import SimpleNamespace
 
-from rich.console import Console
+import pytest
+from rich.console import Console, Group
 
 from sase.ace.tui.modals.bead_preview_render import (
     BeadCardPalette,
     bead_card_palette,
+    bead_notes_markdown,
     build_bead_loading_title,
     build_bead_meta,
     build_bead_related,
     build_bead_title,
+    build_bead_why,
 )
 from sase.ace.tui.models.bead_preview import BeadPreview, BeadStoreRef
+from sase.ace.tui.widgets.artifacts.beads_note_body import note_markdown
 from sase.bead.model import (
     BeadNote,
     BeadTier,
@@ -194,8 +198,9 @@ def test_loading_title_and_meta_plan_notes() -> None:
     assert "Plan (epic)" in meta
     assert "cannot resolve" in meta
     assert "Notes" in meta
-    assert "first line" in meta
-    assert "fourth" not in meta
+    assert "1 · latest" in meta
+    # The notes are shown in full below the facts.
+    assert "first line" not in meta
 
 
 def test_meta_abbreviates_only_paths_under_home() -> None:
@@ -374,3 +379,60 @@ def test_title_breadcrumb_and_chip_meter() -> None:
     assert "⌫" in title
     assert "sase-1aa.2" in title
     assert "4/5 phases closed" in title
+
+
+def _with_notes(count: int) -> Issue:
+    return _issue(
+        notes=[
+            BeadNote(
+                id=f"n{number}",
+                timestamp="2026-11-14T00:00:00-04:00",
+                author="bryan",
+                text=f"Text of note {number}.\n\nIts last line.",
+            )
+            for number in range(1, count + 1)
+        ]
+    )
+
+
+def test_notes_are_shown_in_full_oldest_first() -> None:
+    assert bead_notes_markdown(_issue()) == ""
+    shown = bead_notes_markdown(_with_notes(20))
+
+    assert "## Notes (20)" in shown
+    assert "older note" not in shown
+    numbers = [line.split()[1] for line in shown.splitlines() if line[:4] == "### "]
+    assert numbers == [f"#{number}" for number in range(1, 21)]
+    assert shown.count("Its last line.") == 20
+
+
+@pytest.mark.parametrize(
+    ("count", "line"),
+    [
+        (21, "*1 older note not shown. Enter shows them all.*"),
+        (25, "*5 older notes not shown. Enter shows them all.*"),
+    ],
+)
+def test_a_long_log_keeps_its_newest_notes_and_their_numbers(
+    count: int, line: str
+) -> None:
+    issue = _with_notes(count)
+    lines = bead_notes_markdown(issue).splitlines()
+
+    assert f"## Notes ({count})" in lines
+    numbers = [text.split()[1] for text in lines if text[:4] == "### "]
+    assert numbers == [f"#{number}" for number in range(count - 19, count + 1)]
+    first = next(index for index, text in enumerate(lines) if text[:4] == "### ")
+    assert lines.index(line) < first
+    # The Beads pane still shows every note.
+    assert sum(text[:4] == "### " for text in note_markdown(issue)) == count
+
+
+def test_the_why_line_is_one_line_of_plain_text() -> None:
+    why = build_bead_why("[bold]a\x1b[31m\nb[/bold] works on this bead " + "x" * 200)
+    # In a group, as on the card: printing a bare text would wrap it.
+    shown = _render_text(Group(why)).rstrip("\n")
+
+    assert shown.startswith("↳ [bold]a b[/bold] works on this bead xxx")
+    assert "\n" not in shown
+    assert shown.rstrip().endswith("…")

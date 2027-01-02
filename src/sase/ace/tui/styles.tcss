@@ -8549,6 +8549,12 @@ BeadPreviewModal #bead-preview-meta {
     padding: 0 1;
 }
 
+BeadPreviewModal #bead-preview-notes {
+    width: 100%;
+    height: auto;
+    padding: 0 1;
+}
+
 BeadPreviewModal #bead-preview-footer {
     text-align: center;
     color: $text-muted;

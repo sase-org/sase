@@ -403,6 +403,9 @@ def agents_available(spec: CommandSpec, ctx: CommandContext) -> bool:
         # its one remote agent can still hold a local agent with a bead.
         return ctx.can_add_bead_note
 
+    if spec.id == "leader.view_bead":
+        return ctx.can_view_bead
+
     if spec.id == "leader.revert_agent":
         # Marks drive a bulk revert of every marked agent, so the command is
         # runnable when marks exist even if the focused row is a group banner

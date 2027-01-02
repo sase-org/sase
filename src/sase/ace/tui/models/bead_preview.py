@@ -31,6 +31,7 @@ from sase.ace.tui.models._bead_preview_routing import (
     BeadRouteUnavailable,
     BeadStoreDirectory,
     BeadStoreRef,
+    BeadStoreToFind,
     load_bead_store_directory,
     route_bead_mention,
 )
@@ -169,6 +170,7 @@ __all__ = [
     "BeadRouteUnavailable",
     "BeadStoreDirectory",
     "BeadStoreRef",
+    "BeadStoreToFind",
     "load_bead_preview",
     "load_bead_store_directory",
     "resolve_bead_mention_updates",

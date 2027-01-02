@@ -50,6 +50,28 @@ class BeadStoreRef:
 
 
 @dataclass(frozen=True)
+class BeadStoreToFind:
+    """A known project whose bead store has not been looked up yet."""
+
+    project_key: str
+    project_label: str
+
+    def find(self) -> BeadStoreRef:
+        """Look the store up on disk. Raises ``LookupError`` when it is not here."""
+        from sase.bead.store_locator import canonical_beads_dir_for_project
+        from sase.bead.workspace import resolve_primary_workspace_for_project
+
+        beads_dir = canonical_beads_dir_for_project(self.project_key)
+        workspace = resolve_primary_workspace_for_project(self.project_key)
+        if beads_dir is None or workspace is None:
+            raise LookupError(
+                f"SASE cannot find the bead store of {self.project_label} "
+                "on this machine."
+            )
+        return BeadStoreRef(self.project_key, self.project_label, beads_dir, workspace)
+
+
+@dataclass(frozen=True)
 class BeadStoreDirectory:
     """Warm, memory-only snapshot of every enabled project's bead store."""
 

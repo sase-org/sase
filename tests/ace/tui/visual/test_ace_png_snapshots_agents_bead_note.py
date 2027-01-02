@@ -114,6 +114,7 @@ async def test_agents_bead_note_footer_png_snapshots(
         await wait_for_visual_idle(page)
 
         assert ("bead note" in page_svg_text(page)) is offered
+        assert ("view bead" in page_svg_text(page)) is offered
         ace_png_visual.assert_page_png(
             page,
             f"agents_bead_note_footer_{'bead' if offered else 'no_bead'}_120x40",

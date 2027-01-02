@@ -210,6 +210,16 @@ class LeaderModeMixin:
             self._refresh_current_tab()  # type: ignore[attr-defined]
             return True
 
+        view_key = leader_keys.get("view_bead")
+        if isinstance(view_key, str) and key == view_key:
+            LeaderModeMixin._remember_leader_key(self, key, remember=remember)
+            if self.current_tab == "agents":
+                from ..agents._view_bead import view_selected_bead
+
+                view_selected_bead(self)
+            self._refresh_current_tab()  # type: ignore[attr-defined]
+            return True
+
         if key == leader_keys["run_cmd"]:
             LeaderModeMixin._remember_leader_key(self, key, remember=remember)
             if self.current_tab != "artifacts":
@@ -554,6 +564,7 @@ class LeaderModeMixin:
         """
         from ...widgets import KeybindingFooter
         from ..agents._bead_note import can_add_bead_note
+        from ..agents._view_bead import can_view_bead
 
         has_comments = False
         has_mentor_results = False
@@ -625,6 +636,7 @@ class LeaderModeMixin:
                 has_stopped_agent=has_stopped_agent,
                 can_hijack_selected_agent=can_hijack_selected_agent,
                 can_add_bead_note=can_add_bead_note(self),
+                can_view_bead=can_view_bead(self),
                 has_revertable_agent=has_revertable_agent,
                 marked_agent_count=marked_agent_count,
                 has_live_launch_record=has_live_launch_record,

@@ -18,6 +18,7 @@ from sase.bead_type_presentation import bead_type_presentation
 from sase.phase_size_presentation import phase_size_chip
 from sase.plan_tier_presentation import normalize_plan_tier_value
 from sase.task_type_presentation import task_type_chip
+from sase.terminal_text import strip_terminal_controls
 
 from ._bead_preview_styles import (
     COLOR_MUTED,
@@ -118,6 +119,12 @@ def build_bead_title(
     if chips.plain.strip():
         lines.append(chips)
     return _with_breadcrumb(lines, breadcrumb)
+
+
+def build_bead_why(why: str) -> Text:
+    """Build the one dim line that says why the card shows this bead."""
+    line = " ".join(strip_terminal_controls(why).split())
+    return Text(f"↳ {line}", style=COLOR_MUTED, no_wrap=True, overflow="ellipsis")
 
 
 def _build_bead_chips(

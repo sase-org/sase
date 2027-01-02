@@ -139,6 +139,15 @@ def _can_add_bead_note(app: AceApp) -> bool:  # type: ignore[no-untyped-def]
         return False
 
 
+def _can_view_bead(app: AceApp) -> bool:  # type: ignore[no-untyped-def]
+    from sase.ace.tui.actions.agents._view_bead import can_view_bead
+
+    try:
+        return can_view_bead(app)
+    except Exception:
+        return False
+
+
 def _agent_enter_available(app: AceApp, agent) -> bool:  # type: ignore[no-untyped-def]
     """Return whether Enter has at least one target for *agent*.
 
@@ -571,6 +580,7 @@ def extract_command_context(app: AceApp) -> CommandContext:  # type: ignore[no-u
         fleet_enabled=bool(fleet_available()) if callable(fleet_available) else False,
         selected_agent_remote=selected_remote,
         can_add_bead_note=_can_add_bead_note(app),
+        can_view_bead=_can_view_bead(app),
         selected_node_has_tool_runs=node_has_runs,
         selected_node_has_live_tool_run=node_has_live,
         agent_tab_strip_visible=_agent_tab_strip_visible(app),

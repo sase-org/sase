@@ -306,6 +306,27 @@ says why and nothing opens. Marks are ignored. Archived rows are read-only,
 and for an agent on another machine the toast gives the `sase bead note` command to run
 there. On the Beads pane, `,n` does what `N` does.
 
+### Viewing a bead {#view-bead}
+
+`,v` opens the highlighted row's bead in the
+[bead card](prompt-completion-panels.md#bead-ids), and the leader footer shows
+`v view bead` when there is one. A dim line under the card's chips says why this bead
+opened. SASE takes the first of these:
+
+1. The bead [`,n`](#bead-note) would add a note to: "`<row>` works on this bead".
+2. The bead the row, or else its nearest parent, was launched for: "`<row>` was launched
+   for this bead".
+3. The one bead the row's clan works on: "`<row>` is in clan `<clan>`, which works on
+   this bead".
+
+A clan row uses only the first. A bead the agent only read, or an epic it launched,
+never counts. When the turns of a session or the agents of a selected clan follow
+different beads, a toast asks you to select one. A toast also says when there is no bead,
+and for a row on another machine it gives the `sase bead show` command to run there.
+
+`,v` also works in the Archive, where it uses only the highlighted run. A run whose
+record is still loading asks you to try again in a moment.
+
 ## Hijack recovery panel
 
 The default `,k` binding hijacks the session's occupying turn for the focused row, and

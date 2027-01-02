@@ -166,6 +166,10 @@ def mode_sections(km: KeymapRegistry) -> Sections:
                     key_sequence_display(lm.prefix, sk(lm.keys, "add_bead_note")),
                     "Add a note to the agent's bead",
                 ),
+                (
+                    key_sequence_display(lm.prefix, sk(lm.keys, "view_bead")),
+                    "View the agent's bead",
+                ),
                 (f"{d(lm.prefix)}{d(sk(lm.keys, 'runners'))}", "Show runners info"),
                 (
                     key_sequence_display(

@@ -1,4 +1,4 @@
-"""Which bead a note reaches from each kind of Agents-tab row."""
+"""Which bead a note reaches, and a card shows, from each kind of Agents-tab row."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ from sase.ace.tui.models._agent_loader_normalization import normalize_loaded_age
 from sase.ace.tui.models._agent_tree_clan import project_clan_tree
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.agent_bead import _BEAD_DISPLAY_CACHE, _bead_display_cache_key
-from sase.ace.tui.models.row_bead import NoRowBead, RowBead, bead_for_row
+from sase.ace.tui.models.row_bead import (
+    BeadToView,
+    NoRowBead,
+    RowBead,
+    bead_for_row,
+    bead_to_view,
+)
 
 _PROJECT = "gh_owner__alpha"
 
@@ -115,8 +121,17 @@ def _clan(rows: list[Agent]) -> Agent:
 
 
 def _bead(row: Agent | None, rows: list[Agent]) -> str:
-    """Return the bead's ID, or the reason there is none."""
+    """Return the bead a note reaches, or the reason there is none.
+
+    Every test here also proves that the card then shows that same bead.
+    """
     found = bead_for_row(row, rows)
+    shown = bead_to_view(row, rows)
+    if isinstance(found, RowBead):
+        assert isinstance(shown, BeadToView) and shown.bead == found
+        assert shown.why.endswith(" works on this bead")
+    elif isinstance(shown, NoRowBead):
+        assert " note" not in shown.reason
     if isinstance(found, NoRowBead):
         assert _PROJECT not in found.reason
         return found.reason
@@ -489,3 +504,114 @@ def test_nothing_selected_asks_for_an_agent() -> None:
     assert bead_for_row(_row("worker", 0, bead_id="alpha-1"), []) == RowBead(
         _PROJECT, "alpha-1"
     )
+
+
+def _view(row: Agent | None, rows: list[Agent]) -> tuple[str, str] | str:
+    """Return the ID of the bead to show and why, or the reason there is none."""
+    found = bead_to_view(row, rows)
+    if isinstance(found, NoRowBead):
+        assert _PROJECT not in found.reason and " note" not in found.reason
+        return found.reason
+    assert found.bead.project == _PROJECT
+    return found.bead.bead_id, found.why
+
+
+def test_a_swarm_member_shows_the_bead_of_its_clan() -> None:
+    clan = "research"
+    planner = _member(clan, "plan", 5, bead_id="alpha-1")
+    turns = _session(f"{clan}.cdx", agent_clan=clan, agent_clan_generation="g")
+    rows = _loaded(planner, *turns)
+
+    for turn in turns:
+        assert isinstance(bead_for_row(turn, rows), NoRowBead)
+        assert _view(turn, rows) == (
+            "alpha-1",
+            f"{turn.agent_name} is in clan research, which works on this bead",
+        )
+    assert _view(_clan(rows), rows) == ("alpha-1", "research works on this bead")
+
+
+def test_the_bead_an_agent_was_launched_for_comes_before_its_clans() -> None:
+    clan = "research"
+    planner = _member(clan, "plan", 5, bead_id="alpha-1")
+    root, turn, monitor = _session(
+        f"{clan}.cdx", agent_clan=clan, agent_clan_generation="g"
+    )
+    root.launch_bead_id, turn.launch_bead_id = "alpha-7", "alpha-8"
+    rows = _loaded(planner, root, turn, monitor)
+
+    assert _view(root, rows) == (
+        "alpha-7",
+        "research.cdx was launched for this bead",
+    )
+    # The turn that started the monitor is closer to it than the session is.
+    assert _view(monitor, rows) == (
+        "alpha-8",
+        "research.cdx--mon was launched for this bead",
+    )
+    turn.launch_bead_id = None
+    assert _view(monitor, rows)[0] == "alpha-7"
+
+
+def test_a_row_without_its_parent_still_shows_what_it_records_itself() -> None:
+    _root, _turn, monitor = _session("crew.a")
+    lost = "crew.a--mon belongs to an agent that is not loaded, so its bead is unknown."
+    planner = _member("crew", "plan", 5, bead_id="alpha-1")
+    assert _view(monitor, _loaded(monitor, planner)) == lost
+
+    monitor.agent_clan, monitor.agent_clan_generation = "crew", "g"
+    rows = _loaded(monitor, planner)
+    assert _view(monitor, rows)[0] == "alpha-1"
+
+    monitor.launch_bead_id = "alpha-7"
+    assert _view(monitor, rows)[0] == "alpha-7"
+
+
+def test_an_unclear_bead_is_never_replaced_by_a_guess() -> None:
+    root, turn, monitor = _session(
+        "crew.a", bead_on="0", agent_clan="crew", agent_clan_generation="g"
+    )
+    monitor.bead_id = "alpha-2"
+    root.launch_bead_id = "alpha-7"
+    rows = _loaded(root, turn, monitor, _member("crew", "b", 5, bead_id="alpha-3"))
+
+    assert _view(root, rows) == (
+        "The turns of crew.a follow different beads. Select one turn."
+    )
+    clan = _clan(rows)
+    clan.launch_bead_id = "alpha-7"
+    assert _view(clan, rows) == (
+        "The agents of crew follow different beads. Select one agent."
+    )
+    reader = _member("crew", "c", 6)
+    rows = _loaded(root, turn, monitor, reader)
+    assert _view(reader, rows) == "crew.c follows no bead."
+
+
+def test_an_epic_that_a_planner_launched_is_not_its_bead() -> None:
+    planner = _row("drafter", 0, epic_bead_id="alpha-9")
+    assert _view(planner, _loaded(planner)) == "drafter follows no bead."
+
+
+def test_a_remote_row_names_the_command_that_shows_its_bead_there() -> None:
+    known = _row("alpha-1.2", 0, bead_id="alpha-1.2", fleet_origin_alias="apollo")
+    unknown = _row("worker", 1, launch_bead_id="alpha-7", fleet_origin_alias="apollo")
+    rows = _loaded(known, unknown)
+
+    assert _view(known, rows) == (
+        "alpha-1.2 is on apollo. Run `sase bead show alpha-1.2` there."
+    )
+    assert _view(unknown, rows) == (
+        "worker is on apollo. Run `sase bead show <bead>` there."
+    )
+
+
+def test_a_launch_bead_of_another_project_never_mixes_in() -> None:
+    turns = _session("worker")
+    other = _stranger(1, launch_bead_id="beta-42")
+
+    for rows in _every_order(*turns, other):
+        assert _view(turns[2], rows) == "worker--mon follows no bead."
+        shown = bead_to_view(other, rows)
+        assert isinstance(shown, BeadToView)
+        assert shown.bead == RowBead("beta", "beta-42")
