@@ -195,6 +195,12 @@ then owns the task.
 Recommend one option and explain why.
 ```
 
+**Steps.** A line that holds only `---` starts the next step, even if it is indented. It
+also cuts an open fork in two, so close the `%{ | }` first. Don't start a block with
+`---`: if a colon appears before the next `---`, SASE reads the lines between them as
+frontmatter and your first step doesn't run. Editors that use
+[`sase lsp`](../cli/lsp.md) report both mistakes, and warn about an empty branch.
+
 Each agent gets its own step, the quoted task brief and its model or the task default.
 Omit `#bd/work_task` and `#bob`. Supply required macro inputs explicitly. Members report
 to the owner; `sase bead return`, bead closes, and `bead_action: close` refuse any
