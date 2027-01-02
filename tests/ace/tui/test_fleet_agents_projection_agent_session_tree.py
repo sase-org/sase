@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from sase.ace.tui.models._fleet_agents_nodes import _remote_agent_session_container
 from sase.ace.tui.models.agent import Agent, AgentType
 from sase.ace.tui.models.fleet_agents import project_fleet_agents
@@ -433,6 +435,34 @@ def test_remote_custom_gate_label_does_not_make_its_session_running() -> None:
     for name in ("remote-session--gate", "remote-session"):
         row = by_name[name]
         assert (row.status, agent_status_bucket(row)) == ("ANSWERED", "Done"), name
+
+
+@pytest.mark.parametrize("word", ["canceled", "cancelled", "CANCELED"])
+def test_remote_canceled_gate_shows_on_gate_and_session(word: str) -> None:
+    """The owner can still send the status that the gate would have settled on."""
+    summaries = _remote_agent_session_summaries()
+    root, gate = summaries[0], summaries[3]
+    root["presentation"] = {"owner_status": True}
+    root["status"] = "DONE"
+    gate["status"] = word
+    gate["presentation"] = {
+        "owner_status": True,
+        "agent_session_role": "gate",
+        "gate_id": "g1",
+        "gate_kind": "approval",
+        "gate_state": "stopped",
+        "turn_start_status": "PLAN",
+        "turn_stop_status": "PLAN APPROVED",
+    }
+
+    projection = project_fleet_agents(
+        catalog_response=fleet_host_response(alias="apollo", summaries=(root, gate))
+    )
+
+    by_name = {row.agent_name: row for row in projection.fleet_rows}
+    for name in ("remote-session--gate", "remote-session"):
+        row = by_name[name]
+        assert (row.status, agent_status_bucket(row)) == ("CANCELED", "Done"), name
 
 
 def test_remote_monitor_label_stays_on_its_session() -> None:

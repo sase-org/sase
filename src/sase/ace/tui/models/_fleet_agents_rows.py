@@ -6,11 +6,12 @@ from collections.abc import Mapping
 from datetime import datetime, timezone, UTC
 from typing import Any
 
-from sase.agent.status_buckets import REBOOT_PAUSED_STATUS
+from sase.agent.status_buckets import CANCELED_STATUS, REBOOT_PAUSED_STATUS
 from sase.core.time import to_local
 from sase.gate_turn.state import gate_member_status_bucket, gate_state_is_terminal
 from sase.gate_turn.state import is_real_gate_member
 from sase.gate_turn.status import gate_status_pair
+from sase.monitor_state import monitor_state_is_terminal
 
 from ._fleet_agents_follow import summary_followed
 from ._fleet_agents_hosts import (
@@ -61,6 +62,7 @@ _COARSE_REMOTE_STATUSES = frozenset(
         "DONE",
         "FAILED",
         "STOPPED",
+        CANCELED_STATUS,
         "WAS RUNNING",
     }
 )
@@ -500,6 +502,12 @@ def _agent_from_summary(
         role_grant=dict(mapping(summary.get("role_grant"))) or None,
         queue_roles=dict(mapping(summary.get("queue_roles"))) or None,
     )
+    if status == CANCELED_STATUS and (
+        gate_state_is_terminal(gate_state)
+        if is_gate
+        else not is_monitor or monitor_state_is_terminal(monitor_state)
+    ):
+        agent.stop_settled_status = CANCELED_STATUS
     if owner_resolved and not paused_for_reboot:
         _apply_gate_member_status(agent, shipped_gate_id=optional_str(fact("gate_id")))
     fleet_capacity = int_or_none(summary.get("queue_capacity"))
@@ -525,6 +533,11 @@ def _apply_gate_member_status(agent: Agent, *, shipped_gate_id: str | None) -> N
     ):
         return
     state = agent.gate_state or "pending"
+    if agent.stop_settled_status == CANCELED_STATUS:
+        # The owner can still send the status the gate would have settled on.
+        agent.gate_stop_status = CANCELED_STATUS
+        agent.status_bucket = "Done"
+        return
     pair = gate_status_pair(agent.gate_start_status, agent.gate_stop_status)
     if gate_state_is_terminal(state):
         agent.status = pair.stop or pair.start or state

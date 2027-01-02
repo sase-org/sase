@@ -13,6 +13,7 @@ from sase.agent.status_buckets import (
     AGENT_STATUS_BUCKET_GLYPHS,
     status_bucket_for_values,
 )
+from sase.agent.stopped_done import stopped_done_status
 from sase.agent.wait_watch import (
     WaitState,
     WaitTargetState,
@@ -320,7 +321,10 @@ def _display_status(
         return status, bucket, monitor, monitor_state
     if record.has_done_marker:
         status = fallback_status
-        if done is not None and done.outcome in {"failed", "epic_launch_failed"}:
+        stopped = stopped_done_status(done)
+        if stopped is not None:
+            status = stopped
+        elif done is not None and done.outcome in {"failed", "epic_launch_failed"}:
             status = "FAILED"
         elif state is WaitState.FAILED:
             status = "FAILED"

@@ -46,6 +46,17 @@ _TURN_LIST_FACTS = (
     "gate_state",
 )
 
+#: Facts of a stopped turn. Its done marker outranks the killed workflow, whose
+#: traceback the full record still carries.
+_STOPPED_TURN_FACTS = (
+    "status",
+    "status_bucket",
+    "error_message",
+    "error_is_synthetic",
+    "error_traceback",
+    "runner_is_live",
+)
+
 #: Containers the full enrichment appends to. The compact pass already filled
 #: them with the same values.
 _LIST_FILLED_CONTAINERS = (
@@ -85,8 +96,11 @@ def apply_projected_agent_record(
         kept.extend(_LIVE_LIST_FACTS)
     if turn_kind(agent) is not None:
         kept.extend(_TURN_LIST_FACTS)
+    if agent.stop_settled_status is not None:
+        kept.extend(_STOPPED_TURN_FACTS)
     for name in kept:
         setattr(agent, name, pre_hydration[name])
+    _restore_stop_reason(agent, record)
     agent.record_shape = "full"
     stash_applied_detail(agent, pre_hydration)
     note_projected_detail_retained(agent)
@@ -123,6 +137,25 @@ def _apply_full_record(agent: Agent, record: AgentArtifactRecordWire) -> bool:
         changed = True
 
     return changed
+
+
+def _restore_stop_reason(agent: Agent, record: AgentArtifactRecordWire) -> None:
+    """Load the reason for a stop, which the list projection leaves out.
+
+    The marker belongs to the turn, so this also covers a row that came from
+    the workflow and a ``main`` step. A session row that shows another turn
+    keeps what it mirrored.
+    """
+    reason = record.done.stop_reason if record.done is not None else None
+    if agent.stop_settled_status is None or not reason:
+        return
+    shows_own_stop = (
+        agent.status == agent.stop_settled_status
+        and agent.stop_reason == agent.stop_settled_reason
+    )
+    agent.stop_settled_reason = reason
+    if shows_own_stop:
+        agent.stop_reason = reason
 
 
 def _is_list_owned_mirrored_session_root(agent: Agent) -> bool:

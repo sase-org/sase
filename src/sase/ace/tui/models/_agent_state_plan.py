@@ -104,6 +104,16 @@ class AgentStatePlanFields:
     # Full traceback string for failed agents
     error_traceback: str | None = None
 
+    # How this row's own done marker says it was stopped (``CANCELED`` or
+    # ``STOPPED``), and why. ``status`` cannot carry this: a session row shows
+    # another turn's status, and a monitor or gate label is free text.
+    stop_settled_status: str | None = None
+    stop_settled_reason: str | None = None
+
+    # Why the turn that ``status`` describes was stopped. A session row takes
+    # it from the member it mirrors.
+    stop_reason: str | None = None
+
     # Update-skew auto-restart recovery projection from ``done.json``. The
     # loaders populate these without touching disk beyond the done wire, so
     # render paths read them as plain fields (never stat/glob per keypress).

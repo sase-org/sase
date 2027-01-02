@@ -42,6 +42,11 @@ QUEUED_STATUS_BUCKET = "Queued"
 QUEUED_STATUS_COLOR = "#5F87FF"
 PRE_RUN_WAIT_STATUSES: frozenset[str] = frozenset({"WAITING", QUEUED_STATUS})
 
+#: An agent that SASE stopped because its bead was canceled. Unlike ``STOPPED``,
+#: a skipped repeat slot, it may have run, so it can have a chat and commits.
+CANCELED_STATUS = "CANCELED"
+_STOPPED_STATUS = "STOPPED"
+
 PLAN_APPROVED_STATUS = "PLAN APPROVED"
 TALE_APPROVED_STATUS = "TALE APPROVED"
 EPIC_APPROVED_STATUS = "EPIC APPROVED"
@@ -161,7 +166,8 @@ AGENT_ASKING_STATUSES: frozenset[str] = frozenset(
 # ``STOPPED`` is a terminal, non-error state for a repeat-chain slot a
 # predecessor's ``STOP`` skipped.  It reads as **Done** (finished, not failed,
 # nothing for the user to act on) — it is intentionally *not* a member of
-# ``_STOPPED_STATUSES`` (those are actionable input pauses).
+# ``_STOPPED_STATUSES`` (those are actionable input pauses).  ``CANCELED`` reads
+# as **Done** for the same reason: canceling the bead already decided it.
 _STOPPED_STATUSES: frozenset[str] = frozenset(
     PENDING_PLAN_REVIEW_STATUS_SET | {"QUESTION"}
 )
@@ -178,7 +184,8 @@ _TERMINAL_STATUSES: frozenset[str] = frozenset(
         "PLAN REJECTED",
         "EPIC CREATED",
         "LEGEND CREATED",
-        "STOPPED",
+        _STOPPED_STATUS,
+        CANCELED_STATUS,
         FEEDBACK_STATUS,
     }
 )
@@ -189,6 +196,32 @@ _TERMINAL_STATUSES: frozenset[str] = frozenset(
 _NEEDS_INPUT_STATUSES: frozenset[str] = frozenset(
     {"QUESTION", "WAITING INPUT"} | ACTIVE_PLAN_HANDOFF_STATUSES
 )
+
+
+def stopped_marker_status(
+    outcome: str | None,
+    *,
+    status_label: object = None,
+    repeat_stopped: object = False,
+    turn_state: str | None = None,
+) -> str | None:
+    """Return the status of a turn that its done marker says was stopped.
+
+    A stopped agent shows its label, or ``STOPPED`` when an older marker has
+    none. A skipped repeat slot is always ``STOPPED``. A monitor or gate keeps
+    its own outcome, and its label is free text, so only a *turn_state* of
+    ``stopped`` with the canceled label means its bead was canceled. Return
+    ``None`` for every other marker.
+    """
+    label = status_label.strip() if isinstance(status_label, str) else ""
+    if outcome == "stopped":
+        return label or _STOPPED_STATUS
+    if outcome in {"monitored", "gated"}:
+        canceled = turn_state == "stopped" and label == CANCELED_STATUS
+        return CANCELED_STATUS if canceled else None
+    if outcome in {None, "completed"} and repeat_stopped:
+        return _STOPPED_STATUS
+    return None
 
 
 def agent_is_asking(status: str | None) -> bool:

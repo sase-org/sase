@@ -8,6 +8,7 @@ from sase.ace.patch.project_spec_path import preferred_project_spec_path
 from sase.agent.status_buckets import (
     EPIC_APPROVED_STATUS,
     LEGEND_APPROVED_STATUS,
+    stopped_marker_status,
 )
 from sase.core.agent_artifact_paths import parse_agent_artifact_path
 from sase.core.paths import sase_projects_dir
@@ -37,6 +38,7 @@ from ._meta_enrichment_gate import apply_gate_done
 from ._meta_enrichment_monitor import apply_monitor_done
 from .._timestamps import parse_timestamp_14_digit
 from ..agent import Agent, AgentType
+from ..stopped_turn import apply_stopped_done_marker
 
 
 _DONE_AGENT_WORKFLOW_DIRS = [
@@ -166,16 +168,18 @@ def load_done_agent_for_dir(
             status = "HIJACKED"
             error_message = None
             error_traceback = None
-        elif outcome == "stopped" or data.get("repeat_stopped"):
-            # Repeat-chain STOP: the slot was skipped by a predecessor's STOP
-            # output variable. It keeps ``outcome: "completed"`` (so %wait
+        elif stopped_status := stopped_marker_status(
+            outcome,
+            status_label=data.get("status_label"),
+            repeat_stopped=data.get("repeat_stopped"),
+        ):
+            # A skipped repeat slot keeps ``outcome: "completed"`` (so %wait
             # cascading still resolves it) but is a non-error terminal state,
             # so it must be checked before the generic completed mapping.
             #
-            # Queued session children cancelled by a failed parent use
-            # ``outcome: "stopped"`` because they must render the same visible
-            # status without satisfying downstream wait dependencies.
-            status = "STOPPED"
+            # A canceled turn uses ``outcome: "stopped"``, which does not
+            # satisfy downstream wait dependencies.
+            status = stopped_status
             error_message = None
             error_traceback = None
         elif outcome == "plan_rejected":
@@ -326,6 +330,13 @@ def load_done_agent_for_dir(
         enrich_agent_from_prompt_markers(agent, str(artifact_dir))
         enrich_missing_commit_metadata(agent, artifact_dir)
         enrich_agent_revert_state(agent, artifact_dir)
+        apply_stopped_done_marker(
+            agent,
+            outcome=outcome,
+            status_label=data.get("status_label"),
+            repeat_stopped=data.get("repeat_stopped"),
+            stop_reason=data.get("stop_reason"),
+        )
 
         return agent
     except Exception:

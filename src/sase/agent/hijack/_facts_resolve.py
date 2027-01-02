@@ -22,7 +22,9 @@ from sase.agent.status_buckets import RUNNING_DISPLAY_ALIAS_STATUSES
 
 _LIVE_STATUSES = frozenset({"STARTING", "RUNNING", "RETRYING"})
 _WAITING_STATUSES = frozenset({"WAITING", "QUEUED"})
-_TERMINAL_STATUSES = frozenset({"DONE", "FAILED", "HIJACKED", "STOPPED", "LOST"})
+_TERMINAL_STATUSES = frozenset(
+    {"DONE", "FAILED", "HIJACKED", "STOPPED", "CANCELED", "LOST"}
+)
 _TERMINAL_MONITOR_STATES = frozenset(
     {"completed", "failed", "timeout", "stopped", "lost"}
 )
@@ -598,7 +600,7 @@ def _occupying_kind(
     )
     if has_model_target:
         return "llm"
-    if status in {"STARTING", "LOST", "DONE", "STOPPED", "FAILED"} and text(
+    if status in {"STARTING", "LOST", "DONE", "STOPPED", "CANCELED", "FAILED"} and text(
         meta.get("lifecycle_phase")
     ) in {
         "booting",

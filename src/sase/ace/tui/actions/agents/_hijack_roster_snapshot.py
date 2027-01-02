@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from ...models import Agent
 
 _LIVE_STATUSES = frozenset({"STARTING", "RUNNING", "RETRYING", "WAITING", "QUEUED"})
-_TERMINAL_STATUSES = frozenset({"DONE", "FAILED", "HIJACKED", "STOPPED", "LOST"})
+_TERMINAL_STATUSES = frozenset(
+    {"DONE", "FAILED", "HIJACKED", "STOPPED", "CANCELED", "LOST"}
+)
 
 
 def hijack_row_local_deps(app: object, agent: Agent) -> StopDeps:

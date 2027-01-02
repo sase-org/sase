@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from sase.agent.running import RunningAgentInfo, list_all_agents, list_running_agents
+from sase.agent.stopped_done import stopped_done_status
 from sase.agent.status_buckets import (
     AGENT_STATUS_BUCKETS,
     AGENT_STATUS_BUCKET_GLYPHS,
@@ -211,10 +212,17 @@ def _runner_capacity_snapshot_from_listing(
 ) -> dict[str, object] | None:
     if snapshot is None:
         return None
+    # A listed stop can still carry the pid of its dead runner.
+    stopped_dirs = {
+        record.artifact_dir
+        for record in snapshot.records
+        if stopped_done_status(record.done) is not None
+    }
     live_dirs = {
         agent.artifacts_dir
         for agent in agents
         if agent.artifacts_dir is not None
+        and agent.artifacts_dir not in stopped_dirs
         and agent.pid is not None
         and agent.status not in {"DONE", "FAILED", "FAILED (RETRIED)", "MONITORED"}
     }

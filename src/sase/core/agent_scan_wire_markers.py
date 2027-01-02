@@ -107,6 +107,7 @@ class DoneMarkerWire:
             before it ran because its bead no longer needed it. The marker
             keeps ``outcome: "completed"`` so waits on the member resolve, but
             the run has no transcript and is never a session's last turn.
+        stop_reason: Why SASE stopped the turn, when its bead was canceled.
         imported_transaction_key: Project-scoped journal key used to keep
             transactional imports hidden until their whole hood is complete.
         status_label: The configured stop-status label to display
@@ -148,6 +149,7 @@ class DoneMarkerWire:
     repeat_stopped: bool = False
     stopped_by: str | None = None
     strand_stood_down: bool = False
+    stop_reason: str | None = None
     imported_transaction_key: str | None = None
     source_machine: str | None = None
     imported_source_owner: dict[str, Any] | None = None

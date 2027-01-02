@@ -11,6 +11,7 @@ from ._timestamps import (
 )
 from .agent import Agent, AgentType
 from .agent_status import HIJACK_SETTLED_STATUSES
+from .stopped_turn import merge_own_stop
 
 # Workflow name prefixes for axe-spawned agents (normalized: dashes → underscores)
 _AXE_WORKFLOW_PREFIXES = ["axe(mentor)", "axe(fix_hook)", "axe(crs)", "mentor("]
@@ -216,6 +217,7 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
         target.error_message = None
         target.error_traceback = None
         target.runner_is_live = False
+    merge_own_stop(target, source)
 
 
 def dedup_axe_spawned_agents(agents: list[Agent]) -> list[Agent]:
@@ -387,6 +389,7 @@ def dedup_workflow_entries(agents: list[Agent]) -> list[Agent]:
                 # Copy agent_name if existing has none
                 if existing.agent_name is None and agent.agent_name is not None:
                     existing.agent_name = agent.agent_name
+                merge_own_stop(existing, agent)
             else:
                 seen_suffixes[key] = agent
 
@@ -476,7 +479,8 @@ def dedup_running_vs_workflow(agents: list[Agent]) -> list[Agent]:
             # "Runner exited without recording an error" fallback. The
             # fallback is marked with error_is_synthetic at load time, so
             # this prefers real errors without string-matching the text.
-            if matched.status not in HIJACK_SETTLED_STATUSES:
+            own_stop = matched.stop_settled_status is not None
+            if matched.status not in HIJACK_SETTLED_STATUSES and not own_stop:
                 if agent.error_message is not None and (
                     matched.error_message is None or matched.error_is_synthetic
                 ):
@@ -506,6 +510,10 @@ def dedup_running_vs_workflow(agents: list[Agent]) -> list[Agent]:
             if matched.status in HIJACK_SETTLED_STATUSES:
                 if matched.paused_for_reboot:
                     matched.pid = None
+            elif own_stop:
+                # The merge already showed the stop from the done marker. The
+                # killed workflow's failure and a stale claim both lose to it.
+                pass
             elif agent.status in _CLAIM_TERMINAL_STATUSES:
                 matched.status = agent.status
             elif matched.status == "FAILED" and agent.status == "RUNNING":

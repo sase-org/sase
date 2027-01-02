@@ -6,6 +6,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from sase.agent.status_buckets import CANCELED_STATUS
+
 from ._fleet_agents_scalars import float_or_none, optional_str
 
 _LIVENESS_STOPPED_VALUES = frozenset({"dead", "not_process"})
@@ -77,8 +79,8 @@ def status_from_summary(
         "completed": "DONE",
         "terminal": "DONE",
         "stopped": "STOPPED",
-        "cancelled": "STOPPED",
-        "canceled": "STOPPED",
+        "cancelled": CANCELED_STATUS,
+        "canceled": CANCELED_STATUS,
         "starting": "STARTING",
     }
     # An owner-resolved status is already the owner's display status (QUESTION,

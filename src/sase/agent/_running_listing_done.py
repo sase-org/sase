@@ -4,11 +4,13 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from sase.agent.status_buckets import (
+    CANCELED_STATUS,
     EPIC_APPROVED_STATUS,
     REBOOT_PAUSED_STATUS,
     status_bucket_for_values,
     valid_status_bucket,
 )
+from sase.agent.stopped_done import stopped_done_status
 from sase.core.agent_clan_context import (
     ClanContextKey,
     clan_context_by_key,
@@ -57,12 +59,15 @@ def done_info_from_record(
     if outcome == "noop":
         return None
     paused_for_reboot = False
+    stopped = stopped_done_status(done)
     if outcome == "hijacked":
         from sase.agent.hijack.core import agent_hijack_status_for_done_marker
 
         label = agent_hijack_status_for_done_marker(outcome, done.recovery)
         paused_for_reboot = label == REBOOT_PAUSED_STATUS
         status = "HIJACKED" if paused_for_reboot else label or "HIJACKED"
+    elif stopped is not None:
+        status = stopped
     elif outcome == "epic_approved":
         status = EPIC_APPROVED_STATUS
     elif outcome == "monitored":
@@ -87,11 +92,13 @@ def done_info_from_record(
         status = "DONE"
 
     # A paused turn needs its own recovery target, including a working
-    # session member that would normally be hidden behind its starter.
+    # session member that would normally be hidden behind its starter. A
+    # canceled coder or gate is listed too: its starter still reads DONE.
     if not paused_for_reboot:
         if (
             meta is not None
             and meta.parent_timestamp
+            and stopped != CANCELED_STATUS
             and not is_monitor_member_meta(meta)
         ):
             return None
@@ -123,6 +130,9 @@ def done_info_from_record(
     )
     if outcome == "hijacked":
         status_bucket = status_bucket_for_values(status)
+    elif stopped is not None:
+        # Stale metadata can still carry a pending gate's bucket.
+        status_bucket = "Done"
     elif status_bucket is None:
         status_bucket = valid_status_bucket(done.status_bucket)
     context = clan_context_for(

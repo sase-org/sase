@@ -18,6 +18,7 @@ from sase.agent.status_buckets import (
     status_bucket_for_values,
     valid_status_bucket,
 )
+from sase.agent.stopped_done import stopped_done_status
 from sase.core.agent_scan_wire import (
     AgentArtifactRecordWire,
     AgentMetaWire,
@@ -51,6 +52,8 @@ _ACTIVE_OR_PRE_ACTIVE_STATUSES = ACTIVE_AGENT_STATUSES | {"STARTING", "RUNNING"}
 def record_status_bucket(record: AgentArtifactRecordWire) -> str:
     if record.done is not None and record.done.outcome == "hijacked":
         return status_bucket_for_values(_base_record_status(record))
+    if stopped_done_status(record.done) is not None:
+        return "Done"
     meta = record_meta(record)
     if is_monitor(meta, record.done):
         state = monitor_str(record.done, "state")
@@ -150,6 +153,9 @@ def _base_record_status(record: AgentArtifactRecordWire) -> str:
                 agent_hijack_status_for_done_marker(outcome, done.recovery)
                 or "HIJACKED"
             )
+        stopped = stopped_done_status(done)
+        if stopped is not None:
+            return stopped
         if outcome == "monitored":
             return clamp_monitor_status_or_default(
                 done.status_label if done is not None else None,

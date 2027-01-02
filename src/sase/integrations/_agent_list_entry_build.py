@@ -14,6 +14,7 @@ from sase.agent.status_buckets import (
     agent_status_bucket,
     valid_status_bucket,
 )
+from sase.agent.stopped_done import stopped_done_status
 from sase.core.agent_scan_wire import (
     AgentArtifactRecordWire,
     AgentMetaWire,
@@ -70,10 +71,14 @@ def build_agent_list_entry(
 
     status = derive_status(agent.status, meta, waiting, pending_question, done)
     retry = retry_info(meta, done)
+    # A stop leaves a failed workflow behind, which is not the agent's error.
+    stopped = stopped_done_status(done) is not None
     status_bucket: str | None
     if agent.paused_for_reboot or (done is not None and done.outcome == "hijacked"):
         # Derive the bucket from the settlement, ignoring stale runner metadata.
         status_bucket = None
+    elif stopped:
+        status_bucket = "Done"
     elif is_monitor(meta, done):
         status_bucket = monitor_state_bucket(
             monitor_str(done, "state") or monitor_str(meta, "state")
@@ -185,9 +190,17 @@ def build_agent_list_entry(
         output_variables=dict(meta.output_variables) if meta is not None else {},
         artifact_count=_artifact_count(done),
         commit_count=_commit_count(done),
-        error=first_field_text(field_text(done, "error"), _workflow_error(record)),
-        traceback=first_field_text(
-            field_text(done, "traceback"), _workflow_traceback(record)
+        error=(
+            None
+            if stopped
+            else first_field_text(field_text(done, "error"), _workflow_error(record))
+        ),
+        traceback=(
+            None
+            if stopped
+            else first_field_text(
+                field_text(done, "traceback"), _workflow_traceback(record)
+            )
         ),
         has_file_changes=has_file_changes,
         has_done_marker=(

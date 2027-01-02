@@ -17,6 +17,7 @@ from sase.agent.status_buckets import (
     status_bucket_for_values,
     valid_status_bucket,
 )
+from sase.agent.stopped_done import stopped_done_status
 from sase.monitor_state import is_monitor_member_role, status_is_live_monitor_label
 from sase.monitor_status import (
     DEFAULT_MONITOR_STOP_STATUS,
@@ -342,6 +343,9 @@ def _persisted_tribe_for_record(
 def _record_status(record: Any) -> str:
     done = record.done
     if record.has_done_marker and done is not None:
+        stopped = stopped_done_status(done)
+        if stopped is not None:
+            return stopped
         if done.outcome == "monitored":
             meta = record.agent_meta
             meta_turn = meta.agent_session_turn if meta is not None else None

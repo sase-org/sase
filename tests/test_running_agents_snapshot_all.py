@@ -54,10 +54,9 @@ def test_list_all_agents_includes_done_and_failed(tmp_path: Path) -> None:
         TS_ACE_RUN_RUNNING: "STARTING",
         TS_ACE_RUN_RETRIED_CHILD: "STARTING",
         TS_ACE_RUN_DONE: "DONE",
-        # The repeat-stopped slot keeps ``outcome: "completed"``; the plain CLI
-        # listing surfaces it as DONE (the distinct STOPPED display is a TUI
-        # Agents-tab concern), while still appearing in the all-agents list.
-        TS_ACE_RUN_REPEAT_STOPPED: "DONE",
+        # The repeat-stopped slot keeps ``outcome: "completed"``, but every list
+        # shows the same STOPPED as the Agents tab.
+        TS_ACE_RUN_REPEAT_STOPPED: "STOPPED",
         TS_ACE_RUN_FAILED: "FAILED",
         TS_ACE_RUN_RETRIED_PARENT: "FAILED",
     }

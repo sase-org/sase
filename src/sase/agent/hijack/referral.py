@@ -31,6 +31,7 @@ _SETTLED_STATUSES = frozenset(
         "DONE",
         "FAILED",
         "STOPPED",
+        "CANCELED",
         "KILLED",
         "CONTINUED",
         "ESCALATED",

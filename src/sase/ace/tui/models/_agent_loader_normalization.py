@@ -39,6 +39,7 @@ _PID_LIVENESS_EXEMPT_STATUSES = frozenset(
         "FAILED",
         "FAILED (RETRIED)",
         "STOPPED",
+        "CANCELED",
         "HIJACKED",
         "INTERRUPTED",
         "ESCALATED",

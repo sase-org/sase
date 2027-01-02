@@ -5,6 +5,7 @@ from typing import Any
 from sase.agent.status_buckets import (
     EPIC_APPROVED_STATUS,
     LEGEND_APPROVED_STATUS,
+    stopped_marker_status,
 )
 from sase.core.agent_scan_wire import (
     DONE_WORKFLOW_DIR_NAMES,
@@ -37,6 +38,7 @@ from ._meta_enrichment_gate import apply_gate_done
 from ._meta_enrichment_monitor import apply_monitor_done
 from .._timestamps import parse_timestamp_14_digit
 from ..agent import Agent, AgentType
+from ..stopped_turn import apply_stopped_done_marker
 
 
 def is_done_record(record: AgentArtifactRecordWire) -> bool:
@@ -117,13 +119,16 @@ def build_done_agent_from_record(
         status = "HIJACKED"
         error_message = None
         error_traceback = None
-    elif outcome == "stopped" or done.repeat_stopped:
-        # Repeat-chain STOP: skipped by a predecessor's STOP output variable.
-        # Keeps ``outcome: "completed"`` for %wait cascading but renders as a
-        # non-error terminal STOPPED row (checked before generic completed).
-        # Queue cancellation uses ``outcome: "stopped"`` for the same display
-        # status without the repeat-chain cascade semantics.
-        status = "STOPPED"
+    elif stopped_status := stopped_marker_status(
+        outcome,
+        status_label=done.status_label,
+        repeat_stopped=done.repeat_stopped,
+    ):
+        # A skipped repeat slot keeps ``outcome: "completed"`` for %wait
+        # cascading but renders as a non-error terminal STOPPED row (checked
+        # before generic completed). A canceled turn uses ``outcome:
+        # "stopped"``, which never satisfies a wait.
+        status = stopped_status
         error_message = None
         error_traceback = None
     elif outcome == "plan_rejected":
@@ -319,6 +324,13 @@ def build_done_agent_from_record(
     enrich_agent_from_prompt_markers_wire(agent, record.prompt_steps)
     enrich_missing_commit_metadata(agent, record.artifact_dir)
     enrich_agent_revert_state(agent, record.artifact_dir)
+    apply_stopped_done_marker(
+        agent,
+        outcome=outcome,
+        status_label=done.status_label,
+        repeat_stopped=done.repeat_stopped,
+        stop_reason=done.stop_reason,
+    )
     return agent
 
 

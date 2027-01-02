@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from sase.agent.status_buckets import status_bucket_for_values, valid_status_bucket
+from sase.agent.status_buckets import (
+    CANCELED_STATUS,
+    status_bucket_for_values,
+    valid_status_bucket,
+)
 
 # Shared semantic colors for agent-status presentation.
 RUNNING_COLOR = "#FFD700"
@@ -35,6 +39,7 @@ DISMISSABLE_STATUSES = {
     "EPIC CREATED",
     "LEGEND CREATED",
     STOPPED_STATUS,
+    CANCELED_STATUS,
 }
 
 # Terminal rows whose finished chats can be opened or forked.  PLAN REJECTED
@@ -58,8 +63,12 @@ def is_resumable_done_status(status: str) -> bool:
 
 
 def is_unread_completed_status(status: str) -> bool:
-    """Return True for terminal statuses that can be surfaced as unread."""
-    return status in DISMISSABLE_STATUSES
+    """Return True for terminal statuses that can be surfaced as unread.
+
+    ``CANCELED`` is dismissable but never unread: canceling the bead was the
+    user's own act, so the row brings no news.
+    """
+    return status in DISMISSABLE_STATUSES and status != CANCELED_STATUS
 
 
 def is_stopped_agent_status(status: str) -> bool:
@@ -98,6 +107,7 @@ def is_revertable_agent_status(status: str) -> bool:
 
     ``STOPPED`` is dismissable but never revertable: a repeat slot skipped by a
     predecessor's ``STOP`` never executed, so it has no commits to revert.
+    ``CANCELED`` is revertable: its agent may have committed before it stopped.
     """
     if status == STOPPED_STATUS:
         return False

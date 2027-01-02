@@ -9,7 +9,11 @@ from typing import Any
 
 from collections.abc import Callable
 
-from sase.agent.status_buckets import PRE_RUN_WAIT_STATUSES, agent_status_bucket
+from sase.agent.status_buckets import (
+    CANCELED_STATUS,
+    PRE_RUN_WAIT_STATUSES,
+    agent_status_bucket,
+)
 from sase.core.agent_artifact_paths import parse_agent_artifact_path
 from sase.core.agent_hold_facade import candidate_created_at_from_timestamp
 from sase.core.process_identity import process_identity_matches
@@ -397,6 +401,10 @@ def container_is_genuinely_occupying(agent: Agent) -> bool:
         and agent.stop_time is None
         and not agent.runner_slot_yielded
         and agent.status not in {"DONE", "FAILED", "FAILED (RETRIED)"}
+        # A live monitor can use the same word as its own label.
+        and not (
+            agent.status == CANCELED_STATUS and agent_status_bucket(agent) == "Done"
+        )
     )
 
 

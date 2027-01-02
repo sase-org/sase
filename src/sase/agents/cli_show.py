@@ -12,6 +12,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from sase.agent.names import find_named_agent
+from sase.agent.stopped_done import stopped_done_status
 from sase.agents._live_status import live_status_label, wait_detail_rows
 from sase.agents.status_style import agent_status_text
 from sase.core.agent_artifact_paths import parse_agent_artifact_path
@@ -46,18 +47,7 @@ def handle_agents_show(args: argparse.Namespace) -> None:
     body.append(f"{name}\n")
     body.append("Status: ", style="bold")
     if agent.is_done:
-        outcome = agent.outcome or "completed"
-        if outcome == "hijacked":
-            from sase.agent.hijack.core import agent_hijack_status_for_done_marker
-
-            recovery = done.get("recovery") if done else None
-            recovery_arg = recovery if isinstance(recovery, dict) else None
-            status = (
-                agent_hijack_status_for_done_marker(outcome, recovery_arg) or "HIJACKED"
-            )
-            body.append(f"{status}\n")
-        else:
-            body.append(f"DONE ({outcome})\n")
+        _append_done_status(body, done or {}, agent.outcome or "completed")
     else:
         _append_live_status(body, artifacts_dir)
     body.append("Artifacts dir: ", style="bold")
@@ -124,34 +114,49 @@ def handle_agents_show(args: argparse.Namespace) -> None:
     Console().print(Panel(body, title=f"Agent: {name}", border_style="cyan"))
 
 
+def _append_done_status(body: Text, done: dict[str, object], outcome: str) -> None:
+    """Append the status that a done marker settles on, and why it was stopped."""
+    stopped = stopped_done_status(done)
+    if outcome == "hijacked":
+        from sase.agent.hijack.core import agent_hijack_status_for_done_marker
+
+        recovery = done.get("recovery")
+        recovery_arg = recovery if isinstance(recovery, dict) else None
+        status = (
+            agent_hijack_status_for_done_marker(outcome, recovery_arg) or "HIJACKED"
+        )
+        body.append(f"{status}\n")
+    elif stopped is not None:
+        body.append(f"{stopped}\n")
+        _append_stop_reason(body, done)
+    else:
+        body.append(f"DONE ({outcome})\n")
+
+
+def _append_stop_reason(body: Text, done: dict[str, object]) -> None:
+    reason = _optional_str(done.get("stop_reason"))
+    if reason and stopped_done_status(done) is not None:
+        body.append("Stop reason: ", style="bold")
+        body.append(f"{reason}\n")
+
+
 def _append_live_status(body: Text, artifacts_dir: Path) -> None:
     """Append the list-view live status, or completion if the row vanished."""
     try:
         entry = live_list_entry_for_dir(artifacts_dir)
     except Exception:
         entry = None
+    done = _read_json(artifacts_dir / "done.json")
     if entry is None:
-        done = _read_json(artifacts_dir / "done.json")
         if done:
-            outcome = str(done.get("outcome") or "completed")
-            if outcome == "hijacked":
-                from sase.agent.hijack.core import agent_hijack_status_for_done_marker
-
-                recovery = done.get("recovery")
-                recovery_arg = recovery if isinstance(recovery, dict) else None
-                status = (
-                    agent_hijack_status_for_done_marker(outcome, recovery_arg)
-                    or "HIJACKED"
-                )
-                body.append(f"{status}\n")
-                return
-            body.append(f"DONE ({outcome})\n")
+            _append_done_status(body, done, str(done.get("outcome") or "completed"))
             return
         body.append(f"{UNAVAILABLE_STATUS}\n")
         return
     status = live_status_label(entry)
     body.append_text(agent_status_text(status))
     body.append("\n")
+    _append_stop_reason(body, done)
     for label, value in wait_detail_rows(entry):
         body.append(f"  {label}: ", style="bold")
         body.append(f"{value}\n")

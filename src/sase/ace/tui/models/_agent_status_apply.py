@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from sase.agent.status_buckets import (
+    CANCELED_STATUS,
     aggregate_agent_group_bucket,
     aggregate_agent_group_effective_status,
     agent_status_bucket,
@@ -36,7 +37,7 @@ from ._agent_status_agent_session import (
 )
 from ._agent_status_roles import agent_session_role, is_coder_agent, is_feedback_agent
 from .agent import Agent, AgentType
-from .agent_status import HIJACK_SETTLED_STATUSES
+from .agent_status import HIJACK_SETTLED_STATUSES, STOPPED_STATUS
 from .agent_session_members import (
     agent_row_is_in_flight,
     agent_session_member_headline_index,
@@ -45,6 +46,11 @@ from .agent_session_members import (
 )
 from .failure_focus import failure_focus_for_agent
 from .finalizer_row_state import row_status_is_finalizing
+from .stopped_turn import (
+    settle_killed_main_steps,
+    show_own_stop,
+    turn_was_canceled,
+)
 
 
 DiffBadgeClassifier = Callable[[list[Agent]], None]
@@ -62,6 +68,7 @@ def _mirror_root_from_child(parent: Agent, child: Agent) -> None:
     """
     parent.status = child.status
     parent.status_bucket = child.status_bucket
+    parent.stop_reason = child.stop_reason
     parent.recovery_state = child.recovery_state
     parent.recovery_reason = child.recovery_reason
     parent.recovery_reason_text = child.recovery_reason_text
@@ -326,7 +333,13 @@ def apply_status_overrides(
         "HIJACKED",
         "ESCALATED",
         "CONTINUED",
+        STOPPED_STATUS,
+        CANCELED_STATUS,
     }
+
+    # Before anything reads a step: the kill that stopped a turn also left its
+    # ``main`` step failed or running, and the turn's done marker outranks that.
+    settle_killed_main_steps(all_agents)
 
     parent_by_suffix: dict[str, Agent] = {}
     for agent in all_agents:
@@ -519,6 +532,15 @@ def apply_status_overrides(
                     parent.runner_is_live = False
                     if len(held) == 1 and held[0] is not parent:
                         _mirror_root_from_child(parent, held[0])
+                if aggregate_status == CANCELED_STATUS:
+                    parent.stop_reason = next(
+                        (
+                            member.stop_settled_reason
+                            for member in (parent, *parallel_members)
+                            if member.stop_settled_reason
+                        ),
+                        None,
+                    )
             if parent.status in {"WAITING", "QUEUED"}:
                 waiting_members = [
                     member
@@ -635,6 +657,12 @@ def apply_status_overrides(
         if headline_index is None:
             continue
         newest = headline_rows[headline_index]
+        newest_is_own_step = is_main_workflow_agent_step(newest)
+        if newest_is_own_step and parent.stop_settled_status is not None:
+            # No later turn ran, so the turn's own marker describes the session,
+            # even when its ``main`` step finished before the stop.
+            show_own_stop(parent)
+            continue
         newest_bucket = agent_status_bucket(newest)
         newest_is_failure_frontier = (
             parent.status not in HIJACK_SETTLED_STATUSES
@@ -647,14 +675,24 @@ def apply_status_overrides(
             or row_is_agent_session_turn(newest)
             or newest.paused_for_reboot
             or newest_is_failure_frontier
+            or turn_was_canceled(newest)
             or (
-                agent_status_bucket(parent) == "Failed"
+                (
+                    agent_status_bucket(parent) == "Failed"
+                    or parent.status == CANCELED_STATUS
+                )
                 and child_launch_time(newest) > child_launch_time(parent)
             )
         ):
             _mirror_root_from_child(parent, newest)
 
     _override_live_handoff_done_status(parent_by_suffix, children_by_parent)
+
+    # Cached rows come through here again, so a session that has moved on must
+    # not keep the reason for an earlier stop.
+    for agent in all_agents:
+        if agent.status not in {STOPPED_STATUS, CANCELED_STATUS}:
+            agent.stop_reason = None
 
     for parent in parent_by_suffix.values():
         if (

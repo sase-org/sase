@@ -129,6 +129,9 @@ _GATE_DONE: dict[str, Any] = {
 #: The core index does not project this fact, so no loader can restore it yet.
 _NOT_INDEXED = {"continuation_checkpoint_ref"}
 
+#: Only a canceled turn has this fact; ``test_stopped_turn_loading`` covers it.
+_CANCELED_ONLY = {"stop_reason"}
+
 
 def _write_turn(
     projects: Path,
@@ -228,7 +231,7 @@ def test_display_rows_restore_every_fact_the_compact_adapter_drops(
             name for name, value in _turn_facts(row).items() if value != complete[name]
         }
         # Not vacuous: the fixture fills every deferred field.
-        assert dropped == set(names) - _NOT_INDEXED
+        assert dropped == set(names) - _NOT_INDEXED - _CANCELED_ONLY
         shown = turn_display_row(root, row)
         assert _turn_facts(shown) == complete
         assert turn_detail_state(shown) == "loaded"

@@ -23,6 +23,7 @@ from sase.agent._restart_types import (
     NameReuseSource,
 )
 from sase.agent.names import AgentNameWipePreview, NamedAgent
+from sase.agent.stopped_done import stopped_done_status
 from sase.core.time import get_timezone
 from sase.duration_presentation import SECONDS_PER_DAY, format_day_hour_minute
 
@@ -85,7 +86,7 @@ def build_restart_preview(
         override_label = f"{old} → {model_override}"
 
     return AgentRestartPreview(
-        status=_preview_status(agent, artifacts_dir),
+        status=_preview_status(agent, artifacts_dir, done),
         project_display=project_display_name_for(project),
         patch=_preview_patch(meta, done, humanize_cl_name),
         workspace_num=_workspace_num(project, artifacts_dir, timestamp),
@@ -190,8 +191,13 @@ def _preview_warnings(
     return tuple(warnings)
 
 
-def _preview_status(agent: NamedAgent, artifacts_dir: Path) -> str:
+def _preview_status(
+    agent: NamedAgent, artifacts_dir: Path, done: dict[str, Any]
+) -> str:
     if agent.is_done:
+        stopped = stopped_done_status(done)
+        if stopped is not None:
+            return stopped
         return "FAILED" if agent.outcome == "failed" else "DONE"
     if (artifacts_dir / "waiting.json").exists():
         return "WAITING"

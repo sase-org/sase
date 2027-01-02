@@ -30,6 +30,7 @@ GATE_OUTCOME = "gated"
 GATE_SUCCESS_STATES = frozenset({"answered", "completed", "stopped"})
 SHELL_HANDOFF_OUTCOMES = frozenset({MONITOR_OUTCOME, GATE_OUTCOME})
 _DEFAULT_GATE_TURN_SETTLED_STATUS = "GATED"
+_CANCELED_STATUS = "CANCELED"
 WAIT_SUCCESS_OUTCOMES = frozenset(
     {"completed", "noop", "epic_approved", "plan_committed"}
 )
@@ -287,6 +288,8 @@ def _archived_outcome_from_bundle(data: Mapping[str, Any]) -> str | None:
         return outcome
     if not isinstance(status, str):
         return None
+    if status.strip().upper() == _CANCELED_STATUS:
+        return _archived_canceled_outcome(data)
     if status.strip().upper() == _DEFAULT_GATE_TURN_SETTLED_STATUS:
         return effective_done_outcome(
             {
@@ -308,6 +311,36 @@ def _archived_outcome_from_bundle(data: Mapping[str, Any]) -> str | None:
         {
             "outcome": MONITOR_OUTCOME,
             "monitor_state": data.get("monitor_state"),
+        }
+    )
+
+
+def _archived_canceled_outcome(data: Mapping[str, Any]) -> str | None:
+    """Return the outcome of a dismissed turn that reads ``CANCELED``.
+
+    A canceled agent was stopped and fails a wait. A stopped monitor or gate
+    satisfies one, so its own row, or a session row that only mirrors it, keeps
+    the outcome that its turn facts give. A working agent can carry an older
+    monitor's facts, so its own recorded stop is asked first.
+    """
+    role = data.get("agent_session_role")
+    if role not in {"monitor", "gate"}:
+        if data.get("stop_settled_status"):
+            return "stopped"
+        role = next(
+            (
+                kind
+                for kind in ("gate", "monitor")
+                if data.get(f"{kind}_stop_status") == _CANCELED_STATUS
+            ),
+            None,
+        )
+        if role is None:
+            return "stopped"
+    return effective_done_outcome(
+        {
+            "outcome": GATE_OUTCOME if role == "gate" else MONITOR_OUTCOME,
+            f"{role}_state": data.get(f"{role}_state"),
         }
     )
 

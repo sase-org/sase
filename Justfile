@@ -631,6 +631,8 @@ _lint-patch-stitch-terminology: _setup
 # remain.
 # dev-66.1.3 (sase urgency) calls the setter and the clearing function for the
 # urgency profile that dev-66.1.2 exports.
+# dev-68.1.3 (canceled rows) shows the reason from shown_stop_reason in the detail
+# header; drop that row when it lands.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -642,6 +644,7 @@ _lint-symvision *args: _setup
         --external-repo-path sase/repos/linked/sase-bob \
         --epic-symbol 'dev-66.1.3(set_urgency_profile)' \
         --epic-symbol 'dev-66.1.3(clear_urgency_profile)' \
+        --epic-symbol 'dev-68.1.3(shown_stop_reason)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)
