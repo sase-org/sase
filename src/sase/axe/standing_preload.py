@@ -12,6 +12,7 @@ from .source_skew import import_best_effort
 #: What the threads of a tick import, and then every ``sase`` module that a
 #: ``standing_*`` module imports inside a function. A test compares the latter.
 STANDING_PRELOAD_MODULES = (
+    "sase.axe.standing_backfill",
     "sase.axe.standing_launch",
     "sase.axe.standing_settle",
     "sase.axe.standing_observe",
@@ -25,6 +26,7 @@ STANDING_PRELOAD_MODULES = (
     "sase.agent.bead_stop.scope",
     "sase.agent.bead_stop.turn_facts",
     "sase.agent.cut_off",
+    "sase.agent.ending_error",
     "sase.agent.ending_marker",
     "sase.assigned_bead",
     "sase.axe._chop_batch_recovery_shared",
@@ -34,6 +36,7 @@ STANDING_PRELOAD_MODULES = (
     "sase.axe.chop_runner",
     "sase.axe.chop_runner_context",
     "sase.axe.standing_agents",
+    "sase.axe.standing_causes",
     "sase.axe.standing_endings",
     "sase.bead._store_contention",
     "sase.bead._sync_git_write",

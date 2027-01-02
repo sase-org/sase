@@ -88,8 +88,9 @@ class AgentWorld:
         }
 
     def end(self, name: str, outcome: str = "completed", *commits: str) -> None:
-        """Let the agent end with a result, some time ago."""
+        """Let the agent reply and then end with a result, some time ago."""
         turn = self.turns[name]
+        Path(turn, "live_reply.md").write_text("I looked at it.")
         rows = [{"method": "create_commit", "commit_sha": sha} for sha in commits]
         write_marker(turn, "commit_results.json", rows)
         write_marker(turn, "done.json", {"outcome": outcome})

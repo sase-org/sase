@@ -87,9 +87,8 @@ which you review the run. The plugin starts the agent, and its bead is the run.
   items that are set aside.
 - The plugin closes the bead. The job's next due check then judges the run as `fixed` or
   `missed`. If the work was canceled or replaced, it counts as neither.
-- The bead can't hold that verdict, so it stays with the scheduler's state on the
-  machine that runs the job. Two misses on an item and three misses in a row have the
-  same effect as for other runs.
+- SASE stores that verdict in the bead's type fields, so every machine sees it. Two
+  misses on an item and three misses in a row have the same effect as for other runs.
 - No other run starts before that verdict. If it is still missing after six hours, or
   after two days while the check is `undecided`, SASE sends one notification with the
   reason. Resuming the task goes on without it.
@@ -196,12 +195,12 @@ Then SASE checks the statement again, on the next tick of the routine:
 
 Only the items the run worked on count. The verdict closes the run:
 
-| Verdict        | Meaning                                                                |
-| -------------- | ---------------------------------------------------------------------- |
-| `fixed`        | The items are no longer found                                          |
-| `missed`       | An item is still found, whether the agent reported success or failure  |
-| `interrupted`  | An item is still found, but an agent vanished, was killed or never ran |
-| `already_true` | No agent ran, and the items are gone anyway                            |
+| Verdict        | Meaning                                                                   |
+| -------------- | ------------------------------------------------------------------------- |
+| `fixed`        | The items are no longer found                                             |
+| `missed`       | An item is still found, whether the agent reported success or failure     |
+| `interrupted`  | An item is still found, but an agent vanished, was stopped or never began |
+| `already_true` | No agent ran, and the items are gone anyway                               |
 
 The run's return holds the evidence from before and after, such as `739 → 712 lines`,
 and the landed commits. A run that fixed only some of its items lists the rest as still
@@ -211,8 +210,23 @@ When an agent is over for good, SASE saves on the run's bead how it ended: its f
 name, outcome, model, times, tries and commits, with the subject of its first commit.
 The bead of a reviewed run gets the same for the agent that owns it. If that fails, the
 next tick tries again. So you can dismiss an agent before its run has a verdict, and the
-run is still judged by how the agent ended. An agent counts as interrupted only if it
-was stopped, or if neither its files nor the bead say how it ended.
+run is still judged by how the agent ended.
+
+An agent that wasn't done also gets a cause, with the first line of its error if there
+is one:
+
+| Cause                  | Meaning                                                   | Counts as   |
+| ---------------------- | --------------------------------------------------------- | ----------- |
+| `crashed_before_reply` | SASE crashed before the agent wrote a word or used a tool | interrupted |
+| `failed_before_reply`  | The same, but the provider failed and not SASE            | interrupted |
+| `never_started`        | Stopped or dismissed before it got a slot                 | interrupted |
+| `stopped`              | A person stopped it while it worked                       | interrupted |
+| `vanished`             | Its process is gone and nobody asked for that             | interrupted |
+| `failed`               | It replied and then failed                                | missed      |
+
+A bead store can be public, so the error keeps only the last part of each full path.
+Runs that ended before SASE saved all this are filled in once, from what the machine
+still has of the last 14 days. Their verdicts don't change.
 
 A check that fails or can't tell settles nothing. SASE tries again on every tick, and no
 other run starts until then. A job that reports no findings is judged for the whole

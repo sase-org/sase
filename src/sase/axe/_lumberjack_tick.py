@@ -149,7 +149,7 @@ class LumberjackTickMixin(LumberjackBase):
                 if (
                     chop.enabled
                     and chop.name not in due | recovery_held_jobs
-                    and has_open_runs(self.name, chop.name)
+                    and (chop.standing or has_open_runs(self.name, chop.name))
                     and not self._stop_signal.stop_requested()
                 ):
                     executor.submit(self._tend_standing_runs, chop, context_file)

@@ -5,7 +5,11 @@ Mirrors ``BeadContributionWire`` in sase-core (wire key ``contributions``).
 
 from __future__ import annotations
 
-from sase.bead.model import BeadContribution, ContributionOutcome
+from sase.bead.model import (
+    BeadContribution,
+    BeadContributionCause,
+    ContributionOutcome,
+)
 
 
 def contributions_from_list(value: object) -> list[BeadContribution]:
@@ -38,7 +42,14 @@ def _contribution_from_dict(value: object) -> BeadContribution | None:
         refs=_texts(value.get("refs")),
         more_refs=_count(value.get("more_refs"), default=0),
         unread=_texts(value.get("unread")),
+        cause=_cause(value.get("cause")),
     )
+
+
+def _cause(value: object) -> BeadContributionCause | None:
+    if not isinstance(value, dict) or not value.get("kind"):
+        return None
+    return BeadContributionCause(str(value["kind"]), _optional_text(value.get("text")))
 
 
 def _optional_text(value: object) -> str | None:

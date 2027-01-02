@@ -70,6 +70,18 @@ def run_page(
     return int(payload["total"]), issues_from_list(payload["runs"])
 
 
+def reviewed_verdict(issue: Issue) -> dict[str, Any] | None:
+    """Return the verdict on a reviewed run's current close, if it has one.
+
+    It has the keys ``verdict``, ``items`` and ``missed_items``.
+    """
+    binding = require_rust_binding("bead_reviewed_verdict")
+    found: dict[str, Any] | None = binding(
+        dict(issue.task_type_fields), issue.closed_at
+    )
+    return found
+
+
 def show(beads_dir: Path | str, issue_id: str) -> Issue:
     binding = require_rust_binding("bead_show")
     try:
@@ -651,6 +663,7 @@ __all__ = [
     "read_model_verify_cache",
     "referenced_artifact_ids",
     "resolve_id",
+    "reviewed_verdict",
     "run_page",
     "seal_watch_triggers",
     "search",

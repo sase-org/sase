@@ -364,6 +364,18 @@ class BeadReturn:
 
 
 @dataclass(frozen=True)
+class BeadContributionCause:
+    """Why an agent's work did not end as done.
+
+    Mirrors ``BeadContributionCauseWire`` in sase-core, which takes full paths
+    out of ``text``. ``kind`` stays plain text, so a later version's still loads.
+    """
+
+    kind: str
+    text: str | None = None
+
+
+@dataclass(frozen=True)
 class BeadContribution:
     """What one follower of a bead did.
 
@@ -385,6 +397,7 @@ class BeadContribution:
     more_refs: int = 0
     # Event IDs of the changes it was told about and never read.
     unread: tuple[str, ...] = ()
+    cause: BeadContributionCause | None = None
 
 
 #: The named bead closes when the run closes ``done`` with a ``done`` return.

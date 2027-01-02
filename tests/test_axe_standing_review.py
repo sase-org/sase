@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from sase.axe import standing_reviewed, standing_settle, state
+from sase.axe import standing_reviewed, standing_settle, standing_store, state
 from sase.axe._config_types import StandingRunsConfig
 from sase.axe.chop_runner_types import ChopRunOutcome
 from sase.axe.standing_detail import load_standing_detail
@@ -353,6 +353,43 @@ def test_an_item_that_is_still_false_is_a_miss(review: ReviewWorld) -> None:
         PROJECT, review.agents.standing.beads_dir, review.task
     )
     assert ("Set aside", "large.py") in detail.facts
+
+
+def test_the_bead_itself_says_how_its_run_ended(
+    review: ReviewWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    beads = [review.miss(), review.miss()]
+    standing = review.agents.standing
+    for bead in beads:
+        stored = standing_reviewed.stored_verdict(standing.bead(bead.id))
+        assert stored == review.verdict(bead)
+
+    # A machine without the file judges nothing again and sets aside the same.
+    monkeypatch.setattr(standing_reviewed, "read_verdicts", lambda *_args: {})
+    monkeypatch.setattr(standing_store, "read_verdicts", lambda *_args: {})
+    checks = standing.checks
+    review.settle(due=True)
+    assert standing.checks == checks
+    detail = load_standing_detail(PROJECT, standing.beads_dir, review.task)
+    assert ("Set aside", "large.py") in detail.facts
+
+
+def test_a_store_that_fails_leaves_the_verdict_for_later(
+    review: ReviewWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review.tick()
+    bead = review.draft()
+    review.close(bead)
+
+    def fail(*_args: object) -> None:
+        raise standing_store.StandingStoreError("offline")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(standing_store.StandingStore, "store_verdict", fail)
+        review.settle(due=True)
+    assert review.verdict(bead) == {}
+    review.settle(due=True)
+    assert review.verdict(bead)["verdict"] == "missed"
 
 
 def test_three_misses_pause_the_task(

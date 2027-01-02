@@ -52,6 +52,7 @@ from sase.core._bead_mutation_lifecycle import (
     settle_standing_run,
     snooze,
     start_standing_run,
+    store_reviewed_verdict,
     unmark_ready_to_work,
 )
 from sase.core._bead_mutation_links import (
@@ -108,6 +109,7 @@ __all__ = [
     "settle_standing_run",
     "snooze",
     "start_standing_run",
+    "store_reviewed_verdict",
     "unmark_ready_to_work",
     "update",
     "update_many",

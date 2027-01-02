@@ -46,6 +46,7 @@ from .standing_reviewed import (
     decided,
     save_verdict,
     unjudged_bead,
+    verdict_fields,
     verdict_key,
 )
 from .standing_store import (
@@ -273,8 +274,8 @@ def _judge(
 ) -> _OpenQuestion | None:
     """Give *bead* its verdict, or return why that is not possible yet.
 
-    The bead belongs to the review plugin and is closed already. So the verdict
-    stays on this machine, and only a pause is written to the store.
+    The bead belongs to the review plugin and is closed already, so the verdict
+    goes into its type fields.
     """
     if run.decision is None or run.decision["bead"] != verdict_key(bead):
         agents = look_at_agents(run.project, bead.id, _started_at(bead))
@@ -299,10 +300,12 @@ def _judge(
             return _OpenQuestion(str(decision["reason"]))
         run = decided(run, bead, decision)
     decision = run.decision or {}
-    if decision["pause"] and task.status is not Status.CLOSED:
-        holder = f"standing:{run.label}"
-        with leased_standing_store(run.project, holder=holder) as store:
+    holder = f"standing:{run.label}"
+    with leased_standing_store(run.project, holder=holder) as store:
+        store.store_verdict(bead, verdict_fields(run, decision))
+        if decision["pause"] and task.status is not Status.CLOSED:
             store.pause(task, _PAUSE_REASON)
+        store.publish()
     save_verdict(run, bead, decision)
     if decision["newly_set_aside"]:
         tell_set_aside(task, bead, decision["newly_set_aside"])

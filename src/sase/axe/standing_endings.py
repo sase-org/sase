@@ -19,6 +19,7 @@ from sase.bead.model import BeadContribution, ContributionOutcome, Issue
 from sase.core.time import parse_local
 
 from .standing_agents import RunAgent, look_at_agents
+from .standing_causes import cause_of
 
 if TYPE_CHECKING:
     from sase.agent.bead_stop.report import LandedCommit
@@ -41,14 +42,16 @@ def is_standing_run(beads_dir: Path, bead: Issue) -> bool:
         return False
 
 
-def _run_endings(project: str, bead: Issue) -> list[BeadContribution]:
+def _run_endings(
+    project: str, bead: Issue, *, archived: bool
+) -> list[BeadContribution]:
     """Return one contribution for each agent of run *bead* that is over.
 
     Leaves out an agent whose files don't say how it ended, and returns nothing
     while a turn can't be read or doesn't say yet which agent it belongs to.
     """
     created_at = datetime.fromisoformat(bead.created_at).isoformat()
-    look = look_at_agents(project, bead.id, created_at)
+    look = look_at_agents(project, bead.id, created_at, archived=archived)
     if look.gap or look.booting:
         return []
     found = (
@@ -60,28 +63,38 @@ def _run_endings(project: str, bead: Issue) -> list[BeadContribution]:
     return [contribution for contribution in found if contribution is not None]
 
 
-def unsaved_endings(project: str, bead: Issue) -> list[BeadContribution]:
+def unsaved_endings(
+    project: str, bead: Issue, *, archived: bool = False
+) -> list[BeadContribution]:
     """Return the endings that *bead* does not have yet.
 
-    An agent can go on after it was saved. Then its later ending counts.
+    An agent can go on after it was saved. Then its later ending counts. With
+    *archived*, the archive of dismissed agents is asked, too. That is for old
+    runs, where an agent without any ending need not have vanished.
     """
     saved = {item.agent: item for item in bead.contributions}
     return [
         ending
-        for ending in _run_endings(project, bead)
-        if ending.agent not in saved or _is_later(ending, saved[ending.agent])
+        for ending in _run_endings(project, bead, archived=archived)
+        if ending.agent not in saved or _says_more(ending, saved[ending.agent])
+        if ending.finished_at or not archived
     ]
 
 
-def record_endings(beads_dir: Path, project: str, bead: Issue) -> None:
+def record_endings(
+    beads_dir: Path, project: str, bead: Issue, *, archived: bool = False
+) -> None:
     """Write the endings that *bead* lacks to the store."""
     from sase.core.bead_mutation_facade import record_contribution
 
-    for ending in unsaved_endings(project, bead):
+    for ending in unsaved_endings(project, bead, archived=archived):
         record_contribution(beads_dir, bead.id, ending)
 
 
-def _is_later(ending: BeadContribution, saved: BeadContribution) -> bool:
+def _says_more(ending: BeadContribution, saved: BeadContribution) -> bool:
+    """Return whether *ending* is a later one, or the same one with its cause."""
+    if ending.outcome is saved.outcome and ending.cause and not saved.cause:
+        return True
     ended = parse_local(ending.finished_at)
     before = parse_local(saved.finished_at)
     return ended is not None and (before is None or ended > before)
@@ -124,6 +137,7 @@ def _contribution(
         tries=agent.tries,
         refs=tuple(_ref(commit, project) for commit in commits[:_MAX_REFS]),
         more_refs=max(0, len(commits) - _MAX_REFS),
+        cause=cause_of(agent, outcome),
     )
 
 

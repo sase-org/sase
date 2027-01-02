@@ -74,15 +74,24 @@ class RunAgent:
 
     @property
     def end(self) -> AgentEnd:
-        """An agent that says it failed had its chance. One that vanished did not."""
+        """An agent that replied and then failed had its chance.
+
+        One that vanished, or failed before its first reply, did not.
+        """
         if self.saved is not None:
             return saved_end(self.saved)
         retried = bool((self.final.done or {}).get("retried_as_timestamp"))
         if self.outcome in _FINISHED or (self.outcome == "failed" and retried):
             return "finished"
-        if self.outcome == "failed" and self.final.meta.get("run_started_at"):
+        started = self.final.meta.get("run_started_at")
+        if self.outcome == "failed" and started and self.replied:
             return "failed"
         return "interrupted"
+
+    @property
+    def replied(self) -> bool:
+        """Return whether its provider ever wrote a word or used a tool."""
+        return any(_has_reply(Path(turn.identity.artifacts_dir)) for turn in self.turns)
 
 
 @dataclass(frozen=True)
@@ -113,8 +122,29 @@ class RunAgents:
     """A new turn has not said yet which agent it belongs to."""
 
 
-def look_at_agents(project: str, run_id: str, started_at: str) -> RunAgents:
-    """Return how the agents stand that job run *run_id* launched in *project*."""
+def _has_reply(turn: Path) -> bool:
+    # A retry in the same turn moves the reply of the earlier try away.
+    replies = [
+        turn / "live_reply.md",
+        turn / "tool_calls.jsonl",
+        *turn.glob("attempts/*/live_reply.md"),
+    ]
+    for path in replies:
+        try:
+            if path.stat().st_size:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def look_at_agents(
+    project: str, run_id: str, started_at: str, *, archived: bool = False
+) -> RunAgents:
+    """Return how the agents stand that job run *run_id* launched in *project*.
+
+    *archived* also asks the archive of dismissed agents how they ended.
+    """
     from sase.agent.bead_stop.commits import landed_commits
     from sase.agent.bead_stop.report import unique_commits
     from sase.agent.bead_stop.turn_facts import (
@@ -129,7 +159,7 @@ def look_at_agents(project: str, run_id: str, started_at: str) -> RunAgents:
         markers = ProjectMarkers(project)
         read = [read_turn(path, markers) for path in metas]
         turns = hand_over_shared_processes(
-            _with_kept_ending(turn) for turn in read if turn is not None
+            _with_kept_ending(turn, archived) for turn in read if turn is not None
         )
         commits = unique_commits(
             commit
@@ -248,13 +278,15 @@ def _parse(text: bytes) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
-def _with_kept_ending(turn: TurnFacts) -> TurnFacts:
+def _with_kept_ending(turn: TurnFacts, archived: bool) -> TurnFacts:
     """Add how a dismissed turn ended, which its ``done.json`` no longer says."""
-    from sase.agent.ending_marker import read_ending
+    from sase.agent.ending_marker import read_archived_ending, read_ending
 
     if turn.done is not None:
         return turn
     ending = read_ending(turn.identity.artifacts_dir, turn.meta)
+    if ending is None and archived:
+        ending = read_archived_ending(turn.identity.artifacts_dir, turn.meta)
     if ending is None:
         return turn
     # A queued agent that was killed can leave its wait behind.
@@ -344,10 +376,14 @@ def _with_saved_ending(project: str, agent: RunAgent) -> RunAgent:
 def saved_end(saved: BeadContribution) -> AgentEnd:
     """Return how an agent ended that only its bead still knows.
 
-    An agent that vanished was saved as failed, and without an end.
+    Without a cause, one that vanished was saved as failed and without an end.
     """
     from sase.bead.model import ContributionOutcome
 
+    from .standing_causes import is_interruption
+
+    if is_interruption(saved):
+        return "interrupted"
     if saved.outcome is ContributionOutcome.DONE:
         return "finished"
     failed = saved.outcome is ContributionOutcome.FAILED

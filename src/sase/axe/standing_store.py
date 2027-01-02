@@ -19,7 +19,7 @@ from sase.core.time import local_timezone_name, parse_local
 
 from . import state
 from ._config_types import StandingRunsConfig
-from .standing_reviewed import read_verdicts, verdict_key
+from .standing_reviewed import read_verdicts, stored_verdict, verdict_key
 
 if TYPE_CHECKING:
     from sase.bead.background_store import WritableBeadStore
@@ -268,7 +268,9 @@ class StandingStore:
             },
         )
 
-    def save_endings(self, project: str, bead_id: str) -> None:
+    def save_endings(
+        self, project: str, bead_id: str, *, archived: bool = False
+    ) -> None:
         """Save how the agents of run *bead_id* ended that it does not say yet.
 
         Leaves it to the caller to publish that. Safe to repeat. An ending that the
@@ -281,7 +283,7 @@ class StandingStore:
         with bead_store_write_lock(self.beads_dir) as already_locked:
             try:
                 bead = bead_read_facade.show(self.beads_dir, bead_id)
-                record_endings(self.beads_dir, project, bead)
+                record_endings(self.beads_dir, project, bead, archived=archived)
             except (KeyError, ValueError) as exc:
                 _logger.warning("Could not save all endings of %s: %s", bead_id, exc)
             self.commit(already_locked=already_locked)
@@ -295,6 +297,23 @@ class StandingStore:
         )
         self.publish()
         return settled
+
+    def store_verdict(self, bead: Issue, fields: Mapping[str, str]) -> None:
+        """Store the verdict on *bead*, a closed reviewed run. Safe to repeat.
+
+        *fields* are those of a settled run. Leaves it to the caller to publish.
+        """
+        request = {
+            "verdict": fields["verdict"],
+            "items": _lines(fields, "item"),
+            "missed_items": _lines(fields, "missed_items"),
+            "closed_at": bead.closed_at,
+        }
+        self._write(
+            lambda: bead_mutation_facade.store_reviewed_verdict(
+                self.beads_dir, bead.id, request
+            )
+        )
 
     def cancel_request(self, request: Issue, reason: str) -> None:
         """Close *request*, which never became a run, and publish that."""
@@ -424,12 +443,16 @@ def publish_store(beads_dir: Path) -> None:
 
 
 def _history(task: Issue, runs: Iterable[Issue], project: str) -> list[dict[str, Any]]:
-    """Describe *runs* to the core, with the verdicts that only this machine has."""
+    """Describe *runs* to the core, with the verdicts on those a person reviewed."""
     key = task.external_ref.removeprefix("standing:")
     verdicts = read_verdicts(project, key)
     return [
         _history_entry(
-            run, project, verdicts.get(verdict_key(run), run.task_type_fields)
+            run,
+            project,
+            stored_verdict(run)
+            or verdicts.get(verdict_key(run))
+            or run.task_type_fields,
         )
         for run in runs
     ]

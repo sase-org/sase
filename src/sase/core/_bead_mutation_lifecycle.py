@@ -61,6 +61,18 @@ def settle_standing_run(
     return issue_payload(payload), payload
 
 
+def store_reviewed_verdict(
+    beads_dir: Path | str, issue_id: str, request: Mapping[str, Any]
+) -> tuple[Issue, dict[str, Any]]:
+    """Store the verdict on the closed bead of a reviewed run. Safe to repeat."""
+    guard_bead_store_write(beads_dir, "reviewed_verdict")
+    binding = require_rust_binding("bead_store_reviewed_verdict")
+    payload = call_bead_mutation(
+        binding, str(beads_dir), issue_id, dict(request), origin="host"
+    )
+    return issue_payload(payload), payload
+
+
 def snooze(
     beads_dir: Path | str,
     issue_id: str,
@@ -167,6 +179,8 @@ def record_contribution(
         "more_refs": contribution.more_refs,
         "unread": list(contribution.unread),
     }
+    if cause := contribution.cause:
+        request["cause"] = {"kind": cause.kind, "text": cause.text}
     payload = call_bead_mutation(
         binding, str(beads_dir), issue_id, request, origin="host"
     )

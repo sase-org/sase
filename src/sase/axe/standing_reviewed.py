@@ -1,9 +1,9 @@
 """Runs that a person reviews, with ``runs.review: each``.
 
 A review plugin makes the task and starts the agent, and its bead is the run.
-That bead closes the plugin's way and has no place for a verdict. So the verdict
-stays in a file on the machine that runs the job, and
-:mod:`sase.axe.standing_store` adds it to the history that the core decides on.
+That bead closes the plugin's way, so the host stores the verdict in its type
+fields later. The machine that runs the job also keeps it in a file, which counts
+where the bead has none.
 """
 
 from __future__ import annotations
@@ -116,6 +116,9 @@ def unjudged_bead(run: OpenRun, task: Issue, history: Sequence[Issue]) -> Issue 
     bead = _finished_bead(run, history)
     if bead is None or verdict_key(bead) in read_verdicts(run.project, run.key):
         return None
+    under_way = run.decision is not None and run.decision["bead"] == verdict_key(bead)
+    if not under_way and stored_verdict(bead) is not None:
+        return None
     resumed_at = parse_local(task.task_type_fields.get("resumed_at") or "")
     if resumed_at is not None and closed_at(bead) < resumed_at.astimezone(UTC):
         return None
@@ -138,6 +141,29 @@ def verdict_key(bead: Issue) -> str:
     return f"{bead.id}@{bead.closed_at}"
 
 
+def stored_verdict(bead: Issue) -> dict[str, str] | None:
+    """Return the verdict that *bead* has itself, in the fields of a settled run."""
+    from sase.core.bead_read_facade import reviewed_verdict
+
+    found = reviewed_verdict(bead)
+    if found is None:
+        return None
+    return _fields(found["verdict"], found["items"], found["missed_items"])
+
+
+def verdict_fields(run: OpenRun, decision: Mapping[str, Any]) -> dict[str, str]:
+    """Return the core's *decision* on *run* in the fields of a settled run."""
+    return _fields(str(decision["verdict"]), run.items, decision["missed_items"])
+
+
+def _fields(verdict: str, items: list[str], missed: list[str]) -> dict[str, str]:
+    return {
+        "item": "\n".join(items),
+        "verdict": verdict,
+        "missed_items": "\n".join(missed),
+    }
+
+
 def read_verdicts(project: str, key: str) -> dict[str, dict[str, str]]:
     """Return the fields that a settled run would have, by :func:`verdict_key`."""
     raw = state.read_json(_verdicts_path(project, key))
@@ -145,13 +171,9 @@ def read_verdicts(project: str, key: str) -> dict[str, dict[str, str]]:
 
 
 def save_verdict(run: OpenRun, bead: Issue, decision: Mapping[str, Any]) -> None:
-    """Keep the core's *decision* on *bead*, in the fields of a settled run."""
+    """Keep the core's *decision* on *bead* on this machine."""
     verdicts = read_verdicts(run.project, run.key)
-    verdicts[verdict_key(bead)] = {
-        "item": "\n".join(run.items),
-        "verdict": str(decision["verdict"]),
-        "missed_items": "\n".join(decision["missed_items"]),
-    }
+    verdicts[verdict_key(bead)] = verdict_fields(run, decision)
     newest = dict(list(verdicts.items())[-_MAX_VERDICTS:])
     state.atomic_write_json(_verdicts_path(run.project, run.key), newest)
 
@@ -174,6 +196,8 @@ __all__ = [
     "read_verdicts",
     "reviewed_runs",
     "save_verdict",
+    "stored_verdict",
     "unjudged_bead",
+    "verdict_fields",
     "verdict_key",
 ]

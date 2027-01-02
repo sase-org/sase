@@ -58,6 +58,7 @@ class LumberjackChopMixin(LumberjackBase):
         self, chop: ChopConfig, context_file: str, *, due: bool = False
     ) -> None:
         """Settle what the job's standing task has open. Never fails the tick."""
+        self._fill_in_standing_runs(chop)
         if not has_open_runs(self.name, chop.name):
             return
         from .standing_settle import tend_open_runs
@@ -74,6 +75,20 @@ class LumberjackChopMixin(LumberjackBase):
         except Exception as exc:  # noqa: BLE001 - the next tick tries again.
             self._log(
                 f"The runs of {chop.name} could not be looked after: {exc}",
+                style="yellow",
+            )
+
+    def _fill_in_standing_runs(self, chop: ChopConfig) -> None:
+        """Save what older runs of the job's standing task lack. Never fails."""
+        if chop.standing is None:
+            return
+        from .standing_backfill import fill_in_finished_runs
+
+        try:
+            fill_in_finished_runs(self.name, chop)
+        except Exception as exc:  # noqa: BLE001 - a later tick tries again.
+            self._log(
+                f"The older runs of {chop.name} could not be filled in: {exc}",
                 style="yellow",
             )
 
