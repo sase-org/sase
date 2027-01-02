@@ -11,19 +11,23 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 from sase.core.rust import require_rust_binding
 
-from .role_grant import queued_role_grant
+from .role_capacity import TYPED_CAPACITY_KEYS
+from .role_grant import queued_role_grant, without_role_grant
 
 log = logging.getLogger(__name__)
 
 URGENCY_LEVEL_KEY = "urgency_level"
 URGENCY_SOURCE_KEY = "urgency_source"
+#: The level, or its absence, was picked for a turn that already existed. The
+#: turn's runner then takes it from the file, and not from its own memory.
+URGENCY_PICKED_KEY = "urgency_picked"
 
 #: Someone typed the level, or a scheduled job started the session.
 URGENCY_TYPED = "typed"
@@ -229,6 +233,12 @@ def problem_text(config: _UrgencyConfig) -> str:
     )
 
 
+def profile_label(name: str) -> str:
+    """Return how screens write a profile's name: ``Active`` for ``active``."""
+    words = name.replace("_", " ").replace("-", " ")
+    return words[:1].upper() + words[1:]
+
+
 def valid_level(value: object) -> int | None:
     """Return *value* when it can name a level."""
     return value if type(value) is int and value >= 0 else None
@@ -363,6 +373,60 @@ def turn_urgency_level(
     }
 
 
+def picked_urgency(live: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return the level fields that somebody picked for the turn in *live*.
+
+    The fields are empty when they removed its level. ``None`` means that nobody
+    edited the level of this turn.
+    """
+    if live is None or live.get(URGENCY_PICKED_KEY) is not True:
+        return None
+    return {**read_urgency_level(live), URGENCY_PICKED_KEY: True}
+
+
+def overlay_picked_urgency(
+    meta: MutableMapping[str, Any], live: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """Put an edit of the level in *live* over a runner's older *meta*.
+
+    A picked level replaced the limit and the priority that were typed for the
+    turn, so those follow *live* as well. Returns what was picked, if anything.
+    """
+    picked = picked_urgency(live)
+    if picked is None or live is None:
+        return None
+    for key in (URGENCY_LEVEL_KEY, URGENCY_SOURCE_KEY):
+        meta.pop(key, None)
+    meta.update(picked)
+    if URGENCY_LEVEL_KEY in picked:
+        for key in (*TYPED_CAPACITY_KEYS, "wait_priority"):
+            if key in live:
+                meta[key] = live[key]
+            else:
+                meta.pop(key, None)
+    return picked
+
+
+def turn_covering_level(
+    meta: Mapping[str, Any],
+    table: Mapping[str, Any] | None,
+    *,
+    role: str | None,
+    borrowed: bool = False,
+) -> int | None:
+    """Return the level that covers the turn in *meta*, its own or the default."""
+    from ._turn_queue_weight import resolve_turn_queue_weight
+
+    return resolve_turn_queue_weight(
+        predecessor=None,
+        turn_role=role,
+        borrowed_role=borrowed,
+        urgency=turn_urgency(
+            meta, table, base_role=without_role_grant(meta).get("agent_role")
+        ),
+    ).urgency_level
+
+
 def turn_urgency(
     meta: Mapping[str, Any] | None,
     table: Mapping[str, Any] | None,
@@ -393,6 +457,7 @@ __all__ = [
     "URGENCY_CAPACITY_KEY",
     "URGENCY_JOB",
     "URGENCY_LEVEL_KEY",
+    "URGENCY_PICKED_KEY",
     "URGENCY_PRIORITY_KEY",
     "URGENCY_SOURCE_KEY",
     "URGENCY_TYPED",
@@ -401,9 +466,13 @@ __all__ = [
     "display_urgency_state",
     "job_urgency_level",
     "launchable_urgency",
+    "overlay_picked_urgency",
+    "picked_urgency",
     "problem_text",
+    "profile_label",
     "read_urgency_level",
     "set_urgency_profile",
+    "turn_covering_level",
     "turn_urgency",
     "turn_urgency_level",
     "urgency_config",

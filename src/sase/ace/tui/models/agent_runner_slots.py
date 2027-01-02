@@ -343,6 +343,11 @@ def _apply_runner_capacity_snapshot(
             )
         )
 
+    if agents:
+        from ._row_urgency import attach_row_urgency
+
+        attach_row_urgency(agents, effective_limit)
+
     accounting, accounting_available = _accounting_index(raw_snapshot)
     for agent in agents:
         if agent.slot_requested_at:

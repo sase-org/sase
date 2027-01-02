@@ -27,6 +27,7 @@ from .wait_modal_values import (
 from .wait_modal_widgets import (
     AgentCompletionList,
     BeadCompletionList,
+    UrgencyCompletionList,
     WaitInput,
     candidate_option as _candidate_option,
 )
@@ -53,12 +54,14 @@ class WaitModal(WaitModalCompletionScreen):
         "follow-epics-toggle",
         "beads-input",
         "time-input",
+        "urgency-input",
         "capacity-input",
         "priority-input",
     )
     _COMPLETION_OWNER_IDS = {
         "agent-completion": "agents-input",
         "bead-completion": "beads-input",
+        "urgency-completion": "urgency-input",
     }
 
     def compose(self) -> ComposeResult:
@@ -74,7 +77,7 @@ class WaitModal(WaitModalCompletionScreen):
             agents=list(session_names),
             turn_agents=list(self._current_turn_target_agents),
         )
-        agent_prefill = (
+        self._agent_prefill = (
             format_wait_spec(spec).replace(",", ", ") if spec is not None else ""
         )
         with Container(id="wait-modal-body"):
@@ -85,7 +88,7 @@ class WaitModal(WaitModalCompletionScreen):
             )
             yield Label("Agents", classes="wait-field-label")
             yield WaitInput(
-                value=agent_prefill,
+                value=self._agent_prefill,
                 placeholder="agent, turn=other",
                 id="agents-input",
             )
@@ -109,6 +112,19 @@ class WaitModal(WaitModalCompletionScreen):
                 id="time-input",
             )
             yield Static("", id="time-preview")
+            with Container(id="urgency-section"):
+                yield Label("Urgency", classes="wait-field-label")
+                yield WaitInput(
+                    value=(
+                        ""
+                        if self._current_urgency is None
+                        else str(self._current_urgency)
+                    ),
+                    placeholder="level number",
+                    id="urgency-input",
+                )
+                yield UrgencyCompletionList(id="urgency-completion")
+                yield Static("", id="urgency-preview")
             yield Label("Capacity", classes="wait-field-label")
             yield WaitInput(
                 value=self._capacity_prefill,
@@ -126,7 +142,8 @@ class WaitModal(WaitModalCompletionScreen):
             yield Static(self._footer_text(), id="wait-footer")
 
     def on_mount(self) -> None:
-        """Focus the agents field, initialize live state, and load beads."""
+        """Focus the agents field, initialize live state, and load the lists."""
+        self.query_one("#urgency-section", Container).display = False
         self._refresh_completion()
         self._refresh_bead_completion()
         self._update_time_preview()
@@ -147,6 +164,7 @@ class WaitModal(WaitModalCompletionScreen):
         self._bead_catalog_worker = self.run_worker(
             self._load_bead_catalog, thread=True, exclusive=True
         )
+        self._start_urgency_worker()
 
     def _scroll_body_home(self) -> None:
         """Keep the title in view even though focusing a field can autoscroll."""
@@ -181,6 +199,10 @@ class WaitModal(WaitModalCompletionScreen):
             self._accept_highlighted_bead_candidate()
             event.prevent_default()
             event.stop()
+        elif isinstance(self.focused, UrgencyCompletionList):
+            self._accept_highlighted_urgency()
+            event.prevent_default()
+            event.stop()
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         """Track which completion field last had focus."""
@@ -189,9 +211,16 @@ class WaitModal(WaitModalCompletionScreen):
             self._set_active_completion("agents")
         elif widget_id == "beads-input":
             self._set_active_completion("beads")
+        elif widget_id == "urgency-input":
+            self._set_active_completion("urgency")
+            self.call_after_refresh(self._show_urgency_section)
         elif widget_id == "capacity-input":
             # A populated completion list can leave just the input visible.
             self.query_one("#capacity-preview", Static).scroll_visible(animate=False)
+
+    def _show_urgency_section(self) -> None:
+        """Keep the levels in view, which can open below a short screen."""
+        self.query_one("#urgency-section", Container).scroll_visible(animate=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         """Refresh completions and live validation as inputs change."""
@@ -207,6 +236,9 @@ class WaitModal(WaitModalCompletionScreen):
             return
         if event.input.id == "time-input":
             self._update_time_preview()
+            return
+        if event.input.id == "urgency-input":
+            self._urgency_changed()
             return
         if event.input.id == "capacity-input":
             self._update_capacity_preview()
@@ -231,6 +263,8 @@ class WaitModal(WaitModalCompletionScreen):
             self._accept_candidate_index(event.option_index)
         elif event.option_list.id == "bead-completion":
             self._accept_bead_candidate_index(event.option_index)
+        elif event.option_list.id == "urgency-completion":
+            self._accept_urgency_index(event.option_index)
 
     def on_option_list_option_highlighted(
         self, event: OptionList.OptionHighlighted
@@ -263,12 +297,12 @@ class WaitModal(WaitModalCompletionScreen):
 
     def action_accept_completion(self) -> None:
         """Accept the highlighted completion, if any, else move focus."""
-        accepted = (
-            self._accept_highlighted_bead_candidate()
-            if self._active_completion == "beads"
-            else self._accept_highlighted_candidate()
-        )
-        if not accepted:
+        accept = {
+            "agents": self._accept_highlighted_candidate,
+            "beads": self._accept_highlighted_bead_candidate,
+            "urgency": self._accept_highlighted_urgency,
+        }[self._active_completion]
+        if not accept():
             self.focus_next()
 
     def action_next_candidate(self) -> None:
@@ -299,6 +333,8 @@ class WaitModal(WaitModalCompletionScreen):
         else:
             target_index = (focused_index + offset) % len(self._FIELD_INPUT_IDS)
         target_id = self._FIELD_INPUT_IDS[target_index]
+        if target_id == "urgency-input" and not self._has_urgency:
+            target_id = self._FIELD_INPUT_IDS[target_index + offset]
         if target_id == "follow-epics-toggle":
             try:
                 toggle = self.query_one("#follow-epics-toggle", Static)
@@ -363,7 +399,9 @@ class WaitModal(WaitModalCompletionScreen):
             self._runner_effective_limit,
         )
         self._apply_validation_preview(
-            "#capacity-preview", validation.message, validation.css_class
+            "#capacity-preview",
+            self._unset_hint(validation, "capacity") or validation.message,
+            validation.css_class,
         )
         return validation
 
@@ -373,9 +411,18 @@ class WaitModal(WaitModalCompletionScreen):
             self.query_one("#priority-input", WaitInput).value
         )
         self._apply_validation_preview(
-            "#priority-preview", validation.message, validation.css_class
+            "#priority-preview",
+            self._unset_hint(validation, "priority") or validation.message,
+            validation.css_class,
         )
         return validation
+
+    def _unset_hint(
+        self, validation: CapacityValidation | PriorityValidation, name: str
+    ) -> str | None:
+        """Say what an empty field takes from the chosen urgency level."""
+        neutral = validation.css_class == "wait-time-neutral"
+        return self._level_hint(name) if neutral else None
 
     def _update_beads_preview(self) -> BeadsValidation:
         """Update the beads preview label and return the current validation state."""
@@ -396,6 +443,10 @@ class WaitModal(WaitModalCompletionScreen):
         validation = self._update_time_preview()
         if not validation.valid:
             self.query_one("#time-input", WaitInput).focus()
+            return
+        urgency_validation = self._update_urgency_preview()
+        if not urgency_validation.valid:
+            self.query_one("#urgency-input", WaitInput).focus()
             return
         capacity_validation = self._update_capacity_preview()
         if not capacity_validation.valid:
@@ -438,8 +489,10 @@ class WaitModal(WaitModalCompletionScreen):
             follow_mode,
             self._current_wait_for_epics_of,
         )
+        update_urgency = urgency_validation.level != self._current_urgency
         run_now = (
-            not agents
+            not update_urgency
+            and not agents
             and not beads
             and not hoods
             and validation.token is None
@@ -463,6 +516,28 @@ class WaitModal(WaitModalCompletionScreen):
                 follow_mode=follow_mode,
                 epic_follow_agents=tuple(epic_follow),
                 turn_agents=list(turn_agents),
+                urgency=urgency_validation.level,
+                update_urgency=update_urgency,
+                urgency_only=update_urgency and self._only_urgency_changed(),
+            )
+        )
+
+    def _only_urgency_changed(self) -> bool:
+        """Return whether every other field is as it was, or cleared by the level."""
+        if self._follow_mode != self._initial_follow_mode:
+            return False
+        typed = (
+            self.query_one("#capacity-input", WaitInput).value.strip(),
+            self.query_one("#priority-input", WaitInput).value.strip(),
+        )
+        kept = typed == (self._capacity_prefill, self._priority_prefill)
+        cleared = self._seen_urgency is not None and typed == ("", "")
+        return (kept or cleared) and all(
+            self.query_one(f"#{widget_id}", WaitInput).value == prefill
+            for widget_id, prefill in (
+                ("agents-input", self._agent_prefill),
+                ("beads-input", self._bead_prefill),
+                ("time-input", self._time_prefill),
             )
         )
 

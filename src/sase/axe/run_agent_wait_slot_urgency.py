@@ -12,11 +12,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from sase.axe.agent_meta import read_live_agent_meta
 from sase.core.runner_slots import TurnQueueWeight
 from sase.core.runner_slots.urgency import (
     URGENCY_CAPACITY_KEY,
     URGENCY_LEVEL_KEY,
     URGENCY_PRIORITY_KEY,
+    overlay_picked_urgency,
     valid_level,
 )
 
@@ -50,6 +52,38 @@ class _LevelLimit(NamedTuple):
     explicit: bool = False
     multiplier: float | None = None
     from_role: bool = False
+
+
+class _TypedQueueFields(NamedTuple):
+    """The limit and the priority that were typed for the turn that waits."""
+
+    threshold: int | None
+    multiplier: float | None
+    priority: int | None
+
+
+def take_picked_level(
+    artifacts_dir: str, agent_meta: dict[str, Any] | None
+) -> _TypedQueueFields | None:
+    """Take a level that was picked for this turn while it waited.
+
+    Its runner keeps its metadata in memory, so each check looks for an edit in the
+    file. A picked level replaces the limit and the priority that the prompt or a
+    role line gave this turn. Returns what was typed since, or ``None`` when no level
+    was picked.
+    """
+    if agent_meta is None:
+        return None
+    live = read_live_agent_meta(artifacts_dir)
+    picked = overlay_picked_urgency(agent_meta, live)
+    if picked is None or URGENCY_LEVEL_KEY not in picked:
+        return None
+    capacity = live.get("queue_capacity")
+    return _TypedQueueFields(
+        capacity if live.get("queue_capacity_explicit") is True else None,
+        live.get("queue_capacity_multiplier"),
+        valid_level(live.get("wait_priority")),
+    )
 
 
 def followed_level(

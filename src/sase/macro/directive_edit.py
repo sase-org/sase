@@ -30,6 +30,7 @@ from ._directive_edit_wait import (
     prompt_queue_weight,
     set_prompt_auto_mode,
     set_prompt_queue,
+    pick_prompt_urgency,
     set_prompt_queue_capacity,
     set_prompt_wait,
     set_prompt_wait_and_queue,
@@ -61,6 +62,7 @@ __all__ = [
     "set_prompt_queue",
     "set_prompt_queue_capacity",
     "set_prompt_tribe",
+    "pick_prompt_urgency",
     "set_prompt_wait",
     "set_prompt_wait_and_queue",
 ]

@@ -508,6 +508,7 @@ def _agent_from_summary(
         else not is_monitor or monitor_state_is_terminal(monitor_state)
     ):
         agent.stop_settled_status = CANCELED_STATUS
+    limit_level = _apply_fleet_urgency(agent, mapping(summary.get("urgency")))
     if owner_resolved and not paused_for_reboot:
         _apply_gate_member_status(agent, shipped_gate_id=optional_str(fact("gate_id")))
     fleet_capacity = int_or_none(summary.get("queue_capacity"))
@@ -517,13 +518,37 @@ def _agent_from_summary(
         else None
     )
     if fleet_multiplier is not None:
-        agent.set_queue_capacity(None, multiplier=fleet_multiplier)
+        agent.set_queue_capacity(
+            None, multiplier=fleet_multiplier, urgency_level=limit_level
+        )
     else:
         agent.set_queue_capacity(
             fleet_capacity,
             explicit=summary.get("queue_capacity_explicit") is True,
+            urgency_level=limit_level,
         )
     return agent
+
+
+def _apply_fleet_urgency(agent: Agent, urgency: Mapping[str, Any]) -> int | None:
+    """Take the level that *agent*'s machine sends.
+
+    Returns it when it supplied the limit that the same machine sends.
+    """
+    level = urgency.get("level")
+    if type(level) is not int or level < 0:
+        return None
+    if urgency.get("typed") is True:
+        from sase.core.runner_slots.urgency import URGENCY_TYPED
+
+        agent.urgency_level, agent.urgency_source = level, URGENCY_TYPED
+    from ._row_urgency import RowUrgency
+
+    # The other machine's profile is not known here.
+    agent.urgency_view = RowUrgency(
+        level, covers_turn=urgency.get("later_turns") is not True
+    )
+    return level if urgency.get("sets_limit") is True else None
 
 
 def _apply_gate_member_status(agent: Agent, *, shipped_gate_id: str | None) -> None:

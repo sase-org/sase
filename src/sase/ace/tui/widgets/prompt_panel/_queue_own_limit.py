@@ -11,11 +11,17 @@ from __future__ import annotations
 from rich.text import Text
 
 from sase.core.runner_slots import DEFAULT_QUEUE_WEIGHT
+from sase.core.runner_slots.urgency import profile_label
 
-from ...models._queue_budget import row_queue_budget
+from ...models._queue_budget import role_limit_is_over, row_queue_budget
+from ...models._row_urgency import row_urgency
 from ...models.agent import Agent
 from ...models.agent_runner_slots import format_scaled_capacity
-from .._queue_weight_badge import queue_capacity_badge_number_style
+from .._queue_weight_badge import (
+    QUEUE_CAPACITY_BADGE_NUMBER_STYLE,
+    queue_capacity_badge_number_style,
+    urgency_label,
+)
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
     QUEUE_WORD_STYLE,
@@ -41,17 +47,25 @@ def row_limit_facts(
     else:
         weight = DEFAULT_QUEUE_WEIGHT if row.queue_weight is None else row.queue_weight
     own_limit = capacity is not None or multiplier is not None
+    limit = _row_admission_limit(
+        row, capacity, multiplier, weight, machine_limit, remote=remote
+    )
+    urgency = row.queue_capacity_urgency
+    view = row_urgency(row)
+    if not own_limit and view is not None and view.limit is not None:
+        # A turn that runs keeps only its level, so this is what that gives now.
+        own_limit, limit, urgency = True, view.limit, view.level
     return QueueReasonFacts(
         weight=weight,
         weight_explicit=row.queue_weight_explicit,
-        limit=_row_admission_limit(
-            row, capacity, multiplier, weight, machine_limit, remote=remote
-        ),
+        limit=limit,
         own_limit=own_limit,
         machine_limit=machine_limit,
         capacity=capacity,
         share=queue_share(multiplier, machine_limit),
         role=row.queue_capacity_role if own_limit else None,
+        urgency=None if role_limit_is_over(row) else urgency,
+        profile=None if view is None else view.profile,
     )
 
 
@@ -111,6 +125,8 @@ def own_limit_explanation(
     *stated* says whether that sentence already names an amount for the own limit. A
     typed limit in whole units explains itself, and a role's needs its role named.
     """
+    if facts.urgency is not None:
+        return _urgency_limit_text(facts)
     share = facts.share
     if share is None:
         return _role_units_explanation(facts) if facts.role is not None else None
@@ -122,6 +138,41 @@ def own_limit_explanation(
     if change is not None:
         text.append(" · ", style=QUEUE_DIM_STYLE)
         text.append(change)
+    return text
+
+
+def urgency_text(level: int) -> Text:
+    """Return ``urgency U2``, for a level whose limit is not known or not used."""
+    text = Text("urgency ", style=QUEUE_WORD_STYLE)
+    text.append(urgency_label(level), style=QUEUE_CAPACITY_BADGE_NUMBER_STYLE)
+    return text
+
+
+def _urgency_limit_text(facts: QueueReasonFacts) -> Text:
+    """Return ``own limit 28 = U2 · Active``, as far as each part is known.
+
+    The number is the one that counts at admission, so a raise or a cut is in it.
+    """
+    assert facts.urgency is not None
+    share = facts.share
+    if facts.limit is not None:
+        amount = format_amount(facts.limit)
+        style = limit_number_style(facts.limit, facts.machine_limit)
+    elif facts.capacity is not None:
+        amount, style = str(facts.capacity), _capacity_style(facts)
+    elif share is not None:
+        amount, style = share.label, share.number_style
+    else:
+        return urgency_text(facts.urgency)
+    text = Text(
+        "own limit " if facts.own_limit else "machine limit ", style=QUEUE_WORD_STYLE
+    )
+    text.append(amount, style=style)
+    text.append(" = ")
+    text.append(urgency_label(facts.urgency), style=QUEUE_CAPACITY_BADGE_NUMBER_STYLE)
+    if facts.profile is not None:
+        text.append(" · ", style=QUEUE_DIM_STYLE)
+        text.append(profile_label(facts.profile))
     return text
 
 
@@ -171,6 +222,8 @@ def own_limit_text(
     facts: QueueReasonFacts, *, remote: str | None, finished: bool = False
 ) -> Text | None:
     """Return the own limit as one part of the field, or ``None`` without one."""
+    if facts.urgency is not None:
+        return _urgency_limit_text(facts)
     if facts.share is not None:
         return _share_text(facts, facts.share, remote=remote, finished=finished)
     capacity = facts.capacity

@@ -111,6 +111,10 @@ def _member_budget_signature(member: Agent) -> tuple[object, ...]:
         member.queue_capacity_multiplier,
         member.queue_capacity_role,
         member.queue_capacity_bounded,
+        member.queue_capacity_urgency,
+        member.urgency_level,
+        member.urgency_source,
+        member.urgency_view,
         member.runner_effective_limit,
         member.fleet_origin_alias,
     )

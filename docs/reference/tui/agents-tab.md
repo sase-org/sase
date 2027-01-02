@@ -411,10 +411,10 @@ then by ID; the filter fragment matches bead ID or title. At most 100 rows rende
 keystroke, with a trailing `…N more — keep typing` row when more match. A bead already
 present in the field renders with a dim `· selected` suffix.
 
-The Agents and Beads fields each have their own completion list directly beneath them,
-but only one is ever visible at a time — whichever of the two fields was focused most
+The Agents, Beads, and Urgency fields each have their own completion list directly
+beneath them, but only one is ever visible at a time — that of the field focused most
 recently (Agents by default). Focusing Time, Capacity, or Priority never changes which
-list is shown, and the hidden list is not part of keyboard focus traversal.
+list is shown, and a hidden list is not part of keyboard focus traversal.
 
 The beads preview reports one of: an empty-field neutral message, a loading message
 while the bead catalog loads in the background, a neutral "bead store unavailable" state
@@ -427,7 +427,9 @@ a second `Enter` applies the wait as typed. Any edit to the Beads field disarms 
 guard. A store that can't be read never arms the guard, since bead stores sync through
 git and a locally-missing ID can still be valid upstream.
 
-Behavior depends on the agent's status:
+With [urgency levels](../runner-slots.md#pick-urgency), an **Urgency** field above
+Capacity lists them. Changing only the level never restarts an agent. Any other edit
+depends on the agent's status:
 
 - **WAITING or QUEUED agent**: Edit dependency names, bead gates, a time floor, the
   per-launch `capacity` budget, or the runner-slot `priority`. A runner-slot-parked
@@ -449,18 +451,17 @@ Priority must be a non-negative integer and defaults to `10`; lower values are a
 first. See [Runner slot waits](../runner-slots.md) for how priority interacts
 with FIFO order and the bounded deference window applied to deprioritized waiters.
 
-`Enter` applies, `Tab` accepts a highlighted agent- or bead-name completion and
+`Enter` applies, `Tab` accepts a highlighted agent, bead, or urgency level and
 otherwise moves focus to the next field, `Ctrl+R` runs the agent now by clearing every
 wait condition, and `Escape` cancels. The modal supports readline-style keybindings
 (`Ctrl+F`/`Ctrl+B`/`Ctrl+A`/`Ctrl+E`) for cursor movement.
 
-`Ctrl+J` and `Ctrl+K` walk forward and backward through the six fields directly, in the
-displayed order (Agents, Follow epics, Beads, Time, Capacity, Priority), wrapping around
-at either end and placing the cursor at the end of the field's current value. Unlike
-`Tab`, they never consume a highlighted completion, so they move focus even while a
-completion list is open; when focus is on the Agents or Beads completion list itself,
-the step is taken from that list's own field. `Up` / `Down` and `Ctrl+P` / `Ctrl+N` move
-within the visible completion list rather than between fields.
+`Ctrl+J` and `Ctrl+K` walk forward and backward through the fields in displayed order,
+wrapping at either end and placing the cursor at the end of the field's current value.
+Unlike `Tab`, they never consume a highlighted completion, so they move focus even while
+a completion list is open; when focus is on a completion list itself, the step is taken
+from that list's own field. `Up` / `Down` and `Ctrl+P` / `Ctrl+N` move within the
+visible completion list rather than between fields.
 
 ## VCS Tag Resolution in Fork/Wait
 

@@ -36,11 +36,22 @@ CAPACITY_MARK_STYLE = "dim"
 QUEUE_WEIGHT_BADGE_NUMBER_STYLE = "#87D7D7"
 QUEUE_CAPACITY_BADGE_NUMBER_STYLE = "#87AFD7"
 QUEUE_CAPACITY_BADGE_OVER_LIMIT_STYLE = "#FFD700"
+_LEVEL_PREFIX = "U"
 
 
 def budget_label_is_share(label: str) -> bool:
     """Return whether a budget label is a share (``0.6x``, ``5/8``) of the limit."""
     return label.endswith("x") or "/" in label
+
+
+def urgency_label(level: int) -> str:
+    """Return how a badge names an urgency level."""
+    return f"{_LEVEL_PREFIX}{level}"
+
+
+def budget_label_is_level(label: str) -> bool:
+    """Return whether a budget label names an urgency level (``U2``)."""
+    return label.startswith(_LEVEL_PREFIX)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,11 +61,16 @@ class QueueBudgetBadge:
     A share is drawn as ``units``, what it comes to on this machine, with a star
     (``c12*``), or as ``c?`` while the machine limit is unknown. ``units`` stays
     ``None`` for every other label, which is drawn as it is.
+
+    An urgency level stands in place of the limit that it gives. Its label, such as
+    ``U2``, has no ``c``. ``typed_limit`` is a limit that somebody typed beside the
+    level, which then counts instead (``U2 c10``).
     """
 
     label: str
     over_limit: bool
     units: float | None = None
+    typed_limit: QueueBudgetBadge | None = None
 
     @property
     def number_style(self) -> str:
@@ -70,15 +86,15 @@ class QueueBudgetBadge:
         return "".join(part for part, _style in self._segments())
 
     def _segments(self) -> tuple[tuple[str, str], ...]:
-        number = (
-            format_scaled_capacity(self.units)
-            if budget_label_is_share(self.label)
-            else self.label
-        )
-        return (
-            ("c", QUEUE_WEIGHT_BADGE_PREFIX_STYLE),
-            (number, self.number_style),
-        )
+        prefix, number = "c", self.label
+        if budget_label_is_level(self.label):
+            prefix, number = self.label[0], self.label[1:]
+        elif budget_label_is_share(self.label):
+            number = format_scaled_capacity(self.units)
+        own = ((prefix, QUEUE_WEIGHT_BADGE_PREFIX_STYLE), (number, self.number_style))
+        if self.typed_limit is None:
+            return own
+        return (*own, (" ", ""), *self.typed_limit._segments())
 
     def append_to(self, text: Text, *, pad: bool = True) -> None:
         if pad:
@@ -233,16 +249,25 @@ def _budget_badge(agent: Agent, request: Agent | None) -> QueueBudgetBadge | Non
         queue_machine_limit,
         row_queue_budget,
     )
+    from ..models._row_urgency import level_in_place_of_limit
 
     if request is None or hides_queue_settings(agent):
         return None
     capacity, multiplier = row_queue_budget(request)
-    return queue_budget_badge(
+    limit = queue_budget_badge(
         capacity,
         explicit=True,
         effective_limit=queue_machine_limit(agent),
         multiplier=multiplier,
     )
+    level = level_in_place_of_limit(request)
+    if level is None:
+        return limit
+    if limit is None or request.queue_capacity_urgency is not None:
+        return QueueBudgetBadge(
+            urgency_label(level), limit is not None and limit.over_limit
+        )
+    return QueueBudgetBadge(urgency_label(level), False, typed_limit=limit)
 
 
 def agent_queue_badges_key(agent: Agent) -> tuple[object, ...]:

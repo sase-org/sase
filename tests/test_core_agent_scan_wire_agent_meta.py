@@ -278,7 +278,7 @@ def test_agent_meta_plan_committed_preserves_true_false_and_absent() -> None:
 def test_finalizer_status_is_trailing_wire_field() -> None:
     """Additive wire fields stay last so older payloads keep key order."""
     names = [field.name for field in fields(AgentMetaWire)]
-    assert names[-18:] == [
+    assert names[-20:] == [
         "proc_id",
         "finalizer_status",
         "created_epics",
@@ -297,6 +297,8 @@ def test_finalizer_status_is_trailing_wire_field() -> None:
         "role_grant",
         "queue_roles",
         "role_capacity",
+        "urgency_level",
+        "urgency_source",
     ]
     assert AgentMetaWire().finalizer_status is None
     assert AgentMetaWire().created_epics == []

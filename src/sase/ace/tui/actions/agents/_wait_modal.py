@@ -20,6 +20,8 @@ from ._wait_helpers import (
     wait_own_bead_ids,
 )
 
+from ._wait_urgency import level_turn, load_wait_urgency_levels
+
 if TYPE_CHECKING:
     from ...models import Agent
     from ...modals import WaitModalResult
@@ -65,6 +67,7 @@ class AgentWaitModalMixin:
         from sase.core.wait_epic_follow_view import authored_wait_beads
 
         is_running = agent.status in {"STARTING", "RUNNING"}
+        turn = level_turn(agent)
         candidates = wait_modal_candidates(
             agent,
             self._visible_agent_completion_agents(),
@@ -77,6 +80,9 @@ class AgentWaitModalMixin:
         def handle_wait_result(result: WaitModalResult | None) -> None:
             if result is None:
                 return  # cancelled
+            if result.urgency_only:
+                self._apply_urgency(agent, result)  # type: ignore[attr-defined]
+                return
             if is_running:
                 self._apply_wait_running(agent, result)  # type: ignore[attr-defined]
             else:
@@ -122,6 +128,8 @@ class AgentWaitModalMixin:
                 is_running=is_running,
                 bead_project_key=wait_bead_project_key(agent),
                 own_bead_ids=wait_own_bead_ids(agent),
+                current_urgency=turn.urgency_level,
+                urgency_loader=lambda: load_wait_urgency_levels(turn),
             ),
             handle_wait_result,
         )

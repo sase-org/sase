@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from sase.core.agent_scan_wire_markers_wait_turn import WaitTurnBindingWire
     from sase.core.wait_epic_follow_view import EpicFollowView
 
+    from ._row_urgency import RowUrgency
+
 
 @dataclass
 class AgentStateQueueFields:
@@ -142,6 +144,10 @@ class AgentStateQueueFields:
     role_grant: dict[str, Any] | None = None
     # ``agent_meta.json::queue_roles``: queue settings that a prompt gave per role.
     queue_roles: dict[str, Any] | None = None
+    # ``agent_meta.json::urgency_level`` and ``urgency_source``: the level that was
+    # typed for this turn's session, or that its job gave it. Never the default.
+    urgency_level: int | None = None
+    urgency_source: str | None = None
     runner_claim_owner_key: str | None = None
     slot_requested_at: str | None = None
     held_by: str | None = None
@@ -162,6 +168,8 @@ class AgentStateQueueFields:
     # ``None`` for either means Rust gave no answer for this row.
     runner_capacity_shortfall: float | None = None
     runner_eligible: bool | None = None
+    # What the row's urgency level means now, looked up off the UI thread.
+    urgency_view: RowUrgency | None = None
 
     # Per-record capacity accounting projected from the authoritative machine
     # report (or the roster Rust snapshot before the first report lands).

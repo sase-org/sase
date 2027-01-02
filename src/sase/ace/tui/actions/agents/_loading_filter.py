@@ -58,6 +58,8 @@ def _agents_capacity_refresh_input_key(
     effective_limit: float,
 ) -> tuple[Any, ...]:
     """Return the value inputs that determine a cached-roster capacity apply."""
+    from ...models._row_urgency import rows_urgency_state
+
     report_token = getattr(report, "token", None)
     report_records = getattr(report, "record_inputs", ()) if report is not None else ()
     if report_token is None:
@@ -78,6 +80,8 @@ def _agents_capacity_refresh_input_key(
         ),
         _freeze_capacity_input(active_holds),
         effective_limit,
+        # A new profile changes what each level gives the rows that run.
+        _freeze_capacity_input(rows_urgency_state(roster)),
         roster_generation,
         tuple(id(agent) for agent in roster),
     )
@@ -277,6 +281,7 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
             "runner_capacity_blockers",
             "runner_capacity_shortfall",
             "runner_eligible",
+            "urgency_view",
             "capacity_state",
             "capacity_charged",
             "capacity_weight_source",
@@ -305,9 +310,9 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
 
         # Taken before the copy below, to notice units that move between turns.
         budgets = None
-        from ...models._queue_budget import has_queue_limit
+        from ...models._row_urgency import shows_queue_budget
 
-        if any(map(has_queue_limit, row_updates)):
+        if any(map(shows_queue_budget, row_updates)):
             from ._capacity_budget_refresh import DrawnBudgets
 
             budgets = DrawnBudgets(self)

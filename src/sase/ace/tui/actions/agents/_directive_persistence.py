@@ -15,6 +15,7 @@ from ._directive_persistence_models import (
     AgentTribeStorePatch,
     DirectivePersistenceResult,
     ReadyMarkerPatch,
+    UrgencyPatch,
 )
 from ._directive_persistence_update import persist_agent_directive_update
 from ._directive_persistence_wait import (
@@ -29,6 +30,7 @@ __all__ = [
     "AgentTribeStorePatch",
     "DirectivePersistenceResult",
     "ReadyMarkerPatch",
+    "UrgencyPatch",
     "persist_agent_directive_update",
     "persist_autonomy_toggle",
     "wait_meta_patch_for_token",

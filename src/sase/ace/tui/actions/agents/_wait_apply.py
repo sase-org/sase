@@ -46,7 +46,12 @@ class AgentWaitApplyMixin:
 
         from sase.macro.directive_edit import PromptWaitDirective
 
-        from ._wait_helpers import authored_result_beads, preserved_turn_target_agents
+        from ._wait_helpers import (
+            authored_result_beads,
+            preserved_turn_target_agents,
+            set_row_urgency,
+            urgency_payload,
+        )
 
         wait_names = list(result.agents)
         wait_beads = list(authored_result_beads(result, agent))
@@ -95,6 +100,7 @@ class AgentWaitApplyMixin:
                 ),
                 turn_target_agents=turn_target_agents,
             )
+            prior_urgency = (agent.urgency_level, agent.urgency_source)
             prior_waiting_for = list(agent.waiting_for)
             prior_waiting_for_beads = list(agent.waiting_for_beads)
             prior_waiting_for_hoods = list(agent.waiting_for_hoods)
@@ -123,6 +129,7 @@ class AgentWaitApplyMixin:
                     return
                 if getattr(agent, "_directive_generation", None) is not generation:
                     return
+                agent.urgency_level, agent.urgency_source = prior_urgency
                 agent.waiting_for = prior_waiting_for
                 agent.waiting_for_beads = prior_waiting_for_beads
                 agent.waiting_for_hoods = prior_waiting_for_hoods
@@ -191,6 +198,7 @@ class AgentWaitApplyMixin:
                         "update_wait_priority": update_wait_priority,
                         "wait_priority": result.priority,
                     },
+                    **urgency_payload(result),
                 },
                 cl_name=agent.cl_name or agent.display_name or "agent",
                 display_name=f"Persist wait: {agent.display_name}",
@@ -198,6 +206,7 @@ class AgentWaitApplyMixin:
             )
             if not submitted:
                 return
+            set_row_urgency(agent, result)
             agent.waiting_for = wait_names
             agent.waiting_for_beads = wait_beads
             agent.waiting_for_hoods = wait_hoods

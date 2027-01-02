@@ -69,6 +69,9 @@ def clan_queue_budget(agent: Agent) -> ClanQueueBudget:
     over_limit = False
     for member in counted:
         badge = agent_queue_budget_badge(member)
+        if badge is not None and badge.typed_limit is not None:
+            # This counts limits, and the typed one is the limit that applies.
+            badge = badge.typed_limit
         counts[badge.label if badge else None] += 1
         if badge is None:
             continue

@@ -274,6 +274,28 @@ machine has reads `own limit 32, cut from 48* to the machine limit`. When the ag
 finishes, a role's limit disappears from the row and the field. A typed limit stays on a
 finished agent, but not on a finished turn inside a session.
 
+A limit from an [urgency level](#urgency) names the level and the current profile. The
+agent's row has `U2` in place of `c28`:
+
+```text
+Queue: #2 of 3 · 4m in queue
+       waiting for 5 units to free up (needs 4, 29 in use, own limit 28)
+       own limit 28 = U2 · Active
+```
+
+The number is what the level gives right now, so it changes with the profile. Once an
+agent runs, its row and field show only a level that someone typed or picked. A planner
+keeps the machine limit, so its level is on a line of its own:
+
+```text
+Queue: holds 1 of the machine's 32 units
+       worker turns: U2
+```
+
+A finished agent, or one whose typed limit wins over its level, reads `urgency U2`. A
+row from another machine shows the level and the limit that the machine sent, without a
+profile.
+
 A multiplier or fraction has the same starred number as the agent's row, and the field
 says how it was worked out. For a queued agent the calculation has its own line. Press
 `d` to expand the header and see it:
@@ -417,6 +439,19 @@ A `%u` in a later prompt replaces the level from there on. To change it at appro
 
 The prompt that continues a hijacked agent can't contain a `%u`, because that agent
 already has its session's level.
+
+### Change an agent's level {#pick-urgency}
+
+Press `w` on an agent that waits or runs, and focus **Urgency** in the
+[wait modal](tui/agents-tab.md#wait-modal). The list has each level's description, and
+the limit and priority that it gives this agent now. Type a number, or move with the
+arrow keys and press `Tab`.
+
+- Picking a level clears Capacity and Priority, because the level sets both. A value
+  that you type there afterwards wins over the level.
+- An empty field means that the agent has no level of its own.
+- When only the level changes, no agent restarts. An agent that waits follows it from
+  its next queue check, and one that runs goes on. The later turns of both follow it.
 
 ## Ask for a role during a turn {#role-request}
 

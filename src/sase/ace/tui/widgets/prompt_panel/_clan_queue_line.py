@@ -15,7 +15,7 @@ from ...models._queue_budget import usable_limit
 from ...models.agent import Agent
 from ...models.agent_runner_slots import format_scaled_capacity
 from .._clan_queue_budget import ClanQueueBudget, clan_queue_budget
-from .._queue_weight_badge import budget_label_is_share
+from .._queue_weight_badge import budget_label_is_level, budget_label_is_share
 from ._agent_queue_field import (
     ResponsiveQueueSection,
     holding_text,
@@ -79,7 +79,8 @@ def _clan_limits(budget: ClanQueueBudget) -> Text | None:
                 _append_limit(text, budget, label, badge.number_style)
             text.append(f" ×{count}")
     else:
-        text = Text("own limit ", style=QUEUE_WORD_STYLE)
+        level = budget_label_is_level(badge.label)
+        text = Text("urgency " if level else "own limit ", style=QUEUE_WORD_STYLE)
         _append_limit(text, budget, badge.label, badge.number_style)
         text.append(" per member")
     if budget.unfinished_only:

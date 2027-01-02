@@ -16,18 +16,24 @@ from typing import Any
 from rich.text import Text
 
 from sase.agent.status_buckets import agent_status_bucket
+from sase.core.runner_slots import WORKER_ROLE
 from sase.core.runner_slots.queue_roles import read_queue_roles
 
-from ...models._queue_budget import FINISHED_BUCKETS, turn_role
+from ...models._queue_budget import FINISHED_BUCKETS, queue_settings_row, turn_role
+from ...models._row_urgency import level_in_place_of_limit, row_urgency
 from ...models.agent import Agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
     current_agent_session_turn_row,
     is_sequential_agent_session_container,
 )
-from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
+from .._queue_weight_badge import (
+    QUEUE_CAPACITY_BADGE_NUMBER_STYLE,
+    QUEUE_WEIGHT_BADGE_NUMBER_STYLE,
+    urgency_label,
+)
 from .._role_grant_mark import ROLE_GRANT_COLOR, role_grant_turn
-from ._queue_own_limit import own_limit_text
+from ._queue_own_limit import own_limit_text, urgency_text
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
     QUEUE_WORD_STYLE,
@@ -52,11 +58,12 @@ def queue_role_field_lines(
     if agent_status_bucket(agent) in FINISHED_BUCKETS:
         return ()
     turn = _role_lines_turn(agent)
-    if not turn.queue_roles:
-        return ()
-    roles = read_queue_roles({"queue_roles": turn.queue_roles})
-    if not roles:
-        return ()
+    roles = (
+        read_queue_roles({"queue_roles": turn.queue_roles}) if turn.queue_roles else {}
+    )
+    level = _level_for_later_turns(agent)
+    if level is not None:
+        roles = {WORKER_ROLE: {}, **roles}
     own_role = turn_role(turn)
     borrowed_role = _active_borrowed_role(agent)
     lines: list[Text] = []
@@ -68,10 +75,24 @@ def queue_role_field_lines(
             fields,
             machine_limit=machine_limit,
             remote=remote,
+            level=level if role == WORKER_ROLE else None,
         )
         if line is not None:
             lines.append(line)
     return tuple(lines)
+
+
+def _level_for_later_turns(agent: Agent) -> int | None:
+    """Return a typed level that covers the session's workers, but not this turn."""
+    turn = queue_settings_row(agent)
+    view = None if turn is None else row_urgency(turn)
+    if turn is None or view is None or view.covers_turn:
+        return None
+    return level_in_place_of_limit(turn)
+
+
+def _level_text(level: int) -> Text:
+    return Text(urgency_label(level), style=QUEUE_CAPACITY_BADGE_NUMBER_STYLE)
 
 
 def _role_lines_turn(agent: Agent) -> Agent:
@@ -109,6 +130,7 @@ def _format_role_line(
     *,
     machine_limit: float | None,
     remote: str | None,
+    level: int | None = None,
 ) -> Text | None:
     parts: list[Text] = []
     if "weight" in fields:
@@ -134,6 +156,8 @@ def _format_role_line(
             parts.append(limit)
     if "priority" in fields:
         parts.append(Text(f"priority {fields['priority']}", style=QUEUE_WORD_STYLE))
+    if level is not None:
+        parts.append(urgency_text(level) if parts else _level_text(level))
     if not parts:
         return None
     line = Text()

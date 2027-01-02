@@ -44,6 +44,12 @@ class WaitModalResult:
     follow_mode: str = "mixed"
     epic_follow_agents: tuple[str, ...] | None = None
     turn_agents: list[str] = field(default_factory=list)
+    #: The level to save when ``update_urgency`` is set. ``None`` removes it.
+    urgency: int | None = None
+    update_urgency: bool = False
+    #: Nothing else changed, apart from a limit and a priority that the level
+    #: replaces. Such an edit never needs a restart.
+    urgency_only: bool = False
 
 
 __all__ = ["WaitAgentCandidate", "WaitModalResult"]

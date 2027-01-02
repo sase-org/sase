@@ -184,6 +184,8 @@ class AgentArtifactListMetaWire:
     role_grant: dict[str, Any] | None = None
     queue_roles: dict[str, Any] | None = None
     role_capacity: dict[str, Any] | None = None
+    urgency_level: int | None = None
+    urgency_source: str | None = None
 
 
 @dataclass(frozen=True)

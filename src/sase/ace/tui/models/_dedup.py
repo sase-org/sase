@@ -166,6 +166,9 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
     target.agent_role = target.agent_role or source.agent_role
     target.role_grant = target.role_grant or source.role_grant
     target.queue_roles = target.queue_roles or source.queue_roles
+    if target.urgency_level is None:
+        target.urgency_level = source.urgency_level
+        target.urgency_source = source.urgency_source
     if not target.queue_weight_invalid and source.queue_weight_invalid:
         target.queue_weight_invalid = True
         target.queue_weight_error = source.queue_weight_error

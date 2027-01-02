@@ -353,6 +353,10 @@ class AgentMetaWire:
     # Queue limit that this turn took from its role
     # (`sase.core.runner_slots.role_capacity`), apart from a typed one.
     role_capacity: dict[str, Any] | None = None
+    # Urgency level that someone typed for this turn or that its job gave it
+    # (`sase.core.runner_slots.urgency`), and which of the two it was.
+    urgency_level: int | None = None
+    urgency_source: str | None = None
 
     @property
     def agent_session_shell(self) -> AgentSessionTurnWire | None:

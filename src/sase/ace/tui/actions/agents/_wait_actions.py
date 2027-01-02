@@ -11,6 +11,7 @@ from ._wait_apply import AgentWaitApplyMixin
 from ._wait_modal import AgentWaitModalMixin
 from ._wait_relaunch import AgentWaitRelaunchMixin
 from ._wait_runner import AgentWaitRunnerMixin
+from ._wait_urgency import AgentWaitUrgencyMixin
 from ._wait_helpers import TabName as TabName
 
 
@@ -18,6 +19,7 @@ class AgentWaitActionsMixin(
     AgentWaitModalMixin,
     AgentWaitApplyMixin,
     AgentWaitRunnerMixin,
+    AgentWaitUrgencyMixin,
     AgentWaitRelaunchMixin,
 ):
     """Mixin providing agent wait editing and persistence actions."""

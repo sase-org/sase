@@ -9056,7 +9056,12 @@ WaitModal Input {
     width: 100%;
 }
 
+WaitModal #urgency-section {
+    height: auto;
+}
+
 WaitModal #agent-completion,
+WaitModal #urgency-completion,
 WaitModal #bead-completion {
     height: auto;
     max-height: 6;
@@ -9064,12 +9069,18 @@ WaitModal #bead-completion {
     scrollbar-gutter: stable;
 }
 
+WaitModal #urgency-completion {
+    max-height: 8;
+}
+
 WaitModal #agent-completion > .option-list--option,
+WaitModal #urgency-completion > .option-list--option,
 WaitModal #bead-completion > .option-list--option {
     padding: 0 1;
 }
 
 WaitModal #agent-completion > .option-list--option-highlighted,
+WaitModal #urgency-completion > .option-list--option-highlighted,
 WaitModal #bead-completion > .option-list--option-highlighted {
     background: $accent 40%;
     text-style: bold;
@@ -9078,6 +9089,7 @@ WaitModal #bead-completion > .option-list--option-highlighted {
 }
 
 WaitModal #time-preview,
+WaitModal #urgency-preview,
 WaitModal #capacity-preview,
 WaitModal #priority-preview,
 WaitModal #beads-preview {

@@ -388,6 +388,8 @@ same on the clan row and in the CLAN `Queue:` field; two queued members stay gen
 A capacity limit, typed or from the agent's role, renders as a quiet `cN` badge beside
 the `wN` weight badge. Once the agent runs, `▰4 c24*` shows what it holds instead of what
 it asked for.
+A limit from an [urgency level](../runner-slots.md#urgency) shows the level instead, such
+as `U2`, and so does any agent whose level was typed or picked.
 A multiplier or fraction shows its units with a star, such as `c12*` for `0.6x` at a
 limit of 20 or `c20*` for `5/8` at a limit of 32. The units
 follow the limit in effect now, including a temporary override. They are rounded up to a

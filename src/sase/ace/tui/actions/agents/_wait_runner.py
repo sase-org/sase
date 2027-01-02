@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from sase.agent.status_buckets import runner_slot_display_status
 
 from ..proc_actions import TrackedProcCompletion
-from ._wait_helpers import prompt_wait_spec
+from ._wait_helpers import prompt_wait_spec, set_row_urgency, urgency_payload
 
 if TYPE_CHECKING:
     from ...models import Agent
@@ -86,6 +86,7 @@ class AgentWaitRunnerMixin:
                 kept_source = f"{prior_role} role"
             elif prior_urgency is not None:
                 kept_source = f"urgency level {prior_urgency}"
+        prior_level = (agent.urgency_level, agent.urgency_source)
         prior_waiting_for = list(agent.waiting_for)
         prior_waiting_for_beads = list(agent.waiting_for_beads)
         prior_waiting_for_hoods = list(agent.waiting_for_hoods)
@@ -127,6 +128,7 @@ class AgentWaitRunnerMixin:
                     urgency_level=prior_urgency,
                     bounded=prior_bounded,
                 )
+            agent.urgency_level, agent.urgency_source = prior_level
             agent.waiting_for = prior_waiting_for
             agent.waiting_for_beads = prior_waiting_for_beads
             agent.waiting_for_hoods = prior_waiting_for_hoods
@@ -204,6 +206,7 @@ class AgentWaitRunnerMixin:
                     "wait_runners": result.capacity,
                     "queue_capacity_multiplier": result.capacity_multiplier,
                 },
+                **urgency_payload(result),
             },
             cl_name=agent.cl_name or agent.display_name or "agent",
             display_name=f"Persist runner wait: {agent.display_name}",
@@ -211,6 +214,7 @@ class AgentWaitRunnerMixin:
         )
         if not submitted:
             return
+        set_row_urgency(agent, result)
         agent.waiting_for = list(result.agents)
         agent.waiting_for_beads = list(runner_beads)
         agent.waiting_for_hoods = list(result.hoods)
@@ -250,6 +254,13 @@ class AgentWaitRunnerMixin:
         from ._roster_generation import notify_roster_status_mutation
 
         notify_roster_status_mutation(self)
+        if (
+            result.update_urgency
+            and result.urgency is not None
+            and result.capacity is None
+            and result.capacity_multiplier is None
+        ):
+            kept_source = f"urgency level {result.urgency}"
         label = _capacity_wait_label(result, kept_source)
         if result.priority is not None:
             label = f"{label}, priority {result.priority}"

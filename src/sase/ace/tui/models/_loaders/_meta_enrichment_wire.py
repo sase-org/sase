@@ -148,6 +148,8 @@ def enrich_agent_from_meta_wire(
     agent.agent_role = meta.agent_role
     agent.role_grant = meta.role_grant
     agent.queue_roles = meta.queue_roles
+    agent.urgency_level = meta.urgency_level
+    agent.urgency_source = meta.urgency_source
     auto_action = meta.auto_approve_plan_action or None
     meta_auto_approved = agent.approve or bool(meta.approve) or bool(auto_action)
     if meta_auto_approved:

@@ -57,6 +57,8 @@ _RUNTIME_ONLY_BUNDLE_FIELDS = (
             # Warm presentation state; meta enrichment reloads it from the
             # settled commit_expectation_status.json record.
             "commit_expectation",
+            # The capacity refresh looks it up again from the saved level.
+            "urgency_view",
             "diff_has_real_edits",
             "live_file_change_hint",
             "linked_file_change_hint",

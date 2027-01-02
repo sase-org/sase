@@ -85,6 +85,7 @@ def reference_sections(km: KeymapRegistry) -> Sections:
                     "This machine's runner capacity",
                 ),
                 ("cN", "Limit from %queue or its role"),
+                ("U2", "Urgency level, typed or queued"),
                 ("c24*", "Share of this machine's limit"),
                 ("c?", "A share, machine limit unknown"),
                 ("3 c6", "Queued agents with that budget"),

@@ -56,6 +56,7 @@ from sase.axe.run_agent_wait_slot_urgency import (
     checked_level_limit,
     followed_level,
     saved_level_limit,
+    take_picked_level,
 )
 from sase.axe.runner_idle_memory import (
     IDLE_TRIM_INTERVAL_SECONDS,
@@ -177,8 +178,13 @@ def _try_claim_runner_slot(
     # Both new processes and in-process successors pass through here. Read
     # the role outside the machine-wide lock on every poll. Only the budget
     # tracks edits, never the weight already requested.
+    typed = take_picked_level(artifacts_dir, agent_meta)
+    if typed is not None:
+        directive_threshold, directive_queue_capacity_multiplier, directive_priority = (
+            typed
+        )
     role = recorded_agent_role(agent_meta or {})
-    queue_roles = read_queue_roles(agent_meta)
+    queue_roles = read_queue_roles(agent_meta) if typed is None else {}
     role_defaults = None
     line = None
     levels = urgency_config()

@@ -34,6 +34,7 @@ from sase.core.runner_slots.queue_roles import (
 )
 from sase.core.runner_slots.urgency import (
     job_urgency_level,
+    picked_urgency,
     read_urgency_level,
     turn_urgency,
     turn_urgency_level,
@@ -272,7 +273,10 @@ def build_agent_meta(
             else _predecessor_record(agent_session_attach_plan)
         )
     )
-    if (
+    picked = picked_urgency(inputs.preserved)
+    if picked is not None:
+        agent_meta.update(picked)
+    elif (
         chop_meta
         and not read_urgency_level(predecessor_urgency)
         and not inputs.preserved.get(AGENT_ROLE_KEY)

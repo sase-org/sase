@@ -8,6 +8,11 @@ from pathlib import Path
 from sase.core.agent_scan_wire_markers import finalizer_status_from_mapping
 from sase.core.agent_tribe import canonicalize_agent_tribe_metadata
 from sase.core.output_variable_values import coerce_var_map
+from sase.core.runner_slots.urgency import (
+    URGENCY_LEVEL_KEY,
+    URGENCY_SOURCE_KEY,
+    read_urgency_level,
+)
 from sase.plan_chain import (
     agent_session_parallel_value,
     agent_session_role_value,
@@ -128,6 +133,9 @@ def enrich_agent_from_meta(
     agent.role_grant = role_grant if isinstance(role_grant, dict) else None
     queue_roles = data.get("queue_roles")
     agent.queue_roles = queue_roles if isinstance(queue_roles, dict) else None
+    urgency = read_urgency_level(data)
+    agent.urgency_level = urgency.get(URGENCY_LEVEL_KEY)
+    agent.urgency_source = urgency.get(URGENCY_SOURCE_KEY)
     if data.get("vcs_provider"):
         agent.vcs_provider = data["vcs_provider"]
     if data.get("workspace_dir"):

@@ -114,6 +114,40 @@ def result_has_wait_spec(result: WaitModalResult) -> bool:
     )
 
 
+def urgency_payload(result: WaitModalResult) -> dict[str, dict[str, object]]:
+    """Return the part of a directive payload that saves the picked level.
+
+    A picked level replaces a typed limit and priority, unless the same edit typed
+    new ones.
+    """
+    if not result.update_urgency:
+        return {}
+    picked = result.urgency is not None
+    return {
+        "urgency": {
+            "level": result.urgency,
+            "clear_capacity": picked
+            and result.capacity is None
+            and result.capacity_multiplier is None,
+            "clear_priority": picked and result.priority is None,
+        }
+    }
+
+
+def set_row_urgency(agent: Agent, result: WaitModalResult) -> None:
+    """Show the picked level on *agent*'s row until its files are read again."""
+    if not result.update_urgency:
+        return
+    from sase.core.runner_slots.urgency import URGENCY_TYPED
+
+    agent.urgency_level = result.urgency
+    agent.urgency_source = (
+        None if result.urgency is None else agent.urgency_source or URGENCY_TYPED
+    )
+    if result.urgency is not None and agent.queue_capacity_urgency is not None:
+        agent.queue_capacity_urgency = result.urgency
+
+
 def _derived_added_bead_ids(agent: object | None) -> frozenset[str]:
     """Return bead IDs a follow promotion derived for *agent*, if any."""
     if agent is None:
@@ -229,7 +263,12 @@ def prompt_wait_spec(
         capacity_multiplier=result.capacity_multiplier,
         epic_follow_agents=follow,
         turn_target_agents=turn_target_agents,
-        clear_priority=result.update_priority and result.priority is None,
+        clear_capacity=result.update_urgency and result.urgency is not None,
+        clear_priority=result.priority is None
+        and (
+            result.update_priority
+            or (result.update_urgency and result.urgency is not None)
+        ),
     )
 
 

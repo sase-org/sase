@@ -54,6 +54,18 @@ class ReadyMarkerPatch:
 
 
 @dataclass(frozen=True)
+class UrgencyPatch:
+    """A level picked for one turn, or ``None`` to remove the one it has.
+
+    The flags say whether the level replaces a typed limit and a typed priority.
+    """
+
+    level: int | None
+    clear_capacity: bool = False
+    clear_priority: bool = False
+
+
+@dataclass(frozen=True)
 class AgentDirectivePersistenceSpec:
     """All disk mutations for one macro directive-backed property edit."""
 
@@ -64,6 +76,7 @@ class AgentDirectivePersistenceSpec:
     waiting_marker: WaitingMarkerPatch | None = None
     ready_marker: ReadyMarkerPatch | None = None
     turn_target_agents: tuple[str, ...] | None = None
+    urgency_patch: UrgencyPatch | None = None
 
 
 @dataclass(frozen=True)
@@ -93,5 +106,6 @@ __all__ = [
     "AgentTribeStorePatch",
     "DirectivePersistenceResult",
     "ReadyMarkerPatch",
+    "UrgencyPatch",
     "WaitingMarkerPatch",
 ]

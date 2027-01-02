@@ -66,7 +66,8 @@ def overlay_live_auto_keys(
     file must not destroy the only good copy. A non-empty in-memory bead id
     remains authoritative; otherwise a live mid-turn bead binding is carried
     forward. A role granted while the turn runs also wins, with the weight and
-    role that it set or put back.
+    role that it set or put back. So does an urgency level that was picked for the
+    turn after it was launched.
     """
     live = disk_meta if disk_meta is not None else _read_disk_meta(artifacts_dir)
     if live is None:
@@ -88,6 +89,10 @@ def overlay_live_auto_keys(
                 agent_meta[key] = live[key]
             else:
                 agent_meta.pop(key, None)
+    if live.get("urgency_picked") is True:
+        from sase.core.runner_slots.urgency import overlay_picked_urgency
+
+        overlay_picked_urgency(agent_meta, live)
     _overlay_live_turn_keys(agent_meta, live)
     return agent_meta
 
@@ -135,6 +140,8 @@ def live_plan_successor_meta(
     """
     seeded = dict(base_meta)
     overlay_live_auto_keys(artifacts_dir, seeded)
+    # That a level was picked says something about the predecessor's turn alone.
+    seeded.pop("urgency_picked", None)
     if seeded.get("auto_approve_plan_action") == "plan":
         del seeded["auto_approve_plan_action"]
     return seeded

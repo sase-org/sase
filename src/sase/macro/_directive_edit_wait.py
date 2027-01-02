@@ -19,6 +19,7 @@ from .queue_directive import (
     format_queue_directive,
     raise_capacity_to_weight,
 )
+from .urgency_directive import set_prompt_urgency
 
 AutoMode = Literal["plan", "tale", "epic"]
 
@@ -127,6 +128,37 @@ def set_prompt_wait_and_queue(
         remove_time_macros=True,
     )
     return add_job_lines(rewritten, role_lines)
+
+
+def pick_prompt_urgency(
+    prompt: str,
+    level: int | None,
+    *,
+    clear_capacity: bool = False,
+    clear_priority: bool = False,
+) -> str:
+    """Return *prompt* with the *level* that was picked for its agent, or none.
+
+    A picked level can replace the limit and the priority that the prompt gave the
+    agent. Its weight and its role lines stay.
+    """
+    rewritten = set_prompt_urgency(prompt, level)
+    if not (clear_capacity or clear_priority):
+        return rewritten
+    rest, role_lines = take_queue_role_lines(rewritten)
+    priority, weight = _existing_queue_priority_and_weight(rest)
+    capacity, multiplier = _existing_queue_capacity(rest)
+    edited = set_prompt_directive(
+        rest,
+        {"queue"},
+        format_queue_directive(
+            capacity=None if clear_capacity else capacity,
+            capacity_multiplier=None if clear_capacity else multiplier,
+            priority=None if clear_priority else priority,
+            weight=weight,
+        ),
+    )
+    return add_job_lines(edited, role_lines)
 
 
 def set_prompt_queue(

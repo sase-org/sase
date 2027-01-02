@@ -32,11 +32,15 @@ def format_urgency_directive(level: int) -> str:
     return f"%urgency:{level}"
 
 
-def set_prompt_urgency(prompt: str, level: int) -> str:
-    """Return *prompt* with *level* in place of any level that it names itself."""
+def set_prompt_urgency(prompt: str, level: int | None) -> str:
+    """Return *prompt* with *level* in place of any level that it names itself.
+
+    Without a *level*, the prompt names none.
+    """
     from ._directive_edit_core import set_prompt_directive
 
-    return set_prompt_directive(prompt, {"urgency"}, format_urgency_directive(level))
+    directive = None if level is None else format_urgency_directive(level)
+    return set_prompt_directive(prompt, {"urgency"}, directive)
 
 
 def require_urgency_level(level: int | None) -> None:

@@ -48,6 +48,37 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("write_json_file",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
+    (
+        "src/sase/ace/tui/actions/agents/_directive_persistence_urgency.py:_save_level"
+    ): Review(
+        mutation_calls=("write_json_file",),
+        batched_by=(
+            BatchedCoverage(
+                caller_context=(
+                    "src/sase/ace/tui/actions/agents/"
+                    "_directive_persistence_urgency.py:pick_turn_urgency"
+                ),
+                helper_call="_save_level",
+                lifecycle_call=_UPDATE_INDEX,
+            ),
+        ),
+    ),
+    (
+        "src/sase/ace/tui/actions/agents/_directive_persistence_urgency.py:"
+        "_mark_queued_turn"
+    ): Review(
+        mutation_calls=("write_json_file",),
+        batched_by=(
+            BatchedCoverage(
+                caller_context=(
+                    "src/sase/ace/tui/actions/agents/"
+                    "_directive_persistence_urgency.py:pick_turn_urgency"
+                ),
+                helper_call="_mark_queued_turn",
+                lifecycle_call=_UPDATE_INDEX,
+            ),
+        ),
+    ),
     "src/sase/ace/tui/actions/agents/_directive_persistence_autonomy.py:persist_autonomy_toggle": Review(
         mutation_calls=("write_json_file",),
         lifecycle_calls=(_UPDATE_INDEX,),

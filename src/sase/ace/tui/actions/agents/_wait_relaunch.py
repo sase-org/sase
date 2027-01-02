@@ -52,8 +52,12 @@ def _prepare_wait_relaunch_prompt(
             ) from exc
 
     from sase.macro.directive_edit import set_prompt_wait_and_queue
+    from sase.macro.urgency_directive import set_prompt_urgency
 
-    return set_prompt_wait_and_queue(prepared, wait_spec)
+    prepared = set_prompt_wait_and_queue(prepared, wait_spec)
+    if result.update_urgency:
+        prepared = set_prompt_urgency(prepared, result.urgency)
+    return prepared
 
 
 def _prompt_forces_name_reuse(prompt: str) -> bool:

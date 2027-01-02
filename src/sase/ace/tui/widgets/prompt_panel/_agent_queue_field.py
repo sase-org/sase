@@ -33,12 +33,18 @@ from ...models._queue_budget import (
     row_is_queued,
     usable_limit,
 )
+from ...models._row_urgency import level_in_place_of_limit, row_urgency
 from ...models.agent import Agent, format_compact_duration, wait_display_agent
 from ...models.agent_runner_slots import format_queue_weight_badge_value
 from ...models.agent_time import queued_for_label
 from .._queue_weight_badge import QUEUE_WEIGHT_BADGE_NUMBER_STYLE
 from ._agent_role_field import role_field_lines
-from ._queue_own_limit import own_limit_explanation, own_limit_text, row_limit_facts
+from ._queue_own_limit import (
+    own_limit_explanation,
+    own_limit_text,
+    row_limit_facts,
+    urgency_text,
+)
 from ._queue_role_lines import queue_role_field_lines
 from ._queue_reason import (
     QUEUE_DIM_STYLE,
@@ -273,6 +279,9 @@ def queued_place(
             Text(f"priority {waiter.wait_priority}", style=QUEUED_STATUS_COLOR)
         )
     facts = _waiter_facts(agent, selection, now=now)
+    level = _level_beside_limit(waiter, facts)
+    if level is not None:
+        details.append(Text(f"urgency U{level}", style=QUEUED_STATUS_COLOR))
     return _QueuedPlace(
         place=place,
         details=tuple(details),
@@ -280,6 +289,16 @@ def queued_place(
         reason=queue_reason(facts),
         facts=facts,
     )
+
+
+def _level_beside_limit(row: Agent, facts: QueueReasonFacts) -> int | None:
+    """Return *row*'s typed level when it covers the turn but sets no limit."""
+    if facts.urgency is not None:
+        return None
+    view = row_urgency(row)
+    if view is not None and not view.covers_turn:
+        return None
+    return level_in_place_of_limit(row)
 
 
 def _waiter_facts(
@@ -340,6 +359,8 @@ def _evaluated_facts(
     )
     if row_agrees and facts.own_limit:
         facts = replace(facts, role=row.role)
+    # A level stays the same while its number moves, so a late row still names it.
+    facts = replace(facts, urgency=row.urgency, profile=row.profile)
     limit, shortfall = facts.limit, facts.shortfall
     if (
         limit is None
@@ -398,7 +419,7 @@ def _unit_parts(agent: Agent) -> list[Text]:
         if row.capacity_state == "riding_claim":
             # It never asked for units, so no admission raised or cut its limit.
             facts = replace(facts, limit=None)
-        return _setting_parts(
+        parts = _setting_parts(
             facts,
             verb,
             remote=remote,
@@ -406,6 +427,8 @@ def _unit_parts(agent: Agent) -> list[Text]:
             priority=priority,
             charged=charged,
         )
+        level = _level_beside_limit(row, facts)
+        return parts if level is None else [*parts, urgency_text(level)]
 
     if bucket in FINISHED_BUCKETS:
         if hides_settings:

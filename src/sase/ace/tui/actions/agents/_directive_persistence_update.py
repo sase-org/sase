@@ -43,6 +43,7 @@ def persist_agent_directive_update(
         or spec.meta_patch is not None
         or spec.waiting_marker is not None
         or spec.ready_marker is not None
+        or spec.urgency_patch is not None
     )
     lock = (
         agent_directive_lock(artifacts_path)
@@ -84,6 +85,17 @@ def persist_agent_directive_update(
                 selected_turn_names=selected_turn_names,
             )
             result = replace(result, waiting_updated=True)
+        if spec.urgency_patch is not None:
+            if artifacts_path is None:
+                raise ValueError("artifacts_dir is required for urgency updates")
+            from ._directive_persistence_urgency import pick_turn_urgency
+
+            marked = pick_turn_urgency(artifacts_path, spec.urgency_patch)
+            result = replace(
+                result,
+                meta_updated=True,
+                waiting_updated=result.waiting_updated or marked,
+            )
         if spec.ready_marker is not None:
             if artifacts_path is None:
                 raise ValueError("artifacts_dir is required for ready marker updates")

@@ -85,6 +85,9 @@ class QueueReasonFacts:
     whether that comes from its own ``%queue`` setting or from the machine. That
     setting is either ``capacity``, in units, or ``share``. ``role`` names the role
     that supplied it, and is ``None`` for a typed one.
+
+    ``urgency`` is the level that supplied the limit, and ``profile`` the urgency
+    profile that it was looked up in.
     """
 
     weight: float | None = None
@@ -99,6 +102,8 @@ class QueueReasonFacts:
     capacity: int | None = None
     share: QueueShare | None = None
     role: str | None = None
+    urgency: int | None = None
+    profile: str | None = None
 
     @property
     def set_units(self) -> float | None:

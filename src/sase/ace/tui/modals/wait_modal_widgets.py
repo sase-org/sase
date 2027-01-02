@@ -34,6 +34,10 @@ class BeadCompletionList(OptionList):
     """Local completion list for waitable beads."""
 
 
+class UrgencyCompletionList(OptionList):
+    """Local list of this machine's urgency levels."""
+
+
 def _truncate(value: str, width: int) -> str:
     """Truncate *value* to a fixed display width."""
     if len(value) <= width:

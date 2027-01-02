@@ -15,7 +15,8 @@ from typing import Any
 from rich.text import Text
 
 from ...models._agent_clan import clan_members
-from ...models._queue_budget import has_queue_limit, row_queue_budget
+from ...models._queue_budget import row_queue_budget
+from ...models._row_urgency import shows_queue_budget
 from ...models.agent import Agent, wait_display_agent
 from ...models.agent_session_members import (
     concrete_agent_session_turn_rows,
@@ -83,7 +84,7 @@ class DrawnBudgets:
         self._before = {
             row.identity: _drawn_budget(row)
             for row in getattr(app, "_agents", ())
-            if any(map(has_queue_limit, _budget_sources(row)))
+            if any(map(shows_queue_budget, _budget_sources(row)))
         }
 
     def changed_rows(self) -> dict[int, Agent]:

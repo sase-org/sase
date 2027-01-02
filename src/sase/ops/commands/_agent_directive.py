@@ -225,15 +225,53 @@ def _spec_from_payload(payload: Mapping[str, Any], *, artifacts_dir: str) -> Any
             identity=tuple(identity),
             tribe=payload["tribe"].get("tribe"),
         )
+    urgency = _urgency_patch_from_payload(payload.get("urgency"))
     return AgentDirectivePersistenceSpec(
         artifacts_dir=artifacts_dir,
-        prompt_mutator=_prompt_mutator_from_spec(payload.get("prompt")),
+        prompt_mutator=_with_urgency_edit(
+            _prompt_mutator_from_spec(payload.get("prompt")), urgency
+        ),
         meta_patch=meta_patch,
         tribe_patch=tribe,
         waiting_marker=waiting,
         ready_marker=ready,
         turn_target_agents=turn_target_agents,
+        urgency_patch=urgency,
     )
+
+
+def _urgency_patch_from_payload(payload: object) -> Any:
+    from sase.ace.tui.actions.agents._directive_persistence import UrgencyPatch
+    from sase.macro.urgency_directive import require_urgency_level
+
+    if not isinstance(payload, dict):
+        return None
+    level = payload.get("level")
+    if level is not None and (type(level) is not int or level < 0):
+        raise ValueError("urgency level must be a non-negative integer or null")
+    require_urgency_level(level)
+    return UrgencyPatch(
+        level=level,
+        clear_capacity=payload.get("clear_capacity") is True,
+        clear_priority=payload.get("clear_priority") is True,
+    )
+
+
+def _with_urgency_edit(mutator: Any, patch: Any) -> Any:
+    """Also rewrite the prompt's ``%urgency``, so that a relaunch keeps the level."""
+    if patch is None:
+        return mutator
+    from sase.macro.directive_edit import pick_prompt_urgency
+
+    def _set_urgency(prompt: str) -> str:
+        return pick_prompt_urgency(
+            prompt if mutator is None else mutator(prompt),
+            patch.level,
+            clear_capacity=patch.clear_capacity,
+            clear_priority=patch.clear_priority,
+        )
+
+    return _set_urgency
 
 
 def _resolve_tribe_payload(

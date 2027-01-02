@@ -6,7 +6,6 @@ from collections.abc import Callable
 from typing import Literal
 
 from rich.text import Text
-from textual.screen import ModalScreen
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 from textual.worker import Worker, WorkerState
@@ -27,7 +26,8 @@ from .wait_modal_beads import (
     loading_bead_option,
     overflow_bead_option,
 )
-from .wait_modal_types import WaitAgentCandidate, WaitModalResult
+from .wait_modal_types import WaitAgentCandidate
+from .wait_modal_urgency import WaitModalUrgencyScreen, WaitUrgencyLevels
 from .wait_modal_values import (
     active_fragment,
     parse_beads_value,
@@ -43,10 +43,17 @@ from .wait_modal_widgets import (
 )
 
 _BEAD_ROW_LIMIT = 100
-_ActiveCompletion = Literal["agents", "beads"]
+_ActiveCompletion = Literal["agents", "beads", "urgency"]
 
 
-class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
+_COMPLETION_LIST_IDS: dict[_ActiveCompletion, str] = {
+    "agents": "agent-completion",
+    "beads": "bead-completion",
+    "urgency": "urgency-completion",
+}
+
+
+class WaitModalCompletionScreen(WaitModalUrgencyScreen):
     """Base screen containing state shared by wait completion behaviors."""
 
     def __init__(
@@ -67,11 +74,14 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
         current_wait_for_epics_of: list[str] | None = None,
         current_turn_target_agents: list[str] | None = None,
         runner_effective_limit: float | None = None,
+        current_urgency: int | None = None,
+        urgency_loader: Callable[[], WaitUrgencyLevels] | None = None,
     ) -> None:
         """Initialize wait fields and completion state."""
         super().__init__()
         from sase.core.wait_epic_follow_view import follow_epics_mode
 
+        self._init_urgency(current_urgency, urgency_loader)
         self._current_waiting_for = current_waiting_for or []
         self._current_turn_target_agents = current_turn_target_agents or []
         self._agents_fragment_is_turn = False
@@ -82,6 +92,8 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
             self._current_waiting_for,
             self._current_wait_for_epics_of,
         )
+        self._initial_follow_mode = self._follow_mode
+        self._agent_prefill = ""
         self._bead_prefill = ", ".join(self._current_waiting_for_beads)
         self._time_prefill = prefill_time_token(
             current_wait_duration,
@@ -120,12 +132,9 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
         self._bead_catalog_worker: Worker[tuple[WaitBeadCatalog, str]] | None = None
 
     def _active_completion_list(self) -> OptionList:
-        widget_id = (
-            "bead-completion"
-            if self._active_completion == "beads"
-            else "agent-completion"
+        return self.query_one(
+            f"#{_COMPLETION_LIST_IDS[self._active_completion]}", OptionList
         )
-        return self.query_one(f"#{widget_id}", OptionList)
 
     def _set_active_completion(self, name: _ActiveCompletion) -> None:
         if self._active_completion == name:
@@ -134,13 +143,11 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
         self._apply_active_completion_visibility()
 
     def _apply_active_completion_visibility(self) -> None:
-        agent_list = self.query_one("#agent-completion", AgentCompletionList)
-        bead_list = self.query_one("#bead-completion", BeadCompletionList)
-        show_agents = self._active_completion == "agents"
-        agent_list.display = show_agents
-        agent_list.can_focus = show_agents
-        bead_list.display = not show_agents
-        bead_list.can_focus = not show_agents
+        for name, widget_id in _COMPLETION_LIST_IDS.items():
+            option_list = self.query_one(f"#{widget_id}", OptionList)
+            option_list.display = option_list.can_focus = (
+                name == self._active_completion
+            )
 
     def _refresh_completion(self) -> None:
         """Filter the dropdown on the active comma fragment."""
@@ -281,7 +288,11 @@ class WaitModalCompletionScreen(ModalScreen[WaitModalResult | None]):
             return WaitBeadCatalog(), self._project_label
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
-        """Apply the loaded bead catalog once the worker completes."""
+        """Apply the loaded bead catalog or urgency levels."""
+        if event.worker is self._urgency_worker:
+            if event.state == WorkerState.SUCCESS:
+                self._install_urgency_levels(event.worker.result)
+            return
         if event.worker is not self._bead_catalog_worker:
             return
         if event.state != WorkerState.SUCCESS:
