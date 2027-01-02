@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from sase._yaml_safe import yaml_safe_load_cached_text
+from sase.config.inherited import INHERITED_LAYER_NAME, load_inherited_config
 
 
 log = logging.getLogger(__name__)
@@ -181,6 +182,10 @@ class ConfigLayer:
     ignored_keys: list[str] = field(default_factory=list)
     present: bool | None = None
     error: str | None = None
+    #: Parts of ``inherited.yml`` that have no effect, one sentence each.
+    problems: list[str] = field(default_factory=list)
+    #: The repo that set each inherited setting, by dotted path.
+    inherited_from: dict[str, str] = field(default_factory=dict)
 
     def ignored_by_owner(self) -> dict[str, list[str]]:
         """Group ignored declarations by the layer that may supply them."""
@@ -242,6 +247,31 @@ def load_yaml_file_with_metadata(
         True,
         None,
         f"top-level YAML value is {type(data).__name__}, expected mapping",
+    )
+
+
+def inherited_config_layer(
+    config_path: Path | None, *, name: str = INHERITED_LAYER_NAME
+) -> ConfigLayer | None:
+    """Describe the settings inherited by *config_path*'s repo, if it has any.
+
+    ``data`` holds only what the repo may inherit, because many readers use a
+    layer's data without merging it.
+    """
+    inherited = load_inherited_config(config_path)
+    if inherited is None:
+        return None
+    return ConfigLayer(
+        name=name,
+        path=str(inherited.path),
+        exists=inherited.error is None,
+        list_strategy="concatenate",
+        keys=list(inherited.settings),
+        data=inherited.settings,
+        present=True,
+        error=inherited.error,
+        problems=list(inherited.problems),
+        inherited_from=dict(inherited.sources),
     )
 
 
@@ -358,6 +388,10 @@ def load_config_layers(
                 error=overlay_error,
             )
         )
+
+    inherited_layer = inherited_config_layer(local_path)
+    if inherited_layer is not None:
+        layers.append(inherited_layer)
 
     if local_path:
         local_present, local_data, local_error = load_yaml_file_with_metadata(

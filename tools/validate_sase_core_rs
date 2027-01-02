@@ -589,6 +589,7 @@ REQUIRED_BINDINGS = (
     "staged_handoff_receipt_authorizes",
     "local_command_trust_wire_schema_version",
     "project_local_commands",
+    "read_inherited_config",
     "digest_local_commands",
     "filter_trusted_local_layer",
     "decide_local_command_trust",

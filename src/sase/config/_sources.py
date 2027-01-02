@@ -185,9 +185,10 @@ def _merged_config_cheap_key(
 ) -> tuple[Any, ...]:
     """Return the pre-snapshot cache key for :func:`load_merged_config`.
 
-    The key covers the config token, the selected local path, that file's
-    stat signature, and the trust store's stat signature. A hit means neither
-    the YAML nor the trust evaluation could have changed without an explicit
+    The key covers the config token, the selected local path, the stat
+    signatures of that file and the one it inherits from, and the trust
+    store's stat signature. A hit means neither the YAML nor the trust
+    evaluation could have changed without an explicit
     ``clear_config_cache()``, so the caller may serve the cached merge
     without reading or evaluating the local layer.
     """
@@ -196,6 +197,7 @@ def _merged_config_cheap_key(
         local_stat = core.stat_token(local_path) if local_path is not None else None
     except Exception:
         local_stat = None
+    inherited_stat = cache.inherited_stat_token(local_path)
     try:
         from sase.core.paths import sase_home
 
@@ -203,7 +205,7 @@ def _merged_config_cheap_key(
         trust_stat = cache.stat_token(store_path)
     except Exception:
         trust_stat = None
-    return (token, True, str(local_path), local_stat, trust_stat)
+    return (token, True, str(local_path), local_stat, inherited_stat, trust_stat)
 
 
 _provider_config: ContextVar[dict[str, Any] | None] = ContextVar(
@@ -260,9 +262,9 @@ def load_merged_config() -> dict[str, Any]:
     """Load and cache the effective config from all source layers.
 
     The merge order is bundled defaults, plugin defaults, user config (lists
-    replace), selected overlays (lists concatenate), and project-local config
-    (lists concatenate).  The cache invalidates when candidate files, cwd, or
-    local-config inclusion changes. Each authored layer is normalized to
+    replace), selected overlays (lists concatenate), settings inherited from
+    the parent repo, and project-local config (lists concatenate).  The cache
+    invalidates when candidate files, cwd, or local-config inclusion changes. Each authored layer is normalized to
     canonical macro spellings before merging; the constant retired
     legacy-syntax policy bit joins the cache key for shape compatibility.
     """
@@ -290,7 +292,15 @@ def load_merged_config() -> dict[str, Any]:
         getattr(evaluation, "policy_version", None),
         getattr(evaluation, "status", "evaluation-error"),
     )
-    key = (token, True, str(local_path), local_snapshot.content_key, trust_key)
+    # The token can be a few seconds old, so each project file is keyed here too.
+    key = (
+        token,
+        True,
+        str(local_path),
+        local_snapshot.content_key,
+        cache.inherited_stat_token(local_path),
+        trust_key,
+    )
     cached = cache.merged_config_cache
     if cached is not None and cached[0] == key:
         return cached[1]

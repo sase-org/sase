@@ -86,11 +86,15 @@ def _contributing_config_layers() -> list[list[str | int]]:
     """``(path, mtime_ns, size)`` of every file-backed config layer that exists."""
     from sase.config.core import CONFIG_DIR, get_local_config_path, stat_token
     from sase.config.loading import get_overlay_paths
+    from sase.content_layout import inherited_config_path
 
     candidates = [CONFIG_DIR / "sase.yml", *get_overlay_paths(CONFIG_DIR)]
     local = get_local_config_path()
     if local is not None:
         candidates.append(local)
+        inherited = inherited_config_path(local)
+        if inherited is not None:
+            candidates.append(inherited)
 
     layers: list[list[str | int]] = []
     seen: set[str] = set()

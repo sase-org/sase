@@ -54,11 +54,14 @@ def check_config_layers() -> DiagnosticCheck:
             "retired_keys": list(layer.retired_keys),
             "ignored_keys": list(layer.ignored_keys),
             "error": layer.error,
+            "problems": list(layer.problems),
         }
         layer_rows.append(row)
         if layer.error:
             location = layer.path or layer.name
             problems.append(f"{location}: {layer.error}")
+        for problem in layer.problems:
+            problems.append(f"{layer.path or layer.name}: {problem}")
         if layer.unsupported_keys:
             location = layer.path or layer.name
             keys = ", ".join(layer.unsupported_keys)

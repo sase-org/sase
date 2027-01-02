@@ -38,7 +38,7 @@ Subcommands:
 usage: sase role list [-h] [-j] [-p PROJECT]
 ```
 
-List each role's description, weight and capacity, with the file that sets each value. Capacity also shows the units it comes to on this machine. Each value comes from your config, then the project's, then the built-in role. A value set nowhere comes from the `default` role.
+List each role's description, weight and capacity, with the file that sets each value. Capacity also shows the units it comes to on this machine. Each value comes from your config, then the project's own, then what the project inherits from its parent, then the built-in role. A value set nowhere comes from the `default` role.
 
 Options:
 

@@ -11,11 +11,16 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from sase.config.identity import AgentOwnerConfigSnapshot
-from sase.content_layout import discover_project_root, resolve_project_layout
+from sase.content_layout import (
+    discover_project_root,
+    inherited_config_path,
+    resolve_project_layout,
+)
 from sase.core.paths import machine_name_path
 
 
@@ -120,6 +125,20 @@ def _current_config_token_cache_cwd_key() -> str | None:
         return None
 
 
+def _inherited_token(
+    config_path: Path | None,
+    token: Callable[[Path], tuple[Any, ...] | None],
+) -> tuple[Any, ...] | None:
+    """Return the *token* of the file that *config_path*'s repo inherits from."""
+    path = inherited_config_path(config_path) if config_path else None
+    return token(path) if path else None
+
+
+def inherited_stat_token(config_path: Path | None) -> tuple[Any, ...] | None:
+    """Return the :func:`stat_token` of the settings that a repo inherits."""
+    return _inherited_token(config_path, _facade().stat_token)
+
+
 def _compute_current_config_token() -> tuple[Any, ...]:
     """Inspect config sources and return their current cache key."""
     core = _facade()
@@ -142,6 +161,7 @@ def _compute_current_config_token() -> tuple[Any, ...]:
     else:
         config = resolve_project_layout(project_root).config
         parts.append(tuple(core.stat_token(path) for path in config.candidates))
+        parts.append(_inherited_token(config.canonical.path, core.stat_token))
     return tuple(parts)
 
 
@@ -204,6 +224,7 @@ def config_source_identity() -> tuple[Any, ...]:
     else:
         config = resolve_project_layout(project_root).config
         parts.append(tuple(_file_identity(path) for path in config.candidates))
+        parts.append(_inherited_token(config.canonical.path, _file_identity))
     return tuple(parts)
 
 

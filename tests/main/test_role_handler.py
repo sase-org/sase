@@ -87,6 +87,7 @@ def test_each_value_names_its_own_file(
             "value": 4.0,
             "source": "project",
             "path": str(role_files["project"]),
+            "from": None,
             "inherited": False,
         },
         "capacity": {
@@ -94,6 +95,7 @@ def test_each_value_names_its_own_file(
             "units": 24.0,
             "source": "user",
             "path": str(role_files["user"]),
+            "from": None,
             "inherited": False,
         },
     }
@@ -120,6 +122,36 @@ def test_the_table_shows_values_files_and_a_role_that_cannot_start(
     assert "worker can't start here: it needs 4 units." in out
     assert f"project: {role_files['project']}" in out
     assert "gh_org__heavy" not in out
+
+
+def test_an_inherited_value_names_the_repo_it_came_from(
+    role_files: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = role_files["project"].parent / "child/sase"
+    root.mkdir(parents=True)
+    (root / "sase.yml").write_text("repo_type: project\n")
+    (root / "inherited.yml").write_text(
+        "parent: gh:bugyi-life/dev\nsettings: {roles: {worker: {weight: 4}}}\n"
+    )
+    monkeypatch.setenv("COLUMNS", "160")
+    monkeypatch.setattr(
+        "sase.core.runner_slots.project_role_config_path",
+        lambda _key: root / "sase.yml",
+    )
+    monkeypatch.setattr(
+        "sase.config.core.local_config_snapshot",
+        lambda _path: SimpleNamespace(effective={}),
+    )
+    assert _run("-p", "heavy", "-j") == 0
+    weight = _roles(capsys)["worker"]["weight"]
+    assert (weight["source"], weight["from"]) == ("inherited", "dev")
+    assert weight["path"] == str(root / "inherited.yml")
+    assert _run("-p", "heavy") == 0
+    out = capsys.readouterr().out
+    assert "4 (from dev)" in out
+    assert f"inherited: {root / 'inherited.yml'}" in out
 
 
 def test_an_unknown_project_is_refused(

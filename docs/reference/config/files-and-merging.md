@@ -165,7 +165,7 @@ import/publication commands, and recovery.
 
 ## Deep-Merge System
 
-Sase builds a merged configuration through five layers, each merged on top of the
+Sase builds a merged configuration through six layers, each merged on top of the
 previous:
 
 1. **`default_config.yml`** — bundled package defaults
@@ -176,7 +176,9 @@ previous:
 4. **Selected `sase_*.yml` overlays** — ordinary overlays plus only the machine overlay
    whose nested `id.machine_name` (or top-level compatibility fallback) matches
    `~/.sase/machine_name`, sorted alphabetically; lists **concatenate**
-5. **Local `sase/sase.yml`** — project-level config at the detected project root (or the
+5. **Inherited `sase/inherited.yml`** — settings that the repo's parent shares, copied
+   by `sase init`; see [Inherited settings](#inherited-settings)
+6. **Local `sase/sase.yml`** — project-level config at the detected project root (or the
    root `sase.yml` compatibility fallback); lists **concatenate** (highest priority)
 
 This allows splitting shared configuration across ordinary files (e.g., `sase_work.yml`,
@@ -189,7 +191,7 @@ Merge semantics:
 | Type        | Behavior                                                                   |
 | ----------- | -------------------------------------------------------------------------- |
 | **Dicts**   | Merged recursively (overlay keys override base keys).                      |
-| **Lists**   | Concatenated in layers 2, 4, and 5; **replaced** in layer 3 (user config). |
+| **Lists**   | Concatenated in layers 2, 4, and 6; **replaced** in layer 3 (user config). |
 | **Scalars** | Override (overlay value replaces base value).                              |
 
 For example, given a base file with two mentor profiles and an overlay or local project
@@ -202,7 +204,32 @@ combined, SASE recomposes it from the same layer chain so that keyed routine and
 entries merge by identity and AXE compatibility aliases (see
 [axe](scheduler-behavior.md#axe)) normalize to one effective shape.
 
-Source: `src/sase/config/core.py`, `src/sase/config/loading.py`
+`roles` has an exception of its own: user and machine settings beat both project layers.
+See [roles](agents-and-runners.md#roles).
+
+### Inherited settings
+
+`sase/inherited.yml` holds copies of settings from the repo's parent. It sits beside
+`sase/sase.yml`. A repo that still uses a root-level `sase.yml` has no inherited layer.
+
+```yaml
+parent: gh:bugyi-life/dev
+settings:
+  roles: { worker: { weight: 4 } }
+from:
+  roles.worker.weight: { repo: dev }
+```
+
+Don't edit this file. To change a value for one repo, set it in that repo's
+`sase/sase.yml`, which always wins over an inherited value.
+
+A repo can inherit only `roles.<name>.weight`. Anything else in the file has no effect,
+so the file can't add commands to a project. SASE logs a warning for each ignored entry,
+and `sase config layers`, `sase doctor` and the Config panel list them too. They show
+this layer as read-only.
+
+Source: `src/sase/config/core.py`, `src/sase/config/loading.py`,
+`src/sase/config/inherited.py`
 
 ## Directory Sharding
 

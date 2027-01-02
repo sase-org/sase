@@ -36,7 +36,8 @@ from sase.config.core import (
     load_config_layers,
     load_yaml_file_with_metadata,
 )
-from sase.config.layers import normalize_projects
+from sase.config.inherited import INHERITED_LAYER_NAME
+from sase.config.layers import inherited_config_layer, normalize_projects
 from sase.core.rust import require_rust_binding
 
 if TYPE_CHECKING:
@@ -155,6 +156,8 @@ def _layer_kind(name: str) -> str:
         return "overlay"
     if name == "local" or name.startswith("local:"):
         return "local"
+    if name.partition(":")[0] == INHERITED_LAYER_NAME:
+        return INHERITED_LAYER_NAME
     return "other"
 
 
@@ -175,7 +178,8 @@ def _serialize_layer(layer: ConfigLayer) -> dict[str, Any]:
     """Serialize a discovered ``ConfigLayer`` to the wire input shape.
 
     Package-backed layers (built-in defaults, plugin defaults) carry no path
-    and are never writable; file-backed layers (user, overlays, local) are.
+    and are never writable; file-backed layers (user, overlays, local) are,
+    except the inherited one, which only ``sase init`` writes.
     Project-owned catalogs such as ``tools:`` are stripped from non-local
     layers so list concatenation and deep merge cannot change argv identity.
     Each authored layer is normalized to canonical macro spellings before
@@ -183,20 +187,25 @@ def _serialize_layer(layer: ConfigLayer) -> dict[str, Any]:
     doctor checks.
     """
     value = without_retired_sdd_selectors(layer.data or {})
-    if _layer_kind(layer.name) != "local":
+    kind = _layer_kind(layer.name)
+    if kind != "local":
         value = without_project_only_keys(value)
     if isinstance(value, dict) and value:
         value = _normalize_layer_value(value, source=layer.name)
-    return {
+    wire: dict[str, Any] = {
         "name": layer.name,
-        "kind": _layer_kind(layer.name),
+        "kind": kind,
         "path": layer.path,
         "value": value,
         "list_strategy": layer.list_strategy,
-        "writable": layer.path is not None,
+        "writable": layer.path is not None and kind != INHERITED_LAYER_NAME,
         "exists": layer.exists,
         "error": layer.error,
     }
+    if layer.problems:
+        # Rust ignores this key. build_config_inventory reports it.
+        wire["problems"] = list(layer.problems)
+    return wire
 
 
 def serialize_config_layer(layer: ConfigLayer) -> dict[str, Any]:
@@ -229,19 +238,27 @@ def discover_layer_inputs(
     """Discover and serialize the ordered layer stack for the backend.
 
     Reuses :func:`load_config_layers` for the built-in/plugin/user/overlay
-    layers. When *local_paths* is given, the auto-discovered local layer is
-    replaced by one wire layer per explicitly-selected project-local file (the
+    layers. When *local_paths* is given, the auto-discovered project layers are
+    replaced by those of each explicitly-selected project-local file (the
     Config Center selects local config deliberately because ACE disables the
     implicit local layer).
     """
     layers = load_config_layers()
     locals_seq = tuple(local_paths)
     if locals_seq:
-        layers = [layer for layer in layers if _layer_kind(layer.name) != "local"]
+        project_kinds = ("local", INHERITED_LAYER_NAME)
+        layers = [
+            layer for layer in layers if _layer_kind(layer.name) not in project_kinds
+        ]
     inputs = [_serialize_layer(layer) for layer in layers]
     for path in locals_seq:
-        name = "local" if len(locals_seq) == 1 else f"local:{Path(path).name}"
-        inputs.append(_serialize_local_path(path, name=name))
+        suffix = "" if len(locals_seq) == 1 else f":{Path(path).name}"
+        inherited = inherited_config_layer(
+            Path(path), name=f"{INHERITED_LAYER_NAME}{suffix}"
+        )
+        if inherited is not None:
+            inputs.append(_serialize_layer(inherited))
+        inputs.append(_serialize_local_path(path, name=f"local{suffix}"))
     return inputs
 
 
@@ -378,6 +395,24 @@ def _plugin_schema_diagnostics(
             layer=f"plugin:{diagnostic.plugin}",
         )
         for diagnostic in diagnostics
+    )
+
+
+def _inherited_diagnostics(
+    layer_inputs: Sequence[dict[str, Any]],
+) -> tuple[ConfigDiagnostic, ...]:
+    """Warn about the parts of each ``inherited.yml`` that have no effect."""
+    return tuple(
+        ConfigDiagnostic(
+            severity="warning",
+            code="inherited_setting_ignored",
+            message=problem,
+            path=None,
+            layer=layer["name"],
+        )
+        for layer in layer_inputs
+        if layer["kind"] == INHERITED_LAYER_NAME
+        for problem in layer.get("problems", ())
     )
 
 
@@ -543,8 +578,8 @@ def inventory_with_new_overlay(
 ) -> tuple[ConfigInventory, str]:
     """Return a rebuilt inventory that includes a new overlay named *name*.
 
-    Inserts a synthetic, to-be-created overlay layer just below any local
-    layer (so it is the highest-priority overlay) and re-runs the Rust
+    Inserts a synthetic, to-be-created overlay layer just below any project
+    layers (so it is the highest-priority overlay) and re-runs the Rust
     inventory pass against the augmented stack. The Config Center uses this so
     "create overlay" can be planned/previewed before the file exists. Returns
     the new inventory and the synthetic overlay's layer name. When an overlay
@@ -558,7 +593,7 @@ def inventory_with_new_overlay(
         return inventory, layer_name
     insert_at = len(layers)
     for index, layer in enumerate(layers):
-        if layer.get("kind") == "local":
+        if layer.get("kind") in ("local", INHERITED_LAYER_NAME):
             insert_at = index
             break
     layers.insert(insert_at, new_layer)
@@ -616,7 +651,9 @@ def build_config_inventory(
     inventory = ConfigInventory.from_wire(
         payload, schema=schema_doc, layer_inputs=layer_inputs
     )
-    if composed is None or not composed.diagnostics:
+    extra = _inherited_diagnostics(layer_inputs)
+    if composed is not None:
+        extra += _plugin_schema_diagnostics(composed.diagnostics)
+    if not extra:
         return inventory
-    plugin_diagnostics = _plugin_schema_diagnostics(composed.diagnostics)
-    return replace(inventory, diagnostics=inventory.diagnostics + plugin_diagnostics)
+    return replace(inventory, diagnostics=inventory.diagnostics + extra)

@@ -15,6 +15,7 @@ from typing import Any, Literal
 from sase._yaml_safe import yaml_safe_load_cached_text
 from sase.core.rust import require_rust_binding
 from sase.config.identity import AgentOwnerConfigSnapshot
+from sase.config.inherited import INHERITED_LAYER_NAME, load_inherited_config
 from sase.config.layers import (
     MACHINE_ONLY_TOP_LEVEL_KEYS,
     normalize_projects,
@@ -43,7 +44,7 @@ def _layer_input(
         "path": str(path) if path is not None else None,
         "value": without_retired_sdd_selectors(value),
         "list_strategy": list_strategy,
-        "writable": path is not None,
+        "writable": path is not None and kind != INHERITED_LAYER_NAME,
         "exists": exists,
         "error": None,
     }
@@ -432,6 +433,24 @@ def merge_config_sources(
         )
         result = _deep_merge(result, contribution)
 
+    project_sets_roles = False
+    inherited = load_inherited_config(local_path)
+    if inherited is not None:
+        for problem in (inherited.error, *inherited.problems):
+            if problem:
+                log.warning("%s: %s", inherited.path, problem)
+        layer_inputs.append(
+            _layer_input(
+                name=INHERITED_LAYER_NAME,
+                kind=INHERITED_LAYER_NAME,
+                path=inherited.path,
+                value=inherited.settings,
+                list_strategy="concatenate",
+            )
+        )
+        result = _deep_merge(result, inherited.settings)
+        project_sets_roles = "roles" in inherited.settings
+
     if local_path:
         local_config = yaml_loader(local_path)
         if local_config:
@@ -462,16 +481,14 @@ def merge_config_sources(
                 ", ".join(local_config),
             )
             result = _deep_merge(result, contribution)
+            project_sets_roles = project_sets_roles or "roles" in contribution
 
-            # Only roles let the user override the project. Reapply just
-            # those fields so user nulls also mask local values.
-            if "roles" in contribution:
-                for layer in layer_inputs:
-                    if (
-                        layer["kind"] in ("user", "overlay")
-                        and "roles" in layer["value"]
-                    ):
-                        result = _deep_merge(result, {"roles": layer["value"]["roles"]})
+    # Only roles let the user override the project, inherited settings included.
+    # Reapply just those fields so user nulls also mask project values.
+    if project_sets_roles:
+        for layer in layer_inputs:
+            if layer["kind"] in ("user", "overlay") and "roles" in layer["value"]:
+                result = _deep_merge(result, {"roles": layer["value"]["roles"]})
 
     result = without_retired_sdd_selectors(result)
     result = _with_rust_normalized_axe(result, layer_inputs)

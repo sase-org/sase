@@ -122,10 +122,11 @@ def project_role_config_path(project: str | None) -> Path | None:
 
 def _role_config(project: str | None) -> object:
     """Read the target project's settings even in a multi-project host."""
+    from sase.config._cache import inherited_stat_token
     from sase.config.core import config_source_identity, stat_token
 
     local = project_role_config_path(project)
-    local_token = stat_token(local) if local else None
+    local_token = (stat_token(local), inherited_stat_token(local)) if local else None
     return _roles_for_sources(local, config_source_identity(), local_token)
 
 

@@ -239,6 +239,18 @@ def resolve_project_config_write_path(root: Path | str) -> Path:
     return resolve_project_layout(root).config.write_path
 
 
+def inherited_config_path(config_path: Path) -> Path | None:
+    """Return where the settings inherited by *config_path*'s repo are kept.
+
+    Only the canonical ``sase/sase.yml`` has such a file. A root-level
+    ``sase.yml`` does not, even in a checkout directory that is named ``sase``.
+    """
+    directory = config_path.parent
+    if (directory.name, config_path.name) != ("sase", "sase.yml"):
+        return None
+    return None if _has_vcs_marker(directory) else directory / "inherited.yml"
+
+
 def resolve_macro_file_sources(
     *,
     project_root: Path | str | None = None,
@@ -537,6 +549,7 @@ __all__ = [
     "display_path",
     "owning_checkout_root_for_config",
     "resolve_chezmoi_layout",
+    "inherited_config_path",
     "resolve_project_config_read_path",
     "resolve_project_config_write_path",
     "resolve_home_layout",

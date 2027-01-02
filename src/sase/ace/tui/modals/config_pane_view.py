@@ -23,6 +23,7 @@ _KIND_LABEL: dict[str, str] = {
     "plugin": "plugin",
     "user": "user",
     "overlay": "overlay",
+    "inherited": "inherited",
     "local": "local",
     "other": "other",
 }
@@ -31,6 +32,7 @@ _KIND_COLOR: dict[str, str] = {
     "plugin": "#AF87FF",
     "user": "#00D7AF",
     "overlay": "#87D7FF",
+    "inherited": "#D7AF5F",
     "local": "#5FAF5F",
     "other": "#888888",
 }

@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,18 @@ class _Source:
 
     label: str
     path: str | None
+    #: The repo that an inherited value came from.
+    repo: str | None = None
+
+
+@dataclass(frozen=True)
+class _RoleLayer:
+    """One layer's ``roles`` map."""
+
+    source: _Source
+    roles: Mapping[str, Any]
+    #: The repo that set each inherited setting, by dotted path.
+    repos: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -41,6 +53,7 @@ class _RoleRow:
             return {
                 "source": value.label if value else None,
                 "path": value.path if value else None,
+                "from": value.repo if value else None,
                 "inherited": inherited,
             }
 
@@ -197,41 +210,53 @@ def _role_rows(project: str | None, limit: int | None) -> list[_RoleRow]:
     return rows
 
 
-def _role_layers(project: str | None) -> list[tuple[_Source, dict[str, Any]]]:
+def _role_layers(project: str | None) -> list[_RoleLayer]:
     """Return each layer's ``roles`` map, from the weakest to the strongest."""
     from sase.config.core import load_config_layers, local_config_snapshot
+    from sase.config.inherited import INHERITED_LAYER_NAME, load_inherited_config
     from sase.core.runner_slots import project_role_config_path
 
-    shipped: list[tuple[_Source, dict[str, Any]]] = []
-    personal: list[tuple[_Source, dict[str, Any]]] = []
+    shipped: list[_RoleLayer] = []
+    personal: list[_RoleLayer] = []
+
+    def add(
+        target: list[_RoleLayer],
+        source: _Source,
+        data: Mapping[str, Any],
+        repos: Mapping[str, str] | None = None,
+    ) -> None:
+        if isinstance(roles := data.get("roles"), dict):
+            target.append(_RoleLayer(source, roles, repos or {}))
+
     for layer in load_config_layers():
         kind = layer.name.partition(":")[0]
-        if kind == "local":
+        if kind in ("local", INHERITED_LAYER_NAME):
             # The directory's own project is not always the one asked about.
             continue
         label = {"default": "built-in", "overlay": "machine"}.get(kind, kind)
         target = personal if kind in ("user", "overlay") else shipped
-        target.append((_Source(label, layer.path), layer.data))
+        add(target, _Source(label, layer.path), layer.data)
     path = project_role_config_path(project)
     if path is not None:
-        shipped.append(
-            (_Source("project", str(path)), local_config_snapshot(path).effective)
+        inherited = load_inherited_config(path)
+        if inherited is not None:
+            source = _Source(INHERITED_LAYER_NAME, str(inherited.path))
+            add(shipped, source, inherited.settings, inherited.sources)
+        add(
+            shipped,
+            _Source("project", str(path)),
+            local_config_snapshot(path).effective,
         )
-    return [
-        (source, roles)
-        for source, data in (*shipped, *personal)
-        if isinstance(roles := data.get("roles"), dict)
-    ]
+    return [*shipped, *personal]
 
 
-def _source_of(
-    layers: Sequence[tuple[_Source, dict[str, Any]]], role: str, field: str
-) -> _Source | None:
-    """Return the strongest layer that sets *role*'s *field*."""
-    for source, roles in reversed(layers):
-        settings = roles.get(role)
-        if isinstance(settings, dict) and field in settings:
-            return source
+def _source_of(layers: Sequence[_RoleLayer], role: str, setting: str) -> _Source | None:
+    """Return the strongest layer that sets *role*'s *setting*."""
+    for layer in reversed(layers):
+        settings = layer.roles.get(role)
+        if isinstance(settings, dict) and setting in settings:
+            repo = layer.repos.get(f"roles.{role}.{setting}")
+            return replace(layer.source, repo=repo)
     return None
 
 
@@ -290,7 +315,11 @@ def _value(value: str, source: _Source | None, inherited: bool) -> Text:
     from rich.text import Text
 
     text = Text(value, style="" if inherited else "green")
-    origin = "default role" if inherited else source.label if source else None
+    origin = None
+    if inherited:
+        origin = "default role"
+    elif source is not None:
+        origin = f"from {source.repo}" if source.repo else source.label
     if origin:
         text.append(f" ({origin})", style="dim")
     return text

@@ -52,6 +52,8 @@ def handle_config_command(args: argparse.Namespace) -> None:
     elif config_sub == "layers":
         from sase.config.core import DEPRECATED_TOP_LEVEL_KEYS, load_config_layers
 
+        from sase.config.inherited import INHERITED_LAYER_NAME
+
         layers = load_config_layers()
         for layer in layers:
             status = "loaded" if layer.exists else "not found"
@@ -59,8 +61,16 @@ def handle_config_command(args: argparse.Namespace) -> None:
             print(f"--- {layer.name} [{status}] ---")
             print(f"  path: {path_str}")
             print(f"  list_strategy: {layer.list_strategy}")
+            if layer.name == INHERITED_LAYER_NAME:
+                print("  read-only: `sase init` writes this file")
             if layer.exists and layer.keys:
                 print(f"  keys: {', '.join(layer.keys)}")
+            for setting, repo in sorted(layer.inherited_from.items()):
+                print(f"  {setting}: from {repo}")
+            if layer.error:
+                print(f"  error: {layer.error}")
+            for problem in layer.problems:
+                print(f"  warning: {problem}")
             if layer.unsupported_keys:
                 print(
                     f"  unsupported keys (ignored): {', '.join(layer.unsupported_keys)}"
@@ -122,10 +132,13 @@ def handle_config_command(args: argparse.Namespace) -> None:
         from sase.ace.tui.keymaps.registry import LEGACY_APP_KEY_ALIASES
         from sase.config._edit_yaml import set_key, unset_key
         from sase.config.core import load_config_layers
+        from sase.config.inherited import INHERITED_LAYER_NAME
 
         migrated_paths: list[str] = []
         for layer in load_config_layers():
             if not layer.loaded or not layer.path:
+                continue
+            if layer.name == INHERITED_LAYER_NAME:
                 continue
             path = Path(layer.path)
             try:

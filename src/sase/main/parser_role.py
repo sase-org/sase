@@ -41,8 +41,8 @@ def register_role_parser(subparsers: argparse._SubParsersAction) -> None:
             "that sets each value. Capacity also shows the units it comes to on "
             "this machine.\n"
             "\n"
-            "Each value comes from your config, then the project's, then the "
-            "built-in role. A value set nowhere comes from the `default` role."
+            "Each value comes from your config, then the project's own, then "
+            "what the project inherits from its parent, then the built-in role. A value set nowhere comes from the `default` role."
         ),
         epilog=(
             "examples:\n"

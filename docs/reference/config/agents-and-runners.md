@@ -167,9 +167,10 @@ roles:
 ```
 
 Each field is independent. Machine and user settings override the project's settings for
-`roles` alone. An absent field inherits the built-in value, then the corresponding field
-of `default`. Set a field to `null` to skip a lower layer and use `default`. Invalid
-settings produce a warning.
+`roles` alone, including the weights that a project
+[inherits from its parent](files-and-merging.md#inherited-settings). An absent field
+inherits the built-in value, then the corresponding field of `default`. Set a field to
+`null` to skip a lower layer and use `default`. Invalid settings produce a warning.
 
 By default a `worker` holds two units and every other role holds one, and each can start
 under the whole machine limit. Changing `default.weight` does not change `worker`, which
@@ -184,11 +185,11 @@ capacity shows on its agents' rows, such as `c15*`, and the deck header's
 [`Queue:` field](../runner-slots.md#queue-field) names the role. An agent that is
 already running can [ask for a role](../runner-slots.md#role-request).
 
-[`sase role list`](../cli/role.md) shows a project's values, the file that sets each
-one, and the units a capacity comes to on this machine. The target project is read from
-its primary checkout, so a role that was just pushed counts once that checkout is
-updated. `sase doctor` reports a leftover `queue.role_weights`, the setting that `roles`
-replaced.
+[`sase role list`](../cli/role.md) shows a project's values, the file that sets each one
+(an inherited weight shows its repo, as in `4 (from dev)`), and the units a capacity
+comes to on this machine. The target project is read from its primary checkout, so a
+role that was just pushed counts once that checkout is updated. `sase doctor` reports a
+leftover `queue.role_weights`, the setting that `roles` replaced.
 
 [Generated reference for `roles`](agents.md#roles)
 
