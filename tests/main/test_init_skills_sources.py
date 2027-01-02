@@ -291,6 +291,7 @@ def _disable_prettier_for_skill_generation(
                 "sase project list --json",
                 "effective_project_name",
                 "sase project current",
+                "sase project tree",
                 "sase project set-current <project>",
                 "sase project disable <project>",
                 "sase project alias list",

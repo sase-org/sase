@@ -46,6 +46,17 @@ def normalized_path(path: str) -> str:
     return str(Path(path).expanduser().resolve()) if path else ""
 
 
+def observed_origin(record: ProjectRecordWire) -> tuple[str, ParsedRepoRef | None]:
+    """Return a project's origin URL, and the repository its provider sees there."""
+    origin = read_git_origin_url(normalized_path(record.workspace_dir or ""))
+    if not origin:
+        return "", None
+    try:
+        return origin, parse_user_ref(origin, workflow_type=record.vcs_kind)
+    except Exception:
+        return origin, None
+
+
 def registration_facts(records: Sequence[ProjectRecordWire]) -> list[dict[str, Any]]:
     """Only observed origins count. A key-derived guess can omit the host."""
     rows = []
@@ -54,13 +65,9 @@ def registration_facts(records: Sequence[ProjectRecordWire]) -> list[dict[str, A
             continue
         workspace = normalized_path(record.workspace_dir or "")
         workflow = record.vcs_kind
-        origin = read_git_origin_url(workspace)
+        origin, parsed = observed_origin(record)
         identity = None
         if origin:
-            try:
-                parsed = parse_user_ref(origin, workflow_type=workflow)
-            except Exception:
-                parsed = None
             identity = parsed.identity_key if parsed else ""
             if parsed:
                 workflow = parsed.workflow_type

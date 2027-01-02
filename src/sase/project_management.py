@@ -98,6 +98,21 @@ def _management_from_config(config: Mapping[str, Any]) -> tuple[bool, str | None
     return marker or _REPO_TYPE_CONFIG_KEY in config, None
 
 
+def repo_type_from_config(config: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """Return what a repo says it is, or why its own config can't be used.
+
+    A repo marked only with the older ``is_sase_managed: true`` is a project. An
+    unmanaged repo has no type.
+    """
+
+    managed, error = _management_from_config(config)
+    if error is not None:
+        return None, error
+    if not managed:
+        return None, None
+    return config.get(_REPO_TYPE_CONFIG_KEY, _NEW_SETUP_REPO_TYPE), None
+
+
 def config_is_sase_managed(config: Mapping[str, Any]) -> bool:
     """Return whether a repo's own, unmerged config mapping marks it managed."""
 
@@ -190,4 +205,5 @@ __all__ = [
     "load_local_config",
     "managed_config_text",
     "project_management_status",
+    "repo_type_from_config",
 ]

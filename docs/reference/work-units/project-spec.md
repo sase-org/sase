@@ -295,6 +295,35 @@ prints the resolved project, or explains that nothing resolves and exits 0. See
 [sase's TUI: Current project](../tui/projects-tab.md#current-project) and
 [`ace.current_project`](../config/ace-behavior.md#acecurrentproject).
 
+### Project Tree
+
+`sase project tree` draws each project under the `parent` that its own `sase/sase.yml`
+names (see [`repo_type`](../config/core-behavior.md#repo_type)):
+
+```text
+life              area · not on this machine
+└── +dev          area · Software projects and the tools behind them
+    ├── +bob-cli  Command line for an Obsidian vault
+    │   └── bob-plugins, bob-mac-capture
+    └── +sase     Runs and tracks teams of coding agents
+
+No parent: +sase-bob
+```
+
+- A parent that isn't a project on this machine appears under its repository's name.
+- Linked repositories with `relation: child` appear on one line below their project.
+- Enabled projects without a parent are listed after the tree. That is not an error.
+- Problems come last, each with its fix: a loop, an area under a project, two enabled
+  projects with one address, or settings SASE can't read. A project in a loop counts as
+  having no parent.
+
+Name a project to see only its lineage and what is below it. `--json` gives the same
+facts, with parents before their children. Settings come from each project's checkout as
+it is now, committed or not. This is a local view, so private repositories appear,
+marked `private`. `sase project show` adds `Type`, `Parent` and `Lineage` lines.
+
+Source: `src/sase/project_tree.py`, `src/sase/main/project_handler_tree.py`
+
 ### Project Lifecycle
 
 Project lifecycle state controls whether a project appears in the default lists for
@@ -358,6 +387,7 @@ Common workflows:
 
 - Show the current project: `sase project current`
 - Make a project current without launching: `sase project set-current my-project`
+- See which project belongs to which: `sase project tree`
 - Disable a dormant project: `sase project disable old-project`
 - List disabled projects: `sase project list --state disabled`
 - List sibling project records: `sase project list --state sibling`

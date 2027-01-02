@@ -1,10 +1,11 @@
 ---
 name: sase_project
 description: >-
-  Inspect and manage SASE projects with `sase project` (list, add, create, show,
+  Inspect and manage SASE projects with `sase project` (list, tree, add, create, show,
   current, set-current, enable, disable, alias, suggest). Use when you need the set of
-  enabled projects, the current project, one project's lifecycle record, or
-  machine-readable project data — e.g. to fan out one agent per enabled project.
+  enabled projects, which project belongs to which, the current project, one project's
+  lifecycle record, or machine-readable project data — e.g. to fan out one agent per
+  enabled project.
 skill: true
 ---
 
@@ -17,9 +18,14 @@ state and aliases, or select projects for a multi-project workflow.
   `--state sibling`, or `--state all` to select other lifecycle records.
 - `sase project list --json` emits records whose key fields include `project_name`,
   `effective_project_name`, `state`, and `launchable`.
-- `sase project show <project>` shows one project's state, aliases, workspace, active
-  claims, launchability, warnings, and init-pending status. Add `--json` for
-  machine-readable data.
+- `sase project show <project>` shows one project's state, aliases, type, parent,
+  lineage, workspace, active claims, launchability, warnings, and init-pending status.
+  Add `--json` for machine-readable data.
+- `sase project tree [project]` shows which project belongs to which: each parent with
+  its children, the projects that have no parent, and any problem with its fix. Name a
+  project to see only its lineage and what is below it. Add `--json` for
+  machine-readable data. It can name private repositories, so don't copy its output into
+  anything public.
 - `sase project current` prints the current project derived from the VCS macro MRU head,
   colored with that project's accent. Add `--json` for machine-readable data.
 

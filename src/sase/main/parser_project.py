@@ -71,7 +71,7 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
     project_sub = project_parser.add_subparsers(
         dest="project_subcommand",
         help="Project subcommands",
-        metavar="{add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest}",
+        metavar="{add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest,tree}",
     )
 
     add_parser = project_sub.add_parser(
@@ -479,4 +479,41 @@ def register_project_parser(subparsers: argparse._SubParsersAction) -> None:
         "--refresh",
         action="store_true",
         help="Bypass the cached repository lists",
+    )
+
+    tree_parser = project_sub.add_parser(
+        "tree",
+        help="Show which project belongs to which",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Draw your projects under the parent each one names in its own "
+            "sase/sase.yml (repo_type, parent and summary). Enabled projects "
+            "without a parent are listed after the tree. Problems, such as two "
+            "projects that name each other as parent, come last with a fix for "
+            "each.\n\n"
+            "With PROJECT, show only its lineage and everything below it. A "
+            "parent that isn't a project on this machine still appears, named "
+            "after its repository.\n\n"
+            "This is a local view: private repositories appear, marked as "
+            "private. --json emits the same facts as nodes (parents first), "
+            "roots and problems. Exits 1 only when the tree can't be read or "
+            "PROJECT isn't in it."
+        ),
+        epilog=(
+            "examples:\n"
+            "  sase project tree\n"
+            "  sase project tree +sase\n"
+            "  sase project tree --json"
+        ),
+    )
+    tree_parser.add_argument(
+        "project",
+        nargs="?",
+        help="Show only this project's lineage and what is below it",
+    )
+    tree_parser.add_argument(
+        "-j",
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON",
     )

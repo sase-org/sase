@@ -36138,6 +36138,68 @@
             "stdin": false,
             "subcommands": [],
             "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
+            "description_digest": "d56073c8743a7147",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "tree",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "False",
+                "dest": "json",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-j",
+                  "--json"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "project",
+              "tree"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "project",
+                "is_remainder": false,
+                "kind": "project",
+                "metavar": "project",
+                "nargs": "?",
+                "required": false,
+                "value_hint": null
+              }
+            ],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": false
           }
         ],
         "writes": false

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 
 from sase.core.project_lifecycle_wire import (
     ProjectRecordWire,
@@ -14,7 +15,7 @@ from sase.core.project_lifecycle_wire import (
 _TAG_COLUMN_WIDTH = 16
 
 
-def _tag_for_record(record: ProjectRecordWire) -> str | None:
+def tag_for_record(record: ProjectRecordWire) -> str | None:
     """Return the ``+<name>`` tag for *record*, or ``None`` (D1)."""
     try:
         from sase.project_tags.catalog import is_project_tag_name
@@ -25,7 +26,7 @@ def _tag_for_record(record: ProjectRecordWire) -> str | None:
         return None
 
 
-def _accent_for_record(
+def accent_for_record(
     record: ProjectRecordWire,
     *,
     among: tuple[str, ...] | None = None,
@@ -62,7 +63,7 @@ def among_for_records(
         return ()
 
 
-def _color_enabled() -> bool:
+def color_enabled() -> bool:
     """Return whether CLI color output is enabled."""
     from sase.core.term_color import should_colorize
 
@@ -80,9 +81,9 @@ def record_to_json_dict(
     if isinstance(data, dict):
         data["state_source"] = "explicit" if record.state_explicit else "defaulted"
         data["effective_project_name"] = effective_project_name(record)
-        data["tag"] = _tag_for_record(record)
+        data["tag"] = tag_for_record(record)
         data["workflow_type"] = record.vcs_kind
-        data["accent"] = _accent_for_record(record, among=among)
+        data["accent"] = accent_for_record(record, among=among)
         if init_pending is not None:
             data["init_pending"] = bool(init_pending)
             if init_pending:
@@ -118,7 +119,7 @@ def print_records_table(
         return
 
     accent_among = among if among is not None else among_for_records(records)
-    use_color = _color_enabled()
+    use_color = color_enabled()
 
     print(
         f"{'PROJECT':<24} {'TAG':<{_TAG_COLUMN_WIDTH}} "
@@ -133,8 +134,8 @@ def print_records_table(
             state = record.state + ("*" if record.state_explicit else "")
             launch = "yes" if record.launchable and record.state == "enabled" else "no"
             project_label = _project_display_label(record)
-            tag = _tag_for_record(record) or "-"
-            accent = _accent_for_record(record, among=accent_among)
+            tag = tag_for_record(record) or "-"
+            accent = accent_for_record(record, among=accent_among)
             line = Text()
             line.append(f"{project_label:<24.24} ")
             if accent is not None and tag != "-":
@@ -154,7 +155,7 @@ def print_records_table(
         state = record.state + ("*" if record.state_explicit else "")
         launch = "yes" if record.launchable and record.state == "enabled" else "no"
         project_label = _project_display_label(record)
-        tag = _tag_for_record(record) or "-"
+        tag = tag_for_record(record) or "-"
         print(
             f"{project_label:<24.24} "
             f"{tag:<{_TAG_COLUMN_WIDTH}} "
@@ -170,6 +171,7 @@ def print_record_detail(
     *,
     among: tuple[str, ...] | None = None,
     init_pending: bool = False,
+    tree_lines: Sequence[str] = (),
 ) -> None:
     """Print the ``sase project show`` detail block for *record*."""
     source = "explicit" if record.state_explicit else "defaulted"
@@ -179,9 +181,9 @@ def print_record_detail(
     print(f"Project: {display}")
     if display != record.project_name:
         print(f"Directory key: {record.project_name}")
-    tag = _tag_for_record(record)
-    accent = _accent_for_record(record, among=among)
-    if tag is not None and _color_enabled() and accent is not None:
+    tag = tag_for_record(record)
+    accent = accent_for_record(record, among=among)
+    if tag is not None and color_enabled() and accent is not None:
         from rich.console import Console
         from rich.text import Text
 
@@ -194,6 +196,8 @@ def print_record_detail(
     print(f"State: {record.state} ({source})")
     print(f"VCS: {record.vcs_kind or '-'}")
     print(f"Aliases: {aliases}")
+    for tree_line in tree_lines:
+        print(tree_line)
     print(f"Project file: {record.project_file}")
     print(f"Archive file: {_archive_display(record)}")
     print(f"Workspace: {_workspace_display(record)}")

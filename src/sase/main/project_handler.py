@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import TYPE_CHECKING
 
 from sase.core.project_lifecycle_wire import (
     effective_project_name,
@@ -34,6 +35,9 @@ from .project_handler_render import (
     print_records_table,
     record_to_json_dict,
 )
+
+if TYPE_CHECKING:
+    from .project_handler_tree import TreePlace
 
 __all__ = [
     "ProjectLifecycleBlockedError",
@@ -146,6 +150,21 @@ def _handle_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tree_place(project_key: str) -> TreePlace | None:
+    """Return where a project sits in the tree, without probing the network."""
+    try:
+        from sase.project_tree import load_project_tree
+
+        from .project_handler_tree import tree_place
+
+        tree = load_project_tree(
+            list_projects_for_state_filter("all"), check_visibility=False
+        )
+        return tree_place(tree, project_key)
+    except Exception:
+        return None
+
+
 def _handle_show(args: argparse.Namespace) -> int:
     name = str(args.project)
     try:
@@ -175,16 +194,25 @@ def _handle_show(args: argparse.Namespace) -> int:
         )
     except Exception:
         pending = False
+    place = _tree_place(record.project_name)
     if args.json:
         print(
             json.dumps(
-                record_to_json_dict(record, among=among, init_pending=pending),
+                {
+                    **record_to_json_dict(record, among=among, init_pending=pending),
+                    **(place.to_json_dict() if place else {}),
+                },
                 indent=2,
                 sort_keys=True,
             )
         )
     else:
-        print_record_detail(record, among=among, init_pending=pending)
+        print_record_detail(
+            record,
+            among=among,
+            init_pending=pending,
+            tree_lines=place.lines() if place else (),
+        )
     return 0
 
 
@@ -248,6 +276,13 @@ def handle_create(args: argparse.Namespace) -> int:
     return handle_create_impl(args)
 
 
+def _handle_tree(args: argparse.Namespace) -> int:
+    """Load the tree view only when the CLI command is invoked."""
+    from .project_handler_tree import handle_tree
+
+    return handle_tree(args)
+
+
 _HANDLERS = {
     "add": handle_add,
     "create": handle_create,
@@ -264,6 +299,7 @@ _HANDLERS = {
     "set-state": _handle_set_state,
     "show": _handle_show,
     "suggest": handle_suggest,
+    "tree": _handle_tree,
 }
 
 
@@ -287,7 +323,8 @@ def handle_project_command(args: argparse.Namespace) -> None:
     if handler is None:
         print(
             "Usage: sase project "
-            "{add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest}",
+            "{add,alias,create,current,disable,enable,list,set-current,set-state,"
+            "show,suggest,tree}",
             file=sys.stderr,
         )
         sys.exit(2)

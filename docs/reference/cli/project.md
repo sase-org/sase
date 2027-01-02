@@ -15,7 +15,7 @@ See [configured projects](../config/repositories.md#projects) for first-launch s
 
 ```text
 usage: sase project [-h]
-                    {add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest} ...
+                    {add,alias,create,current,disable,enable,list,set-current,set-state,show,suggest,tree} ...
 ```
 
 Inspect project lifecycle state and the current project. Running `sase project` defaults to `sase project list`.
@@ -43,6 +43,7 @@ Subcommands:
 | `sase project set-state`   | Set a project's lifecycle state                              |
 | `sase project show`        | Show one project's lifecycle record                          |
 | `sase project suggest`     | Rank repositories worth adding as projects                   |
+| `sase project tree`        | Show which project belongs to which                          |
 
 ## `sase project add`
 
@@ -359,5 +360,26 @@ Arguments:
 | Argument   | Description                                                |
 | ---------- | ---------------------------------------------------------- |
 | `provider` | Workspace provider workflow type (default: every provider) |
+
+## `sase project tree`
+
+```text
+usage: sase project tree [-h] [project] [-j]
+```
+
+Draw your projects under the parent each one names in its own sase/sase.yml (repo_type, parent and summary). Enabled projects without a parent are listed after the tree. Problems, such as two projects that name each other as parent, come last with a fix for each. With PROJECT, show only its lineage and everything below it. A parent that isn't a project on this machine still appears, named after its repository. This is a local view: private repositories appear, marked as private. --json emits the same facts as nodes (parents first), roots and problems. Exits 1 only when the tree can't be read or PROJECT isn't in it.
+
+Options:
+
+| Option         | Description                     | Default |
+| -------------- | ------------------------------- | ------- |
+| `-h`, `--help` | show this help message and exit | —       |
+| `-j`, `--json` | Emit machine-readable JSON      | `false` |
+
+Arguments:
+
+| Argument  | Description                                           |
+| --------- | ----------------------------------------------------- |
+| `project` | Show only this project's lineage and what is below it |
 
 Related: [CLI command groups](index.md).

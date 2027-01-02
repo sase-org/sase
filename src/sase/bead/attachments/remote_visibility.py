@@ -13,6 +13,7 @@ limit or a proxy returns it for public repositories too.
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +26,9 @@ _PUBLIC_TTL_SECONDS = 24 * 3600
 _PRIVATE_TTL_SECONDS = 3600
 # Statuses a hosted server gives for a repository anonymous readers cannot see.
 _PRIVATE_STATUSES = (401, 404)
+
+# Several probes can finish at once, and each rewrites the whole cache file.
+_CACHE_WRITE_LOCK = threading.Lock()
 
 _PROBER: Callable[[str], str] | None = None
 
@@ -145,18 +149,19 @@ def _write_cache(url: str, visibility: str) -> None:
         return
     ttl = _PUBLIC_TTL_SECONDS if visibility == "public" else _PRIVATE_TTL_SECONDS
     try:
-        path = _cache_path()
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except PublicationDrainTimedOut:
-            raise
-        except Exception:
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        data[url] = {"visibility": visibility, "expires_at": time.time() + ttl}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
+        with _CACHE_WRITE_LOCK:
+            path = _cache_path()
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except PublicationDrainTimedOut:
+                raise
+            except Exception:
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            data[url] = {"visibility": visibility, "expires_at": time.time() + ttl}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data), encoding="utf-8")
     except PublicationDrainTimedOut:
         raise
     except Exception:

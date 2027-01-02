@@ -260,6 +260,9 @@ plugin, user, and machine config, logs a warning, and reports them in
 `sase config layers` and `sase doctor`. Linked repositories have
 [similar settings](repositories-behavior.md#repos).
 
+`sase project tree` draws the result. See
+[Project tree](../work-units/project-spec.md#project-tree).
+
 [Generated reference for `repo_type`](core.md#repo_type)
 
 Source: `src/sase/project_management.py`, `src/sase/config/layers.py`
