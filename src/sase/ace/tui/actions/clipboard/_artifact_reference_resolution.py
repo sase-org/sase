@@ -113,6 +113,20 @@ def reference_items_for_targets(
             if row is None:
                 continue
             project = row.project
+            if row.agent is not None:
+                name = row.agent.name
+                items.append(
+                    ArtifactReferenceItem(
+                        name,
+                        ArtifactEntryTarget("agents", (name,)),
+                        row,
+                        project,
+                        cwd,
+                        markdown_label=name,
+                        kind_label="agent",
+                    )
+                )
+                continue
             items.append(
                 ArtifactReferenceItem(
                     row.row_id,
@@ -264,7 +278,8 @@ def resolve_artifact_selection(
             )
             contexts[context_key] = context
         reference = reference_for_entry_target(
-            selection.subtab,
+            # An agent in the Beads pane is no bead.
+            "agents" if item.target.pane_id == "agents" else selection.subtab,
             _legacy_target_tuple(item.target),
             context=context,
             row=item.row,

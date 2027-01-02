@@ -369,20 +369,39 @@ through `works_on` with `close: never`. Its temporary dependency goes away when 
 
 ## In the TUI
 
-The Beads pane marks a standing task with `⟳` and a state:
+The Beads pane starts with a **Standing** section. Its heading says how many tasks need
+you, and those come first.
 
-| Mark | State   | Meaning                               |
-| ---- | ------- | ------------------------------------- |
-| `●`  | running | A run is open                         |
-| `‖`  | paused  | No new run starts until you resume it |
-| `○`  | open    | Nothing is running                    |
+```text
+── Standing (4) · 1 needs you ────────
+▸ ⟳ bob-cli-1b5 Docs match the code  [bob-cli]
+    ⊘ set aside until Jan 8  ◐◐  SASE crashed in both tries
+▾ ⟳ sase-29k Python files stay within 700 lines  [sase]
+    ● running 25m  ✗✓✗◐✓✗✓✓✓●
+  ▸ ● sase-2b4  running 25m  test_audit.py · 708 lines
+  ▾ ✓ sase-2aw  fixed · today  test_loading.py · 710 lines → ok
+      ✓ toobig-ep  opus 1h51m  19a7254  split the loading tests by topic
+```
 
-The details can say more, with every state of [`sase standing`](#list-tasks-and-checks).
+The second line of a task shows its state as [`sase standing`](#list-tasks-and-checks)
+does, then its last ten runs, newest last, and the reason. A narrow pane cuts off the
+end of the reason.
 
-Runs are folded under their task and don't count as tasks of their own. Press `l` to
-show the newest 20 and a count of the rest, or `h` to fold them. The history unfolds
-even while the filter hides closed beads. A filter that matches only a run shows that
-run under its task.
+| Key     | On a task                | On a run                                  | On an agent            |
+| ------- | ------------------------ | ----------------------------------------- | ---------------------- |
+| `l`     | Shows its newest 20 runs | Shows its agents, or why it has none      |                        |
+| `h`     | Folds its runs           | Folds its agents, or else the task's runs | Folds the run's agents |
+| `Enter` | Opens the preview        | Opens the preview                         | Goes to the agent      |
+
+`Enter` also finds an agent that you dismissed, in the Archive, and `Ctrl+O` leads back.
+On an agent the details show its run, and the keys that change a bead do nothing.
+
+Standing tasks and runs aren't listed or counted under **Tasks**. The history unfolds
+even while the filter hides closed beads. A filter that matches only a run or an agent
+shows it under its task.
+
+The state follows a change of a bead at once. A new check or a started agent shows up
+within about half a minute.
 
 The details show the last check, how many of the day's runs have started, the items that
 are set aside, and the runs. A machine that doesn't run the job says so instead of

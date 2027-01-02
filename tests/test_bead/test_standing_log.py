@@ -13,7 +13,12 @@ from rich.cells import cell_len
 
 from sase.axe import state
 from sase.axe.standing_inventory import last_check
-from sase.axe.standing_log import run_entry, source_of, standing_log
+from sase.axe.standing_log import (
+    run_entry,
+    source_of,
+    standing_log,
+    standing_overviews,
+)
 from sase.axe.standing_inventory import standing_entries
 from sase.bead import cli as bead_cli
 from sase.bead.changes.origin import bead_event_origin
@@ -590,3 +595,28 @@ def test_a_run_that_folds_still_has_an_entry(log: LogWorld) -> None:
     assert [run and run["run_id"] for run in found] == ids
     assert run_entry(source, "store-99") is None
     assert LABEL == source.project_name
+
+
+@pytest.mark.parametrize("count", [3, 20])
+def test_a_list_gets_every_state_and_the_newest_runs_as_the_log_has_them(
+    log: LogWorld, count: int
+) -> None:
+    beads = log.add_cases()
+    sources = [source for source in map(source_of, standing_entries()) if source]
+
+    overviews = standing_overviews(sources, count)
+
+    assert [overview.summary for overview in overviews] == [
+        standing_log([source], "task")["tasks"][0] for source in sources
+    ]
+    for source, overview in zip(sources, overviews, strict=True):
+        runs = [bead for _, bead in beads.values() if bead.works_on]
+        mine = [run.id for run in runs if run.works_on.bead_id == source.task.id]
+        assert len(overview.runs) >= min(count, len(mine))
+        for run_id, run in overview.runs.items():
+            entry = run_entry(source, run_id)
+            assert entry is not None
+            for key in ("state", "items", "agents", "cause"):
+                assert run[key] == entry[key]
+    # Without a number, only the states are read.
+    assert not any(overview.runs for overview in standing_overviews(sources))

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sase.ace.tui.keymaps import KeymapRegistry
@@ -14,7 +14,7 @@ from .beads_list import BeadRow, BeadRowKind, bead_row_target, row_option_id
 from .beads_navigation_detail import BeadsNavigationDetailMixin
 from .beads_navigation_hydration import BeadsNavigationHydrationMixin
 from .beads_option_list import BeadsOptionList
-from .beads_standing import standing_fold_key
+from .beads_standing import standing_parent
 from .entry_navigation import (
     ArtifactEntryNavigator,
     ArtifactEntryTarget,
@@ -244,7 +244,7 @@ class BeadsNavigationMixin(
         return self._option_index_by_target.get(target)
 
     def _seed_new_epic_keys(self) -> None:
-        """Default new epics and standing tasks to collapsed, not known ones.
+        """Default new epics, standing tasks and runs to collapsed, not known ones.
 
         Called once per options refresh so a first-loaded epic starts
         collapsed while an epic the user already toggled keeps its state
@@ -256,8 +256,7 @@ class BeadsNavigationMixin(
         if snapshot is None:
             return
         known_now: set[GroupKey] = set()
-        epics = [(item.project, item.issue.id) for item in snapshot.epics]
-        for key in (*epics, *snapshot.standing):
+        for key in _fold_keys(snapshot):
             known_now.add(key)
             if key not in self._known_epic_keys:
                 self._known_epic_keys.add(key)
@@ -271,10 +270,7 @@ class BeadsNavigationMixin(
             return set()
         return {
             key
-            for key in (
-                *((item.project, item.issue.id) for item in snapshot.epics),
-                *snapshot.standing,
-            )
+            for key in _fold_keys(snapshot)
             if not self._epic_fold_registry.is_collapsed(key)
         }
 
@@ -284,10 +280,8 @@ class BeadsNavigationMixin(
             return
         parent_kind: BeadRowKind = "epic"
         epic_id = row.issue.id if row.kind == "epic" else row.issue.parent_id
-        if self._snapshot is not None and (
-            standing := standing_fold_key(self._snapshot, row.project, row.issue)
-        ):
-            parent_kind, epic_id = "task", standing[1]
+        if standing_id := self._standing_fold_id(row, expanded):
+            parent_kind, epic_id = "task", standing_id
         if epic_id is None:
             return
         cancel_jump = getattr(
@@ -309,6 +303,29 @@ class BeadsNavigationMixin(
             else row_option_id(self._snapshot, parent_kind, row.project, epic_id)
         )
         self._refresh_options(preferred_id=preferred_id)
+
+    def _standing_fold_id(self, row: BeadRow, expanded: bool) -> str | None:
+        """Return the standing task or run whose fold *row* opens or closes.
+
+        One step folds one level: an agent folds its run, and a run that is folded
+        already folds its standing task.
+        """
+        snapshot = self._snapshot
+        if snapshot is None:
+            return None
+        if (row.project, row.issue.id) in snapshot.standing:
+            return row.issue.id
+        parent = standing_parent(snapshot, row.project, row.issue)
+        if parent is None:
+            return None
+        run_key: GroupKey = (row.project, row.issue.id)
+        if (
+            expanded
+            or row.kind == "agent"
+            or not self._epic_fold_registry.is_collapsed(run_key)
+        ):
+            return row.issue.id
+        return parent[1]
 
     def _option_list(self) -> BeadsOptionList | None:
         try:
@@ -346,6 +363,14 @@ class BeadsNavigationMixin(
                     )
                 )
         return None
+
+
+def _fold_keys(snapshot: BeadsSnapshot) -> Iterator[tuple[str, str]]:
+    """Yield what can be unfolded: epics, standing tasks and their runs."""
+    yield from ((item.project, item.issue.id) for item in snapshot.epics)
+    for key, group in snapshot.standing.items():
+        yield key
+        yield from ((key[0], run.id) for run in group.runs)
 
 
 __all__ = [

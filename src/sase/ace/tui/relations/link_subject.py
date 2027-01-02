@@ -91,6 +91,8 @@ def ref_for_target(
     if pane_id == "patches":
         return f"patch:{payload}"
     if pane_id == "beads":
+        if target.parts[1:2] == ("agent",):
+            return reference_for_agent_name(payload)
         return f"bead:{payload}"
     if pane_id == "files":
         return f"file:{payload}"

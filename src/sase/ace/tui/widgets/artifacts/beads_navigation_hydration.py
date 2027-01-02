@@ -15,7 +15,7 @@ from .beads_data_sources import (
     _resolve_projects,
 )
 from .beads_list import BeadRowKind
-from .beads_standing import group_standing_runs
+from .beads_standing import group_standing_runs, standing_facts_of
 from .entry_navigation import (
     ArtifactEntryTarget,
     HydrationOutcome,
@@ -256,7 +256,13 @@ def _merge_bead_into_snapshot(
     ):
         return snapshot
     tasks = (*snapshot.tasks, ProjectBead(project, issue))
-    return _replace(snapshot, tasks=tasks, standing=group_standing_runs(tasks))
+    return _replace(
+        snapshot,
+        tasks=tasks,
+        standing=group_standing_runs(
+            tasks, standing_facts_of(snapshot), snapshot.display_names
+        ),
+    )
 
 
 __all__ = ["BeadsNavigationHydrationMixin"]

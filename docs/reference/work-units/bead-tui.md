@@ -37,6 +37,9 @@ In Artifacts → Beads, `◆` marks a task, the next glyph identifies its task t
 | `s` | Cycles a task through `open → ready → in_progress → closed → open`. From `claimed` or `snoozed`, the next status is `ready`. Changing status never starts a worker.                                                 |
 | `w` | Submits or reuses a launch for an `open` or `ready` task without asking for confirmation. A new launch checks dependencies and names any blockers, as do **Launch** in `TaskTriage` and `sase bead work <task-id>`. |
 
+[Standing tasks](standing-tasks.md#in-the-tui) have a section of their own above the
+tasks, with their runs and the agents of each run folded below them.
+
 The detail pane and the bead preview list a bead's [runs](beads.md#runs-on-a-bead) apart
 from its other dependencies, and show on a run which bead it is for.
 

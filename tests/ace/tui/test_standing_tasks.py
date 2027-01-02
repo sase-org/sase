@@ -1,10 +1,11 @@
-"""Standing tasks in the Beads list, its detail and preview, and the Agents tab."""
+"""Standing tasks in the Beads detail and preview, their loading, and their keys."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from threading import get_ident
 from types import SimpleNamespace
@@ -14,7 +15,6 @@ from unittest.mock import Mock
 import pytest
 from rich.console import Console, RenderableType
 
-from sase.ace.testing import AcePage
 from sase.ace.tui.actions.artifacts_beads import ArtifactsBeadsActionsMixin
 from sase.ace.tui.bead_touches import own_bead_ids_for_agent
 from sase.ace.tui.modals.bead_preview_render import (
@@ -32,12 +32,17 @@ from sase.ace.tui.widgets.artifacts.beads_detail import (
     bead_preview_markdown,
     bead_properties_header,
 )
+from sase.ace.tui.widgets.artifacts.beads_data_models import (
+    ProjectBead,
+)
 from sase.ace.tui.widgets.artifacts.beads_list import BeadRow, build_bead_options
 from sase.ace.tui.widgets.artifacts.beads_navigation_detail import (
     BeadsNavigationDetailMixin,
 )
-from sase.ace.tui.widgets.artifacts.beads_pane import ArtifactsBeadsPane
-from sase.ace.tui.widgets.artifacts.entry_navigation import ArtifactEntryTarget
+from sase.ace.tui.widgets.artifacts.beads_standing_log import start_standing_read
+from sase.ace.tui.widgets.artifacts.beads_standing import (
+    group_standing_runs,
+)
 from sase.ace.tui.widgets.artifacts.plans_data_models import PlansProject
 from sase.axe import config, standing_inventory, standing_store, state
 from sase.axe.standing_detail import StandingDetail, load_standing_detail
@@ -45,7 +50,7 @@ from sase.bead.changes.delivery import BeadDelivery
 from sase.bead.model import Issue, IssueType, Status
 from sase.bead.project import BeadProject
 from sase.core.rust import require_rust_binding
-from tests.ace.tui._artifacts_beads_helpers import pinned_clock  # noqa: F401
+from tests.ace.tui._artifacts_beads_helpers import pinned_clock, snapshot  # noqa: F401
 from tests.ace.tui._standing_task_helpers import (
     run_issue,
     standing_issue,
@@ -85,55 +90,6 @@ def _lines_with(rows: list[str], token: str) -> list[str]:
     return [row for row in rows if token in row]
 
 
-def test_runs_are_folded_under_a_task_that_shows_its_state(tmp_path: Path) -> None:
-    rows = _rows(standing_snapshot(tmp_path))
-
-    assert rows[0].startswith("── Tasks (5)")
-    [running] = _lines_with(rows, "alpha-s1")
-    assert running.startswith("▸ ⟳ ● alpha-s1 Python files stay within 700 lines")
-    assert "  running  23 runs" in running
-    assert "  paused  0 runs" in _lines_with(rows, "alpha-s2")[0]
-    assert "  open  0 runs" in _lines_with(rows, "alpha-s3")[0]
-
-
-def test_unfolding_shows_the_newest_runs_and_counts_the_rest(tmp_path: Path) -> None:
-    value = standing_snapshot(tmp_path)
-    rows = _rows(value, expanded={S1, ("alpha", "alpha-s2")})
-    runs = _lines_with(rows, "alpha-s1r")
-
-    assert len(runs) == 20
-    assert "● alpha-s1r22  running" in runs[0] and "file_22.py · 737 lines" in runs[0]
-    assert "◐ alpha-s1r21  missed" in runs[1] and "still 739 lines" in runs[1]
-    assert "✓ alpha-s1r20  fixed" in runs[2] and "715 → 402 lines" in runs[2]
-    assert "    … 3 older runs" in rows and "    No runs yet" in rows
-
-    # Newer requests must not push the run that is going on out of sight.
-    requests = [
-        replace(run_issue("alpha-s1", number), status=Status.READY)
-        for number in range(30, 52)
-    ]
-    from sase.ace.tui.widgets.artifacts.beads_data_models import StandingRuns
-
-    group = StandingRuns("running", (*reversed(requests), run_issue("alpha-s1", 22)))
-    crowded = replace(value, standing={**value.standing, S1: group})
-    runs = _lines_with(_rows(crowded, expanded={S1}), "alpha-s1r")
-    assert len(runs) == 21 and "alpha-s1r22" in runs[-1]
-
-
-def test_a_filter_keeps_the_history_of_a_matching_task(tmp_path: Path) -> None:
-    value = standing_snapshot(tmp_path)
-
-    # The default filter hides closed beads. The history is still there to unfold.
-    rows = _rows(value, expanded={S1}, matched={"task:alpha-s1", "task:alpha-s1r22"})
-    assert rows[0].startswith("── Tasks (1/5)")
-    assert len(_lines_with(rows, "alpha-s1r")) == 20
-
-    # A run that matches alone brings its task along and is the only one shown.
-    rows = _rows(value, matched={"task:alpha-s1r1"})
-    assert _lines_with(rows, "alpha-s1 ")[0].startswith("▾ ⟳ ● alpha-s1")
-    assert len(_lines_with(rows, "alpha-s1r")) == 1
-
-
 def test_detail_and_preview_show_the_same_facts(tmp_path: Path) -> None:
     value = standing_snapshot(tmp_path)
     issue = next(item.issue for item in value.tasks if item.issue.id == "alpha-s1")
@@ -154,7 +110,7 @@ def test_detail_and_preview_show_the_same_facts(tmp_path: Path) -> None:
     )
     assert shown.startswith("⟳ alpha-s1 · Python files stay within 700 lines")
     for line in (
-        "State ● running · alpha-s1r22",
+        "State ● running 1d · alpha-s1r22",
         "Last check success · 40m ago",
         "Today 4 of 12 runs",
         "Set aside a.py\nb.py",
@@ -164,27 +120,32 @@ def test_detail_and_preview_show_the_same_facts(tmp_path: Path) -> None:
     assert "alpha-s1r2 " not in shown
 
     markdown = bead_preview_markdown(issue, value, project="alpha", standing=detail)
-    assert "**State:** ● running · alpha-s1r22" in markdown
+    assert "**State:** ● running 1d · alpha-s1r22" in markdown
     assert "**Set aside:** a.py, b.py" in markdown
     assert "## Runs\n\n23 total, newest 20 shown\n\n- ● alpha-s1r22" in markdown
 
 
-def test_the_detail_says_when_the_live_run_still_waits(tmp_path: Path) -> None:
+def test_the_detail_shows_the_state_of_the_list(tmp_path: Path) -> None:
     value = standing_snapshot(tmp_path)
-    issue = next(item.issue for item in value.tasks if item.issue.id == "alpha-s1")
+    group = value.standing[S1]
     waits = "alpha-s1r22 · for 2h · split waits for a free runner slot"
-    detail = StandingDetail("waiting", 23, (), (("Waiting", waits),))
+    summary = {**group.facts.summary, "state": "waiting"}
+    facts = replace(group.facts, summary=summary)
+    value = replace(value, standing={**value.standing, S1: replace(group, facts=facts)})
+    # The facts load later, and the state must not change with them.
+    detail = StandingDetail("running", 23, (), (("Waiting", waits),))
     shown = _render(
         bead_properties_header(
-            issue, value, project="alpha", project_name="Alpha", standing=detail
+            group.task, value, project="alpha", project_name="Alpha", standing=detail
         )
     )
-    assert "State ◌ waiting · alpha-s1r22" in shown
+    assert "State ◌ waiting 1d · alpha-s1r22" in shown
     assert f"Waiting {waits}" in shown
-    markdown = bead_preview_markdown(issue, value, project="alpha", standing=detail)
-    assert "**State:** ◌ waiting · alpha-s1r22" in markdown
-    # The list has no scheduler facts.
-    assert "  running  23 runs" in _lines_with(_rows(value), "alpha-s1")[0]
+    markdown = bead_preview_markdown(
+        group.task, value, project="alpha", standing=detail
+    )
+    assert "**State:** ◌ waiting 1d · alpha-s1r22" in markdown
+    assert "    ◌ waiting 1d  ✓" in _lines_with(_rows(value), "alpha-s1 ")[0]
 
 
 def _paused(value: BeadsSnapshot, bead_id: str) -> str:
@@ -195,7 +156,7 @@ def _paused(value: BeadsSnapshot, bead_id: str) -> str:
 
 
 def test_a_paused_task_says_why_before_anything_is_loaded(tmp_path: Path) -> None:
-    assert "State ‖ paused · 3 misses in a row" in _paused(
+    assert "State ‖ paused since Jul 6 · 3 misses in a row" in _paused(
         standing_snapshot(tmp_path), "alpha-s2"
     )
 
@@ -256,6 +217,25 @@ def _standing_with_runs(project: BeadProject, verdicts: list[str]) -> Issue:
     return project.show(task.id)
 
 
+def _record_check(run_id: str, *, status: str = "success") -> None:
+    minute = int(run_id[-1])
+    state.write_chop_run(
+        state.ChopRunEntry(
+            run_id=run_id,
+            lumberjack_name="size",
+            chop_name=standing_inventory.load_axe_config()
+            .lumberjacks["size"]
+            .chops[0]
+            .name,
+            started_at=f"2026-07-01T11:{minute:02}:00Z",
+            finished_at=f"2026-07-01T12:{minute:02}:00Z",
+            duration_ms=1,
+            status=status,
+            result={"findings": []},
+        )
+    )
+
+
 def _configure_job(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(standing_store, "local_timezone_name", lambda: "UTC")
     routines = config._parse_lumberjacks(
@@ -278,18 +258,7 @@ def _configure_job(monkeypatch: pytest.MonkeyPatch) -> None:
         "load_axe_config",
         lambda: config.AxeConfig(lumberjacks=routines),
     )
-    state.write_chop_run(
-        state.ChopRunEntry(
-            run_id="check1",
-            lumberjack_name="size",
-            chop_name=routines["size"].chops[0].name,
-            started_at="2026-07-01T11:59:00Z",
-            finished_at="2026-07-01T12:00:00Z",
-            duration_ms=1,
-            status="success",
-            result={"findings": []},
-        )
-    )
+    _record_check("check1")
 
 
 def test_the_detail_reads_the_job_its_limit_and_what_is_set_aside(
@@ -352,11 +321,52 @@ def test_the_snapshot_groups_runs_and_does_not_call_the_task_blocked(
     monkeypatch.setattr(f"{module}_project_document_roots", lambda _item: {})
     monkeypatch.setattr(f"{module}_load_pending_triage", dict)
 
+    _configure_job(monkeypatch)
+
     value = load_beads_snapshot("alpha", include_external=False)
 
     group = value.standing[("alpha", task.id)]
     assert group.state == "running" and len(group.runs) == 2
+    assert group.facts.summary["today"]["per_day"] == 5
+    assert [run["state"] for run in group.facts.runs.values()] == ["running", "fixed"]
     assert ("alpha", task.id) not in value.blocked_ids
+
+    # A later check changes no bead. The log is asked again, but not on every tick.
+    def unchanged(_path: Path) -> Any:
+        raise AssertionError("the store did not change")
+
+    monkeypatch.setattr(f"{module}_load_project_beads", unchanged)
+    again = partial(load_beads_snapshot, "alpha", include_external=False)
+    assert again(previous=value) is value
+    _record_check("check2", status="check_error")
+    later = again(previous=replace(value, standing_read_at=-1000.0))
+    assert later.standing[("alpha", task.id)].state == "error"
+    assert again(previous=later) is later
+
+
+def test_a_store_without_jobs_or_a_log_still_has_its_section(
+    store: BeadProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _standing_with_runs(store, ["fixed"])
+
+    def broken() -> config.AxeConfig:
+        raise ValueError("bad config")
+
+    monkeypatch.setattr(standing_inventory, "load_axe_config", broken)
+    tasks = [ProjectBead("alpha", task)]
+    key = ("alpha", task.id)
+
+    def read(beads_dir: Path) -> StandingFactsByTask:
+        asked = start_standing_read(tasks, {"alpha": beads_dir}, {"alpha": "Alpha"})
+        assert asked is not None
+        return asked.result()
+
+    facts = read(store.beads_dir)
+    assert facts[key].summary["state"] == "open"
+
+    facts = read(store.beads_dir / "gone")
+    group = group_standing_runs(tasks, facts, {})[key]
+    assert group.state == "unavailable" and group.facts.error
 
 
 async def test_the_shown_task_loads_off_the_event_loop(
@@ -483,34 +493,3 @@ def test_an_agent_of_a_run_owns_the_run_bead() -> None:
         agent_name="worker", phase_bead_id="sase-1.4", launch_bead_id="sase-1.4"
     )
     assert own_bead_ids_for_agent(agent) == ("sase-1.4",)
-
-
-async def test_folding_and_links_in_the_live_pane(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    value = replace(standing_snapshot(tmp_path), project=None)
-    monkeypatch.setattr(
-        "sase.ace.tui.widgets.artifacts.beads_pane.load_beads_snapshot",
-        lambda _project, **_kwargs: value,
-    )
-    monkeypatch.setattr(beads_delivery, "_load_standing", lambda *_args: None)
-
-    def target(bead_id: str) -> ArtifactEntryTarget:
-        return ArtifactEntryTarget("beads", ("alpha", "task", bead_id))
-
-    async with AcePage(initial_tab="patches") as page:
-        await page.press(page.artifacts_digit("beads"))
-        pane = page.query_one_widget("#artifacts-beads-pane", ArtifactsBeadsPane)
-        await page.wait_for(lambda _state: pane.snapshot is value)
-        assert pane.select_entry_target(target("alpha-s1"))
-        assert not pane.select_entry_target(target("alpha-s1r21"))
-
-        pane.set_selected_epic_expanded(True)
-        assert pane.select_entry_target(target("alpha-s1r21"))
-        # Folding from a run lands on its standing task.
-        pane.set_selected_epic_expanded(False)
-        assert pane.selected_entry_target() == target("alpha-s1")
-
-        # A link to a folded run opens the fold.
-        pane.request_entry_target(target("alpha-s1r20"))
-        assert pane.selected_entry_target() == target("alpha-s1r20")

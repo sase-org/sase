@@ -171,7 +171,7 @@ def artifact_sections(
                     f"{d(a.beads_next)} / {d(a.beads_prev)}",
                     "Next / previous bead",
                 ),
-                (d(a.beads_view_selected), "Open selected bead"),
+                (d(a.beads_view_selected), "Open bead / go to agent"),
                 (d(a.beads_filters), "Open bead filter bar"),
                 (
                     "type: / tier: / status:",
@@ -187,7 +187,7 @@ def artifact_sections(
                 ("limit:N / limit:all", "Host cap; default page size; all unlimited"),
                 (
                     f"{d(a.beads_expand)} / {d(a.beads_collapse)}",
-                    "Unfold / fold epic or runs",
+                    "Unfold / fold epic, runs, agents",
                 ),
                 *_relation_rows(km, contracts.get("beads")),
                 (d(a.beads_cycle_status), "Cycle selected bead status"),

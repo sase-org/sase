@@ -28,6 +28,13 @@ class ArtifactsBeadsBrowseActionsMixin(ArtifactsBeadsCommonMixin):
 
     def action_beads_view_selected(self) -> None:
         pane = self._beads_pane()
+        row = None if pane is None else pane.selected_row()
+        if row is not None and row.agent is not None:
+            self._follow_agent_ref_to_agents_tab(  # type: ignore[attr-defined]
+                row.agent.name,
+                self._current_link_trail_origin(),  # type: ignore[attr-defined]
+            )
+            return
         payload = None if pane is None else pane.selected_preview()
         if payload is None:
             return

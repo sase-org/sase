@@ -17,7 +17,8 @@ def can_add_bead_note(app: Any) -> bool:
     if not beads_pane_active(app):
         return False
     pane = app._beads_pane()
-    return pane is not None and pane.selected_row() is not None
+    row = None if pane is None else pane.selected_row()
+    return row is not None and row.agent is None
 
 
 def beads_pane_active(app: Any) -> bool:

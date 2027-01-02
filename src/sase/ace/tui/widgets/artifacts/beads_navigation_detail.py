@@ -85,6 +85,9 @@ class BeadsNavigationDetailMixin(_MixinBase):
         row = self.selected_row()
         if row is None:
             return ()
+        if row.agent is not None:
+            # The bead actions would change the run, not the agent.
+            return (("beads_view_selected", "go to agent"),)
         entries: list[tuple[str, str]] = []
         snapshot = self._snapshot
         if _can_launch_bead_row(row, snapshot):

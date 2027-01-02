@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from sase.ace.tui.relations.artifact_links import (
     ArtifactLinksSnapshot,
@@ -92,11 +93,49 @@ class ProjectBead:
 
 
 @dataclass(frozen=True)
-class StandingRuns:
-    """What a standing task is doing, and every run on it, newest first."""
+class StandingAgent:
+    """One agent of a run, as the log of the standing task describes it."""
 
-    state: str
+    name: str
+    """The name that this machine shows."""
+
+    facts: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class StandingFacts:
+    """What the log says about one standing task and its newest runs."""
+
+    summary: Mapping[str, Any] = field(default_factory=dict)
+    """The state and what needs a person. Empty until it is known."""
+
+    runs: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    agents: Mapping[str, tuple[StandingAgent, ...]] = field(default_factory=dict)
+    """The agents of each of these runs."""
+
+    error: str = ""
+    """Why nothing is known."""
+
+
+@dataclass(frozen=True)
+class StandingRuns:
+    """A standing task, every run on it, newest first, and what is known."""
+
+    task: Issue
     runs: tuple[Issue, ...] = ()
+    facts: StandingFacts = field(default_factory=StandingFacts)
+
+    @property
+    def state(self) -> str:
+        """The state that every view of the task shows."""
+        if self.facts.error:
+            return "unavailable"
+        return str(self.facts.summary.get("state", "open"))
+
+    @property
+    def needs_you(self) -> bool:
+        """Whether something waits for a person."""
+        return bool(self.facts.summary.get("needs_you"))
 
 
 @dataclass(frozen=True)
@@ -144,6 +183,10 @@ class BeadsSnapshot:
         default_factory=dict
     )
     standing: dict[tuple[str, str], StandingRuns] = field(default_factory=dict)
+    """Every standing task, in the order of its section."""
+
+    standing_read_at: float = 0.0
+    """When the log was last asked, on the monotonic clock."""
 
 
 __all__ = [
@@ -154,5 +197,7 @@ __all__ = [
     "ExternalIssueRelation",
     "PendingTriage",
     "ProjectBead",
+    "StandingAgent",
+    "StandingFacts",
     "StandingRuns",
 ]

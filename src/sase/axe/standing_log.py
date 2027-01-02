@@ -8,7 +8,7 @@ Every surface asks here, so that no two of them can disagree.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
@@ -59,6 +59,25 @@ class StandingSource:
             return None
         return last_check(self.job.routine, self.job.instance, self.project)
 
+    @cached_property
+    def open_run(self) -> dict[str, Any] | None:
+        """What the scheduler here knows about the run that has no verdict."""
+        return _open_run_wire(self)
+
+
+@dataclass(frozen=True)
+class _StandingOverview:
+    """What a list shows about one task."""
+
+    summary: dict[str, Any] = field(default_factory=dict)
+    """Its state, and what needs a person. Empty if there is an ``error``."""
+
+    runs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Its newest runs by ID, with their agents."""
+
+    error: str = ""
+    """Why its store can't be read."""
+
 
 def source_of(entry: StandingEntry) -> StandingSource | None:
     """Return the source for *entry*, or ``None`` if it has no task to read."""
@@ -98,22 +117,67 @@ def standing_log(
     )
 
 
+def standing_overviews(
+    sources: Sequence[StandingSource], runs: int = 0
+) -> list[_StandingOverview]:
+    """Return the state of each of *sources* and about its *runs* newest runs.
+
+    All states come from one answer. Blocks on disk.
+    """
+    answer = standing_log(sources, "summary")
+    errors = {
+        (row["project"], row["task_id"]): row["error"] for row in answer["unavailable"]
+    }
+    tasks = iter(answer["tasks"])
+    overviews = []
+    for source in sources:
+        if error := errors.get((source.project_name, source.task.id)):
+            overviews.append(_StandingOverview(error=error))
+            continue
+        summary = next(tasks)
+        asked = any(need["kind"] == "request" for need in summary["needs_you"])
+        newest = {}
+        if runs and (summary["results"] or asked):
+            try:
+                newest = _newest_runs(source, runs)
+            except (KeyError, OSError, RuntimeError, ValueError) as exc:
+                overviews.append(_StandingOverview(error=str(exc)))
+                continue
+        overviews.append(_StandingOverview(summary, newest))
+    return overviews
+
+
+def _newest_runs(source: StandingSource, count: int) -> dict[str, dict[str, Any]]:
+    answer = standing_log([source], "task", limit=count)
+    runs = _listed_runs(answer)
+    if (cursor := answer["cursor"]) is not None and len(runs) < count:
+        # The first page folds older runs. The next one lists them one by one.
+        older = standing_log([source], "task", limit=count, before=cursor)
+        runs += _listed_runs(older)
+    return {run["run_id"]: run for run in runs}
+
+
+def _listed_runs(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return every run that *answer* lists one by one."""
+    return [
+        *answer["now"],
+        *answer["unsolved"],
+        *(
+            entry
+            for period in answer["periods"]
+            for entry in period["entries"]
+            if entry["type"] == "run"
+        ),
+    ]
+
+
 def run_entry(source: StandingSource, run_id: str) -> dict[str, Any] | None:
     """Return what the log says about one run, with all its detail."""
     before = None
     while True:
         # Later pages list every run one by one, also those that fold at first.
         answer = standing_log([source], "task", limit=_EVERY_RUN, before=before)
-        listed = [
-            *answer["now"],
-            *answer["unsolved"],
-            *(
-                entry
-                for period in answer["periods"]
-                for entry in period["entries"]
-                if entry["type"] == "run"
-            ),
-        ]
+        listed = _listed_runs(answer)
         if found := next((run for run in listed if run["run_id"] == run_id), None):
             return found
         if (before := answer["cursor"]) is None:
@@ -143,7 +207,7 @@ def _wire(source: StandingSource) -> dict[str, Any]:
         "project_name": source.project_name,
         "per_day": source.job.per_day if source.job else None,
         "last_check": None if check is None else _check_wire(check),
-        "open_run": _open_run_wire(source),
+        "open_run": source.open_run,
     }
 
 
@@ -284,4 +348,5 @@ __all__ = [
     "source_of",
     "source_of_task",
     "standing_log",
+    "standing_overviews",
 ]

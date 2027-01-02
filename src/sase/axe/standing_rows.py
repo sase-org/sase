@@ -6,23 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sase.axe.standing_inventory import LastCheck, StandingEntry, standing_entries
-from sase.axe.standing_log import StandingSource, source_of, standing_log
-
-#: The order of the tasks that need nobody, and of those that do.
-_PRIORITY = (
-    "paused",
-    "error",
-    "unavailable",
-    "missing",
-    "set_aside",
-    "in_review",
-    "checking",
-    "waiting",
-    "running",
-    "open",
-    "true",
-    "closed",
-)
+from sase.axe.standing_log import StandingSource, source_of, standing_overviews
+from sase.bead.standing import standing_order
 
 
 @dataclass(frozen=True)
@@ -63,24 +48,19 @@ def standing_rows() -> list[StandingRow]:
     entries = standing_entries()
     sources = [source_of(entry) for entry in entries]
     known = [source for source in sources if source is not None]
-    answer = standing_log(known, "summary")
-    errors = {
-        (row["project"], row["task_id"]): row["error"] for row in answer["unavailable"]
-    }
-    tasks = iter(answer["tasks"])
+    overviews = iter(standing_overviews(known))
     rows = []
     for entry, source in zip(entries, sources, strict=True):
         if source is None:
             rows.append(_host_row(entry))
-        elif error := errors.get((source.project_name, source.task.id)):
-            rows.append(_row(entry, source, state="unavailable", reason=error))
+        elif (overview := next(overviews)).error:
+            rows.append(_row(entry, source, state="unavailable", reason=overview.error))
         else:
-            rows.append(_task_row(entry, source, next(tasks)))
+            rows.append(_task_row(entry, source, overview.summary))
     return sorted(
         rows,
         key=lambda row: (
-            not row.needs_you and row.state != "unavailable",
-            _PRIORITY.index(row.state),
+            standing_order(row.state, needs_you=bool(row.needs_you)),
             row.project,
             row.key,
         ),

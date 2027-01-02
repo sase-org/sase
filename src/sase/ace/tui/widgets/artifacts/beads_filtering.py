@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
 
@@ -15,8 +15,9 @@ from sase.bug_links import normalize_external_ref
 from sase.task_types import issue_task_type_slug, task_type_fields_search_text
 
 from .beads_data import BeadsSnapshot, ProjectBead
-from .beads_data_models import ExternalIssueLink
-from .beads_list import BeadRowKind, row_option_id
+from .beads_data_models import ExternalIssueLink, StandingAgent
+from .beads_list import BeadRowKind, agent_option_id, row_option_id
+from .beads_standing import agent_search_text, standing_parent
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,11 @@ class _BeadFilterRecord:
     haystack: tuple[str, ...]
     option_id: str
     bead_id: str
+    standing: tuple[str, str] | None = None
+    """The standing task whose row, run or agent this is."""
+
+    run_option_id: str = ""
+    """The run that an agent worked on."""
 
 
 @dataclass(frozen=True)
@@ -71,8 +77,19 @@ def beads_filter_source_key(snapshot: BeadsSnapshot) -> tuple[object, ...]:
 def build_bead_filter_index(snapshot: BeadsSnapshot) -> BeadFilterIndex:
     """Build one prefolded record per bead in the loaded snapshot."""
 
+    # Standing tasks come first, as in the list, so that a limit keeps them.
+    standing = [
+        ProjectBead(project, group.task)
+        for (project, _), group in snapshot.standing.items()
+    ]
     records = [
-        *(_record(snapshot, "task", item) for item in snapshot.tasks),
+        *(_record(snapshot, "task", item) for item in standing),
+        *(
+            record
+            for item in snapshot.tasks
+            if (item.project, item.issue.id) not in snapshot.standing
+            for record in _task_records(snapshot, item)
+        ),
         *(_record(snapshot, "flag", item) for item in snapshot.flags),
         *(_record(snapshot, "epic", item) for item in snapshot.epics),
         *(
@@ -89,6 +106,51 @@ def build_bead_filter_index(snapshot: BeadsSnapshot) -> BeadFilterIndex:
             {record.option_id: record for record in frozen_records}
         ),
     )
+
+
+def without_implied_agents(
+    records: Sequence[_BeadFilterRecord],
+) -> tuple[_BeadFilterRecord, ...]:
+    """Leave out every agent whose run is among *records*, too.
+
+    An agent is found by everything that finds its run. Only a match on the agent
+    alone has to unfold the run.
+    """
+    found = {record.option_id for record in records}
+    return tuple(
+        record
+        for record in records
+        if record.row_kind != "agent" or record.run_option_id not in found
+    )
+
+
+def _task_records(
+    snapshot: BeadsSnapshot, item: ProjectBead
+) -> Iterator[_BeadFilterRecord]:
+    """Yield the record of a task, and of each agent if it is a run."""
+    parent = standing_parent(snapshot, item.project, item.issue)
+    agents: tuple[StandingAgent, ...] = ()
+    if parent is not None:
+        agents = snapshot.standing[parent].facts.agents.get(item.issue.id, ())
+    if not agents:
+        yield _record(snapshot, "task", item)
+        return
+    # The agents have rows of their own, so the run is not found by their text.
+    run = _record(
+        snapshot,
+        "task",
+        ProjectBead(item.project, replace(item.issue, contributions=[])),
+    )
+    yield run
+    for agent in agents:
+        yield replace(
+            run,
+            row_kind="agent",
+            model=agent.facts["model"] or run.model,
+            haystack=_fold_haystack((*run.haystack, *agent_search_text(agent))),
+            option_id=agent_option_id(snapshot, item.project, item.issue.id, agent),
+            run_option_id=run.option_id,
+        )
 
 
 def _record(
@@ -215,6 +277,11 @@ def _record(
         haystack=haystack,
         option_id=row_option_id(snapshot, row_kind, project, issue.id),
         bead_id=issue.id,
+        standing=(
+            issue_key
+            if issue_key in snapshot.standing
+            else standing_parent(snapshot, project, issue)
+        ),
     )
 
 
@@ -295,4 +362,5 @@ __all__ = [
     "BeadFilterIndex",
     "beads_filter_source_key",
     "build_bead_filter_index",
+    "without_implied_agents",
 ]

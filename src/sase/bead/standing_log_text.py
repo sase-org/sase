@@ -26,6 +26,11 @@ from sase.bead.run_presentation import (
     log_day_label,
     log_elapsed_label,
     log_evidence_label,
+    log_moment_label,
+    log_time_label,
+    log_when_label,
+    needs_you_label,
+    standing_state_text,
 )
 from sase.bead.standing import STANDING_STATE_STYLES
 from sase.bead_time_presentation import bead_age_label
@@ -48,11 +53,6 @@ _ROOM_FOR_TASKS = 50
 _MAX_AGENT = 24
 _MAX_AGENT_NARROW = 16
 _NARROW = 100
-_STATE_WORDS = {
-    "set_aside": "set aside",
-    "in_review": "in review",
-    "not_due": "not due",
-}
 _PERIODS = {
     "newest": "NEWEST",
     "today": "TODAY",
@@ -70,9 +70,7 @@ def standing_list_lines(rows: Sequence[StandingRow], *, width: int) -> list[Text
     tasks = len({row.id for row in rows if row.id and row.state != "closed"})
     heading = Text(f"Standing tasks · {tasks} open", style="bold")
     if waiting := sum(bool(row.needs_you) for row in rows):
-        heading.append(
-            f" · {waiting} {'needs' if waiting == 1 else 'need'} you", "yellow"
-        )
+        heading.append(f" · {needs_you_label(waiting)}", "yellow")
     if not rows:
         hint = "Give a job a standing key, and then run sase standing new."
         return [heading, Text(""), Text(f"  {hint}", style="dim")]
@@ -110,37 +108,13 @@ def standing_list_lines(rows: Sequence[StandingRow], *, width: int) -> list[Text
 
 def _row_state(row: StandingRow) -> Text:
     check = row.last_check
-    return _state_text(
+    return standing_state_text(
         row.state,
         answer=check.answer if check else None,
         since=row.since,
         until=row.until,
         true_since=check.at if check else None,
     )
-
-
-def _state_text(
-    state: str,
-    *,
-    answer: str | None,
-    since: str | None,
-    until: str | None,
-    true_since: str | None = None,
-) -> Text:
-    """Return the glyph and the words for the state of a task."""
-    if state == "open" and answer == "not_due":
-        state = "not_due"
-    glyph, style = STANDING_STATE_STYLES[state]
-    words = _STATE_WORDS.get(state, state)
-    if state == "paused" and since:
-        words += f" since {log_day_label(since)}"
-    elif since and (age := bead_age_label(since)) and age != "now":
-        words += f" {age}"
-    if until:
-        words += f" until {log_day_label(until)}"
-    if state == "true" and true_since:
-        words += f" · checked {_moment(true_since)}"
-    return Text(f"{glyph} {words}", style=style)
 
 
 def _reason_lines(
@@ -215,7 +189,7 @@ def _task_heading_lines(task: Wire, width: int) -> list[Text]:
     room = width - cell_len(task["task_id"]) - 2
     lines = [_cell(title, room).append(_GAP).append_text(task_id)]
     check = task["checked"]
-    state = _state_text(
+    state = standing_state_text(
         task["state"],
         answer=check["answer"] if check else None,
         since=task["since"],
@@ -237,7 +211,7 @@ def _task_heading_lines(task: Wire, width: int) -> list[Text]:
             else f"{started} of {count_label(limit, 'run')} today"
         )
     facts.append(
-        f"checked {_moment(check['at'])} on {_clean(check['machine'])}"
+        f"checked {log_moment_label(check['at'])} on {_clean(check['machine'])}"
         if check
         else "no check known on this machine"
     )
@@ -258,8 +232,9 @@ def _all_heading(log: Wire) -> list[Text]:
     heading.append(f" · today and yesterday · {tasks}", "not bold")
     lines = [heading]
     if waiting := sum(bool(task["needs_you"]) for task in log["tasks"]):
-        needs = f"{waiting} {'needs' if waiting == 1 else 'need'} you"
-        lines.append(Text(f"  {needs}: sase standing", style="yellow"))
+        lines.append(
+            Text(f"  {needs_you_label(waiting)}: sase standing", style="yellow")
+        )
     for row in log["unavailable"]:
         glyph, style = STANDING_STATE_STYLES["unavailable"]
         name = " ".join(filter(None, (row["project"], row["task_id"])))
@@ -305,7 +280,9 @@ class _Table:
         """The titles of the tasks, in a log across several."""
         self._width = width
         runs = [entry for entry in entries if entry["type"] == "run"]
-        self._when = max([5, *(cell_len(_when(run["started_at"])) for run in runs)])
+        self._when = max(
+            [5, *(cell_len(log_when_label(run["started_at"])) for run in runs)]
+        )
         self._state = max(
             [11, *(cell_len(LOG_RUN_STATES[run["state"]][1]) for run in runs)]
         )
@@ -344,7 +321,11 @@ class _Table:
 
     def run(self, run: Wire, *, clock: bool = False) -> list[Text]:
         mark, word = LOG_RUN_STATES[run["state"]]
-        when = _time(run["started_at"]) if clock else _when(run["started_at"])
+        when = (
+            log_time_label(run["started_at"])
+            if clock
+            else log_when_label(run["started_at"])
+        )
         line = Text(f"{mark.glyph} ", style=mark.rich_color)
         line.append(when.ljust(self._when), "default").append(_GAP)
         line.append(word.ljust(self._state)).append(_GAP)
@@ -432,7 +413,7 @@ class _Table:
             (glyph, style), word = STANDING_STATE_STYLES["set_aside"], "set aside"
             items = ", ".join(map(_clean, entry["items"]))
             said = f"until {log_day_label(entry['until'])}: {items}"
-        when = _time(entry["at"]) if clock else _when(entry["at"])
+        when = log_time_label(entry["at"]) if clock else log_when_label(entry["at"])
         line = Text(f"{glyph} ", style=style)
         line.append(when.ljust(self._when), "default").append(_GAP)
         line.append(word.ljust(self._state)).append(_GAP)
@@ -477,26 +458,6 @@ def _marks(run: Wire, *, short: bool = False) -> str:
     marks = [log_attempt_label(run), "reviewed" if reviewed else ""]
     said = " · ".join(filter(None, marks))
     return f"  {said}" if said else ""
-
-
-def _time(value: str) -> str:
-    moment = core_time.parse_local(value)
-    return f"{moment:%H:%M}" if moment else ""
-
-
-def _when(value: str) -> str:
-    """Return the time of a moment of today, and the day of any other one."""
-    moment = core_time.parse_local(value)
-    if moment is None:
-        return ""
-    is_today = core_time.to_local(moment).date() == core_time.local_now().date()
-    return _time(value) if is_today else log_day_label(value)
-
-
-def _moment(value: str) -> str:
-    """Return a time, after its day unless that is today."""
-    when = _when(value)
-    return when if ":" in when else f"{when} {_time(value)}".strip()
 
 
 def _fit_path(text: str, width: int) -> str:

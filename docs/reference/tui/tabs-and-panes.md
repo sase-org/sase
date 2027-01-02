@@ -239,9 +239,9 @@ Moved to [Filtering](filtering.md#filtering-agent-patches-commits-beads-and-plan
 
 ### Beads Pane
 
-The top-level Beads view (`3`) is the work-item home for standalone tasks, epic plan
-beads, and their phase beads. Every bead appears once: tasks occupy their own section,
-while epics expand with `l` and collapse with `h` to reveal phases. Rows show stored
+The top-level Beads view (`3`) is the work-item home for standing tasks, standalone
+tasks, epic plan beads, and their phase beads. Every bead appears once: tasks occupy
+their own section, while epics expand with `l` and collapse with `h` to reveal phases. Rows show stored
 status and ownership metadata, `✦` when a task has a pending TaskTriage decision, and
 `▤` when the bead links a plan document. Linked issue chips use `○` for open, `●` for
 closed, and `?` for a stale issue absent from the complete cached listing; stale or
@@ -250,8 +250,10 @@ loaded but hidden by the visible `-status:closed limit:<page_size>` default; pre
 to edit or clear that query. Section headings report matched and total counts while a
 filter is active.
 
-A [standing task](../work-units/standing-tasks.md#in-the-tui) shows `⟳` and its state,
-and folds its runs.
+The first section lists the
+[standing tasks](../work-units/standing-tasks.md#in-the-tui) and says how many need you.
+Each one shows its state, the reason and its last ten runs, and unfolds to runs and then
+to agents. It is left out when there are no standing tasks.
 
 `n` collects a standalone task for the selected project. Title, filing reason, size, and
 task type are required. The reason is one or two sentences, at most 2000 characters, and
@@ -263,10 +265,10 @@ The pane supports the full bead workflow:
 | Key                 | Action                                                                          |
 | ------------------- | ------------------------------------------------------------------------------- |
 | `j` / `k`           | Select the next / previous bead                                                 |
-| `Enter`             | Open the complete bead detail in the preview reader                             |
+| `Enter`             | Open the complete bead detail in the preview reader, or go to the selected agent of a run |
 | `f`                 | Edit the bead filter query                                                      |
 | `Ctrl+J` / `Ctrl+K` | Load more matching beads / unload one page (rewrites `limit:`)                  |
-| `l` / `h`           | Expand / collapse the selected epic, or a standing task's runs                   |
+| `l` / `h`           | Expand / collapse the selected epic, standing task or run, one level at a time   |
 | `s`                 | Cycle the selected bead's status using the type-aware sequence below            |
 | `z`                 | Snooze the selected task bead, or pause / resume a standing task                |
 | `e`                 | Edit the bead's valid fields                                                    |

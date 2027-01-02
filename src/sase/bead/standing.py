@@ -29,6 +29,28 @@ STANDING_STATE_STYLES = {
 }
 
 
+#: The order of the states in a list, below the tasks that need a person.
+_STATE_ORDER = (
+    "paused",
+    "error",
+    "unavailable",
+    "missing",
+    "set_aside",
+    "in_review",
+    "checking",
+    "waiting",
+    "running",
+    "open",
+    "true",
+    "closed",
+)
+
+
+def standing_order(state: str, *, needs_you: bool) -> tuple[bool, int]:
+    """Return the sort key that puts what needs a person first."""
+    return (not needs_you and state != "unavailable", _STATE_ORDER.index(state))
+
+
 #: How many runs a history shows before it only counts the rest.
 SHOWN_RUNS = 20
 

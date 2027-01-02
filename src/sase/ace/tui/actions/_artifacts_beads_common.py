@@ -32,6 +32,12 @@ class ArtifactsBeadsCommonMixin:
         if pane is None or row is None:
             self.notify("Select a bead first", severity="warning")  # type: ignore[attr-defined]
             return None
+        if row.agent is not None:
+            self.notify(  # type: ignore[attr-defined]
+                f"This row is an agent. Select its run {row.issue.id} first",
+                severity="warning",
+            )
+            return None
         return pane, row
 
     def _notify_beads(self, message: str, *, severity: str = "information") -> None:

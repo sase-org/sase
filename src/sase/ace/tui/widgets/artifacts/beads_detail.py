@@ -106,7 +106,7 @@ def bead_properties_header(
         (
             ("Status", _status_chip(issue.status))
             if group is None
-            else ("State", standing_state_property(issue, group, standing))
+            else ("State", standing_state_property(group))
         ),
         ("Stranded", stranded_property(issue, project=project)),
     ]
@@ -249,7 +249,7 @@ def bead_preview_markdown(
         (
             f"**Status:** {issue.status.value}  "
             if group is None
-            else f"**State:** {standing_state_property(issue, group, standing).plain}  "
+            else f"**State:** {standing_state_property(group).plain}  "
         ),
     ]
     if group is not None and standing is not None:

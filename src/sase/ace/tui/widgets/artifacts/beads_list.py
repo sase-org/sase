@@ -11,9 +11,10 @@ from textual.widgets.option_list import Option
 
 from sase.bead.stranded_presentation import STRANDED_GLYPH, STRANDED_LEAF_STYLE
 from sase.bead.model import Issue
+from sase.bead.run_presentation import needs_you_label
 
 from .beads_data import BeadsSnapshot, ProjectBead
-from .beads_data_models import StandingRuns
+from .beads_data_models import StandingAgent, StandingRuns
 from .entry_navigation import (
     ArtifactEntryTarget,
     prepend_jump_hint,
@@ -28,19 +29,20 @@ from .beads_rendering import (
     phase_text,
     project_badge,
     single_line_text,
-    standing_text,
     task_text,
 )
 from .beads_standing import (
+    agent_row_text,
+    ordinary_tasks,
+    run_notes,
     run_row_text,
     shown_runs,
-    standing_parent,
-    top_level_tasks,
+    standing_task_text,
 )
 from .types import ARTIFACTS_ACCENTS
 from .beads_stranded import cached_bead_verdict
 
-BeadRowKind = Literal["task", "flag", "epic", "phase"]
+BeadRowKind = Literal["task", "flag", "epic", "phase", "agent"]
 
 
 @dataclass(frozen=True)
@@ -51,9 +53,16 @@ class BeadRow:
     row_id: str
     project: str
     issue: Issue
+    agent: StandingAgent | None = None
+    """The agent of the run ``issue`` that an ``agent`` row stands for."""
 
 
 def bead_row_target(row: BeadRow) -> ArtifactEntryTarget:
+    if row.agent is not None:
+        return ArtifactEntryTarget(
+            pane_id="beads",
+            parts=(row.project, row.kind, row.issue.id, row.agent.name),
+        )
     return ArtifactEntryTarget(
         pane_id="beads",
         parts=(row.project, row.kind, row.issue.id),
@@ -69,6 +78,13 @@ def row_option_id(
     if snapshot.project is None:
         return f"{kind}:{project}:{bead_id}"
     return f"{kind}:{bead_id}"
+
+
+def agent_option_id(
+    snapshot: BeadsSnapshot, project: str, run_id: str, agent: StandingAgent
+) -> str:
+    """Return the option ID of one agent of a run on a standing task."""
+    return row_option_id(snapshot, "agent", project, f"{run_id}:{agent.name}")
 
 
 def build_bead_options(
@@ -106,17 +122,9 @@ def build_bead_options(
         if not filter_active
         or row_option_id(snapshot, "task", item.project, item.issue.id) in matched_ids
     }
-    # A run that matches brings its standing task along, as a phase does its epic.
-    context_tasks = {
-        parent
-        for item in snapshot.tasks
-        if (item.project, item.issue.id) in matched_tasks
-        and (parent := standing_parent(snapshot, item.project, item.issue))
-    }
-    top_tasks = top_level_tasks(snapshot)
-    shown_tasks = matched_tasks | context_tasks
+    all_tasks = ordinary_tasks(snapshot)
     visible_tasks = tuple(
-        item for item in top_tasks if (item.project, item.issue.id) in shown_tasks
+        item for item in all_tasks if (item.project, item.issue.id) in matched_tasks
     )
     visible_flags = tuple(
         item
@@ -150,31 +158,30 @@ def build_bead_options(
             visible_epics.append(item)
             visible_phases_by_epic[epic_key] = visible_phases
             visible_epic_matches[epic_key] = epic_matches
-    triage_count = len(matched_tasks & snapshot.triage_gates.keys())
+    if snapshot.standing:
+        _append_standing_section(
+            options,
+            rows,
+            snapshot,
+            matched_tasks=matched_tasks,
+            matched_ids=matched_ids if filter_active else None,
+            expanded=expanded_epics,
+            jump_hints=jump_hints or {},
+            marks=active_marks,
+        )
     options.append(
         _section_option(
             "Tasks",
             len(visible_tasks),
-            total=len(top_tasks) if filter_active else None,
-            triage_count=triage_count,
+            total=len(all_tasks) if filter_active else None,
+            triage_count=sum(
+                (item.project, item.issue.id) in snapshot.triage_gates
+                for item in visible_tasks
+            ),
         )
     )
     for item in visible_tasks:
         issue = item.issue
-        task_key = (item.project, issue.id)
-        if (group := snapshot.standing.get(task_key)) is not None:
-            _append_standing_rows(
-                options,
-                rows,
-                snapshot,
-                item,
-                group,
-                matched_tasks=matched_tasks,
-                expanded=task_key in expanded_epics,
-                jump_hints=jump_hints or {},
-                marks=active_marks,
-            )
-            continue
         option_id = row_option_id(snapshot, "task", item.project, issue.id)
         row = BeadRow("task", option_id, item.project, issue)
         rows[option_id] = row
@@ -342,63 +349,123 @@ def build_bead_options(
     return options, rows
 
 
-def _append_standing_rows(
+def _append_standing_section(
     options: list[Option],
     rows: dict[str, BeadRow],
     snapshot: BeadsSnapshot,
-    item: ProjectBead,
-    group: StandingRuns,
     *,
     matched_tasks: set[tuple[str, str]],
-    expanded: bool,
+    matched_ids: frozenset[str] | None,
+    expanded: set[tuple[str, str]],
     jump_hints: Mapping[ArtifactEntryTarget, str],
     marks: set[ArtifactEntryTarget],
 ) -> None:
-    """Append a standing task and, unfolded, its newest runs.
+    """Append the standing tasks, with their unfolded runs and agents.
 
-    A filter that hides closed beads still leaves the history to unfold. Only
-    when the task itself does not match do its runs have to.
+    *matched_ids* is ``None`` without a filter. A match brings along what it is
+    folded under, as a phase does its epic. A filter that hides closed beads still
+    leaves the history of a matching task to unfold.
     """
-    project, task = item.project, item.issue
-    runs = group.runs
-    if (project, task.id) not in matched_tasks:
-        runs = tuple(run for run in runs if (project, run.id) in matched_tasks)
-        expanded = True
+    visible: list[tuple[str, StandingRuns]] = []
+    shown: dict[tuple[str, str], tuple[Issue, ...]] = {}
+    agents: dict[tuple[str, str], tuple[StandingAgent, ...]] = {}
+    for key, group in snapshot.standing.items():
+        project = key[0]
+        for run in group.runs:
+            found = tuple(
+                agent
+                for agent in group.facts.agents.get(run.id, ())
+                if matched_ids
+                and agent_option_id(snapshot, project, run.id, agent) in matched_ids
+            )
+            if found and (project, run.id) not in matched_tasks:
+                agents[project, run.id] = found
+        if key in matched_tasks:
+            shown[key] = group.runs
+        elif found_runs := tuple(
+            run
+            for run in group.runs
+            if (project, run.id) in matched_tasks or (project, run.id) in agents
+        ):
+            shown[key] = found_runs
+        else:
+            continue
+        visible.append((project, group))
 
-    def append_row(issue: Issue, text: Text) -> None:
-        option_id = row_option_id(snapshot, "task", project, issue.id)
-        row = rows[option_id] = BeadRow("task", option_id, project, issue)
+    options.append(
+        _section_option(
+            "Standing",
+            len(visible),
+            total=None if matched_ids is None else len(snapshot.standing),
+            needs_you=sum(group.needs_you for _, group in visible),
+        )
+    )
+
+    def append_row(row: BeadRow, text: Text) -> None:
+        rows[row.row_id] = row
         target = bead_row_target(row)
         text = prepend_mark_glyph(text, target in marks)
         options.append(
-            Option(prepend_jump_hint(text, jump_hints.get(target)), id=option_id)
+            Option(prepend_jump_hint(text, jump_hints.get(target)), id=row.row_id)
         )
 
-    def awaits_triage(issue: Issue) -> bool:
-        return (project, issue.id) in snapshot.triage_gates
+    def append_note(text: str, *, indent: int) -> None:
+        options.append(
+            Option(
+                single_line_text(f"{' ' * indent}{text}", style="dim"), disabled=True
+            )
+        )
 
-    append_row(
-        task,
-        standing_text(
-            task,
-            group,
-            expanded=expanded,
-            triage=any(map(awaits_triage, group.runs)),
-            project_badge=project_badge(snapshot, project),
-        ),
-    )
-    if not expanded:
-        return
-    shown = shown_runs(runs)
-    for run in shown:
-        append_row(run, run_row_text(run, triage=awaits_triage(run)))
-    if not runs:
-        note = "No runs yet"
-    elif (older := len(runs) - len(shown)) > 0:
-        note = f"… {older} older run{'' if older == 1 else 's'}"
-    else:
-        return
-    options.append(Option(single_line_text(f"    {note}", style="dim"), disabled=True))
+    def bead_row(project: str, issue: Issue) -> BeadRow:
+        option_id = row_option_id(snapshot, "task", project, issue.id)
+        return BeadRow("task", option_id, project, issue)
+
+    for project, group in visible:
+        key = (project, group.task.id)
+        is_open = key in expanded or key not in matched_tasks
+        append_row(
+            bead_row(project, group.task),
+            standing_task_text(
+                group,
+                expanded=is_open,
+                triage=any(
+                    (project, run.id) in snapshot.triage_gates for run in group.runs
+                ),
+                project_badge=project_badge(snapshot, project),
+            ),
+        )
+        if not is_open:
+            continue
+        newest = shown_runs(shown[key])
+        for run in newest:
+            run_key = (project, run.id)
+            run_is_open = run_key in expanded or run_key in agents
+            append_row(
+                bead_row(project, run),
+                run_row_text(
+                    run,
+                    group.facts,
+                    expanded=run_is_open,
+                    triage=run_key in snapshot.triage_gates,
+                ),
+            )
+            if not run_is_open:
+                continue
+            for agent in agents.get(run_key) or group.facts.agents.get(run.id, ()):
+                option_id = agent_option_id(snapshot, project, run.id, agent)
+                append_row(
+                    BeadRow("agent", option_id, project, run, agent),
+                    agent_row_text(agent),
+                )
+            for note in run_notes(run, group.facts):
+                append_note(note, indent=6)
+        older = len(shown[key]) - len(newest)
+        if not newest:
+            append_note("No runs yet", indent=4)
+        elif older > 0:
+            append_note(f"… {older} older run{'' if older == 1 else 's'}", indent=4)
+    if not visible:
+        append_note("No matching standing tasks", indent=2)
 
 
 def _section_option(
@@ -407,6 +474,7 @@ def _section_option(
     *,
     total: int | None = None,
     triage_count: int = 0,
+    needs_you: int = 0,
 ) -> Option:
     text = single_line_text()
     text.append(f"── {label} ", style=f"bold {ARTIFACTS_ACCENTS['beads']}")
@@ -414,6 +482,8 @@ def _section_option(
     text.append(f"({count_label}) ", style="dim")
     if label == "Tasks" and triage_count:
         text.append(f"· ✦ {triage_count} awaiting triage ", style="bold #D787FF")
+    elif needs_you:
+        text.append(f"· {needs_you_label(needs_you)} ", style="bold yellow")
     elif label == "Epics":
         text.append("· ", style="dim")
         text.append(BLOCKED_STATE_GLYPH, style="bold #FF5F5F")
@@ -431,6 +501,7 @@ def _section_option(
 __all__ = [
     "BeadRow",
     "BeadRowKind",
+    "agent_option_id",
     "bead_row_target",
     "build_bead_options",
     "row_option_id",

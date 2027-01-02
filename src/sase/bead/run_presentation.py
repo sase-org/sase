@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from rich.text import Text
+
 from sase.bead.model import BeadWorksOn, Issue, Resolution, Status
+from sase.bead.standing import STANDING_STATE_STYLES
 from sase.bead_time_presentation import (
     bead_age_label,
     bead_date_label,
@@ -66,6 +69,11 @@ LOG_AGENT_STATES: Mapping[str, tuple[_RunStateStyle, str]] = {
     "failed": (_FAILED, "failed"),
     "stopped": (_STOPPED, "stopped"),
 }
+_STATE_WORDS = {
+    "set_aside": "set aside",
+    "in_review": "in review",
+    "not_due": "not due",
+}
 _SHOW_YEAR_AFTER = timedelta(days=300)
 #: What the counts of a period say, in this order.
 _COUNTED = (
@@ -90,16 +98,22 @@ class _RunView:
     rich_color: str
 
 
-def run_view(run: Issue, *, relative: bool = True) -> _RunView:
+def run_view(
+    run: Issue, *, relative: bool = True, log_state: str | None = None
+) -> _RunView:
     """Describe one run.
 
     An open run shows its age and its title. An ended one shows how it ended,
     on which day, and its return's summary. Pass ``relative=False`` where the
-    text is saved, so that it does not change as time passes.
+    text is saved, so that it does not change as time passes. *log_state* is the
+    state that the log of its standing task gives it, which knows more.
     """
+    logged = LOG_RUN_STATES[log_state] if log_state else None
     if run.status is Status.CLOSED:
         outcome = _outcome(run)
         style = _ENDED_STYLES.get(outcome, _STOPPED)
+        if logged:
+            style, outcome = logged
         day = (
             bead_day_label(run.closed_at)
             if relative
@@ -112,6 +126,8 @@ def run_view(run: Issue, *, relative: bool = True) -> _RunView:
         )
         style = _RUNNING if running else _WAITING
         state = "running" if running else run.status.value
+        if logged:
+            style, state = logged
         age = bead_age_label(run.created_at) if relative else ""
         if age:
             state = f"{state} {age}"
@@ -246,6 +262,27 @@ def log_day_label(value: str) -> str:
     return f"{label}, {day.year}" if is_old else label
 
 
+def log_time_label(value: str) -> str:
+    """Return the local time of day, such as ``13:46``."""
+    moment = core_time.parse_local(value)
+    return f"{moment:%H:%M}" if moment else ""
+
+
+def log_when_label(value: str) -> str:
+    """Return the time of a moment of today, and the day of any other one."""
+    moment = core_time.parse_local(value)
+    if moment is None:
+        return ""
+    is_today = core_time.to_local(moment).date() == core_time.local_now().date()
+    return log_time_label(value) if is_today else log_day_label(value)
+
+
+def log_moment_label(value: str) -> str:
+    """Return a time, after its day unless that is today."""
+    when = log_when_label(value)
+    return when if ":" in when else f"{when} {log_time_label(value)}".strip()
+
+
 def log_commit_label(agent: Mapping[str, Any]) -> str:
     """Return the first commit of *agent*, and how many more there are."""
     commits = [ref for ref in agent["refs"] if ref.startswith("stitch:")]
@@ -267,6 +304,38 @@ def works_on_close_label(works_on: BeadWorksOn) -> str:
     return "closes when done" if works_on.closes_when_done else "stays open"
 
 
+# --- The state of a standing task -----------------------------------------------------
+
+
+def needs_you_label(count: int) -> str:
+    """Return ``1 needs you`` or ``2 need you``."""
+    return f"{count} {'needs' if count == 1 else 'need'} you"
+
+
+def standing_state_text(
+    state: str,
+    *,
+    answer: str | None,
+    since: str | None,
+    until: str | None,
+    true_since: str | None = None,
+) -> Text:
+    """Return the glyph and the words for the state of a task."""
+    if state == "open" and answer == "not_due":
+        state = "not_due"
+    glyph, style = STANDING_STATE_STYLES[state]
+    words = _STATE_WORDS.get(state, state)
+    if state == "paused" and since:
+        words += f" since {log_day_label(since)}"
+    elif since and (age := bead_age_label(since)) and age != "now":
+        words += f" {age}"
+    if until:
+        words += f" until {log_day_label(until)}"
+    if state == "true" and true_since:
+        words += f" · checked {log_moment_label(true_since)}"
+    return Text(f"{glyph} {words}", style=style)
+
+
 __all__ = [
     "LOG_AGENT_STATES",
     "LOG_RUN_STATES",
@@ -281,7 +350,12 @@ __all__ = [
     "log_day_label",
     "log_elapsed_label",
     "log_evidence_label",
+    "log_moment_label",
+    "log_time_label",
+    "log_when_label",
+    "needs_you_label",
     "run_view",
     "runs_total_label",
+    "standing_state_text",
     "works_on_close_label",
 ]

@@ -44,7 +44,13 @@ from .beads_data_sources import (
     resolve_plan_link as _resolve_plan_link,
     store_fingerprint_key as _store_fingerprint_key,
 )
-from .beads_standing import group_standing_runs
+from .beads_standing import group_standing_runs, standing_facts_of
+from .beads_standing_log import (
+    standing_is_fresh,
+    start_standing_read,
+    with_fresh_standing,
+    with_standing,
+)
 from .plans_data_models import PlansProject
 
 _EXTERNAL_ISSUE_CACHE_TTL_SECONDS = 60.0
@@ -91,7 +97,7 @@ def load_beads_snapshot(
     )
     if not force and previous is not None and local_source_unchanged:
         if not include_external or _external_caches_fresh(previous, project_names, now):
-            return previous
+            return with_fresh_standing(previous, now)
 
     tasks: list[ProjectBead] = []
     epics: list[ProjectBead] = []
@@ -106,21 +112,41 @@ def load_beads_snapshot(
     plan_research: dict[tuple[str, str], tuple[PlanResearchEntry, ...]] = {}
     errors: dict[str, str] = {}
 
-    for item in resolved:
-        project_name = item.project
-        beads_dir = beads_by_project[project_name]
+    loaded = {}
+    for project_name, beads_dir in beads_by_project.items():
         if beads_dir is None:
             if project is not None:
                 errors[project_name] = "No bead store is available for this project."
             continue
         try:
-            issues, project_ready_ids, project_blocked_ids = _load_project_beads(
-                beads_dir
-            )
+            loaded[project_name] = _load_project_beads(beads_dir)
         except Exception as exc:
             errors[project_name] = f"Unable to read beads: {exc}"
-            continue
 
+    display_names = {item.project: item.display_name for item in resolved}
+    standing_source = None
+    if not force and local_source_unchanged and standing_is_fresh(previous, now):
+        standing_source = previous
+    # Plans and links take longer to read than the log, so it costs no extra time.
+    standing_read = (
+        start_standing_read(
+            (
+                ProjectBead(name, issue)
+                for name, (issues, *_) in loaded.items()
+                for issue in issues
+            ),
+            beads_by_project,
+            display_names,
+        )
+        if standing_source is None
+        else None
+    )
+
+    for item in resolved:
+        project_name = item.project
+        if project_name not in loaded:
+            continue
+        issues, project_ready_ids, project_blocked_ids = loaded[project_name]
         local_beads.extend(ProjectBead(project_name, issue) for issue in issues)
         project_tasks = tuple(
             issue
@@ -187,7 +213,6 @@ def load_beads_snapshot(
         if key[0] in project_names
     }
     patch_snapshot = tuple(patches)
-    display_names = {item.project: item.display_name for item in resolved}
     if include_external:
         external_projects = _load_external_issue_caches(
             resolved,
@@ -217,8 +242,14 @@ def load_beads_snapshot(
         external_unmirrored_counts = {}
         external_source_key = ()
     source_key = (local_source_key, external_source_key)
+    if standing_source is not None:
+        standing_facts = standing_facts_of(standing_source)
+        standing_read_at = standing_source.standing_read_at
+    else:
+        standing_facts = {} if standing_read is None else standing_read.result()
+        standing_read_at = now
     if not force and previous is not None and previous.source_key == source_key:
-        return previous
+        return with_standing(previous, standing_facts, standing_read_at)
 
     def task_order(item: ProjectBead) -> tuple[object, ...]:
         issue = item.issue
@@ -257,7 +288,7 @@ def load_beads_snapshot(
         )
 
     tasks.sort(key=task_order)
-    standing = group_standing_runs(tasks)
+    standing = group_standing_runs(tasks, standing_facts, display_names)
     # An open run is a standing task's activity, not something that blocks it.
     blocked_ids -= standing.keys()
     epics.sort(key=epic_order)
@@ -265,7 +296,7 @@ def load_beads_snapshot(
     return BeadsSnapshot(
         project=project,
         projects=project_names,
-        display_names={item.project: item.display_name for item in resolved},
+        display_names=display_names,
         beads_dirs={
             name: None if path is None else str(path)
             for name, path in beads_by_project.items()
@@ -290,6 +321,7 @@ def load_beads_snapshot(
         plan_tiers=plan_tiers,
         plan_research=plan_research,
         standing=standing,
+        standing_read_at=standing_read_at,
     )
 
 

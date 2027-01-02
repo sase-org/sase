@@ -76,7 +76,7 @@ def plan_copy_value(pane: Any, row: Any, target: str) -> str:
 def bead_copy_value(pane: Any, row: Any, target: str) -> str:
     issue = row.issue
     if target == "id":
-        return str(issue.id)
+        return str(issue.id if row.agent is None else row.agent.name)
     if target == "title":
         return str(issue.title)
     if target == "design":
