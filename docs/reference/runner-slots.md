@@ -381,6 +381,13 @@ is the level of jobs, and level 0 applies to everyone:
   stopped.
 - **A session keeps its level.** Later turns take it from the turn before, unless their
   own prompt has a `%u`.
+- **Jobs and standing runs.** An agent that a scheduled job proposes saves
+  `urgency.job_level` with `urgency_source: "job"` (a `%u` in the proposal's own prompt
+  wins while keeping the `job` source), so every turn of its session — whether it has a
+  role or not — follows that level. An agent that a job script dispatches directly, such
+  as a Bob task, does not inherit `job_level` and uses `default_level` for workers. A
+  reviewed standing run (`review: each`) writes `%u:<job_level>` into its task recipe
+  unless the proposal already names a level.
 - **An agent that [holds others](#held-agents)** has priority 5. Only a typed level
   replaces that.
 - **If the `urgency` block has a mistake,** a waiting agent keeps the last limit it had,

@@ -17,7 +17,9 @@ from typing import Any
 import pluggy
 
 from sase.bead.model import Issue, Resolution, Status
+from sase.core.runner_slots.urgency import configured_job_level
 from sase.core.time import parse_local
+from sase.macro.directives import has_urgency_directive
 from sase.standing_review import StandingReviewError, request_review
 
 from . import state
@@ -73,15 +75,21 @@ def ask_for_review(
 
 
 def _recipe(proposals: Sequence[PreparedChopProposal]) -> str:
-    """Return the prompt of the only proposal, with the model that it asks for."""
+    """Return the prompt of the only proposal, with its model and job urgency."""
     if len(proposals) != 1:
         raise StandingReviewError(
             f"a reviewed run has one agent, and the job proposed {len(proposals)}"
         )
     [proposal] = proposals
+    job_level = configured_job_level()
     lines = [
         *([f"%model:{proposal.model}"] if proposal.model else []),
         *([f"%effort:{proposal.effort}"] if proposal.effort else []),
+        *(
+            [f"%u:{job_level}"]
+            if job_level is not None and not has_urgency_directive(proposal.prompt)
+            else []
+        ),
         proposal.prompt.strip(),
     ]
     return "\n".join(lines)

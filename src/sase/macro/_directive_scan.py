@@ -340,6 +340,11 @@ def has_hold_directive(prompt: str) -> bool:
     return any(name == "hold" for name, _match, _text in _active_directives(prompt))
 
 
+def has_urgency_directive(prompt: str) -> bool:
+    """Return whether *prompt* has an active ``%urgency`` or ``%u`` directive."""
+    return any(name == "urgency" for name, _match, _text in _active_directives(prompt))
+
+
 def admission_only_directives(prompt: str) -> tuple[str, ...]:
     """Return the active directives the ordinary launcher silently ignores.
 

@@ -109,7 +109,8 @@ With `review: each` the job launches no agents itself. It asks an installed
 which you review the run. The plugin starts the agent, and its bead is the run.
 
 - The job must propose exactly one launch. Its prompt, `model` and `effort` become the
-  task's recipe. The plugin decides about names, tribes and runner limits.
+  task's recipe, with `%u:<job_level>` added when `urgency.job_level` is configured and
+  the prompt names no `%u`. The plugin decides about names, tribes and runner limits.
 - Until you finish the review, the next check finds the same task and starts nothing
   else. The other limits stay the same: a paused or closed task, the daily limit and
   items that are set aside.

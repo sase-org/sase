@@ -50,6 +50,7 @@ from ._directive_scan import (
     has_model_directive,
     has_runner_threshold_directive,
     has_typed_launch_directive,
+    has_urgency_directive,
     strip_known_directives,
 )
 from ._directive_time import parse_absolute_time, parse_duration
@@ -81,6 +82,7 @@ __all__ = [
     "has_model_directive",
     "has_runner_threshold_directive",
     "has_typed_launch_directive",
+    "has_urgency_directive",
     "hold_fields_to_selectors",
     "parse_absolute_time",
     "parse_duration",

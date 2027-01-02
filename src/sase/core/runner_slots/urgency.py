@@ -234,6 +234,36 @@ def valid_level(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
+def configured_job_level(table: Mapping[str, Any] | None = None) -> int | None:
+    """Return this machine's configured ``urgency.job_level``, if usable."""
+    if table is None:
+        table = urgency_config().table
+    if table is None:
+        return None
+    return valid_level(table.get("job_level"))
+
+
+def job_urgency_level(
+    typed: int | None = None,
+    *,
+    table: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return the saved level and ``job`` source for a job-proposed launch.
+
+    A level typed in the proposal's own prompt wins over ``urgency.job_level``,
+    keeping the ``job`` source so every turn of the session is covered.
+    """
+    level = valid_level(typed)
+    if level is None:
+        level = configured_job_level(table)
+    if level is None:
+        return {}
+    return {
+        URGENCY_LEVEL_KEY: level,
+        URGENCY_SOURCE_KEY: URGENCY_JOB,
+    }
+
+
 def read_urgency_level(meta: Mapping[str, Any] | None) -> dict[str, Any]:
     """Return *meta*'s saved level and source, or nothing when it has none."""
     level = None if meta is None else valid_level(meta.get(URGENCY_LEVEL_KEY))
@@ -296,7 +326,9 @@ __all__ = [
     "URGENCY_SOURCE_KEY",
     "URGENCY_TYPED",
     "clear_urgency_profile",
+    "configured_job_level",
     "display_urgency_state",
+    "job_urgency_level",
     "problem_text",
     "read_urgency_level",
     "set_urgency_profile",

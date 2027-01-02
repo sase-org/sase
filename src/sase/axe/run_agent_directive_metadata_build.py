@@ -33,6 +33,7 @@ from sase.core.runner_slots.queue_roles import (
     read_queue_roles,
 )
 from sase.core.runner_slots.urgency import (
+    job_urgency_level,
     read_urgency_level,
     turn_urgency,
     turn_urgency_level,
@@ -220,7 +221,8 @@ def build_agent_meta(
 
     from sase.axe.chop_agents import agent_meta_from_chop_env
 
-    agent_meta.update(agent_meta_from_chop_env())
+    chop_meta = agent_meta_from_chop_env()
+    agent_meta.update(chop_meta)
     agent_meta.update(inputs.preserved)
     if inputs.reasoning_effort:
         agent_meta["reasoning_effort"] = inputs.reasoning_effort
@@ -259,18 +261,24 @@ def build_agent_meta(
         own=directives.queue_roles,
         agent_session_attach_plan=agent_session_attach_plan,
     )
-    agent_meta.update(
-        turn_urgency_level(
-            directives.urgency_level,
-            # A re-exec already recorded the level of the turn before.
-            read_urgency_level(inputs.preserved)
-            or (
-                None
-                if agent_session_attach_plan is None
-                else _predecessor_record(agent_session_attach_plan)
-            ),
-        )
+    # A re-exec already recorded the level of the turn before.
+    predecessor_urgency = read_urgency_level(inputs.preserved) or (
+        None
+        if agent_session_attach_plan is None
+        else _predecessor_record(agent_session_attach_plan)
     )
+    if (
+        chop_meta
+        and not read_urgency_level(predecessor_urgency)
+        and not inputs.preserved.get(AGENT_ROLE_KEY)
+    ):
+        # Only agents proposed by a job carry chop_meta (ambient job-script
+        # env is scrubbed at spawn, so Bob tasks dispatched by a job do not).
+        agent_meta.update(job_urgency_level(directives.urgency_level))
+    else:
+        agent_meta.update(
+            turn_urgency_level(directives.urgency_level, predecessor_urgency)
+        )
     # The commit stamp tells a phase that implements from one that plans first.
     _apply_queue_weight(
         agent_meta,
