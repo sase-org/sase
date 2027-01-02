@@ -349,6 +349,7 @@ def test_memory_help_marks_primary_command_and_init_alias() -> None:
     assert "`sase init memory` is a compatibility alias" in memory_init_help
     assert "-M, --enable-project-memory" in memory_init_help
     assert "is_sase_managed: true" in memory_init_help
+    assert "repo_type: project" in memory_init_help
     assert "managed project memory" in memory_init_help
     assert "generated-change source edits" in memory_init_help
     assert "generated-change source edits" in init_alias_help

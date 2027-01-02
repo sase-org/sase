@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import yaml
 
 from sase.config.core import load_config_layers, load_merged_config
@@ -220,3 +221,77 @@ def test_load_config_ignores_retired_sdd_selectors(tmp_path: Path) -> None:
     assert merged["sdd"]["push_after_commit"] is False
     assert "storage" not in merged["sdd"]
     assert "version_controlled" not in merged["sdd"]
+
+
+def test_user_config_cannot_describe_a_repo(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Repo-describing settings count only in the repo's own config."""
+    linked = {"name": "core", "path": "../core", "description": "Core."}
+    linked_only = {"relation": "child", "repo": "gh:o/core", "list_publicly": True}
+    repo_only = {
+        "repo_type": "area",
+        "parent": "gh:o/top",
+        "summary": "Top.",
+        "list_publicly": True,
+    }
+    config = {**repo_only, "repos": {"linked": [{**linked, **linked_only}]}}
+    user_dir = tmp_path / "config"
+    user_dir.mkdir()
+    (user_dir / "sase.yml").write_text(yaml.dump(config), encoding="utf-8")
+    ignored = [
+        "list_publicly",
+        "parent",
+        "repo_type",
+        "repos.linked[].list_publicly",
+        "repos.linked[].relation",
+        "repos.linked[].repo",
+        "summary",
+    ]
+
+    with (
+        patch("sase.config.core.CONFIG_DIR", user_dir),
+        patch("sase.config.core.Path.cwd", return_value=tmp_path / "none"),
+        caplog.at_level("WARNING"),
+    ):
+        user_layer = next(ly for ly in load_config_layers() if ly.name == "user")
+        merged = load_merged_config()
+
+    assert user_layer.ignored_by_owner() == {"project": ignored}
+    assert ", ".join(ignored) in caplog.text
+    assert "set it in that repo's own sase/sase.yml" in caplog.text
+    assert not repo_only.keys() & merged.keys()
+    assert linked in merged["repos"]["linked"]
+
+
+def test_project_config_keeps_its_repo_description(tmp_path: Path) -> None:
+    """The same settings survive, unwarned, from the project's own file."""
+    config = {
+        "repo_type": "project",
+        "summary": "Widgets.",
+        "repos": {
+            "linked": [
+                {
+                    "name": "core",
+                    "path": "../core",
+                    "description": "Core.",
+                    "relation": "child",
+                }
+            ]
+        },
+    }
+    project = tmp_path / "project"
+    (project / "sase").mkdir(parents=True)
+    (project / "sase" / "sase.yml").write_text(yaml.dump(config), encoding="utf-8")
+
+    with (
+        patch("sase.config.core.CONFIG_DIR", tmp_path / "empty"),
+        patch("sase.config.core.Path.cwd", return_value=project),
+    ):
+        local_layer = next(ly for ly in load_config_layers() if ly.name == "local")
+        merged = load_merged_config()
+
+    assert local_layer.ignored_keys == []
+    assert merged["repo_type"] == "project"
+    assert merged["summary"] == "Widgets."
+    assert merged["repos"]["linked"][-1]["relation"] == "child"

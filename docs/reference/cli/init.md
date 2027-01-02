@@ -20,16 +20,16 @@ Check and initialize SASE-managed resources. With no subcommand, runs the onboar
 
 Options:
 
-| Option                          | Description                                                                                                                  | Default |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-a`, `--all`                   | Attempt every known enabled main SASE project                                                                                | `false` |
-| `-c`, `--check`                 | Report initialization drift without writing files or running initializers                                                    | `false` |
-| `-d`, `--diff`                  | Show full file diffs for planned changes                                                                                     | `false` |
-| `-M`, `--enable-project-memory` | Create or update sase/sase.yml with is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
-| `-h`, `--help`                  | show this help message and exit                                                                                              | —       |
-| `-j`, `--json`                  | With --check, emit one JSON document instead of human-readable output                                                        | `false` |
-| `-p NAME`, `--project NAME`     | Check or initialize one enabled project by name, display name, or alias; repeatable                                          | —       |
-| `-y`, `--yes`                   | Run every needed initializer without generic prompts; cannot authorize creation of a missing provider sidecar repository     | `false` |
+| Option                          | Description                                                                                                                                         | Default |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-a`, `--all`                   | Attempt every known enabled main SASE project                                                                                                       | `false` |
+| `-c`, `--check`                 | Report initialization drift without writing files or running initializers                                                                           | `false` |
+| `-d`, `--diff`                  | Show full file diffs for planned changes                                                                                                            | `false` |
+| `-M`, `--enable-project-memory` | Create or update sase/sase.yml with repo_type: project and is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
+| `-h`, `--help`                  | show this help message and exit                                                                                                                     | —       |
+| `-j`, `--json`                  | With --check, emit one JSON document instead of human-readable output                                                                               | `false` |
+| `-p NAME`, `--project NAME`     | Check or initialize one enabled project by name, display name, or alias; repeatable                                                                 | —       |
+| `-y`, `--yes`                   | Run every needed initializer without generic prompts; cannot authorize creation of a missing provider sidecar repository                            | `false` |
 
 Subcommands:
 
@@ -85,14 +85,14 @@ Compatibility alias for `sase memory init`, which creates or refreshes SASE memo
 
 Options:
 
-| Option                            | Description                                                                                                                  | Default |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-c`, `--check`                   | Report memory initialization drift without writing files                                                                     | —       |
-| `-d`, `--diff`                    | Show full file diffs for planned memory changes                                                                              | —       |
-| `-M`, `--enable-project-memory`   | Create or update sase/sase.yml with is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
-| `-h`, `--help`                    | show this help message and exit                                                                                              | —       |
-| `-m MESSAGE`, `--message MESSAGE` | Commit subject for folding eligible memory and generated-change source edits; a `docs(memory):` tag is added if omitted      | —       |
-| `-C`, `--no-commit`               | Skip the project git commit/push sequence                                                                                    | `false` |
+| Option                            | Description                                                                                                                                         | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-c`, `--check`                   | Report memory initialization drift without writing files                                                                                            | —       |
+| `-d`, `--diff`                    | Show full file diffs for planned memory changes                                                                                                     | —       |
+| `-M`, `--enable-project-memory`   | Create or update sase/sase.yml with repo_type: project and is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
+| `-h`, `--help`                    | show this help message and exit                                                                                                                     | —       |
+| `-m MESSAGE`, `--message MESSAGE` | Commit subject for folding eligible memory and generated-change source edits; a `docs(memory):` tag is added if omitted                             | —       |
+| `-C`, `--no-commit`               | Skip the project git commit/push sequence                                                                                                           | `false` |
 
 ## `sase init repo`
 

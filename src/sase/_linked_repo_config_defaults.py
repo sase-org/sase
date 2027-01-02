@@ -98,8 +98,10 @@ def inject_default_linked_repos(
 ) -> list[Mapping[str, Any]]:
     """Inject managed-project sidecar repos unless locally disabled."""
 
+    from sase.project_management import config_is_sase_managed
+
     merged = list(entries)
-    if local_config.get("is_sase_managed") is not True:
+    if not config_is_sase_managed(local_config):
         return merged
     if local_config.get(DEFAULT_LINKED_REPOS_CONFIG_KEY) is False:
         return merged

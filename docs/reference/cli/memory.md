@@ -78,14 +78,14 @@ Create or refresh SASE memory files, managed AGENTS.md, and provider instruction
 
 Options:
 
-| Option                            | Description                                                                                                                  | Default |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `-c`, `--check`                   | Report memory initialization drift without writing files                                                                     | `false` |
-| `-d`, `--diff`                    | Show full file diffs for planned memory changes                                                                              | `false` |
-| `-M`, `--enable-project-memory`   | Create or update sase/sase.yml with is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
-| `-h`, `--help`                    | show this help message and exit                                                                                              | —       |
-| `-m MESSAGE`, `--message MESSAGE` | Commit subject for folding eligible memory and generated-change source edits; a `docs(memory):` tag is added if omitted      | —       |
-| `-C`, `--no-commit`               | Skip the project git commit/push sequence                                                                                    | `false` |
+| Option                            | Description                                                                                                                                         | Default |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-c`, `--check`                   | Report memory initialization drift without writing files                                                                                            | `false` |
+| `-d`, `--diff`                    | Show full file diffs for planned memory changes                                                                                                     | `false` |
+| `-M`, `--enable-project-memory`   | Create or update sase/sase.yml with repo_type: project and is_sase_managed: true, enabling managed project memory (cannot be combined with --check) | `false` |
+| `-h`, `--help`                    | show this help message and exit                                                                                                                     | —       |
+| `-m MESSAGE`, `--message MESSAGE` | Commit subject for folding eligible memory and generated-change source edits; a `docs(memory):` tag is added if omitted                             | —       |
+| `-C`, `--no-commit`               | Skip the project git commit/push sequence                                                                                                           | `false` |
 
 ## `sase memory list`
 

@@ -13,7 +13,7 @@ Each non-README flat note declares its type in YAML frontmatter:
   `sase memory init` inlines each core note into the `## Core Memory` block of the
   managed `AGENTS.md`; generated section numbers span the whole document (e.g.
   `### 1.1 SASE = Structured Agentic Software Engineering (sase)` and
-  `#### 1.1.1 SASE Memory`) when the root opts in with project-local
+  `#### 1.1.1 SASE Memory`) when the root opts in with project-local `repo_type` or
   `is_sase_managed: true`. A core note may set `priority:` to a non-negative integer;
   the default is `20`, lower values render earlier, and ties break by path. The
   generated `sase/memory/sase.md` note uses `priority: 10`. `memory.h1_title` optionally

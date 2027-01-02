@@ -24,9 +24,19 @@ UNSUPPORTED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
     {"amd_h1_title", "glossary", "workflows"}
 )
 
-# Project-owned catalogs. These are complete entries from ``sase/sase.yml``;
-# builtin/plugin/user/machine layers may mention them but cannot splice argv.
-PROJECT_ONLY_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"tools"})
+# Settings that only a repo's own ``sase/sase.yml`` can supply. ``tools`` is a
+# catalog of complete entries whose argv other layers must not splice; the rest
+# describe that one repo, so a user or machine value would describe every repo.
+PROJECT_ONLY_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {"list_publicly", "parent", "repo_type", "summary", "tools"}
+)
+
+# The same rule for fields of one linked-repo entry. Other layers may still
+# declare the entry itself.
+_PROJECT_ONLY_LINKED_REPO_KEYS: frozenset[str] = frozenset(
+    {"list_publicly", "relation", "repo"}
+)
+_LEGACY_LINKED_REPO_LIST_KEYS = ("linked_repos", "sibling_repos")
 
 # Top-level config keys that are still parsed for backward compatibility but have
 # a canonical replacement. Mapped to the key callers should migrate to. Surfaced
@@ -75,13 +85,57 @@ def normalize_projects(data: dict[str, Any], source: str) -> dict[str, Any]:
     return result
 
 
+def project_only_keys_in(data: dict[str, Any]) -> list[str]:
+    """Name the keys in *data* that only a repo's own config may set."""
+    found: set[str] = set(PROJECT_ONLY_TOP_LEVEL_KEYS.intersection(data))
+    repos = data.get("repos")
+    linked_lists = {key: data.get(key) for key in _LEGACY_LINKED_REPO_LIST_KEYS}
+    linked_lists["repos.linked"] = (
+        repos.get("linked") if isinstance(repos, dict) else None
+    )
+    for label, entries in linked_lists.items():
+        for entry in entries if isinstance(entries, list) else ():
+            if isinstance(entry, dict):
+                found.update(
+                    f"{label}[].{key}"
+                    for key in _PROJECT_ONLY_LINKED_REPO_KEYS.intersection(entry)
+                )
+    return sorted(found)
+
+
+def _without_project_only_linked_keys(entries: Any) -> Any:
+    if not isinstance(entries, list):
+        return entries
+    return [
+        {
+            key: value
+            for key, value in entry.items()
+            if key not in _PROJECT_ONLY_LINKED_REPO_KEYS
+        }
+        if isinstance(entry, dict)
+        else entry
+        for entry in entries
+    ]
+
+
 def without_project_only_keys(data: dict[str, Any]) -> dict[str, Any]:
-    """Return *data* without project-owned catalog keys such as ``tools``."""
-    if not PROJECT_ONLY_TOP_LEVEL_KEYS.intersection(data):
+    """Return *data* without the keys only a repo's own config may set."""
+    if not project_only_keys_in(data):
         return data
-    cleaned = dict(data)
-    for key in PROJECT_ONLY_TOP_LEVEL_KEYS:
-        cleaned.pop(key, None)
+    cleaned = {
+        key: value
+        for key, value in data.items()
+        if key not in PROJECT_ONLY_TOP_LEVEL_KEYS
+    }
+    for key in _LEGACY_LINKED_REPO_LIST_KEYS:
+        if key in cleaned:
+            cleaned[key] = _without_project_only_linked_keys(cleaned[key])
+    repos = cleaned.get("repos")
+    if isinstance(repos, dict) and "linked" in repos:
+        cleaned["repos"] = {
+            **repos,
+            "linked": _without_project_only_linked_keys(repos["linked"]),
+        }
     return cleaned
 
 
@@ -128,7 +182,7 @@ class ConfigLayer:
         """Group ignored declarations by the layer that may supply them."""
         groups: dict[str, list[str]] = {}
         for key in self.ignored_keys:
-            owner = "project" if key in PROJECT_ONLY_TOP_LEVEL_KEYS else "user"
+            owner = "user" if key == "projects" else "project"
             groups.setdefault(owner, []).append(key)
         return groups
 
@@ -155,7 +209,7 @@ def _collect_ignored_keys(data: dict[str, Any] | None, *, layer_name: str) -> li
         return []
     ignored: set[str] = set()
     if not _is_project_config_layer(layer_name):
-        ignored.update(PROJECT_ONLY_TOP_LEVEL_KEYS.intersection(data))
+        ignored.update(project_only_keys_in(data))
     if not _user_layer(layer_name) and "projects" in data:
         ignored.add("projects")
     return sorted(ignored)

@@ -22234,7 +22234,7 @@
       {
         "aliases": [],
         "default_child": null,
-        "description_digest": "6206494461de6999",
+        "description_digest": "63609094949f2f15",
         "hidden": false,
         "mutex_groups": [
           [
@@ -22538,7 +22538,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "38d2242fadaa6c2e",
+            "description_digest": "cf8885f88f2a394d",
             "hidden": false,
             "mutex_groups": [],
             "name": "memory",
@@ -26426,7 +26426,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "cf9ea9fc7eee50af",
+            "description_digest": "edd17544b162447b",
             "hidden": false,
             "mutex_groups": [],
             "name": "init",

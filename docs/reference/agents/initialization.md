@@ -47,8 +47,8 @@ explicit `sase service init` still checks it. In non-interactive shells, bare
 when you want to apply everything that does not require a resource-specific
 confirmation. Owner identity creation and migration still require a TTY. Apply runs can
 write project files, deploy home files through chezmoi when configured, and use each
-initializer's normal commit/push behavior. Project-wide ownership requires
-`is_sase_managed: true` in the current repository's own `sase/sase.yml`; defaults and
+initializer's normal commit/push behavior. Project-wide ownership requires `repo_type`
+or `is_sase_managed: true` in the current repository's own `sase/sase.yml`; defaults and
 merged user configuration cannot grant it. Without that local marker, memory init leaves
 project memory and the root `AGENTS.md` untouched while still copying every existing
 project-tree `AGENTS.md` to the provider instruction files beside it, and explicit
@@ -95,13 +95,15 @@ can drive the same flow: `i` initializes the marked or highlighted projects and 
 initializes every enabled project.
 
 Use `-M, --enable-project-memory` to create or update the current project's
-`sase/sase.yml` with `is_sase_managed: true` before normal initialization. The
-compatibility spelling remains, but the marker now authorizes SASE management of the
-repository as a whole and thereby enables managed project memory and explicit repository
-initialization. The option preserves other local configuration and is available on both
-bare `sase init` and `sase memory init` (as well as the `sase init memory` compatibility
-alias). Because it writes configuration, it cannot be combined with `--check`, `--all`,
-or `-p/--project`; repositories must be marked one at a time.
+`sase/sase.yml` with `repo_type: project` and `is_sase_managed: true` before normal
+initialization. An existing `repo_type` is kept, and a repository that is already
+managed is left unchanged. The compatibility spelling remains, but the marker now
+authorizes SASE management of the repository as a whole and thereby enables managed
+project memory and explicit repository initialization. The option preserves other local
+configuration and is available on both bare `sase init` and `sase memory init` (as well
+as the `sase init memory` compatibility alias). Because it writes configuration, it
+cannot be combined with `--check`, `--all`, or `-p/--project`; repositories must be
+marked one at a time.
 
 Explicit subcommands are still available when you need narrower control:
 
@@ -158,9 +160,10 @@ service plan immediately.
 
 `sase project add REF` registers an existing repository; `sase project create REF`
 creates one before registering it. When the plan includes SASE setup, registration is
-followed by setting `is_sase_managed: true` in `sase/sase.yml`, preserving other
-configuration, and committing and pushing that file. This management commit changes only
-`sase/sase.yml`. An already-committed marker confirmed on origin needs no new commit.
+followed by setting `repo_type: project` and `is_sase_managed: true` in `sase/sase.yml`,
+preserving other configuration, and committing and pushing that file. This management
+commit changes only `sase/sase.yml`. An already-committed marker confirmed on origin
+needs no new commit.
 
 For an empty `origin` remote with no branches, setup can create the first commit,
 containing only `sase/sase.yml`; no README or earlier commit is required. The branch
@@ -341,10 +344,10 @@ sase init repo                    # alias for sase repo init
 ```
 
 Both apply and `--check` first read the current repository's own `sase/sase.yml` (with
-root `sase.yml` as a fallback). A missing or false `is_sase_managed` marker makes the
-command an informative, successful no-op before provider work; malformed YAML and
-non-boolean marker values fail safely. `sase init repo` delegates to the same repository
-initializer.
+root `sase.yml` as a fallback). Without a `repo_type` or `is_sase_managed: true`, the
+command is an informative, successful no-op before provider work; malformed YAML, an
+unknown `repo_type`, and non-boolean marker values fail safely. `sase init repo`
+delegates to the same repository initializer.
 
 Built-in bare-git projects keep their provider-owned in-tree SDD layout. For those
 projects, `sase repo init` refreshes the existing generated SDD guides while still
@@ -446,10 +449,10 @@ That flag runs needed initializers but cannot authorize creation of a missing pr
 sidecar repository, which always requires its own interactive `y`/`yes` response. The
 memory planner (which owns agent-document initialization) only generates managed project
 `AGENTS.md` from bare `sase init` when the current project's own `sase/sase.yml` sets
-`is_sase_managed: true`. The repository planner uses that same local marker and skips
-unmanaged repositories before provider work. Neither planner infers project ownership
-from `memory.h1_title`, existing memory notes, lifecycle state, or merged configuration.
-See [Initialization](index.md) for the full flow.
+`repo_type` or `is_sase_managed: true`. The repository planner uses that same local
+marker and skips unmanaged repositories before provider work. Neither planner infers
+project ownership from `memory.h1_title`, existing memory notes, lifecycle state, or
+merged configuration. See [Initialization](index.md) for the full flow.
 
 `--all` applies that coordinator to every registered enabled main project from its
 recorded primary workspace, even when the command starts outside a project. It excludes
@@ -471,8 +474,8 @@ subcommands `sase init config`, `sase init machine`, `sase init memory`,
 
 ## `sase init repo`
 
-`sase init repo` is an alias for `sase repo init`. For targets marked
-`is_sase_managed: true` in their own `sase/sase.yml`, it initializes configured
+`sase init repo` is an alias for `sase repo init`. For targets marked with `repo_type`
+or `is_sase_managed: true` in their own `sase/sase.yml`, it initializes configured
 sidecars, creates or refreshes generated README files, ensures the managed plans and
 research declarations, and maintains the root `/sase/repos/` ignore rule. Missing or
 false markers produce an informative successful no-op, while invalid local configuration

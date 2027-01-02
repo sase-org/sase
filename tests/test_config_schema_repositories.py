@@ -275,3 +275,53 @@ def test_config_schema_rejects_mis_bucketed_sidecar_repos(
 ) -> None:
     with pytest.raises(ValidationError):
         Draft7Validator(schema()).validate({"repos": {"sidecar": sidecar}})
+
+
+_LINKED = {"name": "core", "path": "../core", "description": "Core."}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"repo_type": "area"},
+        {"repo_type": "project", "parent": "gh:bugyi-life/dev"},
+        {"parent": "git:widget"},
+        {"parent": "gh:github.example.com/team/repo"},
+        {"summary": "x" * 120},
+        {"list_publicly": True},
+        {
+            "repos": {
+                "linked": [
+                    {
+                        **_LINKED,
+                        "relation": "child",
+                        "repo": "gh:sase-org/core",
+                        "list_publicly": False,
+                    }
+                ]
+            }
+        },
+    ],
+)
+def test_config_schema_accepts_repo_description(config: dict[str, Any]) -> None:
+    assert list(Draft7Validator(schema()).iter_errors(config)) == []
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"repo_type": "team"},
+        {"repo_type": None},
+        {"parent": "bugyi-life/dev"},
+        {"parent": "gh:"},
+        {"summary": ""},
+        {"summary": "x" * 121},
+        {"summary": "two\nlines"},
+        {"summary": "trailing\n"},
+        {"list_publicly": "yes"},
+        {"repos": {"linked": [{**_LINKED, "relation": "parent"}]}},
+        {"repos": {"linked": [{**_LINKED, "repo": "core"}]}},
+    ],
+)
+def test_config_schema_rejects_bad_repo_description(config: dict[str, Any]) -> None:
+    assert list(Draft7Validator(schema()).iter_errors(config)) != []

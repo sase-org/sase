@@ -124,10 +124,10 @@ cannot be derived from consistent GitHub provider, host, and repository metadata
 materialization before Git runs. Rerun `sase repo init` to persist the migrated record;
 it is not required to make a launch safe.
 
-Managed projects (`is_sase_managed: true`) receive deterministic `<project>--plans`
-(`auto_clone: true`), `<project>--beads` (`auto_clone: false`), `<project>--agents`
-(`auto_clone: false`, public visibility unless the primary repository is private or
-unverifiable, which forces every sidecar private), and private
+Managed projects (`repo_type` or `is_sase_managed: true`) receive deterministic
+`<project>--plans` (`auto_clone: true`), `<project>--beads` (`auto_clone: false`),
+`<project>--agents` (`auto_clone: false`, public visibility unless the primary
+repository is private or unverifiable, which forces every sidecar private), and private
 `<project>--attachments-private` entries when no matching explicit sidecar is
 configured. Research is config-declared per project and defaults to
 `<owner>/<project>--research`; `sase repo init` writes the plans and research entries. A
@@ -144,6 +144,13 @@ commit-eligible hood through the stable machine-level clone. See
 `linked_repos` and `sibling_repos` are accepted as aliases for `repos.linked`.
 `repos.linked` takes precedence when the same name is defined. See
 [Configuration migration notes](../upgrading/configuration.md#repository-configuration).
+
+A linked entry may also say how it relates to the project: `relation` (`child` or
+`related`, the default), `repo` (its address, such as `gh:owner/name`), and
+`list_publicly` (lets a public project name a private linked repository). These three
+count only in the project's own `sase/sase.yml`; SASE ignores them in other config
+layers and logs a warning. See [`repo_type`](core-behavior.md#repo_type) for the
+matching settings of the project itself.
 
 A linked entry may declare `revision_pin`, a pin file relative to the primary checkout
 root that holds that repo's pushed SHA (for example `sase-core-revision.txt`). The path

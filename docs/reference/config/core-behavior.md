@@ -121,8 +121,8 @@ memory:
 
 [Generated reference for `memory.h1_title`](memory.md#memory-h1_title)
 
-For ordinary project roots, `is_sase_managed: true` in that root's own `sase/sase.yml`
-is the authorization switch. A managed project with no title derives
+For ordinary project roots, `repo_type` or `is_sase_managed: true` in that root's own
+`sase/sase.yml` is the authorization switch. A managed project with no title derives
 `<project> - Agent Instructions`; `memory.h1_title` alone does not opt a project in. The
 `amd_h1_title` is unsupported and `sase config layers` reports it as an invalid key. See
 [Configuration migration notes](../upgrading/configuration.md#managed-instruction-templates).
@@ -223,7 +223,11 @@ propagates every existing project `AGENTS.md` to provider files beside it. Expli
 `sase repo init` and its `sase init repo` alias become successful no-ops before provider
 and storage work. Invalid local YAML or a non-boolean marker fails safely.
 
-`memory.enabled` does not authorize repository management. Use top-level
+A valid [`repo_type`](#repo_type) authorizes management in the same way, with or without
+this key. New setups write both, because a SASE release without `repo_type` reads only
+`is_sase_managed`.
+
+`memory.enabled` does not authorize repository management. Use top-level `repo_type` or
 `is_sase_managed: true` in the project's own config.
 
 Home and chezmoi-home memory initialization does not use this project-local switch, and
@@ -231,6 +235,34 @@ provider instruction copies for existing project `AGENTS.md` files remain indepe
 it.
 
 Source: `src/sase/default_config.yml`, `src/sase/config/sase.schema.json`
+
+## repo_type
+
+Says what a repository is, and marks it as SASE-managed. Three optional settings
+describe it further:
+
+```yaml
+repo_type: project # or: area
+parent: gh:example/tools
+summary: Turns Markdown notes into slides.
+list_publicly: false # default
+```
+
+- `repo_type`: an `area` groups related projects, and a `project` is one of them. Any
+  other value is an error, and the repository then counts as unmanaged even if
+  `is_sase_managed: true` is also set.
+- `parent`: the address of the repository this one belongs to.
+- `summary`: one line, at most 120 characters, for the parent's project map.
+- `list_publicly`: lets public repositories name this one when it is private.
+
+Only the repository's own `sase/sase.yml` can set these. SASE ignores them in built-in,
+plugin, user, and machine config, logs a warning, and reports them in
+`sase config layers` and `sase doctor`. Linked repositories have
+[similar settings](repositories-behavior.md#repos).
+
+[Generated reference for `repo_type`](core.md#repo_type)
+
+Source: `src/sase/project_management.py`, `src/sase/config/layers.py`
 
 ## id
 

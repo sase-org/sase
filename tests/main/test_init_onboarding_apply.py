@@ -76,7 +76,7 @@ def test_enable_project_memory_writes_management_marker_before_all_planning(
 
     def plan_memory(args: argparse.Namespace) -> InitPlan:
         assert (project_root / "sase" / "sase.yml").read_text(encoding="utf-8") == (
-            "is_sase_managed: true\n"
+            "repo_type: project\nis_sase_managed: true\n"
         )
         return _plan(
             "memory",
@@ -86,7 +86,7 @@ def test_enable_project_memory_writes_management_marker_before_all_planning(
 
     def plan_sdd(args: argparse.Namespace) -> InitPlan:
         assert (project_root / "sase" / "sase.yml").read_text(encoding="utf-8") == (
-            "is_sase_managed: true\n"
+            "repo_type: project\nis_sase_managed: true\n"
         )
         return _plan(
             "sdd",

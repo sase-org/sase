@@ -116,11 +116,13 @@ def merged_sidecar_entries_from_config(
     implicit or store-record fallbacks.
     """
 
+    from sase.project_management import config_is_sase_managed
+
     primary = str(Path(primary_workspace_dir).expanduser().resolve(strict=False))
     local_config = read_project_local_config(primary)
     managed_builtin_roles = (
         _managed_builtin_auto_sync_roles(config)
-        if local_config.get("is_sase_managed") is True
+        if config_is_sase_managed(local_config)
         else frozenset()
     )
     cached = _merged_sidecar_entries_cached(

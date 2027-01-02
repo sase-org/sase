@@ -58,16 +58,16 @@ its parent to land. A plan tree that is not a usable git checkout stays strict, 
 noise on the happy path. Pass `-W/--show-warnings` to print each warning. JSON mode
 (`-j/--json`) and exit codes are unaffected by `-W`.
 
-For a repository whose own `sase/sase.yml` sets `is_sase_managed: true`, the
-`sase repo init` command materializes the provider-selected store. On GitHub it finds or
-creates every enabled configured sidecar, deriving `<owner>/<repo>--<role>` for unpinned
-roles such as plans and research and honoring explicit repository pins. It writes each
-repository's deterministic README and infographic asset, pushes generated drift, and
-only then records the split store. Provider errors fail setup instead of falling back to
-local storage. Missing or false markers make the command and `--check` successful no-ops
-before provider work; invalid local configuration fails safely. `sase init repo` exposes
-the same flow and the same `-c/--check`, `-d/--diff`, and `-C/--no-commit` flags; both
-act on the repository containing the current directory.
+For a repository whose own `sase/sase.yml` sets `repo_type` or `is_sase_managed: true`,
+the `sase repo init` command materializes the provider-selected store. On GitHub it
+finds or creates every enabled configured sidecar, deriving `<owner>/<repo>--<role>` for
+unpinned roles such as plans and research and honoring explicit repository pins. It
+writes each repository's deterministic README and infographic asset, pushes generated
+drift, and only then records the split store. Provider errors fail setup instead of
+falling back to local storage. Missing or false markers make the command and `--check`
+successful no-ops before provider work; invalid local configuration fails safely.
+`sase init repo` exposes the same flow and the same `-c/--check`, `-d/--diff`, and
+`-C/--no-commit` flags; both act on the repository containing the current directory.
 
 Before explicit initialization creates a missing GitHub sidecar, it asks a default-no
 question naming the role, repository, visibility, and host. Only `y` or `yes` approves.

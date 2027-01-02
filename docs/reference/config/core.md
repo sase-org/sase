@@ -36,15 +36,39 @@ dash means the schema has no finite allowed-value list.
 
 ## `is_sase_managed`
 
-| Config key                                    | Type    | Default | Allowed values | Description                                                                                                                                                                              |
-| --------------------------------------------- | ------- | ------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <a id="is_sase_managed"></a>`is_sase_managed` | boolean | `false` | —              | Explicitly authorize SASE to manage repository resources, including project memory, root AGENTS.md, and SDD initialization. Only the target repository's own sase/sase.yml is consulted. |
+| Config key                                    | Type    | Default | Allowed values | Description                                                                                                                                                                                                                     |
+| --------------------------------------------- | ------- | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="is_sase_managed"></a>`is_sase_managed` | boolean | `false` | —              | Explicitly authorize SASE to manage repository resources, including project memory, root AGENTS.md, and SDD initialization. Only the target repository's own sase/sase.yml is consulted. A valid `repo_type` does the same job. |
+
+## `list_publicly`
+
+| Config key                                | Type    | Default | Allowed values | Description                                                                                                                     |
+| ----------------------------------------- | ------- | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="list_publicly"></a>`list_publicly` | boolean | `false` | —              | Let public repositories name this private repository on their project maps. Only the repository's own sase/sase.yml can set it. |
 
 ## `machine_name`
 
 | Config key                              | Type   | Default | Allowed values | Description                                                                                                                                                        |
 | --------------------------------------- | ------ | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | <a id="machine_name"></a>`machine_name` | string | not set | —              | Deprecated migration input for legacy machine overlays. Run sase config init to move it to id.machine_name; new configuration must use the nested identity object. |
+
+## `parent`
+
+| Config key                  | Type   | Default | Allowed values | Description                                                                                                                                         |
+| --------------------------- | ------ | ------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="parent"></a>`parent` | string | not set | —              | Address of the repository this one belongs to, such as `gh:owner/name` or `git:name`. Optional. Only the repository's own sase/sase.yml can set it. |
+
+## `repo_type`
+
+| Config key                        | Type   | Default | Allowed values        | Description                                                                                                                                                                                                                           |
+| --------------------------------- | ------ | ------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="repo_type"></a>`repo_type` | string | not set | `"area"`, `"project"` | What this repository is: an `area` groups related projects, and a `project` is one of them. Either value also marks the repository as SASE-managed, like `is_sase_managed: true`. Only the repository's own sase/sase.yml can set it. |
+
+## `summary`
+
+| Config key                    | Type   | Default | Allowed values | Description                                                                                                                                       |
+| ----------------------------- | ------ | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="summary"></a>`summary` | string | not set | —              | One line, at most 120 characters, that describes this repository on its parent's project map. Only the repository's own sase/sase.yml can set it. |
 
 ## `timezone`
 

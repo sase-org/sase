@@ -123,7 +123,7 @@ def prepare_project_memory_opt_in(args: argparse.Namespace) -> bool:
         args._project_config_operation = "update" if config_existed else "create"
         print(
             f"{COMMAND_LABEL}: {args._project_config_operation}d {config_path} "
-            "with is_sase_managed: true"
+            "to mark this repository as SASE-managed"
         )
     return True
 

@@ -74,6 +74,22 @@
           "type": "string",
           "description": "Optional pin file relative to the primary checkout root that holds this linked repo's pushed SHA. When set, the commit finalizer commits this sibling first and writes its SHA into the pin file before the primary commit.",
           "minLength": 1
+        },
+        "relation": {
+          "type": "string",
+          "enum": ["child", "related"],
+          "description": "Where this linked repository appears on the project map: under the project as a `child`, or beside it as `related`. Only the project's own sase/sase.yml can set it.",
+          "default": "related"
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[^\\s:]\\S*$",
+          "description": "Optional address of this linked repository, such as `gh:owner/name`. It gives the repository its link in the README project map. Only the project's own sase/sase.yml can set it."
+        },
+        "list_publicly": {
+          "type": "boolean",
+          "description": "Let a public project name this private linked repository on its README project map. Only the project's own sase/sase.yml can set it.",
+          "default": false
         }
       }
     },
@@ -1866,7 +1882,29 @@
     },
     "is_sase_managed": {
       "type": "boolean",
-      "description": "Explicitly authorize SASE to manage repository resources, including project memory, root AGENTS.md, and SDD initialization. Only the target repository's own sase/sase.yml is consulted.",
+      "description": "Explicitly authorize SASE to manage repository resources, including project memory, root AGENTS.md, and SDD initialization. Only the target repository's own sase/sase.yml is consulted. A valid `repo_type` does the same job.",
+      "default": false
+    },
+    "repo_type": {
+      "type": "string",
+      "enum": ["area", "project"],
+      "description": "What this repository is: an `area` groups related projects, and a `project` is one of them. Either value also marks the repository as SASE-managed, like `is_sase_managed: true`. Only the repository's own sase/sase.yml can set it."
+    },
+    "parent": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*:[^\\s:]\\S*$",
+      "description": "Address of the repository this one belongs to, such as `gh:owner/name` or `git:name`. Optional. Only the repository's own sase/sase.yml can set it."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "not": { "pattern": "[\\r\\n]" },
+      "description": "One line, at most 120 characters, that describes this repository on its parent's project map. Only the repository's own sase/sase.yml can set it."
+    },
+    "list_publicly": {
+      "type": "boolean",
+      "description": "Let public repositories name this private repository on their project maps. Only the repository's own sase/sase.yml can set it.",
       "default": false
     },
     "id": {

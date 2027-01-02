@@ -120,7 +120,7 @@ def test_management_commits_and_pushes_only_marker(
     assert result["pushed"] is True
     assert result["commit_id"] == _git(checkout, "rev-parse", "HEAD").stdout.strip()
     assert _git(checkout, "show", "HEAD:sase/sase.yml").stdout.endswith(
-        "is_sase_managed: true\n"
+        "repo_type: project\nis_sase_managed: true\n"
     )
     assert _git(
         checkout, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"
@@ -377,7 +377,7 @@ def test_empty_origin_creates_root_marker_and_leaves_readme_uncommitted(
         commit_id,
     ).stdout.splitlines() == ["sase/sase.yml"]
     assert _git(checkout, "show", f"{commit_id}:sase/sase.yml").stdout.endswith(
-        "is_sase_managed: true\n"
+        "repo_type: project\nis_sase_managed: true\n"
     )
     journal = lookup_journal(_IDENTITY)
     assert journal is not None

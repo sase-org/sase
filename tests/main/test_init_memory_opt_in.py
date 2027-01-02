@@ -100,7 +100,7 @@ def test_enable_project_memory_creates_local_config_before_initializing(
     assert run_memory(enable_project_memory=True) == 0
 
     assert (project_root / "sase" / "sase.yml").read_text(encoding="utf-8") == (
-        "is_sase_managed: true\n"
+        "repo_type: project\nis_sase_managed: true\n"
     )
     assert (project_root / "sase" / "memory" / "sase.md").is_file()
     assert (project_root / "AGENTS.md").is_file()
@@ -133,6 +133,7 @@ def test_enable_project_memory_preserves_existing_local_config(
     config_text = (project_root / "sase" / "sase.yml").read_text(encoding="utf-8")
     assert config_text == (
         "# Keep this comment\nlinked_repos: []\nis_sase_managed: true # opt in\n"
+        "repo_type: project\n"
     )
 
 

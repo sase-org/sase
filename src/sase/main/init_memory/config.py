@@ -21,7 +21,6 @@ from sase.linked_repos import (
     REPOS_CONFIG_KEY,
     SIBLING_REPOS_CONFIG_KEY,
 )
-from sase.project_management import load_local_config
 from sase.sdd.store import BEADS_SIDECAR_ROLE
 
 from .constants import COMMAND_LABEL
@@ -254,6 +253,8 @@ def linked_entries_from_config(
     primary_root: Path | None = None,
     project_name: str | None = None,
 ) -> tuple[tuple[LinkedRepoMemoryEntry, ...], tuple[str, ...]]:
+    from sase.project_management import load_local_config
+
     loaded = load_local_config(config_path)
     if not loaded.valid:
         return (), (loaded.error or f"{config_path}: invalid configuration",)

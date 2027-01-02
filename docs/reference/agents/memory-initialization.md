@@ -24,10 +24,11 @@ lifecycle state and is independent of `sase project enable`.
 - Project memory under `./sase/memory/`, including `sase/memory/README.md`, the
   project-only generated core `sase/memory/task_types.md` catalog note, the committed
   `sase/task_types.json` snapshot, and flat note files with `type`/`parent` frontmatter,
-  only when the project's own `sase/sase.yml` contains `is_sase_managed: true`.
-  `plugins.required` is verified before any snapshot or note comparison, so a missing
-  required plugin is reported as an install error rather than as memory drift. When a
-  committed type's spec digest changes, `--check` names the type and its package.
+  only when the project's own `sase/sase.yml` contains `repo_type` or
+  `is_sase_managed: true`. `plugins.required` is verified before any snapshot or note
+  comparison, so a missing required plugin is reported as an install error rather than
+  as memory drift. When a committed type's spec digest changes, `--check` names the type
+  and its package.
 - Home memory under `~/sase/memory/`, or under
   `~/.local/share/chezmoi/home/sase/memory/` when `use_chezmoi: true`.
 - A managed project `AGENTS.md` only with that same explicit opt-in. `memory.h1_title`
@@ -268,25 +269,25 @@ sase memory log --id <read-id>
 ## `sase memory init`
 
 Creates or refreshes home memory and memory for SASE-managed projects. Project ownership
-requires `is_sase_managed: true` in the project's own `sase/sase.yml`; `memory.h1_title`
-is optional title customization, with a stable derived title otherwise. The retired
-`memory.enabled` key does not authorize management. It never creates or alters an
-unmanaged project's root `AGENTS.md`. Independently, it overwrites each provider
-instruction file (`CLAUDE.md` at project roots; also `GEMINI.md`, `QWEN.md`, and
-`OPENCODE.md` at home and chezmoi roots) with a byte-for-byte copy of that root's
-`AGENTS.md` (legacy `@AGENTS.md` / `*.md.tmpl` import shims are recognized and migrated
-to full copies). This copy applies to every existing project-tree `AGENTS.md`;
-directories without one are untouched. For managed roots, memory init synchronizes
-memory: core notes are inlined into the `## Core Memory` block of `AGENTS.md`, every
-heading in the generated document is numbered, reference notes are rendered as numbered
-sections headed by the note path with the description as the body, and missing
-reference-memory `description` frontmatter is inserted. By default it also tries to
-commit, rebase-pull, and push generated project-side files. `sase init memory` is a
-compatibility alias for this command. Generated repository memory requires agents to use
-`/sase_repo` before reading or modifying any repo outside their own workspace checkout.
-The rule covers linked repos, sidecars, different SASE projects, and unlinked GitHub
-repos even when no linked repositories are configured. The same run also refreshes each
-memory web's on-disk strand roster — for example the `glossary` web's
+requires `repo_type` or `is_sase_managed: true` in the project's own `sase/sase.yml`;
+`memory.h1_title` is optional title customization, with a stable derived title
+otherwise. The retired `memory.enabled` key does not authorize management. It never
+creates or alters an unmanaged project's root `AGENTS.md`. Independently, it overwrites
+each provider instruction file (`CLAUDE.md` at project roots; also `GEMINI.md`,
+`QWEN.md`, and `OPENCODE.md` at home and chezmoi roots) with a byte-for-byte copy of
+that root's `AGENTS.md` (legacy `@AGENTS.md` / `*.md.tmpl` import shims are recognized
+and migrated to full copies). This copy applies to every existing project-tree
+`AGENTS.md`; directories without one are untouched. For managed roots, memory init
+synchronizes memory: core notes are inlined into the `## Core Memory` block of
+`AGENTS.md`, every heading in the generated document is numbered, reference notes are
+rendered as numbered sections headed by the note path with the description as the body,
+and missing reference-memory `description` frontmatter is inserted. By default it also
+tries to commit, rebase-pull, and push generated project-side files. `sase init memory`
+is a compatibility alias for this command. Generated repository memory requires agents
+to use `/sase_repo` before reading or modifying any repo outside their own workspace
+checkout. The rule covers linked repos, sidecars, different SASE projects, and unlinked
+GitHub repos even when no linked repositories are configured. The same run also
+refreshes each memory web's on-disk strand roster — for example the `glossary` web's
 `**GLOSSARY TERMS:**` line in `sase/memory/glossary.md` — from its current strand files;
 `sase memory init --check` reports drift if a web's rendered roster or its Memory Webs
 inlining is stale. Instruction projections use that same on-disk roster for

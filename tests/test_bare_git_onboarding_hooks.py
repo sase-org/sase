@@ -37,7 +37,9 @@ def _git_init_bare(path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def _push_managed_main_branch(bare_path: Path, seed_path: Path) -> None:
+def _push_managed_main_branch(
+    bare_path: Path, seed_path: Path, *, sase_yml: str = "is_sase_managed: true\n"
+) -> None:
     seed_path.mkdir()
     commands = (
         ["git", "init", "--initial-branch=main", str(seed_path)],
@@ -56,7 +58,7 @@ def _push_managed_main_branch(bare_path: Path, seed_path: Path) -> None:
         assert result.returncode == 0, result.stderr
     config = seed_path / "sase" / "sase.yml"
     config.parent.mkdir()
-    config.write_text("is_sase_managed: true\n", encoding="utf-8")
+    config.write_text(sase_yml, encoding="utf-8")
     for command in (
         ["git", "-C", str(seed_path), "add", "sase/sase.yml"],
         ["git", "-C", str(seed_path), "commit", "-m", "seed managed repo"],
@@ -240,3 +242,25 @@ def test_describe_repo_creation_exposes_advanced_path_fields(
     assert [field.name for field in form.fields] == ["bare_dir"]
     assert all(field.group == "advanced" for field in form.fields)
     assert all(field.kind == "line" for field in form.fields)
+
+
+@pytest.mark.parametrize(
+    ("sase_yml", "managed"),
+    [
+        ("repo_type: area\n", True),
+        ("repo_type: project\nis_sase_managed: true\n", True),
+        ("repo_type: team\nis_sase_managed: true\n", False),
+    ],
+)
+def test_probe_reads_repo_type_from_the_default_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sase_yml: str, managed: bool
+) -> None:
+    _use_temporary_paths(monkeypatch, tmp_path)
+    bare_path = tmp_path / "sase" / "repos" / "widget.git"
+    _git_init_bare(bare_path)
+    _push_managed_main_branch(bare_path, tmp_path / "seed", sase_yml=sase_yml)
+
+    probe = bare_git.BareGitWorkspacePlugin().ws_probe_repo("git", "widget")
+
+    assert probe is not None
+    assert probe.sase_managed is managed

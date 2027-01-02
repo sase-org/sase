@@ -197,8 +197,16 @@ def test_managed_project_defaults_builtin_plans_and_beads_to_auto_sync(
     assert by_name["research"]["auto_sync"] is False
 
 
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "is_sase_managed: true\n",
+        "repo_type: area\n",
+        "repo_type: project\nis_sase_managed: true\n",
+    ],
+)
 def test_managed_project_respects_explicit_auto_sync_false_and_refreshes_cache(
-    tmp_path: Path,
+    tmp_path: Path, marker: str
 ) -> None:
     """The managed marker participates in normalization and its cache key."""
     primary = tmp_path / "widget"
@@ -226,7 +234,7 @@ def test_managed_project_respects_explicit_auto_sync_false_and_refreshes_cache(
         "beads": False,
     }
 
-    config_path.write_text("is_sase_managed: true\n", encoding="utf-8")
+    config_path.write_text(marker, encoding="utf-8")
     after = merged_sidecar_entries_from_config(
         config, primary_workspace_dir=str(primary)
     )

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from sase.linked_repos import (
     resolve_linked_repos_for_project,
     sdd_sidecar_clone_dirname,
@@ -37,8 +39,16 @@ def test_disabled_sidecar_suppresses_matching_implicit_default(
     assert [repo.name for repo in resolution.repos] == ["sase--plans"]
 
 
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {"is_sase_managed": True},
+        {"repo_type": "area"},
+        {"repo_type": "project", "is_sase_managed": True},
+    ],
+)
 def test_managed_project_injects_default_plans_and_beads_sidecars(
-    tmp_path: Path,
+    tmp_path: Path, marker: dict[str, object]
 ) -> None:
     primary = tmp_path / "sase"
     plans = tmp_path / "sase--plans"
@@ -52,7 +62,7 @@ def test_managed_project_injects_default_plans_and_beads_sidecars(
         workspace_dir=str(primary),
         workspace_num=4,
         config={
-            "is_sase_managed": True,
+            **marker,
             "workspace": {"root": "adjacent"},
             "linked_repos": [],
         },

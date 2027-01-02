@@ -55,17 +55,17 @@ bare-repo registration, `#git`/workspace materialization, and the first in-tree 
 write. Setup/materialization flows commit and push only those generated init paths with
 an `Initialize SDD` init commit when needed.
 
-For a repository whose own `sase/sase.yml` sets `is_sase_managed: true`, running
-`sase repo init` or its `sase init repo` alias writes managed entries for plans, beads,
-research, and agents, initializes configured sidecars, then refreshes generated guides
-and the directory map. On GitHub it derives the remotes as `<owner>/<repo>--<role>` for
-those four roles while honoring optional explicit `repo` pins. It initializes and pushes
-every enabled entry, then maintains the split store record; the agents role is not part
-of the SDD store record. Existing `--sdd` files remain untouched locally and in their
-remote, while normal SDD routing uses the configured sidecars. `--check` previews
-provider and generated-file work without writing. Missing or false management markers
-make both forms successful no-ops; invalid local marker configuration fails before
-provider calls or writes.
+For a repository whose own `sase/sase.yml` sets `repo_type` or `is_sase_managed: true`,
+running `sase repo init` or its `sase init repo` alias writes managed entries for plans,
+beads, research, and agents, initializes configured sidecars, then refreshes generated
+guides and the directory map. On GitHub it derives the remotes as
+`<owner>/<repo>--<role>` for those four roles while honoring optional explicit `repo`
+pins. It initializes and pushes every enabled entry, then maintains the split store
+record; the agents role is not part of the SDD store record. Existing `--sdd` files
+remain untouched locally and in their remote, while normal SDD routing uses the
+configured sidecars. `--check` previews provider and generated-file work without
+writing. Missing or false management markers make both forms successful no-ops; invalid
+local marker configuration fails before provider calls or writes.
 
 Explicit initialization first performs authoritative provider discovery for every
 enabled sidecar. Each missing GitHub repository triggers a separate prompt naming its

@@ -7,8 +7,11 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
-from sase.config import set_key
-from sase.project_management import enable_sase_management, project_management_status
+from sase.project_management import (
+    enable_sase_management,
+    managed_config_text,
+    project_management_status,
+)
 from sase.project_onboarding.journal import update_management
 from sase.project_onboarding.manage_git import (
     CONFIG_RELATIVE,
@@ -57,9 +60,7 @@ def prepare_and_write_marker(
     except UnicodeDecodeError as exc:
         raise ManagementError("sase/sase.yml is not valid UTF-8") from exc
     try:
-        expected_bytes = set_key(current_text, ("is_sase_managed",), True).encode(
-            "utf-8"
-        )
+        expected_bytes = managed_config_text(current_text).encode("utf-8")
     except Exception as exc:
         raise ManagementError(f"could not prepare sase/sase.yml: {exc}") from exc
     expected_hash = sha256(expected_bytes)

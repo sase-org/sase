@@ -116,6 +116,8 @@ def _bare_repo_is_empty(path: Path) -> bool | None:
 
 
 def _sase_managed_in_bare_repo(path: Path, branch: str) -> bool | None:
+    from sase.project_management import config_text_is_sase_managed
+
     if not branch:
         return None
     try:
@@ -132,13 +134,7 @@ def _sase_managed_in_bare_repo(path: Path, branch: str) -> bool | None:
         return None
     if result.returncode != 0:
         return False
-    return (
-        re.search(
-            r"(?im)^\s*is_sase_managed\s*:\s*(?:true|yes|1)\s*(?:#.*)?$",
-            result.stdout,
-        )
-        is not None
-    )
+    return config_text_is_sase_managed(result.stdout)
 
 
 class BareGitWorkspacePlugin:
