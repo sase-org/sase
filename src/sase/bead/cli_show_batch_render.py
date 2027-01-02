@@ -173,6 +173,9 @@ def _render_json_batch(
             ]
         if entry.followers is not None and entry.followers.followers:
             envelope["followers"] = entry.followers.to_wire()
+        if entry.run_log is not None:
+            envelope["agents"] = entry.run_log["agents"]
+            envelope["cause"] = entry.run_log["cause"]
         envelopes.append(envelope)
     payload: object = envelopes if batch.multi_requested else envelopes[0]
     return json.dumps(payload, indent=2) + "\n"
@@ -262,6 +265,7 @@ def _show_batch_sections(
                 quote_sections_as_data=quote_sections_as_data,
                 delivery=entry.delivery,
                 followers=entry.followers,
+                run_log=entry.run_log,
             )
         if entry.changes_since_read:
             heading = DetailPalette.for_style(style).section(

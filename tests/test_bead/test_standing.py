@@ -15,6 +15,7 @@ from sase.axe import (
     standing_agents,
     standing_detail,
     standing_inventory,
+    standing_rows,
     standing_start,
     state,
 )
@@ -153,7 +154,7 @@ def test_list_new_pause_resume_and_reopen(
     _configure(monkeypatch, project_dir)
     assert _command() == 0
     listing = capsys.readouterr().out
-    assert "No standing task" in listing and "daily/refresh" in listing
+    assert "no standing task yet" in listing and "daily/refresh" in listing
     assert "gh_team" not in listing and "legacy" not in listing
 
     def decline(prompt: str) -> str:
@@ -186,7 +187,7 @@ def test_list_new_pause_resume_and_reopen(
     assert _command() == 0
     listing = capsys.readouterr().out
     assert f"sase standing resume {task.id}" in listing
-    assert "No job configured on this machine" in listing
+    assert "1 needs you" in listing and orphan.id in listing
     assert _command("resume", task.id) == 0
     with BeadProject(project_dir) as project:
         fields = project.show(task.id).task_type_fields
@@ -281,8 +282,8 @@ def test_newer_requests_do_not_hide_an_active_run(
         assert len(detail.runs) == 20
         assert all(run.status is Status.READY for run in detail.runs)
         assert "[RUNNING]" in render_issue_detail(detail, relativize_design=False)
-    [row] = standing_inventory.standing_rows()
-    assert row.state == "running" and row.reason == active
+    [row] = standing_rows.standing_rows()
+    assert row.state == "running" and row.run_id == active
 
 
 def test_open_run_is_folded_and_is_activity_not_a_blocker(
@@ -374,7 +375,7 @@ def test_scheduled_facts_are_local_and_ignore_manual_checks(
                 result={"findings": []},
             )
         )
-    by_id = {row.id: row for row in standing_inventory.standing_rows()}
+    by_id = {row.id: row for row in standing_rows.standing_rows()}
     assert by_id[other.id].job is None
     assert by_id[task.id].state == "true"
     check = by_id[task.id].last_check
@@ -426,7 +427,7 @@ def test_a_failed_check_says_what_its_headline_says(
             result=result,
         )
     )
-    [row] = standing_inventory.standing_rows()
+    [row] = standing_rows.standing_rows()
     assert row.state == "error"
     assert row.last_check is not None and row.last_check.summary == summary
 
@@ -455,7 +456,7 @@ def test_an_undecided_check_leaves_the_task_open_and_says_why(
             result={"status": "undecided", "reason": reason},
         )
     )
-    [row] = standing_inventory.standing_rows()
+    [row] = standing_rows.standing_rows()
     assert row.state == "open"
     assert row.last_check is not None and row.last_check.summary == reason
 
@@ -464,7 +465,7 @@ def test_an_undecided_check_leaves_the_task_open_and_says_why(
 
 
 def _shown(agents: AgentWorld, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    """Return the state and reason of the list, which the details must share."""
+    """Return the state of the list and what it waits for, as the details do."""
     world = agents.standing
     chop = replace(world.chop, target={"project": PROJECT})
     routines = {ROUTINE: SimpleNamespace(name=ROUTINE, chops=[chop])}
@@ -478,20 +479,21 @@ def _shown(agents: AgentWorld, monkeypatch: pytest.MonkeyPatch) -> tuple[str, st
     monkeypatch.setattr(
         standing_inventory, "enabled_project_store_snapshots", lambda: (store,)
     )
-    for module in (standing_inventory, standing_detail):
-        monkeypatch.setattr(
-            module, "load_axe_config", lambda: SimpleNamespace(lumberjacks=routines)
-        )
-    [row] = standing_inventory.standing_rows()
+    monkeypatch.setattr(
+        standing_inventory,
+        "load_axe_config",
+        lambda: SimpleNamespace(lumberjacks=routines),
+    )
+    [row] = standing_rows.standing_rows()
     assert row.id is not None
     detail = standing_detail.load_standing_detail(
         PROJECT, world.beads_dir, world.bead(row.id)
     )
     assert detail.state == row.state
-    assert dict(detail.facts).get("Waiting", "") == (
-        row.reason if row.state == "waiting" else ""
-    )
-    return row.state, row.reason
+    assert row.run_id == world.runs(world.bead(row.id))[0].id
+    waiting = dict(detail.facts).get("Waiting", "")
+    assert waiting.endswith(row.reason) if row.state == "waiting" else not waiting
+    return row.state, waiting or row.run_id
 
 
 def test_a_run_waits_until_one_of_its_agents_starts(
@@ -511,7 +513,7 @@ def test_a_run_waits_until_one_of_its_agents_starts(
     monkeypatch.setattr("sase.core.time.local_now", lambda: datetime.now())
     state_shown, reason = _shown(agents, monkeypatch)
     assert state_shown == "waiting"
-    assert reason.startswith(f"{run.id} · for 2h · ")
+    assert reason.startswith(f"{run.id} · ")
     assert "split waits for other-agent" in reason
     assert "review waits for split" in reason
 
@@ -555,21 +557,32 @@ def test_a_run_reads_as_running_unless_it_surely_waits(
         replace(opened, seen_started=True).save()
     elif problem == "ended":
         replace(opened, ended_at=opened.started_at).save()
-    assert _shown(agents, monkeypatch) == ("running", run.id)
-    # Only a run that may still wait is worth the slow look.
-    assert bool(looks) == (problem in {"gap", "error"})
+    expected = "checking" if problem == "ended" else "running"
+    assert _shown(agents, monkeypatch) == (expected, run.id)
+    # Nothing is left to see once the agents have ended.
+    assert bool(looks) == (problem in {"gap", "error", "started"})
 
 
-def test_waiting_sorts_right_before_running(monkeypatch: pytest.MonkeyPatch) -> None:
-    states = ["running", "open", "waiting", "missing"]
-    rows = [
-        standing_inventory._StandingRow("demo", key, None, None, None, key, "", None)
-        for key in states
+def test_what_needs_a_person_comes_first(
+    project_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure(monkeypatch, project_dir)
+    with BeadProject(project_dir) as project:
+        closed, idle, busy, paused = (
+            _task(project, key) for key in ("closed", "idle", "busy", "paused")
+        )
+        run_id = _run(project, busy, 1)
+        project.close([closed.id], reason="retired")
+        project.set_standing_pause(paused.id, "Release freeze")
+    rows = standing_rows.standing_rows()
+    assert [(row.id, row.state) for row in rows] == [
+        (paused.id, "paused"),
+        # The job of this project that has no task yet.
+        (None, "missing"),
+        (busy.id, "running"),
+        (idle.id, "open"),
+        (closed.id, "closed"),
     ]
-    monkeypatch.setattr(
-        standing_inventory, "enabled_project_store_snapshots", lambda: ("demo",)
-    )
-    monkeypatch.setattr(standing_inventory, "configured_jobs", lambda _stores: [])
-    monkeypatch.setattr(standing_inventory, "_project_rows", lambda *_args: rows)
-    shown = [row.state for row in standing_inventory.standing_rows()]
-    assert shown == ["missing", "waiting", "running", "open"]
+    assert [bool(row.needs_you) for row in rows] == [True, True, False, False, False]
+    assert rows[1].needs_you[0]["command"] == "sase standing new daily/refresh -P Demo"
+    assert rows[2].run_id == run_id

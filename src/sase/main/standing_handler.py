@@ -13,12 +13,12 @@ from rich.console import Console
 from rich.text import Text
 
 from sase.axe.standing_inventory import (
+    StandingEntry,
     StandingJob,
     check_label,
     configured_jobs,
-    last_check,
     matching_jobs,
-    standing_rows,
+    standing_entries,
 )
 from sase.bead.changes.interrupt import person_is_acting
 from sase.bead.cli_common import (
@@ -39,44 +39,106 @@ if TYPE_CHECKING:
 
 
 def _list(args: argparse.Namespace) -> None:
+    from sase.axe.standing_rows import standing_rows
+    from sase.bead.standing_log_text import standing_list_lines
+
     rows = standing_rows()
     if args.format == "json":
         print(json.dumps([asdict(row) for row in rows], indent=2))
         return
     console = Console()
-    count = len({row.id for row in rows if row.id and row.state != "closed"})
-    console.print(f"Standing tasks · {count} open", style="bold")
-    for row in rows:
-        glyph, style = STANDING_STATE_STYLES[row.state]
-        line = Text(f"  {glyph} {row.state:<11}", style=style)
-        line.append(row.project, style="bold")
-        line.append(f" · {row.title or row.job or 'Bead store'}", style="default")
-        if row.id:
-            line.append(f"  {row.id}", style="bold blue")
-        if row.reason:
-            line.append(f"  {row.reason}")
-        console.print(line)
-        if row.job:
-            console.print(
-                Text(
-                    f"      {row.job} · {row.key} · {check_label(row.last_check)}",
-                    style="dim",
-                )
-            )
-        elif row.id:
-            console.print(
-                Text(
-                    f"      {row.key} · No job configured on this machine", style="dim"
-                )
-            )
-        if row.state == "paused":
-            console.print(f"      sase standing resume {row.id}")
-        if row.state == "missing":
-            console.print(
-                Text(
-                    f"      No standing task. Run sase standing new {row.job} -P {row.project}"
-                )
-            )
+    _print_lines(console, standing_list_lines(rows, width=console.width))
+
+
+def _log(args: argparse.Namespace) -> None:
+    from sase.axe.standing_log import source_of, standing_log
+    from sase.bead.standing_log_text import standing_log_lines
+
+    if args.before and not args.id:
+        raise ValueError("Name a standing task with --before: sase standing log ID -b")
+    if args.limit < 1:
+        raise ValueError("--limit must be at least 1.")
+    entries = standing_entries()
+    if args.project:
+        entries = [entry for entry in entries if _is_of(entry, args.project)]
+        if not entries:
+            raise ValueError(f"No standing task in {args.project}.")
+    if args.id:
+        source = source_of(_find_entry(entries, args.id))
+        sources = [source] if source else []
+    else:
+        # Two jobs can share a task, which then still has one log.
+        found = (source for entry in entries if (source := source_of(entry)))
+        sources = list({(item.project, item.task.id): item for item in found}.values())
+    log = standing_log(
+        sources,
+        "task" if args.id else "all",
+        limit=args.limit,
+        before=args.before,
+    )
+    log["unavailable"] += [
+        {
+            "task_id": entry.task.id if entry.task else "",
+            "project": entry.store.origin.project_label,
+            "error": entry.unavailable,
+        }
+        for entry in entries
+        if entry.unavailable and not args.id
+    ]
+    if args.format == "json":
+        print(json.dumps(log, indent=2))
+        return
+    console = Console()
+    _print_lines(
+        console, standing_log_lines(log, width=console.width, before=args.before)
+    )
+
+
+def _is_of(entry: StandingEntry, project: str) -> bool:
+    return project.casefold() in {ref.casefold() for ref in entry.store.project_refs}
+
+
+def _find_entry(entries: list[StandingEntry], name: str) -> StandingEntry:
+    """Return the entry that a bead ID or a job's name stands for.
+
+    Unlike a check or a start, a log needs no job on this machine.
+    """
+    by_id = [entry for entry in entries if entry.task and entry.task.id == name]
+    if by_id:
+        return by_id[0]
+    named = [
+        entry
+        for entry in entries
+        if entry.job and name in {entry.job.label, entry.job.name, entry.job.instance}
+    ]
+    if len(named) > 1:
+        choices = ", ".join(
+            f"{entry.job.label} -P {entry.store.origin.project_label}"
+            for entry in named
+            if entry.job
+        )
+        raise ValueError(f"{name} stands for several jobs. Choose one: {choices}")
+    if not named:
+        raise ValueError(
+            f"No standing task or job is called {name}. See sase standing."
+        )
+    [entry] = named
+    project = entry.store.origin.project_label
+    if entry.unavailable:
+        raise ValueError(
+            f"The bead store of {project} can't be read: {entry.unavailable}"
+        )
+    if entry.task is None:
+        raise ValueError(
+            f"{name} has no standing task yet. Run sase standing new {name} -P {project}"
+        )
+    return entry
+
+
+def _print_lines(console: Console, lines: list[Text]) -> None:
+    for line in lines:
+        # Each line fits already, and a pipe must not break it again.
+        console.print(line, soft_wrap=True)
 
 
 def _choose_job(args: argparse.Namespace) -> StandingJob:
@@ -110,7 +172,7 @@ def _new(args: argparse.Namespace) -> None:
             (task for task in tasks if task.external_ref == external_ref), None
         )
     print(f"{origin.project_label} · {job.label} · {job.key}")
-    print(f"Last check: {check_label(last_check(job))}")
+    print(f"Last check: {check_label(job.last_check())}")
     if prior:
         if prior.status is not Status.CLOSED:
             raise ValueError(
@@ -306,6 +368,8 @@ def handle_standing_command(args: argparse.Namespace) -> int:
     try:
         if args.standing_subcommand == "list":
             _list(args)
+        elif args.standing_subcommand == "log":
+            _log(args)
         elif args.standing_subcommand == "check":
             return _check(args)
         elif args.standing_subcommand == "start":

@@ -10,7 +10,6 @@ cannot be told now is tried again on the next tick.
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sase.bead.model import Issue, Status
+from sase.bead.run_presentation import evidence_change
 from sase.bead_time_presentation import bead_age_label
 
 from . import state
@@ -40,7 +40,13 @@ from .standing_notices import (
     tell_unjudged,
     tell_unsettled,
 )
-from .standing_open_run import OpenRun, open_run, open_runs
+from .standing_open_run import (
+    NOTICE_AFTER,
+    UNDECIDED_NOTICE_AFTER,
+    OpenRun,
+    open_run,
+    open_runs,
+)
 from .standing_reviewed import (
     closed_at,
     decided,
@@ -65,12 +71,6 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: How long a run may wait for its first agent, or for its verdict, before a
-#: person hears about it.
-_NOTICE_AFTER = timedelta(hours=6)
-#: The same for a check that works but is undecided. What it waits for, such as a
-#: nightly job, often comes once a day.
-_UNDECIDED_NOTICE_AFTER = timedelta(days=2)
 _PAUSE_REASON = "3 misses in a row"
 #: The most commits that a return lists.
 _MAX_EVIDENCE = 20
@@ -85,7 +85,7 @@ class _OpenQuestion:
 
     @property
     def notice_after(self) -> timedelta:
-        return _UNDECIDED_NOTICE_AFTER if self.undecided else _NOTICE_AFTER
+        return UNDECIDED_NOTICE_AFTER if self.undecided else NOTICE_AFTER
 
 
 def tend_open_runs(
@@ -433,24 +433,14 @@ def _summary(run: OpenRun, findings: list[dict[str, Any]]) -> str:
     if run.items == [run.project]:
         # The evidence is only what the job said when it proposed the launch.
         return "the check still fails" if now else "the check passes again"
-    changes = {item: _change(was, now.get(item)) for item, was in before.items()}
+    changes = {
+        item: evidence_change(was, now.get(item)) for item, was in before.items()
+    }
     if len(changes) == 1:
         return changes[run.items[0]]
     left = [f"{item}: {change}" for item, change in changes.items() if item in now]
     gone = f"{len(changes) - len(left)} of {len(changes)} no longer found"
     return "; ".join([gone, *left])
-
-
-def _change(was: str, now: str | None) -> str:
-    """Put two pieces of evidence into one, such as ``739 → 712 lines``."""
-    if now is None:
-        return f"no longer found, was {was}" if was else "no longer found"
-    if not was or was == now:
-        return f"still {now}"
-    counts = [re.fullmatch(r"([\d,.]+)( .+)?", text) for text in (was, now)]
-    if counts[0] and counts[1] and counts[0][2] == counts[1][2]:
-        return f"{counts[0][1]} → {now}"
-    return f"{was} → {now}"
 
 
 # --- What a person hears while a run is open ----------------------------------------
@@ -521,7 +511,7 @@ def _bead_of(run: OpenRun, history: list[Issue]) -> Issue | None:
     )
 
 
-def _is_due(since: str, after: timedelta = _NOTICE_AFTER) -> bool:
+def _is_due(since: str, after: timedelta = NOTICE_AFTER) -> bool:
     return bool(since) and _now() - datetime.fromisoformat(since) >= after
 
 

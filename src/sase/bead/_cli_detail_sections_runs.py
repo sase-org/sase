@@ -37,6 +37,11 @@ def render_run_lines(detail: IssueDetail, *, palette: DetailPalette) -> list[str
             f"{' ' * (state_width - cell_len(row.state))}   {row.headline}"
             for row in rows
         ),
+        *(
+            [f"  {palette.separator('→')} sase standing log {detail.issue.id}"]
+            if detail.run_history is not None
+            else []
+        ),
     ]
 
 

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
 
 from sase.bead.model import BeadWorksOn, Issue, Resolution, Status
 from sase.bead_time_presentation import (
@@ -10,6 +14,7 @@ from sase.bead_time_presentation import (
     bead_date_label,
     bead_day_label,
 )
+from sase.core import time as core_time
 
 RUNS_SECTION_LABEL = "RUNS"
 WORKS_ON_LABEL = "For"
@@ -34,6 +39,43 @@ _ENDED_STYLES = {
     "already_true": _DONE,
     "missed": _PARTIAL,
 }
+_CHECKING = _RunStateStyle("◔", "\x1b[36m", "#87D7FF")
+_IN_REVIEW = _RunStateStyle("◈", "\x1b[33m", "#FFD700")
+_QUEUED = _RunStateStyle("◌", "\x1b[90m", "#8A8A8A")
+_FAILED = _RunStateStyle("✗", "\x1b[31m", "#FF5F5F")
+
+#: How the log of a standing task shows the state of a run, and in which word.
+LOG_RUN_STATES: Mapping[str, tuple[_RunStateStyle, str]] = {
+    "requested": (_WAITING, "requested"),
+    "waiting": (_QUEUED, "waiting"),
+    "running": (_RUNNING, "running"),
+    "checking": (_CHECKING, "checking"),
+    "in_review": (_IN_REVIEW, "in review"),
+    "fixed": (_DONE, "fixed"),
+    "missed": (_PARTIAL, "missed"),
+    "interrupted": (_STOPPED, "interrupted"),
+    "already_true": (_DONE, "already true"),
+    "canceled": (_STOPPED, "canceled"),
+    "unjudged": (_STOPPED, "no verdict"),
+}
+#: The same for one agent of a run.
+LOG_AGENT_STATES: Mapping[str, tuple[_RunStateStyle, str]] = {
+    "queued": (_QUEUED, "queued"),
+    "working": (_RUNNING, "working"),
+    "done": (_DONE, "done"),
+    "failed": (_FAILED, "failed"),
+    "stopped": (_STOPPED, "stopped"),
+}
+_SHOW_YEAR_AFTER = timedelta(days=300)
+#: What the counts of a period say, in this order.
+_COUNTED = (
+    ("fixed", "fixed"),
+    ("already_true", "already true"),
+    ("missed", "missed"),
+    ("interrupted", "interrupted"),
+    ("canceled", "canceled"),
+    ("unjudged", "without a verdict"),
+)
 
 
 @dataclass(frozen=True)
@@ -109,6 +151,111 @@ def _headline(run: Issue) -> str:
     return summary or run.title
 
 
+# --- The log of a standing task ------------------------------------------------------
+
+
+def count_label(count: int, word: str) -> str:
+    """Return ``1 run`` or ``3 runs``."""
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def log_counts_label(counts: Mapping[str, int]) -> str:
+    """Say how the runs of a period ended, such as ``4 runs · 3 fixed · 1 missed``."""
+    ended = [f"{counts[key]} {word}" for key, word in _COUNTED if counts[key]]
+    return " · ".join([count_label(counts["runs"], "run"), *ended])
+
+
+def evidence_change(was: str, now: str | None) -> str:
+    """Put two pieces of evidence into one, such as ``739 → 712 lines``."""
+    if now is None:
+        return f"no longer found, was {was}" if was else "no longer found"
+    if not was or was == now:
+        return f"still {now}"
+    counts = [re.fullmatch(r"([\d,.]+)( .+)?", text) for text in (was, now)]
+    if counts[0] and counts[1] and counts[0][2] == counts[1][2]:
+        return f"{counts[0][1]} → {now}"
+    return f"{was} → {now}"
+
+
+def log_evidence_label(run: Mapping[str, Any]) -> str:
+    """Say in a few words what the checks before and after *run* found.
+
+    A job that names no items only proves that its agents finished, so its runs
+    are never called ``ok``.
+    """
+    items = run["items"]
+    if run["agents_finished_only"]:
+        gone = items[0]["gone"]
+        return {True: "agents finished", False: "check still fails"}.get(gone, "")
+    if len(items) > 1:
+        known = [item["gone"] for item in items if item["gone"] is not None]
+        return f"{sum(known)} of {len(items)} ok" if known else ""
+    if not items:
+        return ""
+    [item] = items
+    before = item["before"] or ""
+    if item["gone"]:
+        return f"{before} → ok" if before else "ok"
+    return evidence_change(before, item["after"]) if item["after"] else before
+
+
+def log_agent_name(agent: Mapping[str, Any]) -> str:
+    """Return the name that this machine shows for an agent of the log."""
+    from sase.bead.changes.session import change_session_name
+
+    name = str(agent["agent"])
+    try:
+        return change_session_name(name)
+    except (RuntimeError, ValueError):
+        return name
+
+
+def log_attempt_label(run: Mapping[str, Any]) -> str:
+    """Return ``2nd try`` and so on, or nothing for a first one."""
+    attempt = run["attempt"] or 1
+    if attempt < 2:
+        return ""
+    ending = {1: "st", 2: "nd", 3: "rd"}.get(attempt % 10, "th")
+    if attempt % 100 in {11, 12, 13}:
+        ending = "th"
+    return f"{attempt}{ending} try"
+
+
+def log_elapsed_label(seconds: int | None) -> str:
+    """Return how long an agent took, such as ``35s``, ``25m`` or ``1h51m``."""
+    if seconds is None:
+        return ""
+    minutes, rest = divmod(max(0, seconds), 60)
+    if not minutes:
+        return f"{rest}s"
+    hours, minutes = divmod(minutes, 60)
+    if not hours:
+        return f"{minutes}m"
+    days, hours = divmod(hours, 24)
+    return f"{days}d{hours}h" if days else f"{hours}h{minutes:02}m"
+
+
+def log_day_label(value: str) -> str:
+    """Return a day such as ``Dec 30``, with its year only if it was long ago."""
+    moment = core_time.parse_local(value)
+    if moment is None:
+        return ""
+    day = core_time.to_local(moment)
+    label = f"{day:%b} {day.day}"
+    is_old = core_time.local_now() - day > _SHOW_YEAR_AFTER
+    return f"{label}, {day.year}" if is_old else label
+
+
+def log_commit_label(agent: Mapping[str, Any]) -> str:
+    """Return the first commit of *agent*, and how many more there are."""
+    commits = [ref for ref in agent["refs"] if ref.startswith("stitch:")]
+    if not commits:
+        return ""
+    sha = commits[0].removeprefix("stitch:").rpartition("@")[2][:7]
+    more = len(commits) - 1 + (agent["more_refs"] if len(commits) > 1 else 0)
+    return f"{sha} +{more}" if more else sha
+
+
 def runs_total_label(total: int, shown: int) -> str:
     """Say how much of a standing task's history the rows below cover."""
     label = f"{total} total"
@@ -121,8 +268,19 @@ def works_on_close_label(works_on: BeadWorksOn) -> str:
 
 
 __all__ = [
+    "LOG_AGENT_STATES",
+    "LOG_RUN_STATES",
     "RUNS_SECTION_LABEL",
     "WORKS_ON_LABEL",
+    "count_label",
+    "evidence_change",
+    "log_agent_name",
+    "log_attempt_label",
+    "log_commit_label",
+    "log_counts_label",
+    "log_day_label",
+    "log_elapsed_label",
+    "log_evidence_label",
     "run_view",
     "runs_total_label",
     "works_on_close_label",

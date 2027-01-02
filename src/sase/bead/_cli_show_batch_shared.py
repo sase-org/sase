@@ -7,7 +7,7 @@ modules can import them without a ``_``-prefixed cross-module import.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -48,6 +48,9 @@ class ShowEntry:
 
     followers: BeadFollowerView | None = None
     """Who follows the bead, as the agent or person looking at it may see them."""
+
+    run_log: Mapping[str, Any] | None = None
+    """What the log of its standing task says about a run, such as its agents."""
 
 
 @dataclass(frozen=True)

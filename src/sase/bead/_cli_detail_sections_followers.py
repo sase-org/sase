@@ -51,7 +51,7 @@ def render_follower_lines(
     names = [_short_name(row.name, view.bead_id) for row in rows]
     # A waiting agent has no run to describe yet.
     models = [
-        _printable(row.model or "") if row.state != "waiting" else "" for row in rows
+        printable(row.model or "") if row.state != "waiting" else "" for row in rows
     ]
     times = [_elapsed(row) for row in rows]
     name_width, model_width, time_width = (
@@ -66,13 +66,13 @@ def render_follower_lines(
         glyph, color, _ = _STATES[row.state]
         lines.append(
             f"  {palette.accent(glyph, color)} "
-            f"{palette.title(name)}{_pad(name, name_width)}   "
-            f"{model}{_pad(model, model_width)}  "
-            f"{_pad(time, time_width)}{time}   "
+            f"{palette.title(name)}{pad_cells(name, name_width)}   "
+            f"{model}{pad_cells(model, model_width)}  "
+            f"{pad_cells(time, time_width)}{time}   "
             f"{_status(row, view, palette)}".rstrip()
         )
         lines.extend(
-            f"{indent}{palette.path(_printable(ref))}" for ref in row.refs[:_SHOWN_REFS]
+            f"{indent}{palette.path(printable(ref))}" for ref in row.refs[:_SHOWN_REFS]
         )
         if more := len(row.refs[_SHOWN_REFS:]) + row.more_refs:
             lines.append(f"{indent}{palette.placeholder(f'+{more} more')}")
@@ -86,7 +86,7 @@ def follower_intro(view: BeadFollowerView | None) -> str:
         return ""
     intro = f"You follow {view.bead_id}."
     if view.owner:
-        intro = f"{intro} {_printable(view.owner)} returns it."
+        intro = f"{intro} {printable(view.owner)} returns it."
     return (
         f"{intro}\nTo say in one sentence what you did: "
         f"{contribute_command(view.bead_id)}"
@@ -101,12 +101,12 @@ def _status(row: BeadFollower, view: BeadFollowerView, palette: DetailPalette) -
             facts.append(palette.placeholder(_HIDDEN))
         case "done":
             facts.append(
-                _printable(row.summary)
+                printable(row.summary)
                 if row.summary
                 else palette.placeholder("(no summary)")
             )
         case "failed" | "stopped":
-            facts.append(_printable(row.reason or row.summary or row.state))
+            facts.append(printable(row.reason or row.summary or row.state))
         case "waiting" if row.pending_waits:
             names = (_short_name(name, view.bead_id) for name in row.pending_waits)
             facts.append(f"waits for {', '.join(names)}")
@@ -175,16 +175,17 @@ def _elapsed(row: BeadFollower) -> str:
 
 
 def _short_name(name: str, bead_id: str) -> str:
-    return _printable(name.removeprefix(f"{bead_id}.") or name)
+    return printable(name.removeprefix(f"{bead_id}.") or name)
 
 
-def _pad(value: str, width: int) -> str:
+def pad_cells(value: str, width: int) -> str:
+    """Return the spaces that fill *value* up to *width* cells."""
     return " " * (width - cell_len(value))
 
 
-def _printable(text: str) -> str:
+def printable(text: str) -> str:
     """Keep stored text from restyling the terminal it is printed on."""
     return "".join(char for char in text if char.isprintable())
 
 
-__all__ = ["follower_intro", "render_follower_lines"]
+__all__ = ["follower_intro", "pad_cells", "printable", "render_follower_lines"]

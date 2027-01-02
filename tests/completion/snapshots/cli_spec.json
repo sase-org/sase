@@ -42182,7 +42182,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "31b028d852b1f823",
+            "description_digest": "a5da85e22941f61d",
             "hidden": false,
             "mutex_groups": [],
             "name": "list",
@@ -42228,6 +42228,119 @@
               "list"
             ],
             "positionals": [],
+            "run_policy": [],
+            "stdin": false,
+            "subcommands": [],
+            "writes": false
+          },
+          {
+            "aliases": [],
+            "default_child": null,
+            "description_digest": "b0051543960805f8",
+            "hidden": false,
+            "mutex_groups": [],
+            "name": "log",
+            "options": [
+              {
+                "choices": null,
+                "default": null,
+                "dest": "help",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-h",
+                  "--help"
+                ],
+                "takes_value": false,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "before",
+                "hidden": false,
+                "kind": null,
+                "metavar": "RUN",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-b",
+                  "--before"
+                ],
+                "takes_value": true,
+                "value_hint": "text"
+              },
+              {
+                "choices": [
+                  "json",
+                  "text"
+                ],
+                "default": "text",
+                "dest": "format",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-f",
+                  "--format"
+                ],
+                "takes_value": true,
+                "value_hint": null
+              },
+              {
+                "choices": null,
+                "default": "40",
+                "dest": "limit",
+                "hidden": false,
+                "kind": null,
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-n",
+                  "--limit"
+                ],
+                "takes_value": true,
+                "value_hint": "int"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "project",
+                "hidden": false,
+                "kind": "project",
+                "metavar": null,
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-P",
+                  "--project"
+                ],
+                "takes_value": true,
+                "value_hint": null
+              }
+            ],
+            "path": [
+              "standing",
+              "log"
+            ],
+            "positionals": [
+              {
+                "choices": null,
+                "dest": "id",
+                "is_remainder": false,
+                "kind": null,
+                "metavar": "id",
+                "nargs": "?",
+                "required": false,
+                "value_hint": "text"
+              }
+            ],
             "run_policy": [],
             "stdin": false,
             "subcommands": [],

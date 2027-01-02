@@ -323,7 +323,7 @@
 - [Plan format](https://sase.sh/reference/work-units/plan-format/) — The fields, validation rules, and decision sections used in SASE plans.
 - [Plans](https://sase.sh/reference/work-units/plans/) — Spec-Driven Development storage, artifacts, and plan lifecycle in SASE.
 - [ProjectSpec](https://sase.sh/reference/work-units/project-spec/) — The shared project-level file for project metadata and Patch records.
-- [Standing tasks](https://sase.sh/reference/work-units/standing-tasks/) — List, create, check, start, pause and resume standing tasks, see how a run starts and how it is judged, and inspect a task's run history.
+- [Standing tasks](https://sase.sh/reference/work-units/standing-tasks/) — List, create, check, start, pause and resume standing tasks, see how a run starts and how it is judged, and read the log of a task's runs.
 - [Workflow Specification](https://sase.sh/reference/workflows/) — YAML workflow files, step types, inputs, and execution behavior.
 
 ## Contribute

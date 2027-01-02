@@ -14,9 +14,13 @@ _ACTIVE = (Status.OPEN, Status.CLAIMED, Status.IN_PROGRESS, Status.SNOOZED)
 #: Glyph and Rich style of every state a standing task can be shown in.
 STANDING_STATE_STYLES = {
     "paused": ("‖", "bold yellow"),
+    "set_aside": ("⊘", "bold yellow"),
+    "in_review": ("◈", "bold yellow"),
+    "checking": ("◔", "cyan"),
     "waiting": ("◌", "yellow"),
     "running": ("●", "green"),
     "open": ("○", "cyan"),
+    "not_due": ("○", "dim"),
     "true": ("✓", "green"),
     "closed": ("×", "dim"),
     "missing": ("?", "yellow"),
@@ -94,7 +98,10 @@ def run_is_active(run: Issue) -> bool:
 
 
 def standing_state(task: Issue, runs: Iterable[Issue]) -> str:
-    """Display a live run as activity even when it holds a dependency."""
+    """Return what a task does, for a view that holds only beads in memory.
+
+    The core's log says more. This is its rule for a store without a host.
+    """
     if task.status is Status.CLOSED:
         return "closed"
     if task.task_type_fields.get("paused_at", "").strip():
@@ -108,24 +115,19 @@ def standing_state(task: Issue, runs: Iterable[Issue]) -> str:
 class StandingActivity:
     total: int
     runs: tuple[Issue, ...]
+    """The newest runs."""
+
     state: str
-    active: Issue | None
-    """The run that has started and not ended."""
+    """The core's state, without what only the machine with the job knows."""
 
 
 def standing_activity(beads_dir: Path, task: Issue) -> StandingActivity:
-    """Keep the history page bounded even when a live run predates it."""
-    from sase.bead.runs import is_run_on
-    from sase.core.bead_read_facade import list_issue_page, run_page
+    """Return the state of *task* and its newest runs, from its store alone."""
+    from sase.axe.standing_log import StandingSource, standing_log
+    from sase.core.bead_read_facade import run_page
 
-    total, runs = run_page(beads_dir, task.id)
-    state = standing_state(task, runs)
-    if state == "open" and total > len(runs):
-        # Newer ready requests can push a live run off the first page. Look
-        # only at live run beads, never fetch the rest of the closed history.
-        _, live = list_issue_page(beads_dir, statuses=_ACTIVE, task_types=["run"])
-        active = next((r for r in live if is_run_on(r, task.id)), None)
-        if active is not None:
-            return StandingActivity(total, tuple(runs), "running", active)
-    active = next(filter(run_is_active, runs), None)
-    return StandingActivity(total, tuple(runs), state, active)
+    total, runs = run_page(beads_dir, task.id, SHOWN_RUNS)
+    answer = standing_log([StandingSource(beads_dir, "", "", task)], "summary")
+    # A store that changed in between can lack the task.
+    state = next((row["state"] for row in answer["tasks"]), "unavailable")
+    return StandingActivity(total, tuple(runs), state)

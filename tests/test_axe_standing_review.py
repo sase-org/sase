@@ -352,7 +352,7 @@ def test_an_item_that_is_still_false_is_a_miss(review: ReviewWorld) -> None:
     detail = load_standing_detail(
         PROJECT, review.agents.standing.beads_dir, review.task
     )
-    assert ("Set aside", "large.py") in detail.facts
+    assert dict(detail.facts)["Set aside"].startswith("large.py until ")
 
 
 def test_the_bead_itself_says_how_its_run_ended(
@@ -371,7 +371,7 @@ def test_the_bead_itself_says_how_its_run_ended(
     review.settle(due=True)
     assert standing.checks == checks
     detail = load_standing_detail(PROJECT, standing.beads_dir, review.task)
-    assert ("Set aside", "large.py") in detail.facts
+    assert dict(detail.facts)["Set aside"].startswith("large.py until ")
 
 
 def test_a_store_that_fails_leaves_the_verdict_for_later(

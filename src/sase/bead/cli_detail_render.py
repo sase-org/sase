@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.changes.delivery import BeadDelivery
@@ -29,6 +30,7 @@ from sase.bead.cli_detail_sections import (
     display_design_path,
     lineage_kind,
     phase_size_field,
+    render_agent_lines,
     render_artifact_link_section_lines,
     render_bead_edit_lines,
     render_bead_note_lines,
@@ -83,6 +85,7 @@ def render_issue_detail(
     quote_sections_as_data: bool = False,
     delivery: BeadDelivery | None = None,
     followers: BeadFollowerView | None = None,
+    run_log: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the established human-readable bead detail block."""
     issue = detail.issue
@@ -221,6 +224,7 @@ def render_issue_detail(
             )
         )
 
+    lines.extend(render_agent_lines(run_log, palette=palette))
     lines.extend(render_follower_lines(followers, palette=palette))
 
     if flag_fields(issue) is not None:

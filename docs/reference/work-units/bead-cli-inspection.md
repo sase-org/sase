@@ -346,7 +346,8 @@ For <bead-id> · Flaky under the full parallel lane · closes when done
 For a [standing task](standing-tasks.md), **RUNS** gives the total and shows the newest
 20 runs, including those that already released their dependency. JSON provides
 `runs_total` and the same page in `runs`. Only dependencies still held appear in
-`depends_on`.
+`depends_on`. The section ends with the
+[`sase standing log`](standing-tasks.md#read-the-runs) command for the task.
 
 For other beads, JSON keeps the runs in `depends_on` and also lists them in `runs`, with
 `close`, `created_at`, `closed_at`, `resolution`, `return_outcome`, and
@@ -369,6 +370,24 @@ that supports these fields.
 | `issue.return`                                        | The latest record, including `outcome`, `summary`, `verify`, `recorded_by`, `recorded_at`, and optional `run`. Omitted until recorded. |
 | `issue.return.evidence` or `issue.return.no_evidence` | An array of references or a reason for providing none. Exactly one appears.                                                            |
 | `issue.return.answer_digest`                          | The answer receipt: a `sha256:` digest, never the answer's text.                                                                       |
+
+### Agents of a run {#agents-of-a-run}
+
+On a run of a [standing task](standing-tasks.md), `show` and `read` list who worked on
+it below **RETURN**, and why it wasn't fixed:
+
+```text
+AGENTS (1)   1 failed
+  ✗ toobig-ek   opus  35s   SASE crashed before the agent replied · ImportError: …
+```
+
+A finished agent shows its summary and its commits instead. While the run is open, the
+machine that runs the job adds the agents that still work or wait. If the agents don't
+explain the result, a last line starting with `Why:` does.
+
+This section replaces **FOLLOWERS**. Only a run that a person
+[reviews](standing-tasks.md#review-every-run) can have both. JSON has the agents in
+`agents` and the cause of the run in `cause`, as in `sase standing log -f json`.
 
 ### Followers {#followers}
 

@@ -12,10 +12,10 @@ Inspect and manage standing tasks across enabled projects
 Reference for `sase standing`. Run `sase standing --help` for the exact output on this checkout.
 
 ```text
-usage: sase standing [-h] {check,list,new,pause,resume,start} ...
+usage: sase standing [-h] {check,list,log,new,pause,resume,start} ...
 ```
 
-A standing task names a statement a scheduled job checks. With no subcommand, `sase standing` defaults to `sase standing list`. Only a person can create, pause or resume a task. An agent's start becomes a request that a person approves.
+A standing task names a statement a scheduled job checks. With no subcommand, `sase standing` defaults to `sase standing list`. `sase standing log` shows the runs: what each one worked on, which agents did it, how it ended and why. Only a person can create, pause or resume a task. An agent's start becomes a request that a person approves.
 
 Bare `sase standing` defaults to `sase standing list`.
 
@@ -27,14 +27,15 @@ Options:
 
 Subcommands:
 
-| Subcommand             | Summary                                                    |
-| ---------------------- | ---------------------------------------------------------- |
-| `sase standing check`  | Run the check now and print what is false                  |
-| `sase standing list`   | Show standing tasks, missing tasks and local check results |
-| `sase standing new`    | Create or reopen a configured job's standing task          |
-| `sase standing pause`  | Pause new runs and record why                              |
-| `sase standing resume` | Resume checks and reset accumulated misses                 |
-| `sase standing start`  | Start a run now, or request one from inside an agent       |
+| Subcommand             | Summary                                                         |
+| ---------------------- | --------------------------------------------------------------- |
+| `sase standing check`  | Run the check now and print what is false                       |
+| `sase standing list`   | Show what each standing task is doing, and which ones need you  |
+| `sase standing log`    | Show the runs of one standing task, or what ran since yesterday |
+| `sase standing new`    | Create or reopen a configured job's standing task               |
+| `sase standing pause`  | Pause new runs and record why                                   |
+| `sase standing resume` | Resume checks and reset accumulated misses                      |
+| `sase standing start`  | Start a run now, or request one from inside an agent            |
 
 ## `sase standing check`
 
@@ -64,12 +65,39 @@ Arguments:
 usage: sase standing list [-h] [-f {json,text}]
 ```
 
+Show one line per standing task, what needs you first. The marks are its last ten runs, newest last. Jobs without a task are listed, too. See sase standing log for the runs.
+
 Options:
 
 | Option                         | Description                                             | Default |
 | ------------------------------ | ------------------------------------------------------- | ------- |
 | `-f FORMAT`, `--format FORMAT` | Output format (default: text) (choices: `json`, `text`) | `text`  |
 | `-h`, `--help`                 | show this help message and exit                         | —       |
+
+## `sase standing log`
+
+```text
+usage: sase standing log [-h] [id] [-b RUN] [-f {json,text}] [-n LIMIT]
+                         [-P PROJECT]
+```
+
+Show the runs of a standing task: what each one worked on, its agents, how it ended, and why if it wasn't fixed. Runs of today and yesterday and the newest three have all detail, other runs of the last week have one line, and older ones are counted by month. A failed run whose problem is still there never folds. Without an ID, show today and yesterday for every standing task.
+
+Options:
+
+| Option                            | Description                                             | Default |
+| --------------------------------- | ------------------------------------------------------- | ------- |
+| `-b RUN`, `--before RUN`          | Show only runs older than this run                      | —       |
+| `-f FORMAT`, `--format FORMAT`    | Output format (default: text) (choices: `json`, `text`) | `text`  |
+| `-h`, `--help`                    | show this help message and exit                         | —       |
+| `-n LIMIT`, `--limit LIMIT`       | The most runs to list one by one (default: 40)          | `40`    |
+| `-P PROJECT`, `--project PROJECT` | Project to use when a job checks several                | —       |
+
+Arguments:
+
+| Argument | Description                                                    |
+| -------- | -------------------------------------------------------------- |
+| `id`     | Standing task bead ID, or the job's name (default: every task) |
 
 ## `sase standing new`
 

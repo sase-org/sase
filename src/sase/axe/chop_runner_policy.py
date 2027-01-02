@@ -126,6 +126,7 @@ def record_preflight_outcome(
                 source=source,
                 started_by=started_by,
                 reason=preflight.reason,
+                skip_reason=_skip_reason_for_preflight(preflight),
             ),
             output=output,
         )

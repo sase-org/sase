@@ -70,6 +70,15 @@ def run_page(
     return int(payload["total"]), issues_from_list(payload["runs"])
 
 
+def standing_log(request: dict[str, Any]) -> dict[str, Any]:
+    """Return the log of standing tasks, as :mod:`sase.axe.standing_log` asks for it.
+
+    ``bead/standing_log/wire.rs`` in sase-core describes the request and the answer.
+    """
+    answer: dict[str, Any] = require_rust_binding("bead_standing_log")(request)
+    return answer
+
+
 def reviewed_verdict(issue: Issue) -> dict[str, Any] | None:
     """Return the verdict on a reviewed run's current close, if it has one.
 
@@ -669,6 +678,7 @@ __all__ = [
     "search",
     "show",
     "show_issue_detail",
+    "standing_log",
     "stats",
     "store_fingerprint",
     "triage_owner_candidates",

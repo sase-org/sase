@@ -3,6 +3,7 @@
 This module is the import surface; the implementation lives in focused
 siblings. Patch the module that defines a helper, not this facade:
 
+- :mod:`sase.bead._cli_detail_sections_agents` — AGENTS of a run
 - :mod:`sase.bead._cli_detail_sections_links` — LINKS and REFERENCED BY
 - :mod:`sase.bead._cli_detail_sections_runs` — RUNS and the For line
 - :mod:`sase.bead._cli_detail_sections_body` — creation reason, task-type
@@ -17,6 +18,7 @@ siblings. Patch the module that defines a helper, not this facade:
 
 from __future__ import annotations
 
+from sase.bead._cli_detail_sections_agents import render_agent_lines
 from sase.bead._cli_detail_sections_body import (
     description_and_task_type_lines,
     render_creation_reason_lines,
@@ -52,6 +54,7 @@ __all__ = [
     "follower_intro",
     "lineage_kind",
     "phase_size_field",
+    "render_agent_lines",
     "render_artifact_link_section_lines",
     "render_bead_edit_lines",
     "render_bead_note_lines",

@@ -87,6 +87,9 @@ class ChopRunEntry:
     #: Consecutive identical scheduled skips folded into this skip record;
     #: ``None`` means one. ``finished_at`` is then the latest folded skip.
     skip_count: int | None = None
+    #: Why a job was skipped before its script ran: its ``trigger`` did not fire,
+    #: or something else ``inhibited`` it. Older records don't say.
+    skip_reason: str | None = None
 
 
 def _chop_dir(lumberjack_name: str, chop_name: str) -> Path:

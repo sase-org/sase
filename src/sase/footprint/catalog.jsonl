@@ -1,4 +1,4 @@
-{"count": 3932, "rev": "91d3e1adda76", "schema": "sase.footprint.catalog/1"}
+{"count": 3937, "rev": "48753a8c4c76", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -1914,8 +1914,13 @@
 {"area": "cli.standing", "id": "cli:standing.check", "kind": "command", "label": "Run the check now and print what is false", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.check#observed", "kind": "option", "label": "Option --observed of cli:standing.check", "ns": "cli", "parent": "cli:standing.check", "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.check#project", "kind": "option", "label": "Option --project of cli:standing.check", "ns": "cli", "parent": "cli:standing.check", "src": "sase/main/parser_standing.py:register_standing_parser"}
-{"area": "cli.standing", "id": "cli:standing.list", "kind": "command", "label": "Show standing tasks, missing tasks and local check results", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.list", "kind": "command", "label": "Show what each standing task is doing, and which ones need you", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.list#format", "kind": "option", "label": "Option --format of cli:standing.list", "ns": "cli", "parent": "cli:standing.list", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.log", "kind": "command", "label": "Show the runs of one standing task, or what ran since yesterday", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.log#before", "kind": "option", "label": "Option --before of cli:standing.log", "ns": "cli", "parent": "cli:standing.log", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.log#format", "kind": "option", "label": "Option --format of cli:standing.log", "ns": "cli", "parent": "cli:standing.log", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.log#limit", "kind": "option", "label": "Option --limit of cli:standing.log", "ns": "cli", "parent": "cli:standing.log", "src": "sase/main/parser_standing.py:register_standing_parser"}
+{"area": "cli.standing", "id": "cli:standing.log#project", "kind": "option", "label": "Option --project of cli:standing.log", "ns": "cli", "parent": "cli:standing.log", "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.new", "kind": "command", "label": "Create or reopen a configured job's standing task", "ns": "cli", "parent": null, "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.new#project", "kind": "option", "label": "Option --project of cli:standing.new", "ns": "cli", "parent": "cli:standing.new", "src": "sase/main/parser_standing.py:register_standing_parser"}
 {"area": "cli.standing", "id": "cli:standing.new#title", "kind": "option", "label": "Option --title of cli:standing.new", "ns": "cli", "parent": "cli:standing.new", "src": "sase/main/parser_standing.py:register_standing_parser"}

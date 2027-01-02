@@ -2,7 +2,7 @@
 title: Standing tasks
 description:
   List, create, check, start, pause and resume standing tasks, see how a run starts and
-  how it is judged, and inspect a task's run history.
+  how it is judged, and read the log of a task's runs.
 ---
 
 # Standing tasks
@@ -18,16 +18,44 @@ sase standing
 sase standing list -f json
 ```
 
-The list covers enabled projects. Paused tasks, failed checks, unavailable stores and
-jobs missing a task appear before routine activity. A missing task means an enabled job
-names a standing key that has no bead in its target project. A closed task keeps its
-key.
+```text
+Standing tasks · 7 open · 1 needs you
 
-Each row pairs the bead with this machine's scheduled check for that job and project.
-Manual runs and dry runs don't replace it. A task can be visible on a machine where the
-job is absent or has no recorded checks. Neither case tells you whether the statement is
-true. JSON returns an array with the project, key, job, bead ID, title, state, reason
-and last check. A missing check is `null`.
+  ⊘ set aside until Jan 8  bob-cli  Docs match the code                  bob-cli-1b5  ◐◐
+      SASE crashed in both tries · sase standing resume bob-cli-1b5
+  ● running 25m            sase     Python files stay within 700 lines   sase-29k     ✗✓◐✓●
+  ○ not due                actstat  Docs match the code                  actstat-1
+      57 commits observed for `actstat`; threshold is 100
+  ✓ true · checked 13:46   bob-cli  The daily release keeps landing      bob-cli-1bi  ◐✓
+```
+
+The list covers enabled projects. What needs you comes first, with the reason and the
+command to run. The marks are the last ten runs, newest last. A narrow window leaves
+them out.
+
+| State                    | Meaning                                                            |
+| ------------------------ | ------------------------------------------------------------------ |
+| `paused`                 | No new run starts until you resume it                              |
+| `error`                  | The last check failed                                              |
+| `in review`              | A person has to finish the [review](#review-every-run) of a run    |
+| `checking`               | A run's agents are done, and its verdict isn't in                  |
+| `waiting`                | A run is open, and none of its agents has started                  |
+| `running`                | A run is open                                                      |
+| `set aside`              | Everything the last check found was missed twice                   |
+| `true`                   | The last check found nothing                                       |
+| `not due`                | The job's trigger hasn't fired, so there was nothing to check      |
+| `open`                   | Nothing works on it, and nobody knows that it is true              |
+| `closed`                 | A person closed it. It keeps its key                               |
+| `missing`, `unavailable` | An enabled job has no task for its key, or its store can't be read |
+
+The **last check** is the newest scheduled one that gave an answer. Manual checks, dry
+runs and ticks that an open run held back don't count. Only the machine that runs the
+job knows it.
+
+JSON returns an array with the project, key, job, bead ID, title, state, reason and last
+check, which is `null` if there is none. `needs_you` lists what only a person can do,
+each with its `command`. Here a task that isn't due has the state `open`, and
+`last_check.answer` is `not_due`.
 
 ## Create or reopen a task
 
@@ -281,34 +309,74 @@ Canceling a run stops its agents, also those that still wait in the queue. The t
 stays open, so the next check can start another run. Canceling the standing task cancels
 its open run too. Closing the task as done lets that run finish.
 
-## Read the runs
+## Read the runs {#read-the-runs}
 
 ```bash
-sase bead list -T standing
-sase bead show sase-s1
-sase bead list -T run -s closed
+sase standing log            # every task, today and yesterday
+sase standing log sase-29k   # one task, by its bead ID or its job's name
 ```
 
-An active run makes the standing task read as `running`. `sase standing` and the TUI
-details say `waiting` instead while none of the run's agents has started, and what they
-wait for. Only the machine that runs the job can tell. The task can have at most one
-active run. Each run has its own bead and links back through `works_on` with
-`close: never`. Its temporary dependency goes away when it ends. The **RUNS** section
-shows the total and up to 20 runs, newest first, including completed work. Open an
-individual run to see the item, evidence, verdict and return.
+```text
+⟳ Python files stay within 700 lines                                      sase-29k
+  ● running 25m · 23 items still found · 5 of 12 runs today · checked 14:26 on athena
+
+NOW
+● 14:27  running      tests/test_audit.py             708 lines        sase-2b4
+         toobig-eq    opus 25m     working
+
+YESTERDAY  2 runs · 1 fixed · 1 missed
+✓ 14:12  fixed        …/cli_work_task.py  3rd try     892 lines → ok   sase-2a9
+         toobig-el    opus 1h20m   451916d  refactor(bead): split cli_work_task
+◐ 09:21  missed       …/cli_work_task.py  2nd try     888 → 892 lines  sase-29x
+         toobig-ek    opus 35s     SASE crashed before the agent replied
+
+Older runs: sase standing log sase-29k -b sase-29x
+```
+
+Each run shows what it worked on, the evidence before and after, which try it is, its
+agents, and why it wasn't fixed. A run belongs to the local day on which it started.
+
+| Part                | Shows                                                                  |
+| ------------------- | ---------------------------------------------------------------------- |
+| Now                 | The open run with its agents, and requests that wait for your approval |
+| Unsolved            | Older runs that failed, if the last check still finds their item       |
+| Today and yesterday | All detail. The newest three runs of a task have it at any age         |
+| Earlier this week   | The five days before yesterday, one line per run                       |
+| Older               | The number of runs of each month, and how they ended                   |
+
+Pauses, resumes and set-aside items are listed between the runs. Without an ID, the log
+covers only the first three parts and counts the tasks that had no run.
+
+`-b RUN` lists older runs one by one, and `-n` sets how many. With `-f json` an agent
+gets exact times, the full names of agents, the counts of everything that isn't listed,
+and a `cursor` to pass to `-b`.
+
+- "ok" means that the check no longer finds the item. A job that names no items only
+  proves that its agents finished, so its runs say "agents finished" instead.
+- A run that an older SASE recorded as `interrupted` can say "The fix landed". Its
+  recorded verdict stays as it is.
+- The log works on every machine. Only the last check, and agents that still work, need
+  the machine that runs the job.
+
+For everything about one run, use `sase bead show RUN`. Its
+[**AGENTS**](bead-cli-inspection.md#agents-of-a-run) section lists who worked on it and
+how each one ended. `sase bead show` on the task has a **RUNS** section with the total
+and up to 20 runs, newest first.
+
+The task can have at most one active run. Each run has its own bead and links back
+through `works_on` with `close: never`. Its temporary dependency goes away when it ends.
 
 ## In the TUI
 
 The Beads pane marks a standing task with `⟳` and a state:
 
-| Mark | State   | Meaning                                                     |
-| ---- | ------- | ----------------------------------------------------------- |
-| `●`  | running | A run is open                                               |
-| `◌`  | waiting | Details only: a run is open, but no agent of it has started |
-| `‖`  | paused  | No new run starts until you resume it                       |
-| `○`  | open    | Nothing is running                                          |
-| `✓`  | true    | Details only: the last check on this machine found nothing  |
-| `!`  | error   | Details only: the last check on this machine failed         |
+| Mark | State   | Meaning                               |
+| ---- | ------- | ------------------------------------- |
+| `●`  | running | A run is open                         |
+| `‖`  | paused  | No new run starts until you resume it |
+| `○`  | open    | Nothing is running                    |
+
+The details can say more, with every state of [`sase standing`](#list-tasks-and-checks).
 
 Runs are folded under their task and don't count as tasks of their own. Press `l` to
 show the newest 20 and a count of the rest, or `h` to fold them. The history unfolds

@@ -79,7 +79,7 @@ def run_standing_check(
         return cannot_tell(f"the job script {chop.script_name} was not found")
 
     # One set of files per job, from the newest check, for whoever asks why.
-    scratch = state.chop_runs_dir(lumberjack_name, chop.name).parent / "standing_check"
+    scratch = _scratch_dir(lumberjack_name, chop.name)
     scratch.mkdir(parents=True, exist_ok=True)
     result_path = scratch / "result.json"
     log_path = scratch / "output.log"
@@ -121,6 +121,16 @@ def run_standing_check(
         if ran.returncode != 0:
             return cannot_tell(f"the check failed with exit code {ran.returncode}")
         return _read_result(result_path, project=project)
+
+
+def newest_check_is_undecided(routine: str, job: str) -> bool:
+    """Return whether the newest check here worked, but could not tell yet."""
+    result = state.read_json(_scratch_dir(routine, job) / "result.json")
+    return isinstance(result, dict) and result.get("status") == "undecided"
+
+
+def _scratch_dir(routine: str, job: str) -> Path:
+    return state.chop_runs_dir(routine, job).parent / "standing_check"
 
 
 def _read_result(path: Path, *, project: str) -> StandingCheck:
@@ -188,6 +198,7 @@ __all__ = [
     "StandingCheck",
     "evidence_of",
     "findings_of",
+    "newest_check_is_undecided",
     "proposed_items",
     "run_standing_check",
     "title_of",

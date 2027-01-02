@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,13 @@ from . import state
 
 if TYPE_CHECKING:
     from sase.bead.model import Issue
+
+#: How long a run may wait for its first agent, or for its verdict, before a
+#: person hears about it.
+NOTICE_AFTER = timedelta(hours=6)
+#: The same for a check that works but is undecided. What it waits for, such as a
+#: nightly job, often comes once a day.
+UNDECIDED_NOTICE_AFTER = timedelta(days=2)
 
 
 @dataclass(frozen=True)
@@ -142,6 +149,8 @@ def _read(path: Path) -> OpenRun | None:
 
 
 __all__ = [
+    "NOTICE_AFTER",
+    "UNDECIDED_NOTICE_AFTER",
     "OpenRun",
     "adopt_open_runs",
     "has_open_runs",

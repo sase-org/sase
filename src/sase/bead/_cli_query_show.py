@@ -193,6 +193,7 @@ def _run_bead_view_inner(
             batch = _with_delivery(batch, getattr(view, "beads_dir", None))
         if args.format != "compact":
             batch = _with_followers(batch, getattr(view, "beads_dir", None))
+            batch = _with_run_logs(batch, getattr(view, "beads_dir", None))
         quote_sections_as_data = audited_reason is not None
         if args.format == "full":
             document = build_show_batch_document(
@@ -281,6 +282,16 @@ def _with_followers(batch: ShowBatch, local_beads_dir: Path | None) -> ShowBatch
             entry = replace(entry, followers=followers)
         entries.append(entry)
     return replace(batch, entries=tuple(entries))
+
+
+def _with_run_logs(batch: ShowBatch, local_beads_dir: Path | None) -> ShowBatch:
+    """Attach who worked on each run of a standing task, and how that ended."""
+    from sase.bead.run_log import with_run_log
+
+    return replace(
+        batch,
+        entries=tuple(with_run_log(entry, local_beads_dir) for entry in batch.entries),
+    )
 
 
 def _stdout_was_written() -> bool:

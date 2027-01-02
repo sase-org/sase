@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from sase.artifact_ref_models import ArtifactRefContext
 from sase.bead.changes.delivery import BeadDelivery
@@ -47,6 +49,7 @@ def render_issue_detail(
     quote_sections_as_data: bool = False,
     delivery: BeadDelivery | None = None,
     followers: BeadFollowerView | None = None,
+    run_log: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the established human-readable bead detail block.
 
@@ -70,6 +73,7 @@ def render_issue_detail(
         quote_sections_as_data=quote_sections_as_data,
         delivery=delivery,
         followers=followers,
+        run_log=run_log,
     )
 
 

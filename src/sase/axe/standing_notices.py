@@ -20,7 +20,8 @@ def tell_set_aside(task: Issue, run: Issue, items: Sequence[str]) -> None:
         f"set-aside:{run.id}",
         f"Set aside after two misses: {', '.join(items)}",
         f"Standing task {task.id} goes on with everything else: {task.title}",
-        f"What was tried: sase bead show {run.id}",
+        f"What was tried: sase bead show {run.id}. "
+        f"All runs: sase standing log {task.id}",
         "It comes back in seven days. To try again now: "
         f"sase standing resume {task.id}",
     )
@@ -31,7 +32,8 @@ def tell_paused(task: Issue, run: Issue, reason: str) -> None:
     _tell_once(
         f"paused:{run.id}",
         f"Standing task {task.id} is paused: {task.title}",
-        f"Why: {reason}. The newest run is {run.id}: sase bead show {run.id}",
+        f"Why: {reason}. The newest run is {run.id}: sase bead show {run.id}. "
+        f"All runs: sase standing log {task.id}",
         f"No run starts until you resume it: sase standing resume {task.id}",
     )
 

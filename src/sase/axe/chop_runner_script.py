@@ -526,6 +526,7 @@ def _record_swap_deferral(
                 source=source,
                 started_by=started_by,
                 reason=reason,
+                skip_reason="inhibited",
             ),
             output=reason,
         )
