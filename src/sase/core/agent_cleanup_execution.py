@@ -61,6 +61,12 @@ def try_delete_agent_artifacts(artifacts_dir: str | None) -> bool:
     except Exception:  # noqa: BLE001 - capture never blocks deletion.
         pass
     try:
+        from sase.agent.ending_marker import keep_ending
+
+        keep_ending(artifacts_dir)
+    except Exception:  # noqa: BLE001 - the marker never blocks deletion.
+        pass
+    try:
         binding = require_rust_binding("delete_agent_artifacts")
     except (ImportError, AttributeError):
         return False

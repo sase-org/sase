@@ -153,6 +153,7 @@ _DEFERRED_MODULES = (
     # Only a job run needs these; they pull in the bead read and mutation facades.
     "sase.axe.standing_agents",
     "sase.axe.standing_check",
+    "sase.axe.standing_endings",
     "sase.axe.standing_launch",
     "sase.axe.standing_observe",
     "sase.axe.standing_open_run",

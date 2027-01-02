@@ -204,7 +204,7 @@ def load_followers(
         )
         return BeadFollowerView(
             issue.id,
-            followers=_followers(issue, readers, found.changes, reader),
+            followers=_followers(issue, readers, found.changes, reader, owner),
             owner=owner,
             viewer_follows=follows,
             change_labels=_change_labels(found.changes, issue.notes),
@@ -310,6 +310,7 @@ def _followers(
     readers: BeadFollowers,
     changes: Sequence[BeadChange],
     reader: str | None,
+    owner: str,
 ) -> tuple[BeadFollower, ...]:
     records = dict(readers.records)
     contributions = {
@@ -321,6 +322,10 @@ def _followers(
     roots = {name: first_try(name, names) for name in names}
     members = _members(issue, readers, roots)
     owners = {roots[name] for name, record in records.items() if record.role == "owner"}
+    if owner:
+        # It has no record here if it ran on another machine, or long ago.
+        first = _original(owner)
+        owners |= {root for root in roots.values() if _original(root) == first}
     waits = _waits(members, roots)
     visible = None if reader is None else _reachable(roots[reader], waits)
     missed = _missed_changes(readers, changes)
@@ -666,7 +671,7 @@ def _result_refs(result: Mapping[str, Any]) -> list[str]:
     return [
         *(_report_ref(artifact) for artifact in reports),
         *(
-            _commit_ref(commit)
+            commit_ref(commit["repo"], commit["sha"])
             for commit in result["commits"]
             if commit["repo"] not in report_repos
         ),
@@ -680,11 +685,11 @@ def _report_ref(artifact: Mapping[str, Any]) -> str:
     return label if _REF_RE.fullmatch(label) else str(artifact["ref"])
 
 
-def _commit_ref(commit: Mapping[str, str]) -> str:
-    sha = commit["sha"][:_SHA_CHARS]
-    repo = commit["repo"]
+def commit_ref(repo: str, sha: str) -> str:
+    """Return the reference to one commit, as a contribution lists it."""
+    short = sha[:_SHA_CHARS]
     # The host calls the project's own repository "main".
-    return f"stitch:{sha}" if repo in {"", "main"} else f"stitch:{repo}@{sha}"
+    return f"stitch:{short}" if repo in {"", "main"} else f"stitch:{repo}@{short}"
 
 
 def _sidecar_repo(source_path: object) -> str | None:
@@ -750,6 +755,7 @@ __all__ = [
     "BeadFollowerView",
     "FollowerState",
     "bead_owner_name",
+    "commit_ref",
     "load_followers",
     "unsaved_contributions",
 ]

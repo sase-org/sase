@@ -8,7 +8,7 @@ the canceled bead is the only one.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 type AgentState = Literal[
@@ -50,6 +50,8 @@ class LandedCommit:
 
     repo: str
     sha: str
+    subject: str = field(default="", compare=False)
+    """The first line of its message, where the host recorded one."""
 
 
 @dataclass(frozen=True, slots=True)

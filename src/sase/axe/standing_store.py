@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import logging
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
     from sase.bead.background_store import WritableBeadStore
 
     from .standing_agents import RunEnd
+
+_logger = logging.getLogger(__name__)
 
 _ACTIVE = (Status.OPEN, Status.CLAIMED, Status.IN_PROGRESS, Status.SNOOZED)
 _VERDICTS = frozenset({"fixed", "missed", "interrupted", "already_true"})
@@ -264,6 +267,24 @@ class StandingStore:
                 "recorded_by": job,
             },
         )
+
+    def save_endings(self, project: str, bead_id: str) -> None:
+        """Save how the agents of run *bead_id* ended that it does not say yet.
+
+        Leaves it to the caller to publish that. Safe to repeat. An ending that the
+        core refuses is logged, because it must not keep a verdict back.
+        """
+        from sase.bead.sync import bead_store_write_lock
+
+        from .standing_endings import record_endings
+
+        with bead_store_write_lock(self.beads_dir) as already_locked:
+            try:
+                bead = bead_read_facade.show(self.beads_dir, bead_id)
+                record_endings(self.beads_dir, project, bead)
+            except (KeyError, ValueError) as exc:
+                _logger.warning("Could not save all endings of %s: %s", bead_id, exc)
+            self.commit(already_locked=already_locked)
 
     def settle(self, run: Issue, request: Mapping[str, Any]) -> Issue:
         """Close *run* with the verdict in *request*. Safe to repeat."""

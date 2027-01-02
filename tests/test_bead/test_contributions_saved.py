@@ -18,8 +18,11 @@ from sase.agent._user_kill_intent import write_user_kill_intent
 from sase.bead import contributions as saver
 from sase.bead import operation_context
 from sase.bead.background_store import WritableBeadStore
+from sase.bead.followers import load_followers
 from sase.bead.model import BeadContribution, ContributionOutcome, Issue
 from sase.bead.project import BEADS_DIRNAME_ROOT, BeadProject
+from sase.core.bead_mutation_facade import record_contribution
+from sase.core.bead_read_facade import show
 from sase.finalizers.bead_changes import bead_changes_context
 from sase.finalizers.declaration_format import _bead_change_lines
 from tests.monitor._fixtures import DEAD_PID
@@ -340,6 +343,33 @@ def test_a_diff_the_core_refuses_does_not_lose_the_rest(
 
     saved = _saved(swarm)["cdx"]
     assert (saved.refs, saved.more_refs) == (("research:cdx.md",), 1)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["here", "elsewhere"])
+def test_the_owner_of_a_bead_is_no_follower_of_it(
+    swarm: Swarm, tmp_path: Path, elsewhere: bool
+) -> None:
+    bead = swarm.world.bead_id
+    run = swarm.member("cdx", minutes=9)
+    swarm.finish("cdx", run)
+    _save(swarm)
+    _published(swarm)
+    store = swarm.world.person_store
+    owner = f"tester.box.{swarm.full('plan')}"
+    with BeadProject(store, beads_dirname=BEADS_DIRNAME_ROOT) as project:
+        project.update(bead, assignee=f"{owner}.r0")
+    # The host saves the owner of a reviewed run, too.
+    record_contribution(store, bead, BeadContribution(owner, ContributionOutcome.DONE))
+    if elsewhere:
+        shutil.rmtree(run)
+        shutil.rmtree(tmp_path / ".sase" / "bead_changes")
+
+    issue = show(store, bead)
+    rows = load_followers(issue, None, beads_dir=store).to_wire()
+
+    assert len(issue.contributions) == 2
+    assert [row["name"].rpartition(".")[2] for row in rows] == ["cdx"]
+    assert follower_section(swarm.show()).startswith("FOLLOWERS (1)")
 
 
 # --- When it happens --------------------------------------------------------

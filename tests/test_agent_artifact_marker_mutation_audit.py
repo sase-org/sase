@@ -121,6 +121,13 @@ _REVIEWED_MARKER_MUTATION_CONTEXTS: dict[str, Review] = {
         mutation_calls=("unlink",),
         lifecycle_calls=(_UPDATE_INDEX,),
     ),
+    "src/sase/agent/ending_marker.py:keep_ending": Review(
+        mutation_calls=("write_json_marker_atomic",),
+        exemption=(
+            "Writes run_ending.json, which the Tier 1 scan does not project; "
+            "agent_meta.json and done.json are only read."
+        ),
+    ),
     "src/sase/agent/names/_migration.py:_rewrite_artifact_json_files": Review(
         mutation_calls=("_write_json_file", "_write_json_file"),
         batched_by=(

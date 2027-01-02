@@ -207,6 +207,13 @@ The run's return holds the evidence from before and after, such as `739 → 712 
 and the landed commits. A run that fixed only some of its items lists the rest as still
 false.
 
+When an agent is over for good, SASE saves on the run's bead how it ended: its full
+name, outcome, model, times, tries and commits, with the subject of its first commit.
+The bead of a reviewed run gets the same for the agent that owns it. If that fails, the
+next tick tries again. So you can dismiss an agent before its run has a verdict, and the
+run is still judged by how the agent ended. An agent counts as interrupted only if it
+was stopped, or if neither its files nor the bead say how it ended.
+
 A check that fails or can't tell settles nothing. SASE tries again on every tick, and no
 other run starts until then. A job that reports no findings is judged for the whole
 project.

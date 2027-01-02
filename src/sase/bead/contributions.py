@@ -7,6 +7,9 @@ A detached worker saves an agent's contribution after its runner has exited. It
 never delays the agent, survives the stop that ended it, and sees how the run
 really ended. A worker can fail or never start, so the owner's first turn and
 the next launch of the bead save what is missing. Saving twice changes nothing.
+
+An agent of a standing task's run follows no bead. The worker saves its ending
+on the run (:mod:`sase.axe.standing_endings`), and the scheduler what is missing.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,7 +32,10 @@ from sase.bead.changes.session import (
 from sase.core.process_identity import process_identity_token
 
 if TYPE_CHECKING:
-    from sase.bead.model import BeadContribution
+    from sase.bead.model import BeadContribution, Issue
+
+    #: Returns what the bead lacks, given the project, the bead and its store.
+    type FindMissing = Callable[[str, Issue, Path], list[BeadContribution]]
 
 _logger = logging.getLogger(__name__)
 
@@ -41,11 +47,18 @@ _PUSH_ATTEMPTS = 3
 def save_after_exit(artifacts_dir: Path | str) -> None:
     """Save the contribution of the run in *artifacts_dir* once this process ends.
 
-    Does nothing for an agent that follows no bead. The worker also saves
-    nothing if the agent goes on in another turn.
+    Does nothing for an agent that follows no bead and has no launch bead. The
+    worker also saves nothing if the agent goes on in another turn.
     """
+    from sase.agent.cut_off import read_meta
+
     session = run_change_session(artifacts_dir)
-    if session is not None and not session.is_owner:
+    if session is None or session.is_owner:
+        # Only the worker looks whether that bead is a run on a standing task.
+        launch_bead_id = read_meta(artifacts_dir).get("launch_bead_id")
+        if isinstance(launch_bead_id, str) and launch_bead_id:
+            _start_worker(launch_bead_id, "--run", "--after-pid", str(os.getpid()))
+    else:
         _start_worker(
             session.bead_id,
             "--agent",
@@ -76,12 +89,48 @@ def _save_missing_contributions(bead_id: str, *, agent: str | None = None) -> in
 
     Raises whatever keeps the store from being leased, read or written.
     """
+    from sase.bead.followers import unsaved_contributions
+
+    return _save_missing(
+        bead_id,
+        lambda _project, bead, beads_dir: unsaved_contributions(
+            bead, beads_dir=beads_dir, agent=agent
+        ),
+        holder=f"bead-contribution:{agent or bead_id}",
+    )
+
+
+def _save_run_endings(bead_id: str) -> int:
+    """Save how the agents of run *bead_id* ended that are over; count them.
+
+    Does nothing for a bead that is no run on a standing task.
+    """
+    from sase.axe.standing_agents import QUIET_SECONDS
+    from sase.axe.standing_endings import is_standing_run, unsaved_endings
+    from sase.bead.operation_context import resolve_operation_context_for_targets
+    from sase.core.bead_read_facade import show
+
+    context = resolve_operation_context_for_targets([bead_id], cwd=Path.home())
+    if context.project_key is None or not is_standing_run(
+        context.beads_dir, show(context.beads_dir, bead_id)
+    ):
+        return 0
+    # An agent that hands over to another turn looks for a moment as if it ended.
+    time.sleep(QUIET_SECONDS + 1)
+    return _save_missing(
+        bead_id,
+        lambda project, bead, _beads_dir: unsaved_endings(project, bead),
+        holder=f"run-ending:{bead_id}",
+    )
+
+
+def _save_missing(bead_id: str, find: FindMissing, *, holder: str) -> int:
+    """Save what *find* says that *bead_id* lacks, and count it."""
     from sase.bead._sync_diagnostics import is_in_tree_beads_dir
     from sase.bead.background_store import (
         schedule_beads_sidecar_convergence,
         writable_bead_store_for_machine,
     )
-    from sase.bead.followers import unsaved_contributions
     from sase.bead.mutation_commit import require_mutation_commit_message
     from sase.bead.operation_context import resolve_operation_context_for_targets
     from sase.bead._sync_git_write import commit_bead_state
@@ -90,20 +139,20 @@ def _save_missing_contributions(bead_id: str, *, agent: str | None = None) -> in
 
     # The home directory belongs to no project, so the ID alone picks the store.
     context = resolve_operation_context_for_targets([bead_id], cwd=Path.home())
+    project = context.project_key
     # Look in the store at hand first: most of the time nothing is missing.
-    if not unsaved_contributions(
-        show(context.beads_dir, bead_id), beads_dir=context.beads_dir, agent=agent
-    ):
+    bead = show(context.beads_dir, bead_id)
+    if not find(project or "", bead, context.beads_dir):
         return 0
-    if context.project_key is None or is_in_tree_beads_dir(context.beads_dir):
+    if project is None or is_in_tree_beads_dir(context.beads_dir):
         # Such a store is published with the project's own commits.
         _logger.info("The store of bead %s takes no contributions", bead_id)
         return 0
 
     with writable_bead_store_for_machine(
-        context.project_key,
+        project,
         workflow="bead_contribution",
-        holder=f"bead-contribution:{agent or bead_id}",
+        holder=holder,
     ) as store:
         beads_dir = store.beads_dir
 
@@ -123,9 +172,7 @@ def _save_missing_contributions(bead_id: str, *, agent: str | None = None) -> in
             commit(already_locked)
         refresh_bead_store(beads_dir)
         with bead_store_write_lock(beads_dir) as already_locked:
-            missing = unsaved_contributions(
-                show(beads_dir, bead_id), beads_dir=beads_dir, agent=agent
-            )
+            missing = find(project, show(beads_dir, bead_id), beads_dir)
             for contribution in missing:
                 _record(beads_dir, bead_id, contribution)
             commit(already_locked)
@@ -237,13 +284,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sase.bead.contributions")
     parser.add_argument("bead_id")
     parser.add_argument("--agent")
+    parser.add_argument("--run", action="store_true")
     parser.add_argument("--after-pid", type=int)
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
     if args.after_pid is not None:
         _wait_for_exit(args.after_pid)
     try:
-        _save_missing_contributions(args.bead_id, agent=args.agent)
+        if args.run:
+            _save_run_endings(args.bead_id)
+        else:
+            _save_missing_contributions(args.bead_id, agent=args.agent)
     except Exception:  # noqa: BLE001 - the log is the only place to report to.
         _logger.exception("Could not save contributions to bead %s", args.bead_id)
         return 1

@@ -42,7 +42,10 @@ def landed_commits(
         )
         if status.commit_count:
             sha = str(fact.get("commit_sha") or fact.get("result"))
-            landed.append(LandedCommit(str(row.get("repo_name") or project), sha))
+            subject, *_ = str(row.get("message") or "").strip().splitlines() or [""]
+            landed.append(
+                LandedCommit(str(row.get("repo_name") or project), sha, subject)
+            )
     return unique_commits(landed)
 
 

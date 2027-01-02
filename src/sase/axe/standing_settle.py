@@ -9,6 +9,7 @@ cannot be told now is tried again on the next tick.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -22,8 +23,16 @@ from sase.bead_time_presentation import bead_age_label
 
 from . import state
 from .config import AxeConfig, ChopConfig
-from .standing_agents import RunAgents, RunEnd, look_at_agents, queued_launches
+from .standing_agents import (
+    RunAgents,
+    RunEnd,
+    end_of_all,
+    look_at_agents,
+    queued_launches,
+    saved_end,
+)
 from .standing_check import StandingCheck, run_standing_check
+from .standing_endings import unsaved_endings
 from .standing_notices import (
     tell_paused,
     tell_queued,
@@ -52,6 +61,8 @@ from .standing_store import (
 
 if TYPE_CHECKING:
     from sase.agent.bead_stop.report import LandedCommit
+
+_logger = logging.getLogger(__name__)
 
 #: How long a run may wait for its first agent, or for its verdict, before a
 #: person hears about it.
@@ -87,6 +98,7 @@ def tend_open_runs(
 ) -> None:
     """Settle the runs of *chop* whose agents have ended, as far as possible.
 
+    Also saves how each agent ended, while others of the run may still work.
     A run that a person reviews gets its verdict only when the job is *due*.
     """
     check = partial(
@@ -100,17 +112,21 @@ def tend_open_runs(
     for listed in open_runs(lumberjack_name, chop.name):
         with only_start(listed.project, listed.key) as is_only:
             run = open_run(lumberjack_name, chop.name, listed.run_id)
-            if not is_only or run is None or (run.review and not due):
+            if not is_only or run is None:
                 continue
             if run.review:
-                _tend_review(run, chop, check)
+                _save_endings(run)
+                if due:
+                    _tend_review(run, chop, check)
                 continue
             if _is_active(run):
+                _save_endings(run)
                 if not run.observe:
                     _watch_queue(run)
                 continue
             agents = look_at_agents(run.project, run.run_id, run.started_at)
             if agents.working:
+                _save_endings(run)
                 continue
             if not run.ended_at:
                 run = replace(run, ended_at=_now().isoformat())
@@ -124,7 +140,39 @@ def tend_open_runs(
             except (StandingRefusal, StandingStoreError) as exc:
                 open_question = _OpenQuestion(str(exc))
             if open_question:
+                _save_endings(run)
                 _report_silence(run, open_question)
+
+
+def _save_endings(run: OpenRun) -> None:
+    """Save how the agents of *run* ended, as far as its beads don't say it yet.
+
+    A reviewed run has a bead for each time that its work was sent back. What
+    fails here is tried again on the next tick and must not keep a verdict back.
+    """
+    if run.observe:
+        return
+    since = datetime.fromisoformat(run.started_at).replace(microsecond=0)
+    try:
+        _, history = _published(run)
+        beads = (
+            [
+                bead
+                for bead in history
+                if bead.task_type != "run"
+                and datetime.fromisoformat(bead.created_at) >= since
+            ]
+            if run.review
+            else [bead for bead in [_bead_of(run, history)] if bead is not None]
+        )
+        for bead in beads:
+            if unsaved_endings(run.project, bead):
+                holder = f"standing:{run.label}"
+                with leased_standing_store(run.project, holder=holder) as store:
+                    store.save_endings(run.project, bead.id)
+                    store.publish()
+    except (StandingRefusal, StandingStoreError) as exc:
+        _logger.warning("Could not save how agents of %s ended: %s", run.label, exc)
 
 
 def _is_active(run: OpenRun) -> bool:
@@ -155,13 +203,12 @@ def _settle(
         return _OpenQuestion(checked.reason, checked.undecided)
     if findings and not checked.itemized and run.items != [run.project]:
         return _OpenQuestion("the job does not name its findings any more")
-    end = _end_of(run, agents)
     if run.observe:
         from .standing_observe import observe_end
 
         entry = state.read_chop_run(run.routine, run.job, run.run_id)
         today = "unknown" if entry is None else entry.status
-        observe_end(run, end, findings, today=today)
+        observe_end(run, _end_of(run, agents), findings, today=today)
         run.forget()
         return None
 
@@ -173,6 +220,7 @@ def _settle(
         if task is None or bead is None:
             return _OpenQuestion(f"its bead is not in the store of {run.project}")
         if bead.status is Status.CLOSED:
+            store.save_endings(run.project, bead.id)
             store.publish()
             _finish(run, task, bead)
             return None
@@ -181,7 +229,7 @@ def _settle(
             [other for other in history if other.id != bead.id],
             project=run.project,
             items=run.items,
-            end=end,
+            end=_end_of(run, agents, bead),
             findings=findings,
         )
         if decision["verdict"] is None:
@@ -189,6 +237,7 @@ def _settle(
         # A crash after the write must still lead to the notices.
         run = replace(run, decision=decision)
         run.save()
+        store.save_endings(run.project, bead.id)
         bead = store.settle(bead, _settlement(run, decision, findings, agents.commits))
     _finish(run, task, bead)
     return None
@@ -282,6 +331,7 @@ def _is_over(run: OpenRun) -> bool:
     bead = _bead_of(run, history)
     if task is None or bead is None or bead.status is not Status.CLOSED:
         return False
+    _save_endings(run)
     _finish(run, task, bead)
     return True
 
@@ -303,21 +353,31 @@ def _finish(run: OpenRun, task: Issue, bead: Issue) -> None:
     run.forget()
 
 
-def _end_of(run: OpenRun, agents: RunAgents) -> RunEnd:
+def _end_of(run: OpenRun, agents: RunAgents, bead: Issue | None = None) -> RunEnd:
     """Return how the launch as a whole ended.
 
-    An agent of it that never showed up has no turn. Only the job run knows.
+    An agent of it that never showed up has no turn. Only the job run knows. One
+    whose turns are gone can still have its ending on *bead*.
     """
+    here = {agent.name for agent in agents.agents}
+    gone = [
+        saved_end(saved)
+        for saved in (bead.contributions if bead else [])
+        if saved.agent not in here
+    ]
+    end = end_of_all([*(agent.end for agent in agents.agents), *gone])
     entry = state.read_chop_run(run.routine, run.job, run.run_id)
     endings = (agents.endings or {}).values()
     if (
-        agents.end == "completed"
+        end == "completed"
         and entry is not None
         and entry.status == "action_failed"
         and all(ending.succeeded for ending in endings)
+        and "failed" not in gone
+        and not (gone and len(here) + len(gone) >= len(entry.launches))
     ):
         return "interrupted"
-    return agents.end
+    return end
 
 
 def _missing_commit(
