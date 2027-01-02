@@ -32,6 +32,12 @@ from sase.core.runner_slots.queue_roles import (
     merge_queue_roles,
     read_queue_roles,
 )
+from sase.core.runner_slots.urgency import (
+    read_urgency_level,
+    turn_urgency,
+    turn_urgency_level,
+    urgency_config,
+)
 from sase.core.runner_slots.role_capacity import (
     ROLE_CAPACITY_KEY,
     has_typed_capacity,
@@ -252,6 +258,18 @@ def build_agent_meta(
         inputs,
         own=directives.queue_roles,
         agent_session_attach_plan=agent_session_attach_plan,
+    )
+    agent_meta.update(
+        turn_urgency_level(
+            directives.urgency_level,
+            # A re-exec already recorded the level of the turn before.
+            read_urgency_level(inputs.preserved)
+            or (
+                None
+                if agent_session_attach_plan is None
+                else _predecessor_record(agent_session_attach_plan)
+            ),
+        )
     )
     # The commit stamp tells a phase that implements from one that plans first.
     _apply_queue_weight(
@@ -505,6 +523,7 @@ def _apply_queue_weight(
         project=inputs.project_name,
         queue_roles=agent_meta.get(QUEUE_ROLES_KEY),
         borrowed_role=grant is not None,
+        urgency=turn_urgency(agent_meta, urgency_config().table),
     )
     if resolved.source == "default" and not turn_role and "queue_weight" in preserved:
         # Upgrading an already queued turn without a role keeps its request.

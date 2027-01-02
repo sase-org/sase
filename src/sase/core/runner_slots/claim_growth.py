@@ -25,8 +25,14 @@ def runner_claim_growth(
     deference_seconds_per_step: int,
     deference_max_seconds: int,
     active_holds: Iterable[Mapping[str, Any]],
+    urgency: Mapping[str, Any] | None = None,
+    urgency_level: int | None = None,
 ) -> dict[str, Any]:
-    """Return core's decision on growing a running turn's claim to *weight*."""
+    """Return core's decision on growing a running turn's claim to *weight*.
+
+    *urgency_level* is the level that covers the turn while it asks. Its limit
+    in *urgency* replaces the machine's.
+    """
     scan_records = list(records)
     capacity_records = [
         capacity_record_from_scan(record, is_live) for record in scan_records
@@ -40,9 +46,15 @@ def runner_claim_growth(
         deference_max_seconds=deference_max_seconds,
         candidate=None,
         active_holds=active_holds,
+        urgency=urgency,
     )
     return require_rust_binding("decide_claim_growth")(
-        {"capacity": request, "artifact_dir": artifact_dir, "weight": float(weight)}
+        {
+            "capacity": request,
+            "artifact_dir": artifact_dir,
+            "weight": float(weight),
+            **({} if urgency_level is None else {"urgency_level": urgency_level}),
+        }
     )
 
 

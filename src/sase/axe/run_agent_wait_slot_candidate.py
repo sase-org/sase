@@ -66,6 +66,7 @@ def park_for_unavailable_limit(
     queue_capacity_multiplier: float | None,
     error: Exception,
     queue_capacity_from_role: bool = False,
+    urgency: Mapping[str, Any] | None = None,
 ) -> tuple[None, bool]:
     """Republish the queue marker when the runner limit cannot be read."""
     requested_at = (
@@ -80,6 +81,7 @@ def park_for_unavailable_limit(
         queue_capacity_multiplier,
         queue_capacity_from_role,
         queue_capacity_cleared(waiting_data),
+        urgency,
     )
     marker.update(
         {
@@ -494,6 +496,7 @@ def publish_claim_ownership(
     queue_capacity: int | None = None,
     queue_capacity_multiplier: float | None = None,
     role_capacity: dict[str, Any] | None = None,
+    urgency_capacity: bool = False,
 ) -> None:
     """Persist the Rust-resolved claim before *claim* exposes the work.
 
@@ -507,6 +510,10 @@ def publish_claim_ownership(
     is about to go. ``role_capacity`` is set when the role supplied it. A typed
     limit can be an edit that the runner has not seen in its own metadata, and
     the claim merges that metadata over the file, so both are brought up to date.
+
+    With *urgency_capacity* the turn's urgency level supplied the limit. The
+    metadata names that level already, and the number is not kept, because it
+    changes with the profile.
     """
     fields: dict[str, Any] = {
         "queue_weight": queue_weight,
@@ -527,7 +534,7 @@ def publish_claim_ownership(
             if role_capacity is not None
             else typed_capacity_fields(queue_capacity, queue_capacity_multiplier)
         )
-        if limit:
+        if limit or urgency_capacity:
             remove_keys.extend(TYPED_CAPACITY_KEYS)
         fields.update(limit)
     if agent_meta is not None:

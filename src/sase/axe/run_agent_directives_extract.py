@@ -51,10 +51,12 @@ from sase.axe.run_agent_markers import write_agent_meta
 from sase.bead.work import SASE_EPIC_CLAN_SUMMARY_SCRIPT_ENV
 from sase.core.runner_slots import AGENT_ROLE_KEY
 from sase.core.runner_slots.queue_roles import read_queue_roles
+from sase.core.runner_slots.urgency import URGENCY_LEVEL_KEY
 from sase.macro.role_directive import (
     require_project_queue_roles,
     require_project_role,
 )
+from sase.macro.urgency_directive import require_urgency_level
 
 
 def extract_directives_and_write_meta(
@@ -136,6 +138,9 @@ def extract_directives_and_write_meta(
         directives.queue_roles.keys() - read_queue_roles(preserved_metadata).keys(),
         project_name,
     )
+
+    if directives.urgency_level != preserved_metadata.get(URGENCY_LEVEL_KEY):
+        require_urgency_level(directives.urgency_level)
 
     directives = validate_agent_tab_directives(
         directives,

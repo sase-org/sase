@@ -35,6 +35,11 @@ from sase.core.runner_slots import (
     resolve_turn_queue_weight,
 )
 from sase.core.runner_slots.queue_roles import QUEUE_ROLES_KEY, merge_queue_roles
+from sase.core.runner_slots.urgency import (
+    turn_urgency,
+    turn_urgency_level,
+    urgency_config,
+)
 from sase.core.runner_slots.role_grant import (
     queued_role_grant,
 )
@@ -260,6 +265,7 @@ def create_followup_artifacts(
     prompt_queue_weight: float | None = None,
     prompt_role: str | None = None,
     prompt_queue_roles: Mapping[str, Any] | None = None,
+    prompt_urgency: int | None = None,
     takes_role_capacity: bool = True,
 ) -> str:
     """Create a new timestamped artifacts directory for a follow-up agent.
@@ -273,7 +279,8 @@ def create_followup_artifacts(
 
     ``prompt_queue_weight`` is the ``%q(w=...)`` of the follow-up's own prompt,
     ``prompt_role`` its ``%role``, and ``prompt_queue_roles`` its
-    ``%queue(..., role=...)`` lines. ``takes_role_capacity`` is false for a
+    ``%queue(..., role=...)`` lines. ``prompt_urgency`` is its ``%urgency``, and
+    without one the level of the turn before stays in force. ``takes_role_capacity`` is false for a
     gate, a monitor, or a prompt that types a limit: none runs under the limit
     that its role sets.
     A follow-up in this process that weighs more than the turn before it gets no
@@ -379,6 +386,7 @@ def create_followup_artifacts(
     )
     if queue_roles:
         followup_meta[QUEUE_ROLES_KEY] = queue_roles
+    followup_meta.update(turn_urgency_level(prompt_urgency, weight_predecessor))
     turn_role = choose_turn_role(session_weight_role(resolved_role), prompt_role)
     grant = queued_role_grant(relationships)
     if grant is not None:
@@ -393,6 +401,9 @@ def create_followup_artifacts(
         project=project_name,
         queue_roles=queue_roles,
         borrowed_role=grant is not None,
+        urgency=turn_urgency(
+            {**followup_meta, **(relationships or {})}, urgency_config().table
+        ),
     )
     stamp_turn_queue_weight(
         followup_meta,

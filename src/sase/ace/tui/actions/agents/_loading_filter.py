@@ -20,6 +20,17 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+#: What a snapshot works out anew for a row whose limit an urgency level supplies.
+_URGENCY_LIMIT_FIELDS = (
+    "queue_capacity",
+    "queue_capacity_explicit",
+    "queue_capacity_multiplier",
+    "queue_capacity_urgency_bounded",
+    "wait_runners",
+    "wait_runners_explicit",
+    "wait_priority",
+)
+
 
 def _freeze_capacity_input(value: Any) -> Any:
     """Convert capacity input data to value-based, immutable cache material."""
@@ -309,7 +320,13 @@ class AgentLoadingFilterMixin(AgentLoadingStateMixin):
         for source in row_updates:
             for target in live_by_identity.get(source.identity, ()):
                 changed = False
-                for field_name in fields:
+                copied = (
+                    (*fields, *_URGENCY_LIMIT_FIELDS)
+                    if source.queue_capacity_urgency is not None
+                    and source.queue_capacity_urgency == target.queue_capacity_urgency
+                    else fields
+                )
+                for field_name in copied:
                     value = getattr(source, field_name)
                     if getattr(target, field_name) == value:
                         continue

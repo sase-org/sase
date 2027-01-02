@@ -87,6 +87,7 @@ def agent_launch_wire_to_json_dict(record: Any) -> Any:
             "tribe",
             "agent_tab",
             "agent_role",
+            "urgency_level",
             "model",
             "reasoning_effort",
             "bead_id",

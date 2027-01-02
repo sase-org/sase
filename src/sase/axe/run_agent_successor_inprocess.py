@@ -136,6 +136,7 @@ def continue_as_inprocess_successor(
         prompt_queue_weight,
         prompt_role,
         prompt_types_capacity,
+        prompt_urgency,
     )
 
     prompt_weight = prompt_queue_weight(request.prompt)
@@ -143,6 +144,8 @@ def continue_as_inprocess_successor(
         create_kwargs["prompt_role"] = role
     if queue_roles := prompt_queue_roles(request.prompt, ctx.project_name):
         create_kwargs["prompt_queue_roles"] = queue_roles
+    if (level := prompt_urgency(request.prompt)) is not None:
+        create_kwargs["prompt_urgency"] = level
     if prompt_weight is not None:
         create_kwargs["prompt_queue_weight"] = prompt_weight
     if prompt_types_capacity(request.prompt):

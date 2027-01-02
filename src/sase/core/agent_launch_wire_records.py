@@ -183,6 +183,7 @@ class AgentUnitWire:
     tribe: str | None = None
     agent_tab: str | None = None
     agent_role: str | None = None
+    urgency_level: int | None = None
     queue_roles: dict[str, dict[str, Any]] = field(default_factory=dict)
     model: str | None = None
     reasoning_effort: str | None = None

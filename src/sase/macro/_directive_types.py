@@ -52,6 +52,7 @@ _KNOWN_DIRECTIVES = frozenset(
         "proc",
         "tab",
         "role",
+        "urgency",
     }
 )
 
@@ -117,6 +118,7 @@ _DIRECTIVE_ALIASES: dict[str, str] = {
     "q": "queue",
     "r": "repeat",
     "t": "tribe",
+    "u": "urgency",
     "w": "wait",
 }
 
@@ -201,6 +203,8 @@ class PromptDirectives:
         agent_tab_explicit_default: True only for an explicit ``%tab:main``.
         agent_role: Role name from ``%role``, or None. The launch checks it
             against the project's roles, and a role that the host sets wins.
+        urgency_level: Level number from ``%urgency``/``%u``, or None. The launch
+            checks it against this machine's ``urgency.levels``.
     """
 
     auto_mode: str | None = None
@@ -256,6 +260,7 @@ class PromptDirectives:
     agent_tab: str | None = None
     agent_tab_explicit_default: bool = False
     agent_role: str | None = None
+    urgency_level: int | None = None
     final: list[str] = field(default_factory=list)
     if_code: CodeValue | None = None
     proc_code: CodeValue | None = None

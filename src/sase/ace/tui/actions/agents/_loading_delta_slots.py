@@ -56,18 +56,29 @@ def _slot_write_candidate(agent: Agent) -> bool:
 
 
 def _capacity_inputs(agent: Agent) -> tuple[object, ...]:
-    """Return the row fields that admission reads besides liveness and status."""
+    """Return the row fields that admission reads besides liveness and status.
+
+    A value from an urgency level counts as that level. A live row shows what the
+    level gives now, and a loaded one what its last check saved.
+    """
     return (
         agent.queue_weight,
         agent.queue_weight_explicit,
         agent.queue_weight_invalid,
-        agent.queue_capacity,
-        agent.queue_capacity_explicit,
-        agent.queue_capacity_multiplier,
-        agent.queue_capacity_role,
-        agent.wait_runners,
-        agent.wait_runners_explicit,
-        agent.wait_priority,
+        *(
+            (
+                agent.queue_capacity,
+                agent.queue_capacity_explicit,
+                agent.queue_capacity_multiplier,
+                agent.queue_capacity_role,
+                agent.wait_runners,
+                agent.wait_runners_explicit,
+            )
+            if agent.queue_capacity_urgency is None
+            else ("urgency", agent.queue_capacity_urgency)
+        ),
+        agent.wait_priority if agent.wait_priority_urgency is None else None,
+        agent.wait_priority_urgency,
         agent.runner_slot_yielded,
         agent.runner_claim_owner_key,
         agent.monitor_state,

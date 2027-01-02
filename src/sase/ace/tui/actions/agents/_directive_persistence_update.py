@@ -11,6 +11,7 @@ from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
 from sase.core.agent_tribe import canonicalize_agent_tribe_metadata
+from sase.core.runner_slots.urgency import URGENCY_CAPACITY_KEY, URGENCY_PRIORITY_KEY
 
 from ._directive_persistence_io import (
     agent_directive_lock,
@@ -395,6 +396,7 @@ def _write_waiting_marker(
             existing.pop("queue_capacity_explicit", None)
             existing.pop("queue_capacity_multiplier", None)
             existing.pop("queue_capacity_from_role", None)
+            existing.pop(URGENCY_CAPACITY_KEY, None)
             existing.pop("wait_runners", None)
             existing.pop("wait_runners_explicit", None)
             existing.update(
@@ -406,6 +408,7 @@ def _write_waiting_marker(
             )
         if patch.update_wait_priority:
             existing.pop("wait_priority", None)
+            existing.pop(URGENCY_PRIORITY_KEY, None)
             existing["wait_priority_explicit"] = patch.wait_priority is not None
             if patch.wait_priority is not None:
                 existing["wait_priority"] = patch.wait_priority

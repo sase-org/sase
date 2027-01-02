@@ -15,13 +15,13 @@ if TYPE_CHECKING:
     from ...modals import WaitModalResult
 
 
-def _capacity_wait_label(result: WaitModalResult, role: str | None) -> str:
+def _capacity_wait_label(result: WaitModalResult, source: str | None) -> str:
     """Return the live-runner notification capacity fragment.
 
-    *role* names the role whose own limit stays in force.
+    *source* names the role or the urgency level whose own limit stays in force.
     """
-    if role is not None:
-        return f"{role} role limit"
+    if source is not None:
+        return f"{source} limit"
     if result.capacity is not None:
         return f"capacity budget {result.capacity}"
     if result.capacity_multiplier is not None:
@@ -75,13 +75,17 @@ class AgentWaitRunnerMixin:
         prior_explicit = agent.queue_capacity_explicit
         prior_multiplier = agent.queue_capacity_multiplier
         prior_role = agent.queue_capacity_role
-        # The modal shows a role's limit as unset. Leaving it so keeps the limit,
-        # in the row and in the queue marker, until the runner's next poll.
-        kept_role = (
-            prior_role
-            if result.capacity is None and result.capacity_multiplier is None
-            else None
-        )
+        prior_urgency = agent.queue_capacity_urgency
+        prior_bounded = agent.queue_capacity_bounded
+        # The modal shows the limit of a role or an urgency level as unset. Leaving
+        # it so keeps the limit, in the row and in the queue marker, until the
+        # runner's next poll.
+        kept_source = None
+        if result.capacity is None and result.capacity_multiplier is None:
+            if prior_role is not None:
+                kept_source = f"{prior_role} role"
+            elif prior_urgency is not None:
+                kept_source = f"urgency level {prior_urgency}"
         prior_waiting_for = list(agent.waiting_for)
         prior_waiting_for_beads = list(agent.waiting_for_beads)
         prior_waiting_for_hoods = list(agent.waiting_for_hoods)
@@ -94,6 +98,7 @@ class AgentWaitRunnerMixin:
         prior_wait_until = agent.wait_until
         prior_priority = agent.wait_priority
         prior_priority_explicit = agent.wait_priority_explicit
+        prior_priority_urgency = agent.wait_priority_urgency
         generation = object()
         agent._directive_generation = generation  # type: ignore[attr-defined]
         from ..agent_durable import submit_agent_directive
@@ -111,10 +116,16 @@ class AgentWaitRunnerMixin:
                     explicit=prior_explicit,
                     multiplier=prior_multiplier,
                     role=prior_role,
+                    urgency_level=prior_urgency,
+                    bounded=prior_bounded,
                 )
             else:
                 agent.set_queue_capacity(
-                    prior_runners, explicit=prior_explicit, role=prior_role
+                    prior_runners,
+                    explicit=prior_explicit,
+                    role=prior_role,
+                    urgency_level=prior_urgency,
+                    bounded=prior_bounded,
                 )
             agent.waiting_for = prior_waiting_for
             agent.waiting_for_beads = prior_waiting_for_beads
@@ -129,6 +140,7 @@ class AgentWaitRunnerMixin:
             agent.wait_until = prior_wait_until
             agent.wait_priority = prior_priority
             agent.wait_priority_explicit = prior_priority_explicit
+            agent.wait_priority_urgency = prior_priority_urgency
             self.notify(  # type: ignore[attr-defined]
                 f"Runner wait persist failed: {completion.message}",
                 severity="error",
@@ -187,7 +199,7 @@ class AgentWaitRunnerMixin:
                         wait_spec.turn_target_agents if wait_spec is not None else ()
                     ),
                     "update_wait_priority": update_wait_priority,
-                    "update_wait_runners": kept_role is None,
+                    "update_wait_runners": kept_source is None,
                     "wait_priority": result.priority,
                     "wait_runners": result.capacity,
                     "queue_capacity_multiplier": result.capacity_multiplier,
@@ -221,7 +233,7 @@ class AgentWaitRunnerMixin:
             ]
         agent.wait_duration = None
         agent.wait_until = None
-        if kept_role is None:
+        if kept_source is None:
             agent.set_queue_capacity(
                 result.capacity,
                 explicit=(result.capacity, result.capacity_multiplier) != (None, None),
@@ -230,6 +242,7 @@ class AgentWaitRunnerMixin:
         if update_wait_priority:
             agent.wait_priority = result.priority
             agent.wait_priority_explicit = result.priority is not None
+            agent.wait_priority_urgency = None
         agent.status = runner_slot_display_status(
             agent.status,
             slot_queued=True,
@@ -237,7 +250,7 @@ class AgentWaitRunnerMixin:
         from ._roster_generation import notify_roster_status_mutation
 
         notify_roster_status_mutation(self)
-        label = _capacity_wait_label(result, kept_role)
+        label = _capacity_wait_label(result, kept_source)
         if result.priority is not None:
             label = f"{label}, priority {result.priority}"
         self.notify(f"Capacity wait: {label}")  # type: ignore[attr-defined]

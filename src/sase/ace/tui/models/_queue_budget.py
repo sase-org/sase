@@ -60,11 +60,8 @@ def queue_machine_limit(agent: Agent) -> float | None:
 
 
 def role_limit_is_over(row: Agent) -> bool:
-    """Return whether *row* finished under a limit that its role supplied."""
-    return (
-        row.queue_capacity_role is not None
-        and agent_status_bucket(row) in FINISHED_BUCKETS
-    )
+    """Return whether *row* finished under a limit that nobody typed."""
+    return not row.queue_limit_is_typed and agent_status_bucket(row) in FINISHED_BUCKETS
 
 
 def turn_role(row: Agent) -> str | None:
@@ -105,7 +102,7 @@ def _role_line_budget(row: Agent) -> tuple[int | None, float | None]:
     A queued turn's marker already quotes the limit, so its silence means that an
     edit removed it. A limit from the role's settings means the same.
     """
-    if row.queue_capacity_role is not None or row.slot_requested_at:
+    if not row.queue_limit_is_typed or row.slot_requested_at:
         return None, None
     fields = own_role_queue_fields(row)
     if fields is None or row_is_queued(row):

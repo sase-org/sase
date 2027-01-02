@@ -143,6 +143,8 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
                 else source.wait_runners,
                 explicit=source.queue_capacity_explicit or source.wait_runners_explicit,
                 role=source.queue_capacity_role,
+                urgency_level=source.queue_capacity_urgency,
+                bounded=source.queue_capacity_bounded,
             )
         elif source.queue_capacity_multiplier is not None:
             target.set_queue_capacity(
@@ -150,10 +152,13 @@ def _merge_agent_fields(target: Agent, source: Agent) -> None:
                 explicit=source.queue_capacity_explicit or source.wait_runners_explicit,
                 multiplier=source.queue_capacity_multiplier,
                 role=source.queue_capacity_role,
+                urgency_level=source.queue_capacity_urgency,
+                bounded=source.queue_capacity_bounded,
             )
     if target.wait_priority is None and source.wait_priority is not None:
         target.wait_priority = source.wait_priority
         target.wait_priority_explicit = source.wait_priority_explicit
+        target.wait_priority_urgency = source.wait_priority_urgency
     if target.queue_weight is None and source.queue_weight is not None:
         target.queue_weight = source.queue_weight
         target.queue_weight_explicit = source.queue_weight_explicit

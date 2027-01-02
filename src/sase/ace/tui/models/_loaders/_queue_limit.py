@@ -44,13 +44,15 @@ def apply_waiting_limit(
     from_role: bool,
     role_capacity: object,
     agent_role: object,
+    urgency_level: int | None = None,
 ) -> None:
     """Apply the limit that ``waiting.json`` quotes, even when it quotes none.
 
-    An unflagged limit was typed, also when its number matches the role's.
+    An unflagged limit was typed, also when its number matches the role's. A
+    limit from *urgency_level* is the last one that was worked out.
     """
     role = None
-    if from_role:
+    if from_role and urgency_level is None:
         recorded = read_role_capacity(role_capacity)
         role = recorded.role if recorded is not None else agent_role_name(agent_role)
     agent.set_queue_capacity(
@@ -58,6 +60,8 @@ def apply_waiting_limit(
         explicit=waiting.explicit,
         multiplier=None if waiting.capacity is not None else waiting.multiplier,
         role=role,
+        urgency_level=urgency_level,
+        bounded=from_role,
     )
 
 

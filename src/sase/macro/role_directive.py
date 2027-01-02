@@ -21,6 +21,19 @@ def collect_role_occurrence(
     The Rust core owns the grammar and refuses a role that differs from *current*.
     A form without exactly one value goes to it as an empty name.
     """
+    raw, match_end = single_directive_value(prompt, match)
+    try:
+        role = require_rust_binding("merge_agent_role")(current, raw)
+    except ValueError as exc:
+        raise DirectiveError(str(exc)) from exc
+    return str(role), match_end
+
+
+def single_directive_value(prompt: str, match: re.Match[str]) -> tuple[str, int]:
+    """Return the one value of a directive match, and the match's end.
+
+    The value is empty for a form without exactly one.
+    """
     raw = ""
     match_end = match.end()
     if match.group(2) is not None:
@@ -35,11 +48,7 @@ def collect_role_occurrence(
             match_end = paren_end + 1
     elif match.group(3) is not None:
         raw = match.group(3).strip("`")
-    try:
-        role = require_rust_binding("merge_agent_role")(current, raw)
-    except ValueError as exc:
-        raise DirectiveError(str(exc)) from exc
-    return str(role), match_end
+    return raw, match_end
 
 
 def require_project_role(role: str | None, project: str | None) -> None:
@@ -94,4 +103,5 @@ __all__ = [
     "require_known_prompt_role",
     "require_project_queue_roles",
     "require_project_role",
+    "single_directive_value",
 ]

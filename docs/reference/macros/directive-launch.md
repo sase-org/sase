@@ -371,20 +371,12 @@ the gate turn makes one capacity attempt before running the chosen option's comm
 and that attempt never parks: if the gate's weight fits, it claims capacity so the
 follow-up can inherit it; otherwise the commands run right away without a claim and the
 follow-up queues normally. A gate that `%auto` resolves at creation time runs its
-commands inside the creating agent's existing claim instead of taking a second one. The
-Both the host-owned monitor that launches an approved epic and an agent-authored
-`sase monitor start -w 0` pure-wait monitor record an explicit zero weight and consume no
-capacity; the phase agents launched by the epic monitor claim their own. A zero weight
-can also be authored with `%q(w=0)`: a user-authored zero is inherited by successors as
-explicit, while a monitor's zero never leaks to them. A `%proc` unit with
+commands inside the creating agent's existing claim. Pure-wait
+monitors and the one that launches an approved epic hold
+[zero units](../runner-slots.md), which successors don't inherit. A `%proc` unit with
 queue fields is checked against this budget but never holds a claim (see
 [Typed launch units](directive-syntax.md#typed-launch-units)). Workflow Python/bash steps and axe Patch
 runners are outside this budget.
-
-Roll out this change by replacing long-lived sase's TUI/AXE and runner processes, or by
-letting old work drain before launching weighted workloads. Records written before
-`queue_weight` existed remain readable as `1.0`; that compatibility is for storage, not
-for safely mixing old admission binaries with new weighted scheduling.
 
 Absolute time waits cannot be combined with duration waits or with each other.
 
@@ -414,6 +406,26 @@ Review the code changes and provide feedback.
 The directives are stripped from the prompt text. The agent will use the specified
 model, be named "code-reviewer", and will wait for the "planner" agent to complete
 successfully before running.
+
+## Urgency Directive
+
+`%u:N`, `%u(N)` or `%urgency:N` says how soon work should start. `%u:0` is the most
+urgent. The number names one of the machine's
+[urgency levels](../runner-slots.md#urgency), which sets the agent's queue capacity and
+priority but never its weight.
+
+```text
+%u:2 #plan Fix the flaky login test
+```
+
+Here the coder gets level 2, and the planner keeps the machine limit.
+
+- Later turns keep the level, unless their own prompt has another `%u`.
+- A `%queue` field or a [role line](directive-syntax.md#queue-role) wins over the level
+  for the value it sets.
+- Two different levels stop the launch. So does a level that the machine doesn't have.
+  With `%dispatch`, the machine that gets the agent checks it.
+- `%u` cannot be used on a stand-alone `%proc` unit.
 
 ## Effort Directive
 

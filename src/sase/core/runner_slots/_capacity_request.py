@@ -19,11 +19,25 @@ def capacity_request(
     deference_max_seconds: int,
     candidate: Mapping[str, Any] | None,
     active_holds: Iterable[Mapping[str, Any]] | None,
+    urgency: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return core's view of the machine for already-projected record dicts."""
+    """Return core's view of the machine for already-projected record dicts.
+
+    Every screen and every check gets its limits from this one view, so each
+    agent that names an urgency level has the same limit everywhere.
+    """
     from sase.macro.queue_directive import launch_feature_flag_keys
 
+    records = list(records)
+    if urgency is None and any(
+        record.get("urgency_level") is not None
+        for record in (*records, *(() if candidate is None else (candidate,)))
+    ):
+        from .urgency import display_urgency_state
+
+        urgency = display_urgency_state()
     return {
+        **({} if urgency is None else {"urgency": dict(urgency)}),
         "effective_limit": float(effective_limit),
         "records": [
             strip_hold_identity_scratch_fields(with_queue_capacity_alias(record))

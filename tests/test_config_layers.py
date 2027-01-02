@@ -123,6 +123,27 @@ def test_load_config_layers_flags_non_project_tools_as_ignored(
     assert user_layer.ignored_keys == ["tools"]
 
 
+def test_load_config_layers_flags_urgency_levels_of_a_project_as_ignored(
+    tmp_path: Path,
+) -> None:
+    """Every project on a machine shares its levels, so none can set its own."""
+    for directory in ("user", "project/sase"):
+        (tmp_path / directory).mkdir(parents=True)
+        (tmp_path / directory / "sase.yml").write_text(
+            yaml.dump({"urgency": {"default_level": 1}}), encoding="utf-8"
+        )
+
+    with (
+        patch("sase.config.core.CONFIG_DIR", tmp_path / "user"),
+        patch("sase.config.core.Path.cwd", return_value=tmp_path / "project"),
+    ):
+        layers = {layer.name: layer for layer in load_config_layers()}
+
+    assert layers["user"].ignored_keys == []
+    assert layers["local"].ignored_keys == ["urgency"]
+    assert layers["local"].ignored_by_owner() == {"user": ["urgency"]}
+
+
 def test_load_config_layers_flags_deprecated_sibling_repos_key(
     tmp_path: Path,
 ) -> None:

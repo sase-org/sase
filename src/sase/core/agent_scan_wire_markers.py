@@ -404,6 +404,11 @@ class WaitingMarkerWire:
     queue_capacity: int | None = None
     queue_capacity_multiplier: float | None = None
     queue_capacity_from_role: bool = False
+    # The urgency level that this agent follows. Its limit and priority above
+    # are then only the last ones that were worked out.
+    urgency_level: int | None = None
+    urgency_capacity: bool = False
+    urgency_priority: bool = False
     queue_capacity_explicit: bool = False
     wait_runners: int | None = None
     wait_runners_explicit: bool = False

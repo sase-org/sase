@@ -91,6 +91,7 @@ FAMILIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "max_agent_pipe_chain",
             "max_running_agents",
             "roles",
+            "urgency",
             "runner_slots",
             "tmux_agent",
         ),

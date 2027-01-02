@@ -22,6 +22,7 @@ from sase.core.runner_slots import (
     valid_queue_weight,
 )
 from sase.core.runner_slots.queue_roles import QUEUE_ROLES_KEY, read_queue_roles
+from sase.core.runner_slots.urgency import read_urgency_level
 from sase.core.runner_slots.role_capacity import (
     ROLE_CAPACITY_KEY,
     read_role_capacity,
@@ -99,6 +100,7 @@ def preserved_agent_metadata(artifacts_dir: str) -> dict[str, Any]:
     queue_roles = read_queue_roles(existing_meta)
     if queue_roles:
         preserved[QUEUE_ROLES_KEY] = queue_roles
+    preserved.update(read_urgency_level(existing_meta))
     role_capacity = existing_meta.get(ROLE_CAPACITY_KEY)
     if grant is None and read_role_capacity(role_capacity) is not None:
         preserved[ROLE_CAPACITY_KEY] = dict(role_capacity)

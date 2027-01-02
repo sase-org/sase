@@ -353,6 +353,8 @@ def extract_prompt_directives(
         raise DirectiveError("%tab cannot be used on a stand-alone %proc unit")
     if collected.agent_role is not None and proc_code is not None:
         raise DirectiveError("%role cannot be used on a stand-alone %proc unit")
+    if collected.urgency_level is not None and proc_code is not None:
+        raise DirectiveError("%urgency cannot be used on a stand-alone %proc unit")
     if queue_roles and proc_code is not None:
         raise DirectiveError(
             "%queue(role=...) cannot be used on a stand-alone %proc unit, "
@@ -417,6 +419,7 @@ def extract_prompt_directives(
         agent_tab=agent_tab,
         agent_tab_explicit_default=agent_tab_explicit_default,
         agent_role=collected.agent_role,
+        urgency_level=collected.urgency_level,
         final=expanded_multi.get("final", []),
         if_code=if_code,
         proc_code=proc_code,

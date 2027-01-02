@@ -11,6 +11,12 @@ from sase.core.runner_slots import (
     QUEUE_WEIGHT_ERROR,
     valid_queue_weight,
 )
+from sase.core.runner_slots.urgency import (
+    URGENCY_CAPACITY_KEY,
+    URGENCY_LEVEL_KEY,
+    URGENCY_PRIORITY_KEY,
+    valid_level,
+)
 from ._meta_enrichment_status import (
     ACTIVE_ENRICHMENT_STATUSES,
     pending_question_status_from_marker,
@@ -141,6 +147,7 @@ def apply_filesystem_waiting_meta(
                 raw_until = waiting_data.get("wait_until")
                 if isinstance(raw_until, str) and raw_until:
                     agent.wait_until = raw_until
+                urgency_level = valid_level(waiting_data.get(URGENCY_LEVEL_KEY))
                 raw_runners = waiting_data.get(
                     "queue_capacity",
                     waiting_data.get("wait_runners"),
@@ -162,6 +169,16 @@ def apply_filesystem_waiting_meta(
                     from_role=waiting_data.get("queue_capacity_from_role") is True,
                     role_capacity=data.get(ROLE_CAPACITY_KEY),
                     agent_role=data.get(AGENT_ROLE_KEY),
+                    urgency_level=(
+                        urgency_level
+                        if waiting_data.get(URGENCY_CAPACITY_KEY) is True
+                        else None
+                    ),
+                )
+                agent.wait_priority_urgency = (
+                    urgency_level
+                    if waiting_data.get(URGENCY_PRIORITY_KEY) is True
+                    else None
                 )
                 raw_priority = waiting_data.get("wait_priority")
                 if type(raw_priority) is int and raw_priority >= 0:

@@ -38,6 +38,10 @@ _PROJECT_ONLY_LINKED_REPO_KEYS: frozenset[str] = frozenset(
 )
 _LEGACY_LINKED_REPO_LIST_KEYS = ("linked_repos", "sibling_repos")
 
+# Settings of a whole machine. A project's own file cannot set them, because every
+# agent of the machine shares them.
+MACHINE_ONLY_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"urgency"})
+
 # Top-level config keys that are still parsed for backward compatibility but have
 # a canonical replacement. Mapped to the key callers should migrate to. Surfaced
 # (non-fatally) via ``sase config layers`` and ``sase doctor`` so users get a
@@ -182,7 +186,8 @@ class ConfigLayer:
         """Group ignored declarations by the layer that may supply them."""
         groups: dict[str, list[str]] = {}
         for key in self.ignored_keys:
-            owner = "user" if key == "projects" else "project"
+            user_owned = key == "projects" or key in MACHINE_ONLY_TOP_LEVEL_KEYS
+            owner = "user" if user_owned else "project"
             groups.setdefault(owner, []).append(key)
         return groups
 
@@ -210,6 +215,8 @@ def _collect_ignored_keys(data: dict[str, Any] | None, *, layer_name: str) -> li
     ignored: set[str] = set()
     if not _is_project_config_layer(layer_name):
         ignored.update(project_only_keys_in(data))
+    else:
+        ignored.update(MACHINE_ONLY_TOP_LEVEL_KEYS.intersection(data))
     if not _user_layer(layer_name) and "projects" in data:
         ignored.add("projects")
     return sorted(ignored)

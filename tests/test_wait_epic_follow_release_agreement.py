@@ -52,6 +52,7 @@ def test_run_now_writes_unwait_ready_without_release_decision(
         wait_priority_explicit=False,
         slot_requested_at=None,
         queue_capacity_role=None,
+        queue_limit_is_typed=True,
         cl_name="waiter-cl",
         display_name="waiter",
         set_queue_capacity=lambda *args, **kwargs: None,

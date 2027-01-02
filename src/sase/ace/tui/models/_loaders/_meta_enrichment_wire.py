@@ -315,9 +315,13 @@ def enrich_agent_from_meta_wire(
             from_role=waiting.queue_capacity_from_role,
             role_capacity=meta.role_capacity,
             agent_role=meta.agent_role,
+            urgency_level=waiting.urgency_level if waiting.urgency_capacity else None,
         )
         at_slot_admission = bool(waiting.slot_requested_at)
         agent.wait_priority = waiting.wait_priority
+        agent.wait_priority_urgency = (
+            waiting.urgency_level if waiting.urgency_priority else None
+        )
         agent.wait_priority_explicit = (
             waiting.wait_priority_explicit
             if waiting.wait_priority_explicit is not None

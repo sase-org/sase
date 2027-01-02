@@ -111,6 +111,7 @@ class AgentWaitApplyMixin:
             prior_wait_until = agent.wait_until
             prior_priority = agent.wait_priority
             prior_priority_explicit = agent.wait_priority_explicit
+            prior_priority_urgency = agent.wait_priority_urgency
             generation = object()
             agent._directive_generation = generation  # type: ignore[attr-defined]
             from ..agent_durable import submit_agent_directive
@@ -135,6 +136,7 @@ class AgentWaitApplyMixin:
                 agent.wait_until = prior_wait_until
                 agent.wait_priority = prior_priority
                 agent.wait_priority_explicit = prior_priority_explicit
+                agent.wait_priority_urgency = prior_priority_urgency
                 try:
                     from ._roster_generation import notify_roster_status_mutation
 
@@ -219,6 +221,7 @@ class AgentWaitApplyMixin:
             if update_wait_priority:
                 agent.wait_priority = result.priority
                 agent.wait_priority_explicit = result.priority is not None
+                agent.wait_priority_urgency = None
             try:
                 from ._roster_generation import notify_roster_status_mutation
 
@@ -289,10 +292,11 @@ class AgentWaitApplyMixin:
                 agent.wait_turn_bindings = []
             agent.wait_duration = None
             agent.wait_until = None
-            if agent.queue_capacity_role is None:
+            if agent.queue_limit_is_typed:
                 agent.set_queue_capacity(None, explicit=False)
             agent.wait_priority = None
             agent.wait_priority_explicit = False
+            agent.wait_priority_urgency = None
             agent.slot_requested_at = None
             try:
                 from ._roster_generation import notify_roster_status_mutation

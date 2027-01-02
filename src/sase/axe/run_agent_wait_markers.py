@@ -23,6 +23,11 @@ from sase.core.agent_artifact_index_lifecycle import (
     update_agent_artifact_index_for_marker_mutation,
 )
 from sase.core.atomic_json import write_json_marker_atomic
+from sase.core.runner_slots.urgency import (
+    URGENCY_CAPACITY_KEY,
+    URGENCY_LEVEL_KEY,
+    URGENCY_PRIORITY_KEY,
+)
 
 
 def read_json_dict(path: Path) -> dict[str, Any] | None:
@@ -65,8 +70,12 @@ def slot_marker_with_capacity(
     multiplier: float | None,
     from_role: bool,
     cleared: bool = False,
+    urgency: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Replace the old budget as a unit, including when a multiplier disappears."""
+    """Replace the old budget as a unit, including when a multiplier disappears.
+
+    *urgency* names the turn's level and the values that came from it.
+    """
     marker = dict(previous or {})
     for key in (
         "queue_capacity",
@@ -76,6 +85,9 @@ def slot_marker_with_capacity(
         "wait_runners_explicit",
         "queue_capacity_from_role",
         QUEUE_CAPACITY_CLEARED_KEY,
+        URGENCY_LEVEL_KEY,
+        URGENCY_CAPACITY_KEY,
+        URGENCY_PRIORITY_KEY,
     ):
         marker.pop(key, None)
     marker.update(
@@ -89,6 +101,7 @@ def slot_marker_with_capacity(
         marker["queue_capacity_from_role"] = True
     if cleared:
         marker[QUEUE_CAPACITY_CLEARED_KEY] = True
+    marker.update(urgency or {})
     return marker
 
 

@@ -225,8 +225,8 @@ terms cover it:
 - The **machine limit** is the effective `max_running_agents`, including any temporary
   override.
 - An agent's **own limit** comes from `%queue`. It replaces the machine limit for that
-  launch's admission and can exceed it. Without one, the agent's role can set a limit,
-  which never goes above the machine limit.
+  launch's admission and can exceed it. Without one, the agent's
+  [urgency level](#urgency) or role can set a limit.
 
 A queued agent shows its place, then the reason it has not started:
 
@@ -337,14 +337,62 @@ Capacity, priority and weight are looked up separately. The first match wins:
 1. An edit of the queued agent, or the approval panel
 2. A plain `%queue` in the turn's own prompt
 3. A role line for the turn's role, from its own prompt or from the turn before it
-4. [`roles`](config/agents-and-runners.md#roles) in config, for capacity and weight
-5. The default
+4. The turn's [urgency level](#urgency), for capacity and priority
+5. [`roles`](config/agents-and-runners.md#roles) in config, for capacity and weight
+6. The default
 
 Removing the limit of a queued agent is an edit too. Neither the prompt's limit nor the
-role line comes back for that turn, but a limit from `roles` still applies.
+role line comes back for that turn, but a limit from an urgency level or from `roles`
+still applies.
 
 A capacity from the first three was typed, so it can exceed the machine limit. One from
 `roles` can't. `queue_roles` in `agent_meta.json` holds a session's role lines.
+
+## Urgency levels {#urgency}
+
+An urgency level says how soon work should start. `%u:0` is the most urgent. A level
+sets an agent's capacity and priority, never its weight. Nothing here applies until the
+machine has levels under [`urgency`](config/agents-and-runners.md#urgency) in its
+config.
+
+Most levels keep some units of the machine free for more urgent work. The current
+**profile**, such as one for the night, gives some of those units back:
+
+> own limit = machine limit − (`keep_free` − the profile's `free_up`)
+
+The limit never goes above the machine limit, or below the agent's own weight. A level
+that sets `capacity` instead works like a typed limit: it can pass the machine limit,
+and no profile changes it. A profile never changes a priority.
+
+Who a level covers depends on the turn. This table uses the
+[example config](config/agents-and-runners.md#urgency), where 3 is the default level, 5
+is the level of jobs, and level 0 applies to everyone:
+
+| Turn                                                                         | No `%u`       | `%u:2`        | `%u:0`  |
+| ---------------------------------------------------------------------------- | ------------- | ------------- | ------- |
+| Worker: a coder, a phase that implements, a lander                           | Level 3       | Level 2       | Level 0 |
+| No role                                                                      | Machine limit | Level 2       | Level 0 |
+| Any turn of a session that a job started                                     | Level 5       | Level 2       | Level 0 |
+| Planner or researcher, also while it [borrows](#role-request) a heavier role | Machine limit | Machine limit | Level 0 |
+
+- **A waiting agent follows every change.** It looks its level up at each check, at
+  least every 20 seconds. An edit of the config, the start of a profile's hours and a
+  change of profile all reach it, and none needs the scheduler. Running agents are never
+  stopped.
+- **A session keeps its level.** Later turns take it from the turn before, unless their
+  own prompt has a `%u`.
+- **An agent that [holds others](#held-agents)** has priority 5. Only a typed level
+  replaces that.
+- **If the `urgency` block has a mistake,** a waiting agent keeps the last limit it had,
+  so a typo frees nobody. A new agent runs as if there were no levels. A launch with
+  `%u` is refused and told what is wrong.
+
+`agent_meta.json` has the level in `urgency_level` and who set it, `typed` or `job`, in
+`urgency_source`. An agent on the default level has neither. A queued agent's
+`waiting.json` names its level, and `urgency_capacity` and `urgency_priority` say which
+of its values came from it. The `queue_capacity` and `wait_priority` there are from the
+last check. sase's TUI, `sase agent list` and `sase agent load` work out the current
+ones.
 
 ## Ask for a role during a turn {#role-request}
 

@@ -22,6 +22,7 @@ The TUI, macro language server, and launch parser share this Rust-owned contract
 | `%dispatch` | — | :value, (...) | :machine or (machine) | Send this launch to an enrolled remote machine |
 | `%tab` | — | :value, (...) | :name or (name) | Place this launch's presentation root on a named agent tab |
 | `%role` | — | :value, (...) | :name or (name) | Name this agent's role, which sets its default queue weight and capacity |
+| `%urgency` | `%u` | :value, (...) | :level or (level) | Say how soon this work should start, where 0 is the most urgent; the level sets its queue capacity and priority |
 | `%if` | — | (...), :: body | %if(should_run=true\|false) omits disabled segments; %if:: gates admission with a script guard | Statically omit a prompt segment, or gate launch with a typed predicate |
 | `%proc` | — | (...), :: body | %proc("cmd"), %proc(bash=\|python=), or %proc:: plus one fence | Launch a stand-alone proc unit with a Bash or Python body |
 | `%auto` | `%a` | :value, bare, + | :mode (plan\|tale\|epic\|manual\|off) | Request automatic gate resolution; use %auto, %auto+, or %auto:<mode> with mode plan, tale, or epic. %auto:manual and %auto:off disable automatic approval; any other spelling fails at launch |
@@ -126,6 +127,10 @@ Place this launch's presentation root on a named agent tab
 Name this agent's role, which sets its default queue weight and capacity
 
 Suggested values: `default`, `planner`, `researcher`, `worker`.
+
+### `%urgency`
+
+Say how soon this work should start, where 0 is the most urgent; the level sets its queue capacity and priority
 
 ### `%if`
 

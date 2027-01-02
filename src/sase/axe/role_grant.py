@@ -27,6 +27,8 @@ from sase.core.agent_hold_facade import snapshot_active_agent_holds
 from sase.core.runner_slots import (
     AGENT_ROLE_KEY,
     notify_runner_slot_state_changed,
+    recorded_agent_role,
+    resolve_turn_queue_weight,
     runner_slot_admission_lock,
 )
 from sase.core.runner_slots.claim_growth import runner_claim_growth
@@ -36,7 +38,9 @@ from sase.core.runner_slots.role_grant import (
     new_role_grant,
     read_role_grant,
     role_grant_base,
+    without_role_grant,
 )
+from sase.core.runner_slots.urgency import turn_urgency, urgency_config, urgency_state
 
 GROWN = "grant"
 
@@ -58,6 +62,18 @@ def grow_running_turn(
     Returns core's decision. Its ``outcome`` is ``grant`` only when the turn's
     own record is known to hold the new weight.
     """
+    meta = read_live_agent_meta(artifacts_dir)
+    levels = urgency_config()
+    covering = resolve_turn_queue_weight(
+        predecessor=None,
+        turn_role=role,
+        borrowed_role=True,
+        urgency=turn_urgency(
+            meta,
+            levels.table,
+            base_role=recorded_agent_role(without_role_grant(meta)),
+        ),
+    )
     with runner_slot_admission_lock():
         now = datetime.now(UTC)
         records = scan_runner_slot_records()
@@ -72,6 +88,8 @@ def grow_running_turn(
             deference_seconds_per_step=get_runner_slot_deference_seconds_per_step(),
             deference_max_seconds=get_runner_slot_deference_max_seconds(),
             active_holds=holds,
+            urgency=urgency_state(levels.table) if levels.table else None,
+            urgency_level=covering.urgency_level,
         )
         if decision["outcome"] != GROWN:
             return decision

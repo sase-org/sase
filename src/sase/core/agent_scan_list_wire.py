@@ -257,6 +257,11 @@ class AgentArtifactListWaitingWire:
     queue_weight_error: str | None = None
     slot_requested_at: str | None = None
     queue_capacity_from_role: bool = False
+    # The urgency level that this agent follows. Its limit and priority above
+    # are then only the last ones that were worked out.
+    urgency_level: int | None = None
+    urgency_capacity: bool = False
+    urgency_priority: bool = False
 
 
 @dataclass(frozen=True)

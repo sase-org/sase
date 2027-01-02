@@ -50,6 +50,14 @@ def collect_prompt_directive_matches(prompt: str) -> CollectedDirectives:
             )
             collected.regions_to_remove.append((match.start(), match_end))
             continue
+        if name == "urgency":
+            from .urgency_directive import collect_urgency_occurrence
+
+            collected.urgency_level, match_end = collect_urgency_occurrence(
+                prompt, match, collected.urgency_level
+            )
+            collected.regions_to_remove.append((match.start(), match_end))
+            continue
         if name == "hold":
             occurrence, match_end = collect_hold_occurrence(prompt, match)
             collected.hold_occurrences.append(occurrence)

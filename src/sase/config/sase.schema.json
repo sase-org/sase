@@ -5968,6 +5968,113 @@
         }
       }
     },
+    "urgency": {
+      "type": "object",
+      "description": "Urgency levels for %urgency / %u, and the profiles that change how many units they keep free. Only user and machine settings count, because every project on the machine shares them. Nothing is configured by default.",
+      "additionalProperties": false,
+      "properties": {
+        "default_level": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Level of a worker that names none. Other agents that name none keep the machine limit."
+        },
+        "job_level": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Level of every agent in a session that a scheduled job started."
+        },
+        "default_profile": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Profile for the hours that no other profile covers."
+        },
+        "levels": {
+          "type": "object",
+          "description": "Levels by name: u0 is %u:0, the most urgent. Each level sets either keep_free or capacity.",
+          "propertyNames": { "pattern": "^u(?:0|[1-9][0-9]*)$" },
+          "additionalProperties": {
+            "type": "object",
+            "description": "What one level gives an agent in the queue. It never changes an agent's weight.",
+            "additionalProperties": false,
+            "required": ["description"],
+            "oneOf": [{ "required": ["keep_free"] }, { "required": ["capacity"] }],
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What kind of work has this level."
+              },
+              "keep_free": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Units of the machine limit to leave for more urgent work. The current profile's free_up is taken off first."
+              },
+              "capacity": {
+                "description": "Queue budget in units, as a multiplier (1.5x), or as a fraction (5/8). Like a typed limit it may pass the machine limit, and no profile changes it.",
+                "oneOf": [
+                  { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:0*[1-9][0-9]*|(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})x)$",
+                    "not": { "pattern": "^0*(?:[.]0+)?x$" }
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^0*(?:[1-9][0-9]{0,2}|1000)/0*(?:[1-9][0-9]{0,2}|1000)$"
+                  }
+                ]
+              },
+              "priority": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "maximum": 2147483647,
+                "description": "Queue priority. Lower starts first."
+              },
+              "applies_to": {
+                "enum": ["workers", "everyone", null],
+                "description": "Whose turns a typed level covers: workers and agents with no role, or everyone.",
+                "default": "workers"
+              }
+            }
+          }
+        },
+        "profiles": {
+          "type": "object",
+          "description": "Profiles by name. One applies at a time: the one that was chosen, or the one whose hours it is, or default_profile.",
+          "additionalProperties": {
+            "type": "object",
+            "description": "How much more of the machine the levels may use while this profile applies.",
+            "additionalProperties": false,
+            "required": ["description"],
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "When this profile applies, or what it is for."
+              },
+              "icon": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "description": "Symbol that stands for the profile on screens."
+              },
+              "hours": {
+                "type": ["string", "null"],
+                "pattern": "^\\s*(?:[01][0-9]|2[0-3]):[0-5][0-9]\\s*-\\s*(?:[01][0-9]|2[0-3]):[0-5][0-9]\\s*$",
+                "description": "Daily 24-hour start and end in the configured timezone, such as 17:00-00:00. Hours of two profiles cannot overlap."
+              },
+              "free_up": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Units to take off every level's keep_free.",
+                "default": 0
+              }
+            }
+          }
+        }
+      }
+    },
     "runner_slots": {
       "type": "object",
       "description": "Priority-based deference for runner-slot waiters, bounded by a maximum delay.",

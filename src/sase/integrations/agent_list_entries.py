@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime
+from typing import Any
 
 from sase.agent.running import RunningAgentInfo, list_all_agents, list_running_agents
 from sase.agent.status_buckets import (
@@ -141,6 +142,7 @@ def _attach_runner_slot_context(
         queue_size,
         blockers,
         admission_limits,
+        level_values,
     ) = _runner_slot_context(
         entries,
         runner_slots_in_use=runner_slots_in_use,
@@ -170,6 +172,7 @@ def _attach_runner_slot_context(
                 runner_slot_queue_size=queue_size,
                 runner_admission_limit=admission_limits.get(id(entry)),
                 runner_capacity_blockers=blockers.get(id(entry), ()),
+                **level_values.get(id(entry), {}),
             )
         else:
             wait = replace(
@@ -236,6 +239,7 @@ def _runner_slot_context(
     int,
     dict[int, tuple[dict[str, object], ...]],
     dict[int, float | None],
+    dict[int, dict[str, Any]],
 ]:
     if runner_capacity is None:
         fallback_waiters = sorted(
@@ -253,6 +257,7 @@ def _runner_slot_context(
             len(fallback_waiters),
             {},
             {},
+            {},
         )
 
     by_artifact_dir = {
@@ -261,6 +266,7 @@ def _runner_slot_context(
     positions: dict[int, int] = {}
     blockers: dict[int, tuple[dict[str, object], ...]] = {}
     admission_limits: dict[int, float | None] = {}
+    level_values: dict[int, dict[str, Any]] = {}
     snapshot_waiters = _ordered_snapshot_waiters(runner_capacity.get("waiters"))
     for index, waiter in enumerate(snapshot_waiters, 1):
         artifact_dir = waiter.get("artifact_dir")
@@ -272,6 +278,8 @@ def _runner_slot_context(
         positions[id(entry)] = _positive_int(waiter.get("queue_position")) or index
         blockers[id(entry)] = _blocker_tuple(waiter.get("blockers"))
         admission_limits[id(entry)] = _finite_float(waiter.get("admission_limit"))
+        if waiter.get("urgency_level") is not None:
+            level_values[id(entry)] = _looked_up_values(waiter)
     occupied_lanes = runner_capacity.get("occupied_lanes")
     return (
         occupied_lanes if type(occupied_lanes) is int else runner_slots_in_use,
@@ -281,7 +289,25 @@ def _runner_slot_context(
         len(snapshot_waiters),
         blockers,
         admission_limits,
+        level_values,
     )
+
+
+def _looked_up_values(waiter: Mapping[str, Any]) -> dict[str, Any]:
+    """Return what a waiter's urgency level gives now, in its entry's fields.
+
+    The entry itself was read from the marker, which has the last check's values.
+    """
+    capacity = waiter.get("queue_capacity")
+    explicit = waiter.get("queue_capacity_explicit") is True and capacity is not None
+    return {
+        "queue_capacity": capacity,
+        "queue_capacity_explicit": explicit,
+        "queue_capacity_multiplier": waiter.get("queue_capacity_multiplier"),
+        "wait_runners": capacity,
+        "wait_runners_explicit": explicit,
+        "wait_priority": waiter.get("priority"),
+    }
 
 
 def _is_live_slot_waiter(entry: AgentListEntry) -> bool:

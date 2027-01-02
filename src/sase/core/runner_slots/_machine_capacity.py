@@ -12,7 +12,7 @@ import math
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -309,6 +309,12 @@ def _report_from_snapshot(
     report_limit = effective_limit if snapshot_limit is None else snapshot_limit
     lanes = raw.get("occupied_lanes")
     memo: dict[tuple[str, ...], Any] = {}
+    # The marker of an agent on an urgency level has only its last check's limit.
+    level_limits = {
+        waiter.get("artifact_dir"): waiter.get("queue_capacity")
+        for waiter in _maps(raw.get("waiters"))
+        if waiter.get("urgency_level") is not None
+    }
     return MachineCapacityReport(
         machine=local_machine_label(),
         computed_at=now,
@@ -327,7 +333,12 @@ def _report_from_snapshot(
         accounting_valid=accounting_available and raw.get("accounting_valid") is True,
         accounting_available=accounting_available,
         raw_snapshot=raw,
-        record_inputs=tuple(_record_inputs(record, _memo=memo) for record in records),
+        record_inputs=tuple(
+            replace(inputs, authored_queue_capacity=level_limits[inputs.artifact_dir])
+            if inputs.artifact_dir in level_limits
+            else inputs
+            for inputs in (_record_inputs(record, _memo=memo) for record in records)
+        ),
     )
 
 

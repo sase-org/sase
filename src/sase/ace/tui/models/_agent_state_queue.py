@@ -121,10 +121,17 @@ class AgentStateQueueFields:
     queue_capacity_explicit: bool = False
     # The role that supplied the limit above, or ``None`` when someone typed it.
     queue_capacity_role: str | None = None
+    # The urgency level that supplied the limit above, or ``None``. Each capacity
+    # snapshot replaces the limit with what the level gives now.
+    queue_capacity_urgency: int | None = None
+    # Whether that level's limit stays within the machine's, unlike a typed one.
+    queue_capacity_urgency_bounded: bool = False
     wait_runners: int | None = None
     wait_runners_explicit: bool = False
     wait_priority: int | None = None
     wait_priority_explicit: bool = False
+    # The same for the priority.
+    wait_priority_urgency: int | None = None
     queue_weight: float | None = None
     queue_weight_explicit: bool = False
     queue_weight_invalid: bool = False
@@ -189,6 +196,18 @@ class AgentStateQueueFields:
     # Whether this agent should be hidden by default (shown with '.' toggle)
     hidden: bool = False
 
+    @property
+    def queue_limit_is_typed(self) -> bool:
+        """Return whether someone typed the limit, when the row has one."""
+        return self.queue_capacity_role is None and self.queue_capacity_urgency is None
+
+    @property
+    def queue_capacity_bounded(self) -> bool:
+        """Return whether the limit stays within the machine's, as a role's does."""
+        return (
+            self.queue_capacity_role is not None or self.queue_capacity_urgency_bounded
+        )
+
     def set_queue_capacity(
         self,
         value: int | None,
@@ -196,17 +215,23 @@ class AgentStateQueueFields:
         explicit: bool = False,
         multiplier: float | None = None,
         role: str | None = None,
+        urgency_level: int | None = None,
+        bounded: bool = False,
     ) -> None:
         """Set canonical capacity and keep the wait_runners display alias in sync.
 
         Integer and multiplier forms are mutually exclusive: setting one
         clears the other. When both are supplied the integer wins, matching
         persisted compatibility reads. *role* names the role that supplied the
-        limit, so leaving it out makes the limit a typed one.
+        limit, and *urgency_level* the level that did, so leaving both out makes
+        the limit a typed one. *bounded* says that a level's limit stays within
+        the machine's. A role's always does.
         """
+        self.queue_capacity_urgency = urgency_level
         self.queue_capacity_role = (
             None if value is None and multiplier is None else role
         )
+        self.queue_capacity_urgency_bounded = bounded and urgency_level is not None
         if multiplier is not None and value is None:
             self.queue_capacity = None
             self.queue_capacity_explicit = explicit

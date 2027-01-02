@@ -42,6 +42,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "alt",
         "hold",
         "role",
+        "urgency",
         "xprompts_enabled",
         "queue",
     }
@@ -59,6 +60,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "repeat": (),
         "role": (),
         "tab": (),
+        "urgency": (),
         "wait": (
             "agent",
             "bead",
@@ -103,6 +105,7 @@ def test_runtime_directive_vocabulary_matches_core_contract() -> None:
         "repeat": ("colon",),
         "role": ("colon", "parenthesized"),
         "tab": ("colon", "parenthesized"),
+        "urgency": ("colon", "parenthesized"),
         "wait": ("colon", "parenthesized", "bare"),
         "queue": ("colon", "parenthesized"),
         "if": ("parenthesized", "double_colon"),

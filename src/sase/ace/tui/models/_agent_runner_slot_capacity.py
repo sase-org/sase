@@ -110,14 +110,42 @@ def capacity_record_from_agent(
             agent.queue_capacity_explicit or agent.wait_runners_explicit
         ),
         # Rust holds a role's limit to the machine limit, and a typed one not.
-        **(
-            {"queue_capacity_from_role": True}
-            if agent.queue_capacity_role is not None
-            else {}
-        ),
+        **({"queue_capacity_from_role": True} if agent.queue_capacity_bounded else {}),
+        **_urgency_fields(agent),
         "wait_priority": nonnegative_int(agent.wait_priority),
         "eligible_since": None,
     }
+
+
+def _urgency_fields(agent: Agent) -> dict[str, Any]:
+    """Name the level whose current limit and priority Rust should look up."""
+    capacity, priority = agent.queue_capacity_urgency, agent.wait_priority_urgency
+    level = capacity if capacity is not None else priority
+    if level is None:
+        return {}
+    return {
+        "urgency_level": level,
+        "urgency_capacity": capacity is not None,
+        "urgency_priority": priority is not None,
+    }
+
+
+def apply_looked_up_urgency(agent: Agent, waiter: dict[str, Any]) -> None:
+    """Show what the waiter's level gives now, not what its last check saved."""
+    level = agent.queue_capacity_urgency
+    if waiter.get("urgency_level") is None:
+        return
+    if level is not None:
+        capacity = waiter.get("queue_capacity")
+        agent.set_queue_capacity(
+            capacity,
+            explicit=capacity is not None,
+            multiplier=waiter.get("queue_capacity_multiplier"),
+            urgency_level=level,
+            bounded=waiter.get("urgency_capacity_bounded") is True,
+        )
+    if agent.wait_priority_urgency is not None:
+        agent.wait_priority = nonnegative_int(waiter.get("priority"))
 
 
 def _tui_hold_membership_tribes(

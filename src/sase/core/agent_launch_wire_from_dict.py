@@ -249,6 +249,11 @@ def _launch_unit_payload_from_dict(
             tribe=_optional_str(data.get("tribe")),
             agent_tab=_optional_str(data.get("agent_tab")),
             agent_role=_optional_str(data.get("agent_role")),
+            urgency_level=(
+                None
+                if data.get("urgency_level") is None
+                else int(data["urgency_level"])
+            ),
             queue_roles={
                 str(role): dict(fields)
                 for role, fields in dict(data.get("queue_roles") or {}).items()

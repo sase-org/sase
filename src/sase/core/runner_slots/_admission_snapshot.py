@@ -94,6 +94,7 @@ def runner_capacity_snapshot(
     deference_max_seconds: int = 0,
     candidate: Mapping[str, Any] | None = None,
     active_holds: Iterable[Mapping[str, Any]] | None = None,
+    urgency: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the authoritative weighted runner-capacity snapshot.
 
@@ -103,6 +104,9 @@ def runner_capacity_snapshot(
     accounting and evaluates the candidate's own decision from the fresh
     values supplied here -- a not-yet-admitted record's stale on-disk
     ``run_started_at``/``queue_weight`` can never grant itself a claim.
+
+    *urgency* is the table and profile for every waiter that names an urgency
+    level. They are read when it is absent.
     """
     scan_records = list(records)
     capacity_records = [
@@ -127,6 +131,7 @@ def runner_capacity_snapshot(
         deference_max_seconds=deference_max_seconds,
         candidate=candidate_record,
         active_holds=active_holds,
+        urgency=urgency,
     )
 
 
@@ -139,6 +144,7 @@ def runner_capacity_snapshot_from_capacity_records(
     deference_max_seconds: int = 0,
     candidate: Mapping[str, Any] | None = None,
     active_holds: Iterable[Mapping[str, Any]] | None = None,
+    urgency: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the Rust capacity snapshot for already-projected record dicts."""
     from ._capacity_request import capacity_request
@@ -151,6 +157,7 @@ def runner_capacity_snapshot_from_capacity_records(
         deference_max_seconds=deference_max_seconds,
         candidate=candidate,
         active_holds=active_holds,
+        urgency=urgency,
     )
     snapshot = _core_runner_capacity_snapshot(request)
     candidate_record = request["candidate"]
@@ -171,7 +178,9 @@ def _restore_waiter_thresholds(
     thresholds = {
         str(record.get("artifact_dir") or ""): threshold
         for record in records
-        if (threshold := _record_capacity_threshold(record)) is not None
+        # A level's limit is worked out anew, so a saved one may be out of date.
+        if not record.get("urgency_capacity")
+        and (threshold := _record_capacity_threshold(record)) is not None
     }
     waiters = snapshot.get("waiters")
     if not isinstance(waiters, list):

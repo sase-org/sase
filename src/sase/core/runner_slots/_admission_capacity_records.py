@@ -293,6 +293,10 @@ def capacity_record_from_scan(
     )
     if waiting and waiting.queue_capacity_from_role:
         payload["queue_capacity_from_role"] = True
+    if waiting and waiting.urgency_level is not None:
+        payload["urgency_level"] = waiting.urgency_level
+        payload["urgency_capacity"] = waiting.urgency_capacity
+        payload["urgency_priority"] = waiting.urgency_priority
     attach_hold_identity_scratch_from_meta(
         payload,
         cl_name=None if meta is None else meta.cl_name,

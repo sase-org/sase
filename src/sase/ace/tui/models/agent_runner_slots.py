@@ -19,6 +19,7 @@ from sase.core.runner_slots import (
 
 from ._agent_runner_slot_capacity import (
     agent_lane_bucket_counts_as_running as _agent_lane_bucket_counts_as_running,
+    apply_looked_up_urgency as _apply_looked_up_urgency,
     blocker_tuple as _blocker_tuple,
     capacity_artifact_dir as _capacity_artifact_dir,
     capacity_record_from_agent as _capacity_record_from_agent,
@@ -289,6 +290,7 @@ def _apply_runner_capacity_snapshot(
         )
         if agent is None:
             continue
+        _apply_looked_up_urgency(agent, waiter)
         blockers = _blocker_tuple(waiter.get("blockers"))
         waiter_multiplier = _waiter_capacity_multiplier(waiter)
         queue_position = _positive_int(waiter.get("queue_position")) or index

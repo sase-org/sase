@@ -192,6 +192,58 @@ replaced.
 
 [Generated reference for `roles`](agents.md#roles)
 
+<a id="urgency"></a>
+
+## urgency
+
+Levels for [`%u`](../macros/directive-launch.md#urgency-directive), and the profiles
+that change how much of the machine they may use. SASE ships none. The block describes
+the machine, so a project's own config can't set it: SASE ignores it there and logs a
+warning.
+
+```yaml
+urgency:
+  default_level: 3 # workers without %u
+  job_level: 5 # agents that a scheduled job starts
+  default_profile: active
+  levels:
+    u0:
+      description: Drop everything. The planner goes first too.
+      capacity: 1.5x
+      priority: 1
+      applies_to: everyone
+    u2: { description: Next up., keep_free: 4, priority: 8 }
+    u3: { description: Normal work., keep_free: 8, priority: 10 }
+    u5: { description: Background upkeep., keep_free: 16, priority: 30 }
+  profiles:
+    active:
+      description: At my desk. Keep room for new planners.
+    inactive:
+      description: Around, but launching less.
+      icon: ◐
+      hours: 17:00-00:00
+      free_up: 4
+    sleeping:
+      description: Asleep. Let work fill the machine.
+      icon: ☾
+      hours: 00:00-06:00
+      free_up: 8
+```
+
+With [the machine limit](#maxrunningagents) at 32, the own limit of a worker without
+`%u` is 24 units by day, 28 in the evening and 32 at night.
+
+- **Level names start with `u`,** because YAML reads a bare `2` as a number. Each level
+  needs a `description` and either `keep_free` or `capacity`. It covers workers and
+  agents with no role, unless it `applies_to` everyone.
+- **One profile applies at a time:** the one you chose, or else the one whose `hours` it
+  is in the configured [`timezone`](core-behavior.md#timezone), or else
+  `default_profile`. The hours of two profiles can't overlap.
+
+[Urgency levels](../runner-slots.md#urgency) explains how the queue uses them.
+
+[Generated reference for `urgency`](agents.md#urgency)
+
 <a id="runnerslots"></a>
 
 ## runner_slots

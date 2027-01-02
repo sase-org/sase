@@ -12,6 +12,7 @@ from typing import Any
 
 from sase.axe.run_agent_wait_markers import QUEUE_CAPACITY_CLEARED_KEY
 from sase.core.runner_slots import DEFAULT_WAIT_PRIORITY, valid_queue_weight
+from sase.core.runner_slots.urgency import URGENCY_CAPACITY_KEY
 
 
 class RunnerSlotAdmissionError(RuntimeError):
@@ -31,12 +32,12 @@ def queue_capacity_cleared(waiting_data: Mapping[str, Any] | None) -> bool:
     The edit leaves ``queue_capacity_explicit: false`` without a number. A poll
     of a turn that never had a limit writes a zero beside it. A poll after the
     edit writes :data:`QUEUE_CAPACITY_CLEARED_KEY`, which also outlives the
-    snapshot of a role's configured limit.
+    snapshot of a role's configured limit or an urgency level's.
     """
     if waiting_data is None or "slot_requested_at" not in waiting_data:
         return False
     marked = waiting_data.get(QUEUE_CAPACITY_CLEARED_KEY) is True
-    if waiting_data.get("queue_capacity_from_role"):
+    if follows_current_settings(waiting_data):
         return marked
     return (
         waiting_data.get("queue_capacity_explicit") is False
@@ -46,6 +47,14 @@ def queue_capacity_cleared(waiting_data: Mapping[str, Any] | None) -> bool:
             or waiting_data.get("queue_capacity", waiting_data.get("wait_runners"))
             is None
         )
+    )
+
+
+def follows_current_settings(waiting_data: Mapping[str, Any]) -> bool:
+    """Return whether the marker's limit only quotes a role or an urgency level."""
+    return bool(
+        waiting_data.get("queue_capacity_from_role")
+        or waiting_data.get(URGENCY_CAPACITY_KEY)
     )
 
 

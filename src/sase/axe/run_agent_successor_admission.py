@@ -241,10 +241,22 @@ def prompt_queue_roles(prompt: str, project: str | None) -> dict[str, Any]:
     return dict(directives.queue_roles)
 
 
+def prompt_urgency(prompt: str) -> int | None:
+    """Return the urgency level that a successor's own prompt names, if any."""
+    from sase.macro.urgency_directive import require_urgency_level
+
+    directives = _prompt_directives(prompt)
+    if directives is None:
+        return None
+    require_urgency_level(directives.urgency_level)
+    return directives.urgency_level
+
+
 __all__ = [
     "admit_inprocess_successor",
     "prompt_queue_roles",
     "prompt_queue_weight",
     "prompt_role",
     "prompt_types_capacity",
+    "prompt_urgency",
 ]

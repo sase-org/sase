@@ -16,6 +16,7 @@ from sase._yaml_safe import yaml_safe_load_cached_text
 from sase.core.rust import require_rust_binding
 from sase.config.identity import AgentOwnerConfigSnapshot
 from sase.config.layers import (
+    MACHINE_ONLY_TOP_LEVEL_KEYS,
     normalize_projects,
     project_only_keys_in,
     without_project_only_keys,
@@ -253,6 +254,24 @@ def _without_owner_identity(
     return cleaned
 
 
+def _without_machine_only_keys(
+    data: dict[str, Any],
+    *,
+    source: str,
+) -> dict[str, Any]:
+    """Remove the keys that a project cannot set, because each machine has its own."""
+    ignored = sorted(MACHINE_ONLY_TOP_LEVEL_KEYS.intersection(data))
+    if not ignored:
+        return data
+    log.warning(
+        "Ignoring key(s) %s from project config source %s; they describe a machine, "
+        "so set them in your user config or a machine overlay",
+        ", ".join(ignored),
+        source,
+    )
+    return {key: value for key, value in data.items() if key not in ignored}
+
+
 def _normalize_layer(
     data: dict[str, Any],
     *,
@@ -417,7 +436,10 @@ def merge_config_sources(
         local_config = yaml_loader(local_path)
         if local_config:
             contribution = _normalize_layer(
-                _without_owner_identity(local_config, source=str(local_path)),
+                _without_machine_only_keys(
+                    _without_owner_identity(local_config, source=str(local_path)),
+                    source=str(local_path),
+                ),
                 source="local",
             )
             contribution = _with_linked_repo_origin(

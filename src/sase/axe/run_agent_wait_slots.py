@@ -49,7 +49,13 @@ from sase.axe.run_agent_wait_slot_state import (
     marker_queue_capacity_multiplier_state,
     marker_queue_weight_state,
     marker_runner_condition_state,
+    follows_current_settings,
     queue_capacity_cleared,
+)
+from sase.axe.run_agent_wait_slot_urgency import (
+    checked_level_limit,
+    followed_level,
+    saved_level_limit,
 )
 from sase.axe.runner_idle_memory import (
     IDLE_TRIM_INTERVAL_SECONDS,
@@ -84,6 +90,7 @@ from sase.core.runner_slots import (
 from sase.core.runner_slots.queue_roles import read_queue_roles
 from sase.core.runner_slots.role_capacity import new_role_capacity
 from sase.core.runner_slots.role_grant import queued_role_grant
+from sase.core.runner_slots.urgency import turn_urgency, urgency_config, urgency_state
 from sase.plan_chain import AGENT_SESSION_KEY, LEGACY_AGENT_FAMILY_KEY
 
 _META_KEY_FALLBACKS = {AGENT_SESSION_KEY: LEGACY_AGENT_FAMILY_KEY}
@@ -173,6 +180,15 @@ def _try_claim_runner_slot(
     role = recorded_agent_role(agent_meta or {})
     queue_roles = read_queue_roles(agent_meta)
     role_defaults = None
+    line = None
+    levels = urgency_config()
+    urgency: dict[str, Any] | None = None
+    urgency_error: Exception | None = None
+    if levels.table is not None:
+        try:
+            urgency = urgency_state(levels.table)
+        except Exception as error:  # noqa: BLE001 - only an agent with a level parks.
+            urgency_error = error
     line_capacity: tuple[int | None, float | None] | None = None
     capacity_typed = (
         directive_threshold is not None
@@ -188,6 +204,11 @@ def _try_claim_runner_slot(
             project=project_name_from_artifacts_dir(artifacts_dir),
             # A role that a light agent asked for may use the whole machine.
             borrowed_role=queued_role_grant(agent_meta) is not None,
+            urgency=turn_urgency(
+                agent_meta,
+                levels.table,
+                holds_others=directive_priority_implied is not None,
+            ),
         )
         # The configured limit also applies after an edit removed a typed one.
         role_defaults = look_up()
@@ -198,7 +219,7 @@ def _try_claim_runner_slot(
             directive_threshold = line.capacity
             directive_queue_capacity_multiplier = line.capacity_multiplier
             line_capacity = (line.capacity, line.capacity_multiplier)
-        if directive_priority is None:
+        if directive_priority is None and line.priority_source == "role_line":
             directive_priority = line.priority
 
     holds_after: list[dict[str, Any]] = []
@@ -212,25 +233,33 @@ def _try_claim_runner_slot(
             # A withdrawal shares this lock with admission. Do not refresh the
             # tombstone or claim a slot while the parked runner is being stopped.
             return None, False
+        followed = followed_level(
+            role_defaults, line, waiting_data, config_broken=bool(levels.problems)
+        )
         priority, priority_explicit = marker_priority_state(
             waiting_data,
             directive_priority,
-            implied_priority=directive_priority_implied,
+            implied_priority=(
+                directive_priority_implied
+                if followed.priority is None
+                else followed.priority
+            ),
+        )
+        from_level = False
+        level_fields = partial(
+            followed.fields,
+            priority=followed.priority is not None and not priority_explicit,
         )
         queue_weight, queue_weight_explicit = marker_queue_weight_state(
             waiting_data,
             directive_queue_weight,
             directive_queue_weight_explicit,
         )
-        # A saved role default is a snapshot for the other waiters. An
-        # explicit edit clears its origin and wins over subsequent polls.
+        # A saved limit of a role or a level is a snapshot for the other waiters.
+        # An explicit edit clears its origin and wins over subsequent polls.
         cleared = queue_capacity_cleared(waiting_data)
         budget_marker = waiting_data
-        if (
-            waiting_data
-            and waiting_data.get("queue_capacity_from_role")
-            and not cleared
-        ):
+        if waiting_data and follows_current_settings(waiting_data) and not cleared:
             budget_marker = None
         from_role = False
         queue_capacity: int | None = None
@@ -245,17 +274,26 @@ def _try_claim_runner_slot(
                 directive_queue_capacity_multiplier,
                 integer_capacity=queue_capacity,
             )
-            if (
-                queue_capacity is None
-                and queue_capacity_multiplier is None
-                and role_defaults
-            ):
+            untyped = queue_capacity is None and queue_capacity_multiplier is None
+            if untyped and followed.sets_capacity:
+                # The snapshot below works the limit out. The last one applies
+                # only while the level cannot be looked up.
+                from_level = True
+                (
+                    queue_capacity,
+                    queue_capacity_explicit,
+                    queue_capacity_multiplier,
+                    from_role,
+                ) = saved_level_limit(waiting_data)
+            elif untyped and role_defaults:
                 queue_capacity = role_defaults.capacity
                 queue_capacity_explicit = queue_capacity is not None
                 queue_capacity_multiplier = role_defaults.capacity_multiplier
                 from_role = (
                     queue_capacity_explicit or queue_capacity_multiplier is not None
                 )
+            if urgency_error is not None and level_fields(capacity=from_level):
+                raise urgency_error
             effective_limit = float(get_max_running_agents())
         except Exception as error:  # noqa: BLE001 - admission fails closed.
             if not park_on_block:
@@ -273,6 +311,7 @@ def _try_claim_runner_slot(
                 queue_capacity_explicit=queue_capacity_explicit,
                 queue_capacity_multiplier=queue_capacity_multiplier,
                 queue_capacity_from_role=from_role,
+                urgency=level_fields(capacity=from_level),
                 error=error,
             )
         requested_at = (
@@ -311,6 +350,7 @@ def _try_claim_runner_slot(
         )
         if from_role:
             candidate["queue_capacity_from_role"] = True
+        candidate.update(level_fields(capacity=from_level))
         records = scan_runner_slot_records()
         queue_weight_error = candidate_scan_queue_weight_error(
             records,
@@ -341,6 +381,7 @@ def _try_claim_runner_slot(
             ),
             candidate=candidate,
             active_holds=holds_after,
+            urgency=urgency,
         )
         decision = require_candidate_decision(snapshot, artifacts_dir)
         if decision["decision"] == "invalid":
@@ -348,22 +389,27 @@ def _try_claim_runner_slot(
         if decision["decision"] in ("reuse_existing_claim", "acquire_capacity"):
             # ``queue_roles`` keeps a role line's limit. The plain keys are for a
             # limit typed for this turn alone.
-            from_line = line_capacity == (queue_capacity, queue_capacity_multiplier)
+            # A level's limit is not kept at all.
+            drops_limit = from_level or line_capacity == (
+                queue_capacity,
+                queue_capacity_multiplier,
+            )
             publish_claim_ownership(
                 artifacts_dir=artifacts_dir,
                 agent_meta=agent_meta,
                 queue_weight=float(decision["effective_weight"]),
                 queue_weight_explicit=queue_weight_explicit,
                 runner_claim_owner_key=decision["lineage_key"],
-                queue_capacity=None if from_line else queue_capacity,
+                queue_capacity=None if drops_limit else queue_capacity,
                 queue_capacity_multiplier=(
-                    None if from_line else queue_capacity_multiplier
+                    None if drops_limit else queue_capacity_multiplier
                 ),
                 role_capacity=(
                     new_role_capacity(role_defaults)
-                    if from_role and role_defaults is not None
+                    if from_role and not from_level and role_defaults is not None
                     else None
                 ),
+                urgency_capacity=from_level,
             )
             run_started_at = claim()
             notify_runner_slot_state_changed()
@@ -393,6 +439,15 @@ def _try_claim_runner_slot(
                     marker_eligible_since,
                     hold_now,
                 )
+            if from_level:
+                checked = checked_level_limit(snapshot, artifacts_dir)
+                if checked is not None:
+                    (
+                        queue_capacity,
+                        queue_capacity_explicit,
+                        queue_capacity_multiplier,
+                        from_role,
+                    ) = checked
             marker = slot_marker_with_capacity(
                 waiting_data,
                 queue_capacity,
@@ -400,6 +455,7 @@ def _try_claim_runner_slot(
                 queue_capacity_multiplier,
                 from_role,
                 cleared,
+                level_fields(capacity=from_level),
             )
             marker.pop("runner_limit_unavailable", None)
             if eligible_since is None:

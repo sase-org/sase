@@ -629,6 +629,8 @@ _lint-patch-stitch-terminology: _setup
 # sase-29f.1.5 calls the cached name-source scan that sase-29f.1.3 exports, and
 # both it and sase-29f.1.4 call the small dismissal update, so no sase-29f rows
 # remain.
+# dev-66.1.3 (sase urgency) calls the setter and the clearing function for the
+# urgency profile that dev-66.1.2 exports.
 # Never put a comment
 # line inside the continued command below: just joins the lines, so the comment
 # would swallow every later argument.
@@ -638,6 +640,8 @@ _lint-symvision *args: _setup
         --exclude-decorator gate_command_entrypoint \
         --exclude-decorator builtin_chop \
         --external-repo-path sase/repos/linked/sase-bob \
+        --epic-symbol 'dev-66.1.3(set_urgency_profile)' \
+        --epic-symbol 'dev-66.1.3(clear_urgency_profile)' \
         {{ args }}
 
 # Check Python file line counts (private, extracted for per-stage wrapping)

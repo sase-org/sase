@@ -84,7 +84,7 @@ def _row_admission_limit(
         multiplier=multiplier,
         weight=weight,
         effective_limit=machine_limit,
-        from_role=row.queue_capacity_role is not None,
+        from_role=row.queue_capacity_bounded,
     )
 
 
