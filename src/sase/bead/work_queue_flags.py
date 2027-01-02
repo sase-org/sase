@@ -1,4 +1,4 @@
-"""The queue flags of an epic ``sase bead work``: ``-c``, ``-W`` and ``-q``.
+"""The queue flags of ``sase bead work``: ``-c``, ``-W``, ``-q`` and ``-u``.
 
 Every saved launch command and every printed resume command gets its flags from
 :func:`epic_queue_flags`, and recovery reads them back with
@@ -19,6 +19,7 @@ from sase.core.runner_slots.queue_roles import (
     merge_queue_roles,
     queue_role_specs,
 )
+from sase.core.runner_slots.urgency import launchable_urgency, urgency_level_views
 from sase.macro.queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
@@ -30,6 +31,7 @@ from sase.macro.queue_directive import (
 _CAPACITY_FLAGS = ("-c", "--capacity")
 _WEIGHT_FLAGS = ("-W", "--weight")
 _QUEUE_FLAGS = ("-q", "--queue")
+_URGENCY_FLAGS = ("-u", "--urgency")
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class EpicQueueSettings:
     capacity: QueueCapacity | None = None
     weight: float | None = None
     queue_roles: QueueRoles = field(default_factory=dict)
+    urgency: int | None = None
 
 
 def parse_queue_role_specs(specs: Sequence[str]) -> dict[str, dict[str, Any]]:
@@ -87,6 +90,7 @@ def epic_queue_flags(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
 ) -> list[str]:
     """Return the ``sase bead work`` flags that repeat these settings."""
     flags: list[str] = []
@@ -97,7 +101,13 @@ def epic_queue_flags(
         flags.extend(["--weight", str(validate_queue_weight(weight))])
     for spec in queue_role_specs(queue_roles or {}):
         flags.extend(["--queue", spec])
+    flags.extend(urgency_flags(urgency))
     return flags
+
+
+def urgency_flags(urgency: int | None) -> list[str]:
+    """Return the ``sase bead work`` flag that repeats *urgency*."""
+    return [] if urgency is None else ["--urgency", str(urgency)]
 
 
 def saved_epic_queue(argv: Sequence[str]) -> EpicQueueSettings:
@@ -108,10 +118,16 @@ def saved_epic_queue(argv: Sequence[str]) -> EpicQueueSettings:
     """
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
     specs: list[str] = []
     arguments = iter(argv)
     for argument in arguments:
-        if argument not in (*_CAPACITY_FLAGS, *_WEIGHT_FLAGS, *_QUEUE_FLAGS):
+        if argument not in (
+            *_CAPACITY_FLAGS,
+            *_WEIGHT_FLAGS,
+            *_QUEUE_FLAGS,
+            *_URGENCY_FLAGS,
+        ):
             continue
         value = next(arguments, None)
         if value is None:
@@ -120,9 +136,11 @@ def saved_epic_queue(argv: Sequence[str]) -> EpicQueueSettings:
             capacity = validate_queue_capacity_or_multiplier(value)
         elif argument in _WEIGHT_FLAGS:
             weight = validate_queue_weight(value)
+        elif argument in _URGENCY_FLAGS:
+            urgency = int(value)
         else:
             specs.append(value)
-    return EpicQueueSettings(capacity, weight, parse_queue_role_specs(specs))
+    return EpicQueueSettings(capacity, weight, parse_queue_role_specs(specs), urgency)
 
 
 def epic_prompt_queue_roles(
@@ -145,18 +163,24 @@ def epic_prompt_queue_roles(
     return merge_queue_roles(queue_roles, {WORKER_ROLE: typed} if typed else None)
 
 
-def planner_queue_roles(
+def planner_queue_settings(
     artifacts_dir: str | Path | None, project: str | None = None
-) -> dict[str, dict[str, Any]]:
-    """Return the role lines that the agent in *artifacts_dir* hands to its epic."""
+) -> EpicQueueSettings:
+    """Return the role lines and the level that an agent hands to its epic.
+
+    Its plain ``%queue`` was for that one agent, so it stays behind.
+    """
     if artifacts_dir is None:
-        return {}
+        return EpicQueueSettings()
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.turns.settlement import project_name_from_artifacts_dir
 
     meta = read_live_agent_meta(Path(artifacts_dir).expanduser())
-    return launchable_queue_roles(
-        meta, project or project_name_from_artifacts_dir(str(artifacts_dir))
+    return EpicQueueSettings(
+        queue_roles=launchable_queue_roles(
+            meta, project or project_name_from_artifacts_dir(str(artifacts_dir))
+        ),
+        urgency=launchable_urgency(meta),
     )
 
 
@@ -190,12 +214,23 @@ def _queue_role_summary(
     return f"  Queue for role {role}: {' · '.join(parts)}"
 
 
+def urgency_summaries(urgency: int | None, machine_limit: int | None) -> list[str]:
+    """Render the work-plan summary line of *urgency*, if there is one."""
+    return [
+        f"  Urgency: {view}"
+        for view in urgency_level_views(machine_limit)
+        if view.level == urgency
+    ]
+
+
 __all__ = [
     "EpicQueueSettings",
     "epic_prompt_queue_roles",
     "epic_queue_flags",
     "parse_queue_role_specs",
-    "planner_queue_roles",
+    "planner_queue_settings",
     "queue_role_summaries",
     "saved_epic_queue",
+    "urgency_flags",
+    "urgency_summaries",
 ]

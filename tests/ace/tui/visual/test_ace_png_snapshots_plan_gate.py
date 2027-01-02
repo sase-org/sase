@@ -19,6 +19,7 @@ from tests.ace.tui.visual._ace_plan_decisions_png_fixtures import (
     decision_gate_bundle,
 )
 from tests._queue_role_weight_helpers import planner
+from tests._urgency_helpers import UrgentMachine
 from tests.plan_validation_helpers import SASE_1YX_LEGEND_PLAN
 from tests.ace.tui.visual._ace_png_snapshot_helpers import (
     patches,
@@ -221,6 +222,42 @@ async def test_custom_approval_role_line_png_snapshot(
         title="ACE custom approval role line",
         keys=("c",),
         svg_contains="(role line)",
+        planner_action_data={"artifacts_dir": str(turn)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("keys", "name", "sentinel"),
+    [
+        (("c",), "urgency", "(planner)"),
+        (("c", "u"), "urgency_editor", "Type a level, such as 2."),
+    ],
+)
+async def test_custom_approval_urgency_png_snapshot(
+    ace_png_visual: AcePngSnapshotFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    keys: tuple[str, ...],
+    name: str,
+    sentinel: str,
+) -> None:
+    """The planner's level leads the queue rows, and its limit is the default."""
+    monkeypatch.setattr("sase.config.core.get_max_running_agents", lambda: 32)
+    UrgentMachine(monkeypatch)
+    turn = planner(
+        tmp_path, agent_role="planner", urgency_level=2, urgency_source="typed"
+    )
+    await _snapshot_plan_gate(
+        ace_png_visual,
+        monkeypatch,
+        plan=_plan_file(
+            tmp_path, "epic-plan.md", "# Epic plan\n\nCoordinate the approved tales.\n"
+        ),
+        default_choice="epic",
+        snapshot_name=f"plan_gate_custom_{name}_120x40",
+        title="ACE custom approval urgency",
+        keys=keys,
+        svg_contains=sentinel,
         planner_action_data={"artifacts_dir": str(turn)},
     )
 

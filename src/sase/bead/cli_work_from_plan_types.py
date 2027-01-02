@@ -100,6 +100,7 @@ class PlanFileWorkResult:
     capacity: QueueCapacity | None = None
     weight: float | None = None
     queue_roles: QueueRoles | None = None
+    urgency: int | None = None
     project: str | None = None
 
     def to_json(self) -> dict[str, object]:
@@ -128,6 +129,8 @@ class PlanFileWorkResult:
             payload["weight"] = self.weight
         if self.queue_roles:
             payload["queue_roles"] = self.queue_roles
+        if self.urgency is not None:
+            payload["urgency"] = self.urgency
         if self.project is not None:
             payload["project"] = self.project
         return payload

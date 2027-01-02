@@ -60,5 +60,7 @@ class AgentMetadataInputs:
     role_grant: dict[str, Any] | None = None
     #: Role lines of the agent that this launch replaces or continues.
     queue_roles: dict[str, dict[str, Any]] | None = None
+    #: The saved urgency level of that agent, and who set it.
+    urgency: dict[str, Any] | None = None
     project_name: str | None = None
     artifacts_timestamp: str | None = None

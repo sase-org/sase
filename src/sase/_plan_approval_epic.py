@@ -32,16 +32,18 @@ def prepare_epic_launch(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
 ) -> EpicLaunchSubmission | None:
     """Start the host-owned epic launch, or intentionally skip it.
 
-    The epic gets the role lines (``%queue(..., role=...)``) of its planner.
+    The epic gets the role lines (``%queue(..., role=...)``) of its planner, and its
+    urgency level unless *urgency* names another one.
     """
     # Host launches now log through a monitor or proc supervisor, so no
     # caller-owned response directory is needed; the parameter stays for
     # callers' sake.
     del response_dir
-    from sase.bead.work_queue_flags import planner_queue_roles
+    from sase.bead.work_queue_flags import planner_queue_settings
 
     if mode not in {"launch", "detached", "skip"}:
         raise PlanApprovalActionError(
@@ -53,7 +55,10 @@ def prepare_epic_launch(
         return None
     project = resolved_project or epic_launch_project(notification)
     artifacts_dir = resolve_plan_agent_artifacts_dir(notification.host_action_data)
-    queue_roles = planner_queue_roles(artifacts_dir, project)
+    planner = planner_queue_settings(artifacts_dir, project)
+    queue_roles = planner.queue_roles
+    if urgency is None:
+        urgency = planner.urgency
     primary_dir = _epic_launch_primary_checkout_or_none(project)
     if project is None or primary_dir is None:
         _raise_unclaimable_epic_launch(
@@ -62,6 +67,7 @@ def prepare_epic_launch(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         )
 
     plan_path = str(plan_file)
@@ -84,6 +90,7 @@ def prepare_epic_launch(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             )
         )
         raise PlanApprovalActionError(
@@ -105,6 +112,7 @@ def prepare_epic_launch(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         )
     except Exception as exc:
         resume = shlex.join(
@@ -114,6 +122,7 @@ def prepare_epic_launch(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             )
         )
         raise PlanApprovalActionError(
@@ -130,6 +139,7 @@ def can_claim_epic_launch(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
 ) -> bool:
     """Require that the host can durably claim an epic launch."""
     if mode not in {"launch", "detached", "skip"}:
@@ -140,19 +150,21 @@ def can_claim_epic_launch(
         )
     if mode == "skip":
         return True
-    from sase.bead.work_queue_flags import planner_queue_roles
+    from sase.bead.work_queue_flags import planner_queue_settings
 
     project = epic_launch_project(notification)
     if project is None or _epic_launch_primary_checkout_or_none(project) is None:
         plan_file = notification.host_files[0] if notification.host_files else "plan"
+        planner = planner_queue_settings(
+            resolve_plan_agent_artifacts_dir(notification.host_action_data), project
+        )
         _raise_unclaimable_epic_launch(
             plan_file,
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
-            queue_roles=planner_queue_roles(
-                resolve_plan_agent_artifacts_dir(notification.host_action_data), project
-            ),
+            queue_roles=planner.queue_roles,
+            urgency=planner.urgency if urgency is None else urgency,
         )
     return True
 
@@ -164,6 +176,7 @@ def _raise_unclaimable_epic_launch(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
 ) -> NoReturn:
     from sase.bead.epic_launch import build_epic_launch_argv
 
@@ -175,6 +188,7 @@ def _raise_unclaimable_epic_launch(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         )
     )
     raise PlanApprovalActionError(

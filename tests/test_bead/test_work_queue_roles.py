@@ -23,7 +23,7 @@ from sase.bead.project import BeadProject
 from sase.bead.work_queue_flags import (
     epic_prompt_queue_roles,
     parse_queue_role_specs,
-    planner_queue_roles,
+    planner_queue_settings,
     saved_epic_queue,
 )
 from sase.macro.directives import extract_prompt_directives
@@ -289,7 +289,7 @@ def test_each_agent_of_the_epic_follows_the_line_in_its_own_role(
 
     # If its plan is an epic instead, the line goes on to that epic's agents.
     argv = build_epic_launch_argv(
-        "child.md", queue_roles=planner_queue_roles(plans, "proj")
+        "child.md", queue_roles=planner_queue_settings(plans, "proj").queue_roles
     )
     handed_on = argv[argv.index("--queue") + 1]
     nested_id = _seed_mixed_epic(project_dir)
@@ -375,7 +375,7 @@ def test_a_role_that_is_gone_is_not_handed_on(
 ) -> None:
     monkeypatch.setenv("SASE_HOME", str(tmp_path))
     turn = planner(tmp_path, queue_roles={**SAVED, "retired": {"priority": 1}})
-    assert planner_queue_roles(turn) == SAVED
+    assert planner_queue_settings(turn).queue_roles == SAVED
 
 
 # -- recovery ------------------------------------------------------------------

@@ -34,7 +34,9 @@ def _row(out: Console, label: str, value: str) -> None:
     out.print(Text.assemble("  ", (f"{label:<6}", "dim"), f"  {value}"))
 
 
-def render_tale_summary(launch: TaleLaunch, *, wait: str | None) -> None:
+def render_tale_summary(
+    launch: TaleLaunch, *, wait: str | None, urgency: int | None
+) -> None:
     """Print whom a launch would start, for which task and plan."""
     from rich.text import Text
 
@@ -60,6 +62,16 @@ def render_tale_summary(launch: TaleLaunch, *, wait: str | None) -> None:
     _row(out, "coder", _coder(launch))
     if wait:
         _row(out, "waits", wait)
+    if urgency is not None:
+        _row(out, "level", _urgency(urgency))
+
+
+def _urgency(level: int) -> str:
+    from sase.bead.work_queue_capacity import read_machine_limit
+    from sase.core.runner_slots.urgency import urgency_level_views
+
+    views = urgency_level_views(read_machine_limit())
+    return next((str(view) for view in views if view.level == level), f"U{level}")
 
 
 def _approval_state(launch: TaleLaunch) -> str:

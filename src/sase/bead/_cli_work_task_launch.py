@@ -54,6 +54,7 @@ class _TaskClaim:
 
     proj: BeadProject
     task_id: str
+    prompt: TaskPrompt
     before: Issue
     prior_status: Status
     prior_assignee: str
@@ -98,7 +99,7 @@ def launch_selected_task(
     try:
         preflight_bead_work_launch_names(
             selection.launch_names,
-            resume_command=f"sase bead work {task_id}",
+            resume_command=prompt.resume_command(task_id),
             timer=timer,
         )
     except ForcedReuseCleanupError as exc:
@@ -109,6 +110,7 @@ def launch_selected_task(
     claim = _TaskClaim(
         proj,
         task_id,
+        prompt,
         issue,
         prior_status=issue.status,
         prior_assignee=issue.assignee,
@@ -195,7 +197,7 @@ def _preclaim(
                 ),
                 beads_dir=proj.beads_dir,
                 what=f"preclaim task {task_id}",
-                resume_command=f"sase bead work {task_id}",
+                resume_command=claim.prompt.resume_command(task_id),
             )
     except (BeadStoreContentionError, KeyError, ValueError) as exc:
         raise TaskBeadWorkError(
@@ -257,7 +259,7 @@ def _stop_if_renumbered(claim: _TaskClaim, task_relocations: tuple[Any, ...]) ->
         raise TaskBeadWorkError(
             f"task {task_id} was renumbered to {moved_task_id} "
             "during publication; "
-            f"resume with: sase bead work {moved_task_id}",
+            f"resume with: {claim.prompt.resume_command(moved_task_id)}",
             refusal=not_started(_RENUMBERED),
         )
 
@@ -344,7 +346,7 @@ def _start_agents(
         collision_detail = explain_bead_work_launch_name_collision(
             exc,
             selection.launch_names,
-            resume_command=f"sase bead work {task_id}",
+            resume_command=prompt.resume_command(task_id),
             timer=timer,
         )
         detail = collision_detail if collision_detail is not None else str(exc)

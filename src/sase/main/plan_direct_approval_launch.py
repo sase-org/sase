@@ -43,7 +43,7 @@ def _host_composed_attach_env(
     own prompt. An expected session attach that cannot be resolved raises
     so the launch ladder records the failure instead of quietly dropping
     inheritance. A coder that cannot join the session still keeps the
-    planner's launch bead and role lines.
+    planner's launch bead, role lines and urgency level.
     """
     if placement.mode != "session":
         from sase.agent.launch_bead import (
@@ -51,7 +51,7 @@ def _host_composed_attach_env(
             continued_launch_bead_env,
         )
         from sase.axe.agent_meta import read_live_agent_meta
-        from sase.axe.queue_weight_stamp import queue_roles_env
+        from sase.axe.queue_weight_stamp import queue_roles_env, urgency_env
         from sase.bead.swarm_owner import swarm_owner_refusal
 
         planner_dir = placement.planner_artifacts_dir
@@ -70,6 +70,7 @@ def _host_composed_attach_env(
                 include_swarm_owner=not planner_owns_bead,
             ),
             **queue_roles_env(planner_meta),
+            **urgency_env(planner_meta),
         }
     from dataclasses import replace as _replace
 
@@ -204,6 +205,7 @@ def launch_coder_with_fallbacks(
         model_directive=plan.model_directive,
         plan_argument=plan_argument,
         extra_prompt=plan.request.coder_prompt,
+        urgency=plan.request.urgency,
         wait=plan.request.wait,
         bead=plan.bead,
         placement=plan.placement,
@@ -273,6 +275,7 @@ def launch_coder_with_fallbacks(
             model_directive=plan.model_directive,
             plan_argument=plan_argument,
             extra_prompt=plan.request.coder_prompt,
+            urgency=plan.request.urgency,
             wait=plan.request.wait,
             bead=bead,
             placement=standalone,

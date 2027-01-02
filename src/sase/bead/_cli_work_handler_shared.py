@@ -56,11 +56,12 @@ def resume_command(
     capacity: QueueCapacity | None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
 ) -> str:
     """Return the retry command recorded for launch failure diagnostics."""
     from sase.bead.work_queue_flags import epic_queue_flags
 
-    flags = epic_queue_flags(capacity, weight, queue_roles)
+    flags = epic_queue_flags(capacity, weight, queue_roles, urgency)
     return shlex.join(["sase", "bead", "work", epic_id, *flags])
 
 

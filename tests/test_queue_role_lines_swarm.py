@@ -11,7 +11,7 @@ import pytest
 from sase.macro._exceptions import DirectiveError
 from sase.macro.directives import extract_prompt_directives
 from sase.macro.models import Macro
-from sase.macro.queue_role_lines import add_queue_role_lines, take_queue_role_lines
+from sase.macro.queue_role_lines import add_job_lines, take_queue_role_lines
 from tests._macro_swarm_helpers import (
     expand_macro_swarms,
     patch_catalog,
@@ -60,17 +60,17 @@ def test_only_live_role_lines_are_taken_as_written() -> None:
     rest, lines = take_queue_role_lines(text)
     assert rest == f"%q:7 %m:opus\n{body}"
     assert lines == (LINE, "%queue(\n  p=5, role=planner)")
-    assert _roles(add_queue_role_lines(rest, lines)) == _roles(text)
+    assert _roles(add_job_lines(rest, lines)) == _roles(text)
 
 
 def test_a_text_without_role_lines_comes_back_unchanged() -> None:
     text = "%q:7  %q(p=1)\nPlay a role=worker in %queue"
     assert take_queue_role_lines(text) == (text, ())
-    assert add_queue_role_lines(text, ()) == text
+    assert add_job_lines(text, ()) == text
 
 
 def test_the_lines_go_below_frontmatter() -> None:
-    assert add_queue_role_lines("---\na: 1\n---\nGo", [LINE]) == (
+    assert add_job_lines("---\na: 1\n---\nGo", [LINE]) == (
         f"---\na: 1\n---\n{LINE}\nGo"
     )
 

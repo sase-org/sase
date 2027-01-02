@@ -31,7 +31,8 @@ Flags apply to every target. A plan-only flag such as `--parent`, `--artifacts-d
 does not accept it. `--json` prints one result object per line for each target,
 including the one that failed.
 
-`-c/--capacity`, `-W/--weight` and `-q/--queue` set how the agents of an epic queue. See
+`-c/--capacity`, `-W/--weight` and `-q/--queue` set how the agents of an epic queue.
+`-u/--urgency` does it for any target. See
 [queue settings for an epic](bead-work-queue.md).
 
 `-C/--cl-name NAME` retains the existing completion-notification behavior and is limited

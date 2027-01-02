@@ -108,6 +108,7 @@ SETTLED_LAUNCH_VALUES: frozenset[str] = frozenset(
         "SASE_QUEUE_WEIGHT_ROLE",
         "SASE_ROLE_GRANT",
         "SASE_SWARM_OWNER",
+        "SASE_URGENCY",
     }
 )
 

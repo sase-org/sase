@@ -41,4 +41,5 @@ class ApprovePromptContext:
     wait_spec: str | None = None
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
     choice: PlanApprovalChoice | None = None

@@ -46,6 +46,7 @@ def publish_epic_work_graph_and_launch(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
     no_push: bool,
     defer_push: bool,
     close_events: Mapping[str, str],
@@ -198,7 +199,11 @@ def publish_epic_work_graph_and_launch(
             launched_results=launched_results,
         )
         resume = resume_command(
-            epic_id, capacity=capacity, weight=weight, queue_roles=queue_roles
+            epic_id,
+            capacity=capacity,
+            weight=weight,
+            queue_roles=queue_roles,
+            urgency=urgency,
         )
         collision_detail = explain_bead_work_launch_name_collision(
             e,

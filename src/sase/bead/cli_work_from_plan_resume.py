@@ -87,6 +87,7 @@ def resume_linked_epic(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     bead_context: BeadOperationContext | None = None,
     write_and_commit_plan_file: _WriteAndCommitPlanFile | None = None,
     workspace_dir: Path | None = None,
@@ -161,6 +162,7 @@ def resume_linked_epic(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 bead_context=bead_context,
             )
             launch_result = normalize_epic_launch_result(
@@ -199,6 +201,7 @@ def resume_linked_epic(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         ) from exc
     except Exception as exc:
         push_store_after_launch(
@@ -213,6 +216,7 @@ def resume_linked_epic(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         ) from exc
 
     if launch_result.launched:
@@ -247,6 +251,7 @@ def resume_linked_epic(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
     )
     if render:
         render_final(result)

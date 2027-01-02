@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping, MutableMapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sase.axe.agent_meta import read_live_agent_meta
 from sase.axe.commit_expectation_stamp import (
@@ -27,6 +27,7 @@ from sase.core.runner_slots.role_capacity import (
     ROLE_CAPACITY_KEY,
     new_role_capacity,
 )
+from sase.core.runner_slots.urgency import read_urgency_level
 from sase.core.runner_slots.role_grant import (
     ROLE_GRANT_KEY,
     queued_role_grant,
@@ -35,6 +36,9 @@ from sase.core.runner_slots.role_grant import (
 )
 from sase.plan_chain import agent_session_role_value
 
+if TYPE_CHECKING:
+    from sase.macro.directives import PromptDirectives
+
 #: Host-only launch value naming the role of a child that nothing else
 #: identifies, such as a coder that could not join its planner's session.
 SASE_QUEUE_WEIGHT_ROLE_ENV = "SASE_QUEUE_WEIGHT_ROLE"
@@ -42,6 +46,8 @@ SASE_QUEUE_WEIGHT_ROLE_ENV = "SASE_QUEUE_WEIGHT_ROLE"
 SASE_ROLE_GRANT_ENV = "SASE_ROLE_GRANT"
 #: Host-only launch value with the role lines that the child's own prompt lacks.
 SASE_QUEUE_ROLES_ENV = "SASE_QUEUE_ROLES"
+#: Host-only launch value with the level that the child's own prompt lacks.
+SASE_URGENCY_ENV = "SASE_URGENCY"
 RUNNER_CLAIM_OWNER_KEY = "runner_claim_owner_key"
 
 _CODER_AGENT_SESSION_ROLE = "code"
@@ -70,7 +76,8 @@ def queue_roles_env(
     What that prompt said is then theirs to change or remove, so it stays out.
     """
     roles = read_queue_roles(meta)
-    for role, own in _prompt_queue_roles(replayed_prompt if roles else None).items():
+    prompt = _prompt_directives(replayed_prompt if roles else None)
+    for role, own in (prompt.queue_roles if prompt else {}).items():
         fields = roles.get(role, {})
         for keys in _QUEUE_ROLE_VALUES:
             if not keys.isdisjoint(own):
@@ -80,16 +87,40 @@ def queue_roles_env(
     return {SASE_QUEUE_ROLES_ENV: json.dumps(roles)} if roles else {}
 
 
-def _prompt_queue_roles(prompt: str | None) -> Mapping[str, Mapping[str, Any]]:
-    if not prompt:
+def urgency_env(
+    meta: Mapping[str, Any], *, replayed_prompt: str | None = None
+) -> dict[str, str]:
+    """Return the launch value that hands *meta*'s level and its source on.
+
+    See :func:`queue_roles_env` for what wins over it and for *replayed_prompt*.
+    """
+    saved = read_urgency_level(meta)
+    prompt = _prompt_directives(replayed_prompt if saved else None)
+    if not saved or (prompt is not None and prompt.urgency_level is not None):
         return {}
+    return {SASE_URGENCY_ENV: json.dumps(saved)}
+
+
+def consume_urgency_env() -> dict[str, Any]:
+    """Pop the level, so that no launch of this agent inherits it."""
+    raw = os.environ.pop(SASE_URGENCY_ENV, None)
+    try:
+        saved = json.loads(raw) if raw else None
+    except ValueError:
+        return {}
+    return read_urgency_level(saved if isinstance(saved, dict) else None)
+
+
+def _prompt_directives(prompt: str | None) -> PromptDirectives | None:
+    if not prompt:
+        return None
     from sase.macro._exceptions import MacroError
     from sase.macro.directives import extract_prompt_directives
 
     try:
-        return extract_prompt_directives(prompt)[1].queue_roles
+        return extract_prompt_directives(prompt)[1]
     except MacroError:
-        return {}
+        return None
 
 
 def consume_queue_roles_env() -> dict[str, dict[str, Any]]:
@@ -104,7 +135,7 @@ def consume_queue_roles_env() -> dict[str, dict[str, Any]]:
 def relaunch_queue_weight_role_env(
     meta: Mapping[str, Any], *, replayed_prompt: str | None = None
 ) -> dict[str, str]:
-    """Return the role and the role lines for a new attempt at *meta*'s work.
+    """Return the role, the role lines and the level for a new attempt at *meta*'s work.
 
     A restart or retry replays the prompt, but not the epic launch values or the
     session that told the first attempt its role. An epic worker launched before
@@ -116,7 +147,10 @@ def relaunch_queue_weight_role_env(
 
     See :func:`queue_roles_env` for *replayed_prompt*.
     """
-    lines = queue_roles_env(meta, replayed_prompt=replayed_prompt)
+    lines = {
+        **queue_roles_env(meta, replayed_prompt=replayed_prompt),
+        **urgency_env(meta, replayed_prompt=replayed_prompt),
+    }
     grant = queued_role_grant(meta)
     if grant is not None:
         return {SASE_ROLE_GRANT_ENV: json.dumps(role_grant_again(grant)), **lines}
@@ -233,10 +267,12 @@ __all__ = [
     "SASE_QUEUE_ROLES_ENV",
     "SASE_QUEUE_WEIGHT_ROLE_ENV",
     "SASE_ROLE_GRANT_ENV",
+    "SASE_URGENCY_ENV",
     "choose_turn_role",
     "consume_queue_roles_env",
     "consume_queue_weight_role_env",
     "consume_role_grant_env",
+    "consume_urgency_env",
     "current_turn_record",
     "epic_weight_role",
     "queue_roles_env",
@@ -245,4 +281,5 @@ __all__ = [
     "session_weight_role",
     "stamp_role_capacity",
     "stamp_turn_queue_weight",
+    "urgency_env",
 ]

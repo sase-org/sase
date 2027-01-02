@@ -90,6 +90,7 @@ def _handle_bead_work_locked(
     capacity = getattr(args, "capacity", None)
     weight = getattr(args, "weight", None)
     queue_roles = getattr(args, "queue_roles", None)
+    urgency = getattr(args, "urgency", None)
     cl_name = getattr(args, "cl_name", None)
     dry_run = bool(getattr(args, "dry_run", False))
     yes = bool(getattr(args, "yes", False))
@@ -155,6 +156,7 @@ def _handle_bead_work_locked(
                     no_push=no_push,
                     wait=extra_waits,
                     wait_text=getattr(args, "wait", None),
+                    urgency=urgency,
                     inapplicable=tuple(
                         flag
                         for flag, value in (
@@ -197,6 +199,7 @@ def _handle_bead_work_locked(
                     capacity=capacity,
                     weight=weight,
                     queue_roles=queue_roles,
+                    urgency=urgency,
                     creator_artifacts_dir=creator_artifacts_dir,
                     creator_via=creator_via,
                 )
@@ -210,6 +213,7 @@ def _handle_bead_work_locked(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             )
             if json_output:
                 print(
@@ -237,6 +241,7 @@ def _handle_bead_work_locked(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             )
             if json_output:
                 payload: dict[str, object] = {
@@ -276,6 +281,7 @@ def _handle_bead_work_locked(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             )
             raise
         finish_epic_launch(
@@ -287,6 +293,7 @@ def _handle_bead_work_locked(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         )
         if json_output:
             print(json.dumps(result.to_json(), sort_keys=True))
@@ -396,6 +403,7 @@ def _handle_bead_work_locked(
                             no_push=no_push,
                             yes_to_all=yes_to_all,
                             feedback=launch_feedback,
+                            urgency=urgency,
                             timer=timer,
                             bead_context=launch_context,
                         )
@@ -442,21 +450,19 @@ def _handle_bead_work_locked(
                         print(f"Error: {exc}", file=sys.stderr)
                     raise SystemExit(1) from exc
                 if json_output:
-                    print(
-                        json.dumps(
-                            {
-                                "ok": True,
-                                "mode": "bead_id",
-                                "dry_run": dry_run,
-                                "task_id": task_result.task_id,
-                                "agent_name": task_result.agent_name,
-                                "launch_state": task_result.launch_state,
-                                "launched": task_result.launched,
-                                "workspace_num": task_result.workspace_num,
-                            },
-                            sort_keys=True,
-                        )
-                    )
+                    task_payload: dict[str, object] = {
+                        "ok": True,
+                        "mode": "bead_id",
+                        "dry_run": dry_run,
+                        "task_id": task_result.task_id,
+                        "agent_name": task_result.agent_name,
+                        "launch_state": task_result.launch_state,
+                        "launched": task_result.launched,
+                        "workspace_num": task_result.workspace_num,
+                    }
+                    if urgency is not None:
+                        task_payload["urgency"] = urgency
+                    print(json.dumps(task_payload, sort_keys=True))
                 return
             _exit_bead_id_error(
                 "sase bead work only applies to epic plan, task, or flag beads "
@@ -518,6 +524,7 @@ def _handle_bead_work_locked(
                         capacity=capacity,
                         weight=weight,
                         queue_roles=queue_roles,
+                        urgency=urgency,
                         bead_context=launch_context,
                         recovery_guard=recovery_guard,
                         # A guarded recovery launches all of it or nothing.
@@ -552,6 +559,7 @@ def _handle_bead_work_locked(
                         capacity=capacity,
                         weight=weight,
                         queue_roles=queue_roles,
+                        urgency=urgency,
                     ),
                 )
             if json_output:
@@ -590,6 +598,8 @@ def _handle_bead_work_locked(
                     success_payload["weight"] = weight
                 if queue_roles:
                     success_payload["queue_roles"] = queue_roles
+                if urgency is not None:
+                    success_payload["urgency"] = urgency
                 if launch_view.not_started:
                     success_payload["not_started"] = [
                         {
@@ -665,10 +675,12 @@ def _wait_spec_from_args(args: argparse.Namespace) -> PromptWaitDirective | None
 def _validate_queue_args(args: argparse.Namespace) -> None:
     """Validate queue overrides before any store or launch side effects."""
     from sase.bead.work_queue_flags import parse_queue_role_specs
+    from sase.macro.directives import DirectiveError
     from sase.macro.queue_directive import (
         validate_queue_capacity_or_multiplier,
         validate_queue_weight,
     )
+    from sase.macro.urgency_directive import require_urgency_level
 
     try:
         if getattr(args, "capacity", None) is not None:
@@ -677,7 +689,9 @@ def _validate_queue_args(args: argparse.Namespace) -> None:
             args.weight = validate_queue_weight(args.weight)
         if getattr(args, "queue", None):
             args.queue_roles = parse_queue_role_specs(args.queue)
-    except ValueError as exc:
+        if getattr(args, "urgency", None) is not None:
+            require_urgency_level(args.urgency)
+    except (DirectiveError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 

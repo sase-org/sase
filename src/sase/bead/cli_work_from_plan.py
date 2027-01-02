@@ -77,6 +77,7 @@ def work_from_plan_file(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> _PlanFileWorkResult:
@@ -100,6 +101,7 @@ def work_from_plan_file(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             )
@@ -143,6 +145,7 @@ def work_from_plan_file(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
     )
     _stamp_bead_work_decisions(
         source_path, validation, tier=authored_tier, dry_run=dry_run
@@ -179,6 +182,7 @@ def work_from_plan_file(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
             cwd=None if routed_context is None else routed_context.primary_workspace,
             expected_context=routed_context,
             frontmatter_label=(None if project_route is None else project_route.label),
@@ -208,6 +212,7 @@ def work_from_plan_file(
                             capacity=capacity,
                             weight=weight,
                             queue_roles=queue_roles,
+                            urgency=urgency,
                         )
         try:
             with timer.stage("store_context"):
@@ -231,6 +236,7 @@ def work_from_plan_file(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
             ) from exc
         if render:
             render_project_and_store(
@@ -239,10 +245,11 @@ def work_from_plan_file(
                 location=location,
             )
 
-        queue_role_lines = _checked_queue_role_lines(
+        queue_lines = _checked_queue_lines(
             capacity,
             weight,
             queue_roles,
+            urgency,
             project=launch_project_key(store, bead_context, workspace_dir),
         )
 
@@ -272,6 +279,7 @@ def work_from_plan_file(
                     capacity=capacity,
                     weight=weight,
                     queue_roles=queue_roles,
+                    urgency=urgency,
                 ) from exc
 
         if dry_run:
@@ -287,6 +295,7 @@ def work_from_plan_file(
                     capacity=capacity,
                     weight=weight,
                     queue_roles=queue_roles,
+                    urgency=urgency,
                 )
             linked_epic_id = _linked_bead_id_if_present(archive_destination)
             existing_epic_id: str | None = None
@@ -332,7 +341,7 @@ def work_from_plan_file(
                         foreign_plan_ref=foreign_plan_ref,
                     )
                 _render_plan_preview(plan, waves)
-                for line in queue_role_lines:
+                for line in queue_lines:
                     print(line)
                 _render_parent_preview(
                     parent_id,
@@ -365,6 +374,7 @@ def work_from_plan_file(
                     capacity=capacity,
                     weight=weight,
                     queue_roles=queue_roles,
+                    urgency=urgency,
                 ),
                 project_route,
             )
@@ -393,6 +403,7 @@ def work_from_plan_file(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 creator_artifacts_dir=creator_artifacts_dir,
                 creator_via=creator_via,
             ),
@@ -400,34 +411,44 @@ def work_from_plan_file(
         )
 
 
-def _checked_queue_role_lines(
+def _checked_queue_lines(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
     *,
     project: str | None,
 ) -> list[str]:
-    """Return the preview of *queue_roles*, or refuse an unknown role.
+    """Return the preview of *queue_roles* and *urgency*, or refuse an unknown role.
 
     This runs before the plan is archived and its beads exist.
     """
-    if not queue_roles:
+    if not queue_roles and urgency is None:
         return []
     from sase.bead.work_queue_capacity import read_machine_limit
     from sase.bead.work_queue_flags import (
         epic_prompt_queue_roles,
         queue_role_summaries,
+        urgency_summaries,
     )
     from sase.macro.directives import DirectiveError
     from sase.macro.role_directive import require_project_queue_roles
 
     try:
-        require_project_queue_roles(queue_roles, project)
+        require_project_queue_roles(queue_roles or {}, project)
     except DirectiveError as exc:
         raise PlanFileWorkError(str(exc)) from exc
-    return queue_role_summaries(
-        epic_prompt_queue_roles(capacity, weight, queue_roles), read_machine_limit()
-    )
+    machine_limit = read_machine_limit()
+    return [
+        *urgency_summaries(urgency, machine_limit),
+        *(
+            queue_role_summaries(
+                epic_prompt_queue_roles(capacity, weight, queue_roles), machine_limit
+            )
+            if queue_roles
+            else ()
+        ),
+    ]
 
 
 def _has_acceptance_stamp(frontmatter: dict[str, object], had: bool) -> bool:
@@ -647,6 +668,7 @@ def _work_from_plan_file_locked(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> _PlanFileWorkResult:
@@ -674,6 +696,7 @@ def _work_from_plan_file_locked(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
         creator_artifacts_dir=creator_artifacts_dir,
         creator_via=creator_via,
     )

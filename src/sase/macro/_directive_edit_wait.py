@@ -12,7 +12,7 @@ from ._directive_edit_core import (
     set_prompt_directive,
 )
 from ._exceptions import DirectiveError
-from .queue_role_lines import add_queue_role_lines, take_queue_role_lines
+from .queue_role_lines import add_job_lines, take_queue_role_lines
 from .queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
@@ -126,7 +126,7 @@ def set_prompt_wait_and_queue(
         remove_deprecated=True,
         remove_time_macros=True,
     )
-    return add_queue_role_lines(rewritten, role_lines)
+    return add_job_lines(rewritten, role_lines)
 
 
 def set_prompt_queue(
@@ -156,7 +156,7 @@ def set_prompt_queue(
         remove_deprecated=False,
         remove_time_macros=False,
     )
-    return add_queue_role_lines(rewritten, role_lines)
+    return add_job_lines(rewritten, role_lines)
 
 
 def set_prompt_queue_capacity(

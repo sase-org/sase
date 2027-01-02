@@ -28,6 +28,7 @@ from sase.bead.cli_work_tale_checks import (
     refused_or_running,
 )
 from sase.bead.cli_work_tale_lookup import TaleWorkError, find_plan_file
+from sase.bead.work_queue_flags import urgency_flags
 from sase.bead.cli_work_tale_render import (
     render_tale_dry_run,
     render_tale_launched,
@@ -52,6 +53,7 @@ class TaleWorkOptions:
     no_push: bool = False
     wait: PromptWaitDirective | None = None
     wait_text: str | None = None
+    urgency: int | None = None
     inapplicable: tuple[str, ...] = ()
     """The given options that only an epic or legend plan has a use for."""
 
@@ -68,6 +70,7 @@ class _TaleWorkResult:
     dry_run: bool = False
     workspace_num: int | None = None
     warnings: tuple[str, ...] = ()
+    urgency: int | None = None
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -83,6 +86,8 @@ class _TaleWorkResult:
             "workspace_num": self.workspace_num,
             "project": self.project,
         }
+        if self.urgency is not None:
+            payload["urgency"] = self.urgency
         if self.warnings:
             payload["warnings"] = list(self.warnings)
         return payload
@@ -152,7 +157,7 @@ def _work_from_tale(
 ) -> _TaleWorkResult:
     """Check *plan*, show what would start, and start it once that is confirmed."""
     _require_usable_options(options)
-    checks = TaleChecks(plan, wait=options.wait)
+    checks = TaleChecks(plan, wait=options.wait, urgency=options.urgency)
     found = checks.check()
     if isinstance(found, TaleRunning):
         return _already_running(found, target, dry_run=options.dry_run)
@@ -161,7 +166,7 @@ def _work_from_tale(
             "--no-push does not work here, because launching this plan approves it, "
             "and that commits and pushes it to the plan archive"
         )
-    render_tale_summary(found, wait=options.wait_text)
+    render_tale_summary(found, wait=options.wait_text, urgency=options.urgency)
     if options.dry_run:
         render_tale_dry_run(found)
         return _result(found, "dry_run", dry_run=True)
@@ -214,7 +219,7 @@ def _launch_locked(
                 raise TaleWorkError(
                     f"the plan, its approval or task {confirmed.task.issue.id} changed "
                     "after you saw the summary, so nothing was launched",
-                    resume_command=_command(target),
+                    resume_command=_command(target, checks.urgency),
                 )
             return _launch(target, checks, current)
     except PlanFileWorkError as exc:
@@ -240,7 +245,9 @@ def _launch(target: str, checks: TaleChecks, launch: TaleLaunch) -> _TaleWorkRes
         running = refused_or_running(launch.task, exc.refusal)
         return _already_running(running, target)
     except PlanApprovalActionError as exc:
-        raise TaleWorkError(str(exc), resume_command=_command(target)) from exc
+        raise TaleWorkError(
+            str(exc), resume_command=_command(target, checks.urgency)
+        ) from exc
 
     if outcome.coder is None or outcome.incomplete:
         saved = _saved_approval(launch, outcome)
@@ -263,7 +270,8 @@ def _launch(target: str, checks: TaleChecks, launch: TaleLaunch) -> _TaleWorkRes
             ),
             # The approval is saved now, so the plan has to be named by its copy.
             resume_command=_command(
-                outcome.plan_ref if saved and outcome.saved_plan_path else target
+                outcome.plan_ref if saved and outcome.saved_plan_path else target,
+                checks.urgency,
             ),
         )
     render_tale_launched(launch, outcome)
@@ -328,8 +336,8 @@ def _with_guard(
     )
 
 
-def _command(target: str) -> str:
-    return shlex.join(["sase", "bead", "work", target])
+def _command(target: str, urgency: int | None) -> str:
+    return shlex.join(["sase", "bead", "work", target, *urgency_flags(urgency)])
 
 
 def _already_running(
@@ -365,6 +373,7 @@ def _result(
         dry_run=dry_run,
         workspace_num=workspace_num,
         warnings=warnings,
+        urgency=launch.approval.request.urgency,
     )
 
 

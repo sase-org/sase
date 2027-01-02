@@ -159,17 +159,16 @@ def _resume_command(member_dir: Path, argv: list[str] | None) -> str | None:
     try:
         from sase.bead.epic_launch import build_epic_launch_argv
         from sase.bead.work_queue_flags import (
-            EpicQueueSettings,
-            planner_queue_roles,
+            planner_queue_settings,
             saved_epic_queue,
         )
     except Exception:
         return None
     try:
         # The saved command has what was typed at approval. Without it, the role
-        # lines are still in the planner's own record.
+        # lines and the level are still in the planner's own record.
         queue = (
-            EpicQueueSettings(queue_roles=planner_queue_roles(member_dir))
+            planner_queue_settings(member_dir)
             if argv is None
             else saved_epic_queue(argv)
         )
@@ -179,6 +178,7 @@ def _resume_command(member_dir: Path, argv: list[str] | None) -> str | None:
             capacity=queue.capacity,
             weight=queue.weight,
             queue_roles=queue.queue_roles,
+            urgency=queue.urgency,
         )
     except Exception:
         return None

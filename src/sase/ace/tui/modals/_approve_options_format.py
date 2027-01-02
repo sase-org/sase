@@ -1,5 +1,6 @@
 """Canonical values and display labels for the custom approval modal."""
 
+from sase.core.runner_slots.urgency import UrgencyLevelView
 from sase.macro.queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
@@ -7,7 +8,12 @@ from sase.macro.queue_directive import (
 )
 from sase.wait_spec import WaitSpecError, format_wait_spec, parse_wait_spec
 
-from .approval_weight import ROLE_LINE_SOURCE, WeightPreview, display_weight
+from .approval_weight import (
+    ROLE_LINE_SOURCE,
+    URGENCY_SOURCE,
+    WeightPreview,
+    display_weight,
+)
 from .plan_approval_results import PlanApprovalChoice
 
 
@@ -50,11 +56,32 @@ def format_wait_display(wait_spec: str | None) -> str | None:
     return ",".join(parts)
 
 
-def format_capacity_display(
-    capacity: QueueCapacity | None, preview: WeightPreview, machine_limit: int | None
+def format_urgency_display(
+    level: int | None, view: UrgencyLevelView | None, source: str | None
 ) -> str:
-    """Render the compact Capacity row for the custom approval modal."""
+    """Render the Urgency row: ``U3 · Normal work · 24 units (default)``.
+
+    *source* says what set a level that was not typed here.
+    """
+    text = f"U{level} · not a level of this machine" if view is None else str(view)
+    return text if source is None else f"{text} ({source})"
+
+
+def format_capacity_display(
+    capacity: QueueCapacity | None,
+    preview: WeightPreview,
+    machine_limit: int | None,
+    level: UrgencyLevelView | None = None,
+) -> str:
+    """Render the compact Capacity row for the custom approval modal.
+
+    *level* is the urgency level that applies to the launch, if there is one.
+    """
     if capacity is None:
+        if preview.capacity_source == URGENCY_SOURCE:
+            if level is None or level.limit is None:
+                return "Default"
+            return f"Default · {display_weight(level.limit)} units ({level.name})"
         if preview.capacity is None:
             return "Default"
         if preview.capacity_source == ROLE_LINE_SOURCE:

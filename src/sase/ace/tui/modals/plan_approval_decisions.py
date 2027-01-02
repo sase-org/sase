@@ -90,6 +90,7 @@ class PlanApprovalDecisionsMixin:
         wait_spec: str | None = None,
         capacity: QueueCapacity | None = None,
         weight: float | None = None,
+        urgency: int | None = None,
         option_inputs: Mapping[str, dict[str, Any]] | None = None,
     ) -> PlanApprovalResult:
         return plan_approval_result_for_selection(
@@ -102,6 +103,7 @@ class PlanApprovalDecisionsMixin:
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            urgency=urgency,
             option_inputs=option_inputs,
         )
 
@@ -194,6 +196,7 @@ class PlanApprovalDecisionsMixin:
         wait_spec: str | None = None,
         capacity: QueueCapacity | None = None,
         weight: float | None = None,
+        urgency: int | None = None,
         choice: PlanApprovalChoice | None = None,
     ) -> None:
         """Push the custom approval modal with the given initial state."""
@@ -219,6 +222,7 @@ class PlanApprovalDecisionsMixin:
                         wait_spec=result.wait_spec,
                         capacity=result.capacity,
                         weight=result.weight,
+                        urgency=result.urgency,
                         choice=result.choice,
                         selected_option_ids=approval_selection_option_ids(
                             result.commit_plan,
@@ -241,6 +245,7 @@ class PlanApprovalDecisionsMixin:
                 wait_spec=result.wait_spec,
                 capacity=result.capacity,
                 weight=result.weight,
+                urgency=result.urgency,
             )
             self.dismiss(approval_result)  # type: ignore[attr-defined]
 
@@ -253,6 +258,7 @@ class PlanApprovalDecisionsMixin:
                 wait_spec=wait_spec,
                 capacity=capacity,
                 weight=weight,
+                urgency=urgency,
                 choice=choice,
                 plan_file=self._plan_file,
                 planner_llm_provider=self._llm_provider,

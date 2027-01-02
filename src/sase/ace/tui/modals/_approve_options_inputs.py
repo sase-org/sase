@@ -1,6 +1,6 @@
-"""One-line editors for the custom approval modal's wait, capacity, and weight."""
+"""One-line editors for the custom approval modal's wait, urgency, capacity, and weight."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,6 +9,7 @@ from textual.containers import Container
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from sase.core.runner_slots.urgency import UrgencyLevelView
 from sase.macro.queue_directive import (
     QueueCapacity,
     QueueCapacityMultiplier,
@@ -103,8 +104,13 @@ class _WeightInputResult:
     weight: float | None
 
 
+@dataclass(frozen=True)
+class _UrgencyInputResult:
+    level: int | None
+
+
 class _QueueInputModal[T](ModalScreen[T | None]):
-    """One-line editor shared by the two approval queue settings."""
+    """One-line editor shared by the approval queue settings."""
 
     BINDINGS = [("escape", "cancel", "Cancel")]
     field: str
@@ -180,6 +186,47 @@ class _WeightInputModal(_QueueInputModal[_WeightInputResult]):
 
     def _parse(self, text: str) -> _WeightInputResult:
         return _WeightInputResult(validate_queue_weight(text) if text else None)
+
+
+class _UrgencyInputModal(_QueueInputModal[_UrgencyInputResult]):
+    field = "urgency"
+
+    def __init__(self, initial: int | None, levels: Sequence[UrgencyLevelView]) -> None:
+        super().__init__(initial)
+        self._levels = {view.level: view for view in levels}
+        self.hint = "\n".join(
+            [
+                *map(str, levels),
+                "",
+                "Type a level, such as 2. "
+                "Blank keeps the planner's level or the default.",
+            ]
+        )
+
+    def _parse(self, text: str) -> _UrgencyInputResult:
+        if not text:
+            return _UrgencyInputResult(None)
+        digits = text.removeprefix("U").removeprefix("u")
+        level = int(digits) if digits.isascii() and digits.isdigit() else None
+        if level not in self._levels:
+            known = ", ".join(view.name for view in self._levels.values())
+            raise ValueError(f"{text} is not one of {known}.")
+        return _UrgencyInputResult(level)
+
+
+def open_urgency_editor(
+    app: App[Any],
+    initial: int | None,
+    levels: Sequence[UrgencyLevelView],
+    on_submit: Callable[[int | None], None],
+) -> None:
+    """Edit an urgency level; cancelling leaves *on_submit* uncalled."""
+
+    def on_dismiss(result: _UrgencyInputResult | None) -> None:
+        if result is not None:
+            on_submit(result.level)
+
+    app.push_screen(_UrgencyInputModal(initial, levels), on_dismiss)
 
 
 def open_wait_spec_editor(

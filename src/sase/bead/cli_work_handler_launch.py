@@ -94,6 +94,7 @@ def launch_epic_bead_work(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     bead_context: BeadOperationContext | None = None,
     recovery_guard: RecoveryLaunchGuard | None = None,
     planner_artifacts_dir: Path | str | None = None,
@@ -144,6 +145,7 @@ def launch_epic_bead_work(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 bead_context=bead_context,
                 recovery_guard=recovery_guard,
                 planner_artifacts_dir=planner_artifacts_dir,
@@ -264,9 +266,10 @@ def launch_epic_bead_work(
         EpicQueueCapacityConflictError,
         format_multiplier_capacity_line,
         format_raised_capacity_line,
+        read_machine_limit,
         resolve_epic_queue_capacities,
     )
-    from sase.bead.work_queue_flags import queue_role_summaries
+    from sase.bead.work_queue_flags import queue_role_summaries, urgency_summaries
     from sase.macro.directives import DirectiveError
     from sase.macro.queue_directive import QueueCapacityMultiplier
     from sase.macro.role_directive import require_project_queue_roles
@@ -282,6 +285,7 @@ def launch_epic_bead_work(
                 capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 project=project,
             )
             require_project_queue_roles(queue_capacities.queue_roles, project)
@@ -317,6 +321,7 @@ def launch_epic_bead_work(
                 capacity=rendered_capacity,
                 weight=weight,
                 queue_roles=queue_capacities.queue_roles,
+                urgency=urgency,
                 segment_capacity=rendered_segment_capacity,
                 legend_plan=legend_plan,
             ),
@@ -333,6 +338,8 @@ def launch_epic_bead_work(
         print(format_multiplier_capacity_line(capacity, queue_capacities.machine_limit))
     for entry in queue_capacities.raised:
         print(format_raised_capacity_line(entry))
+    for line in urgency_summaries(urgency, read_machine_limit()):
+        print(line)
     for line in queue_role_summaries(
         queue_capacities.queue_roles, queue_capacities.machine_limit
     ):
@@ -364,7 +371,11 @@ def launch_epic_bead_work(
             targets=(*blocked, *selection.targets), selection=selection
         )
     resume = resume_command(
-        epic_id, capacity=capacity, weight=weight, queue_roles=queue_roles
+        epic_id,
+        capacity=capacity,
+        weight=weight,
+        queue_roles=queue_roles,
+        urgency=urgency,
     )
     timer.add_fields(
         selected_owner_count=len(selection.launch_names),
@@ -602,6 +613,7 @@ def launch_epic_bead_work(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
             no_push=no_push,
             defer_push=defer_push,
             close_events=close_events,

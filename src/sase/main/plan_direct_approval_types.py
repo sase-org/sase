@@ -55,6 +55,7 @@ class DirectApprovalRequest:
     coder_model: str | None = None
     coder_prompt: str | None = None
     wait: object = None
+    urgency: int | None = None
     project: str | None = None
     cwd: Path | None = None
     decide: tuple[str, ...] = ()

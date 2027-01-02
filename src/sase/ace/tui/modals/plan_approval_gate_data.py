@@ -39,7 +39,7 @@ DEFAULT_GATE_KEYMAPS = GateModalKeymaps(**load_builtin_gate_defaults())
 
 
 #: Approval fields are already collected by the "c" ApproveOptionsModal
-#: (`coder_prompt`/`coder_model`/`wait`/`capacity`/`weight`) and by the host's own
+#: (`coder_prompt`/`coder_model`/`wait`/`capacity`/`weight`/`urgency`) and by the host's own
 #: epic launch choice (`epic_launch_mode`), so the raw-schema escape hatch
 #: must not duplicate them with a YAML box on every plan and epic gate.
 class _HostCollectedProperties(frozenset):  # type: ignore[type-arg]
@@ -60,6 +60,7 @@ HOST_COLLECTED_PROPERTIES = _HostCollectedProperties(
         "wait",
         "capacity",
         "weight",
+        "urgency",
     }
 )
 

@@ -270,6 +270,7 @@ def handle_plan_approval(
                 wait_spec=result.wait_spec,
                 capacity=result.capacity,
                 weight=result.weight,
+                urgency=result.urgency,
                 choice=result.choice,
             )
             # Phase ``space-hot-spare``: approve keeps a fresh mount.
@@ -405,6 +406,7 @@ def handle_plan_approval(
                 wait_spec=_plan_approval_wait_directive(result),
                 capacity=result.capacity if choice in {"epic", "legend"} else None,
                 weight=result.weight if choice in {"epic", "legend"} else None,
+                urgency=result.urgency if choice in {"epic", "legend"} else None,
             )
 
         if agent is not None:
@@ -504,6 +506,7 @@ def _submit_legacy_epic_launch_task(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
 ) -> bool:
     """Run legacy epic launch preflight/submission as tracked TUI work."""
     from ...actions.proc_actions import TrackedProcResult
@@ -524,6 +527,7 @@ def _submit_legacy_epic_launch_task(
                 wait_spec=wait_spec,
                 capacity=capacity,
                 weight=weight,
+                urgency=urgency,
             )
         except PlanApprovalActionError as exc:
             return TrackedProcResult(

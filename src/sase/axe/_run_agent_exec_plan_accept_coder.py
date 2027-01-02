@@ -231,6 +231,13 @@ def build_coder_successor_request(
             weight=weight,
             inherited_weight=coder_weight.weight,
         )
+    urgency = getattr(plan_result, "urgency", None)
+    if urgency is not None:
+        from sase.macro.urgency_directive import set_prompt_urgency
+
+        # The panel's level is the reviewer's last word, so it also replaces one in
+        # the additional prompt.
+        successor_prompt = set_prompt_urgency(successor_prompt, urgency)
     return SuccessorRequest(
         base_meta=followup_base_meta,
         prompt=successor_prompt,

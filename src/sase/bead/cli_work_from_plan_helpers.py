@@ -60,6 +60,7 @@ def require_matching_plan_identity(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
 ) -> None:
     """Reject a preserved archive entry belonging to a different plan."""
     from sase.sdd.plan_tiers import normalize_plan_tier, parse_plan_frontmatter
@@ -74,6 +75,7 @@ def require_matching_plan_identity(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
         ) from exc
     frontmatter, error = parse_plan_frontmatter(content)
     archived_tier = (
@@ -96,6 +98,7 @@ def require_matching_plan_identity(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
     )
 
 
@@ -249,11 +252,12 @@ def error_with_resume(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
 ) -> PlanFileWorkError:
     from sase.bead.work_queue_flags import epic_queue_flags
 
     command = ["sase", "bead", "work", str(archived_path), "--yes"]
-    command.extend(epic_queue_flags(capacity, weight, queue_roles))
+    command.extend(epic_queue_flags(capacity, weight, queue_roles, urgency))
     if no_push:
         command.append("--no-push")
     if parent_override is not None:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import shlex
 from typing import TYPE_CHECKING, Any
 
 from sase.bead._cli_work_task_types import TaskBeadWorkError, not_started
@@ -13,6 +14,10 @@ from sase.bead._work_sase_block_errors import (
 from sase.bead.cli_work_context import resolve_task_vcs_launch_context
 from sase.bead.launch_refusal import LaunchRefusal
 from sase.bead.model import IssueType
+from sase.bead.work_queue_flags import urgency_flags
+from sase.macro._directive_edit_core import set_prompt_directive
+from sase.macro._directive_scan import has_proc_directive
+from sase.macro.urgency_directive import format_urgency_directive
 
 if TYPE_CHECKING:
     from sase.agent.launch_timing import LaunchTimingRecorder
@@ -49,6 +54,28 @@ class TaskPrompt:
     """Set if the prompt starts several agents."""
     is_planner: bool | None
     """Set only for a task that is rendered from its sase block."""
+    urgency: int | None = None
+    """The level that the launch command named."""
+
+    def resume_command(self, task_id: str) -> str:
+        """Return the command that launches *task_id* again in the same way."""
+        return shlex.join(
+            ["sase", "bead", "work", task_id, *urgency_flags(self.urgency)]
+        )
+
+
+def _with_urgency(segment: str, level: int) -> str:
+    """Give *segment* the level, in place of one that its recipe names.
+
+    The level goes below the first line, because that one routes the agent to its
+    project.
+    """
+    if has_proc_directive(segment):
+        return segment
+    first, _newline, rest = set_prompt_directive(segment, {"urgency"}, None).partition(
+        "\n"
+    )
+    return "\n".join([first, format_urgency_directive(level), rest])
 
 
 def _render_refusal(exc: Exception) -> LaunchRefusal:
@@ -155,6 +182,7 @@ def render_task_recipe(
     feedback: str | None,
     dry_run: bool,
     timer: LaunchTimingRecorder,
+    urgency: int | None = None,
 ) -> TaskPrompt:
     """Render the prompt that starts the worker or swarm of *recipe*."""
     from sase.bead.work import render_task_prompt, task_model_directive_value
@@ -201,6 +229,16 @@ def render_task_recipe(
         except (MacroError, ValueError) as exc:
             raise TaskBeadWorkError(str(exc), refusal=_render_refusal(exc)) from exc
 
+    if urgency is not None and research_plan is not None:
+        research_plan = replace(
+            research_plan,
+            segments=tuple(
+                _with_urgency(segment, urgency) for segment in research_plan.segments
+            ),
+        )
+        query = research_plan.query
+    elif urgency is not None:
+        query = _with_urgency(query, urgency)
     return TaskPrompt(
         query=query,
         model=(
@@ -212,6 +250,7 @@ def render_task_recipe(
         swarm=recipe.swarm,
         research_plan=research_plan,
         is_planner=compiled_block.is_planner if compiled_block is not None else None,
+        urgency=urgency,
     )
 
 

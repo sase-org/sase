@@ -76,7 +76,7 @@ def rewrite_protected_prompt(
     remove_time_macros: bool,
 ) -> str:
     spans = list(
-        _directive_spans(
+        directive_spans(
             prompt,
             directive_names,
             remove_deprecated=remove_deprecated,
@@ -93,7 +93,7 @@ def rewrite_protected_prompt(
     return insert_directive(cleaned, replacement)
 
 
-def _directive_spans(
+def directive_spans(
     prompt: str,
     directive_names: set[str],
     *,

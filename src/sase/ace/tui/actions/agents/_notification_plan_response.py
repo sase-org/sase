@@ -46,6 +46,8 @@ def build_plan_approval_response(
             response_data["capacity"] = plan_gate_capacity_json(result.capacity)
         if result.weight is not None:
             response_data["weight"] = result.weight
+        if result.urgency is not None:
+            response_data["urgency"] = result.urgency
     return response_data
 
 

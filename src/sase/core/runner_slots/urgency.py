@@ -276,6 +276,76 @@ def read_urgency_level(meta: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def launchable_urgency(meta: Mapping[str, Any] | None) -> int | None:
+    """Return *meta*'s saved level when a new launch can still name it.
+
+    A launch refuses a level that this machine does not define, so a prompt or a
+    command that is written from a saved record must leave such a level out.
+    """
+    level = read_urgency_level(meta).get(URGENCY_LEVEL_KEY)
+    if level is None or _table_level(urgency_config().table, level) is None:
+        return None
+    return int(level)
+
+
+def _table_level(table: Mapping[str, Any] | None, level: int) -> dict[str, Any] | None:
+    levels = () if table is None else table["levels"]
+    return next((item for item in levels if item["level"] == level), None)
+
+
+@dataclass(frozen=True)
+class UrgencyLevelView:
+    """One level as a person reads it, with what it gives right now."""
+
+    level: int
+    description: str
+    #: The limit in units, or ``None`` while it cannot be worked out.
+    limit: float | None = None
+
+    @property
+    def name(self) -> str:
+        return f"U{self.level}"
+
+    def __str__(self) -> str:
+        """Return such as ``U3 · Normal work · 24 units``."""
+        parts = [self.name, self.description.rstrip(".")]
+        if self.limit is not None:
+            parts.append(f"{self.limit:g} units")
+        return " · ".join(parts)
+
+
+def urgency_level_views(
+    machine_limit: float | None,
+    *,
+    weight: float = 0.0,
+    state: Mapping[str, Any] | None = None,
+) -> tuple[UrgencyLevelView, ...]:
+    """Return this machine's levels for an agent of *weight*, for display only.
+
+    *state* is an earlier :func:`display_urgency_state`, for a caller that must not
+    read files.
+    """
+    state = display_urgency_state() if state is None else dict(state)
+    if state is None:
+        return ()
+    limits: dict[int, float] = {}
+    if machine_limit is not None:
+        limits = {
+            row["level"]: float(row["limit"])
+            for row in require_rust_binding("urgency_limits")(
+                {
+                    "urgency": state,
+                    "effective_limit": float(machine_limit),
+                    "weight": float(weight),
+                }
+            )
+        }
+    return tuple(
+        UrgencyLevelView(item["level"], item["description"], limits.get(item["level"]))
+        for item in state["table"]["levels"]
+    )
+
+
 def turn_urgency_level(
     typed: int | None, before: Mapping[str, Any] | None
 ) -> dict[str, Any]:
@@ -319,6 +389,7 @@ def turn_urgency(
 
 
 __all__ = [
+    "UrgencyLevelView",
     "URGENCY_CAPACITY_KEY",
     "URGENCY_JOB",
     "URGENCY_LEVEL_KEY",
@@ -329,12 +400,14 @@ __all__ = [
     "configured_job_level",
     "display_urgency_state",
     "job_urgency_level",
+    "launchable_urgency",
     "problem_text",
     "read_urgency_level",
     "set_urgency_profile",
     "turn_urgency",
     "turn_urgency_level",
     "urgency_config",
+    "urgency_level_views",
     "urgency_state",
     "valid_level",
 ]

@@ -1,4 +1,4 @@
-{"count": 3939, "rev": "8700b5bf89ce", "schema": "sase.footprint.catalog/1"}
+{"count": 3941, "rev": "2797bb30d5de", "schema": "sase.footprint.catalog/1"}
 {"area": "automation", "id": "auto:axe.agent_waits", "kind": "auto", "label": "Resolve agent wait dependencies within seconds of completion", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.agent_waits.wait_checks", "kind": "auto", "label": "Resolve agent wait dependencies and write ready.json when satisfied", "ns": "auto", "parent": "auto:axe.agent_waits", "src": "sase/default_config.yml"}
 {"area": "automation", "id": "auto:axe.checks", "kind": "auto", "label": "Poll slower PR-submission and workspace-claim checks on a five-minute cadence", "ns": "auto", "parent": null, "src": "sase/default_config.yml"}
@@ -756,6 +756,7 @@
 {"area": "cli.bead", "id": "cli:bead.work#no_push", "kind": "option", "label": "Option --no_push of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#parent", "kind": "option", "label": "Option --parent of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#queue", "kind": "option", "label": "Option --queue of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
+{"area": "cli.bead", "id": "cli:bead.work#urgency", "kind": "option", "label": "Option --urgency of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#wait", "kind": "option", "label": "Option --wait of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#weight", "kind": "option", "label": "Option --weight of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
 {"area": "cli.bead", "id": "cli:bead.work#yes", "kind": "option", "label": "Option --yes of cli:bead.work", "ns": "cli", "parent": "cli:bead.work", "src": "sase/main/parser_bead.py:register_bead_parser"}
@@ -3741,6 +3742,7 @@
 {"area": "modals", "id": "view:modal.__pacing_card", "kind": "modal", "label": "Pacing card dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingCard"}
 {"area": "modals", "id": "view:modal.__pacing_edit_preview", "kind": "modal", "label": "Pacing edit preview dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/models_panel_pacing.py:_PacingEditPreviewModal"}
 {"area": "modals", "id": "view:modal.__reboot_wait", "kind": "modal", "label": "Reboot wait dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/reboot_modal.py:_RebootWaitModal"}
+{"area": "modals", "id": "view:modal.__urgency_input", "kind": "modal", "label": "Urgency input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/_approve_options_inputs.py:_UrgencyInputModal"}
 {"area": "modals", "id": "view:modal.__wait_spec_input", "kind": "modal", "label": "Wait spec input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/_approve_options_inputs.py:_WaitSpecInputModal"}
 {"area": "modals", "id": "view:modal.__weight_input", "kind": "modal", "label": "Weight input dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/_approve_options_inputs.py:_WeightInputModal"}
 {"area": "modals", "id": "view:modal.add_macro", "kind": "modal", "label": "Add macro dialog", "ns": "view", "parent": null, "src": "sase/ace/tui/modals/add_macro_modal.py:AddMacroModal"}

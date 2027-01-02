@@ -17,6 +17,7 @@ from sase.axe.queue_weight_stamp import (
     consume_queue_roles_env,
     consume_queue_weight_role_env,
     consume_role_grant_env,
+    consume_urgency_env,
 )
 from sase.axe.run_agent_directive_clans import record_clan_attributes_at_launch
 from sase.axe.run_agent_directive_identity import (
@@ -87,6 +88,7 @@ def extract_directives_and_write_meta(
     requested_queue_weight_role = consume_queue_weight_role_env()
     role_grant = consume_role_grant_env()
     handed_on_queue_roles = consume_queue_roles_env()
+    handed_on_urgency = consume_urgency_env()
 
     # Parse user-prompt frontmatter to extract local macros.
     from sase.agent.multi_prompt import parse_multi_prompt
@@ -262,6 +264,7 @@ def extract_directives_and_write_meta(
         agent_role=requested_queue_weight_role,
         role_grant=role_grant,
         queue_roles=handed_on_queue_roles,
+        urgency=handed_on_urgency,
         project_name=project_name,
         artifacts_timestamp=os.path.basename(artifacts_dir.rstrip("/")) or None,
     )

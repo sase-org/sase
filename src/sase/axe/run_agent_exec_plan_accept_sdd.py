@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from sase.bead.epic_launch import build_epic_launch_argv
 from sase.core.runner_slots.queue_roles import launchable_queue_roles
+from sase.core.runner_slots.urgency import launchable_urgency
 from sase.sdd.plan_refs import PLAN_REFERENCE_PREFIX
 
 if TYPE_CHECKING:
@@ -130,6 +131,7 @@ def notify_epic_launch_failure(
     argv = build_epic_launch_argv(
         plan_file,
         queue_roles=launchable_queue_roles(ctx.agent_meta, ctx.project_name),
+        urgency=launchable_urgency(ctx.agent_meta),
     )
     resume_command = shlex.join(argv)
     notes = [

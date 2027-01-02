@@ -168,6 +168,7 @@ def boot_turn(
     role: str | None = None,
     role_grant: dict[str, Any] | None = None,
     queue_roles: dict[str, Any] | None = None,
+    urgency: dict[str, Any] | None = None,
     commit_request: CommitExpectationRequest | None = None,
 ) -> Path:
     """Build and write one turn's metadata as its own process would.
@@ -203,6 +204,7 @@ def boot_turn(
         agent_role=role,
         role_grant=role_grant,
         queue_roles=queue_roles,
+        urgency=urgency,
         project_name="proj",
         commit_expectation_request=commit_request,
         artifacts_timestamp=timestamp,

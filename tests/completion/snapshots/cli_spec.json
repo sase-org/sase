@@ -15591,7 +15591,7 @@
           {
             "aliases": [],
             "default_child": null,
-            "description_digest": "72db494e2b4dd86d",
+            "description_digest": "c6c3161d93097fa1",
             "hidden": false,
             "mutex_groups": [],
             "name": "work",
@@ -15769,6 +15769,22 @@
                 ],
                 "takes_value": true,
                 "value_hint": "text"
+              },
+              {
+                "choices": null,
+                "default": null,
+                "dest": "urgency",
+                "hidden": false,
+                "kind": null,
+                "metavar": "LEVEL",
+                "repeatable": false,
+                "required": false,
+                "strings": [
+                  "-u",
+                  "--urgency"
+                ],
+                "takes_value": true,
+                "value_hint": "int"
               },
               {
                 "choices": null,

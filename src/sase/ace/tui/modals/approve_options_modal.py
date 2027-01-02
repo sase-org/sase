@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from typing import Any
 
 from textual import events
 from textual.app import ComposeResult
@@ -10,6 +11,11 @@ from textual.containers import Container
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from sase.core.runner_slots.urgency import (
+    UrgencyLevelView,
+    display_urgency_state,
+    urgency_level_views,
+)
 from sase.macro.queue_directive import (
     QueueCapacity,
     validate_queue_weight,
@@ -24,11 +30,13 @@ from ._approve_options_format import (
     canonical_capacity,
     canonical_wait_spec,
     format_capacity_display,
+    format_urgency_display,
     format_wait_display,
     model_display_label,
 )
 from ._approve_options_inputs import (
     open_capacity_editor,
+    open_urgency_editor,
     open_wait_spec_editor,
     open_weight_editor,
 )
@@ -64,6 +72,7 @@ class ApproveOptionsResult:
     wait_spec: str | None = None
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
 
     @property
     def commit_plan(self) -> bool:
@@ -84,6 +93,7 @@ class ApproveOptionsEditPrompt:
     wait_spec: str | None = None
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
 
     @property
     def commit_plan(self) -> bool:
@@ -111,6 +121,7 @@ class ApproveOptionsModal(
         ("p", "edit_prompt", "Edit prompt"),
         ("m", "select_model", "Model"),
         ("w", "edit_wait", "Wait"),
+        ("u", "edit_urgency", "Urgency"),
         ("c", "edit_capacity", "Capacity"),
         ("W", "edit_weight", "Weight"),
         ("q", "cancel", "Quit"),
@@ -127,6 +138,7 @@ class ApproveOptionsModal(
         choice: PlanApprovalChoice | None = None,
         *,
         weight: float | None = None,
+        urgency: int | None = None,
         planner_action_data: Mapping[str, str] | None = None,
         plan_file: str | None = None,
         planner_llm_provider: str | None = None,
@@ -138,6 +150,8 @@ class ApproveOptionsModal(
         self._wait_spec = canonical_wait_spec(wait_spec)
         self._capacity = canonical_capacity(capacity)
         self._weight = validate_queue_weight(weight) if weight is not None else None
+        self._urgency = urgency
+        self._urgency_state: dict[str, Any] | None = None
         self._planner_action_data = planner_action_data
         self._defaults: tuple[WeightPreview, WeightPreview] | None = None
         self._machine_limit: int | None = None
@@ -170,6 +184,14 @@ class ApproveOptionsModal(
                 id="approval-wait-display",
             )
 
+            # Shown once the levels are read, and only on a machine that has some.
+            yield Static(
+                "Urgency:",
+                id="approval-urgency-label",
+                classes="approve-options-capacity-label",
+            )
+            yield Static("", id="approval-urgency-display")
+
             yield Static(
                 "Capacity:",
                 classes="approve-options-capacity-label",
@@ -186,39 +208,57 @@ class ApproveOptionsModal(
             yield Static("Additional prompt:", classes="approve-options-prompt-label")
             yield Static(_short_display(self._coder_prompt), id="coder-prompt-display")
 
-            yield Static(
-                "[green]enter[/green]=Choose  "
-                "[green]a/t/e/l[/green]=Action  "
-                "[magenta]m[/magenta]=Model  "
-                "[magenta]p[/magenta]=Prompt\n"
-                "[magenta]w[/magenta]=Wait  "
-                "[magenta]c[/magenta]=Capacity  "
-                "[magenta]W[/magenta]=Weight  "
-                "[dim]ctrl+n/p[/dim]=Next/Prev  "
-                "[dim]q/esc[/dim]=Back",
-                id="approve-options-footer",
-            )
+            yield Static(self._footer_markup(), id="approve-options-footer")
+
+    def _footer_markup(self) -> str:
+        urgency = (
+            "" if self._urgency_state is None else "[magenta]u[/magenta]=Urgency  "
+        )
+        return (
+            "[green]enter[/green]=Choose  "
+            "[green]a/t/e/l[/green]=Action  "
+            "[magenta]m[/magenta]=Model  "
+            "[magenta]p[/magenta]=Prompt\n"
+            f"[magenta]w[/magenta]=Wait  {urgency}"
+            "[magenta]c[/magenta]=Capacity  "
+            "[magenta]W[/magenta]=Weight  "
+            "[dim]ctrl+n/p[/dim]=Next/Prev  "
+            "[dim]q/esc[/dim]=Back"
+        )
 
     def on_mount(self) -> None:
         self._refresh_choice_rows()
         self.run_worker(self._load_queue_defaults())
 
     async def _load_queue_defaults(self) -> None:
-        def load() -> tuple[tuple[WeightPreview, WeightPreview], int | None]:
+        def load() -> tuple[
+            tuple[WeightPreview, WeightPreview], int | None, dict[str, Any] | None
+        ]:
             from sase.config.core import get_max_running_agents
 
+            state = display_urgency_state()
             defaults = weight_defaults(
-                self._planner_action_data, self._coder_prompt, self._plan_file
+                self._planner_action_data,
+                self._coder_prompt,
+                self._plan_file,
+                None if state is None else state["table"],
             )
             try:
                 limit = get_max_running_agents()
             except Exception:
                 # The preview is optional. Admission reads the live limit again.
-                return defaults, None
-            return defaults, limit
+                return defaults, None, state
+            return defaults, limit, state
 
-        self._defaults, self._machine_limit = await asyncio.to_thread(load)
+        (
+            self._defaults,
+            self._machine_limit,
+            self._urgency_state,
+        ) = await asyncio.to_thread(load)
         if self.is_mounted:
+            self.query_one("#approve-options-footer", Static).update(
+                self._footer_markup()
+            )
             self._update_queue_display()
 
     def _weight_preview(self) -> WeightPreview:
@@ -236,11 +276,30 @@ class ApproveOptionsModal(
             return WeightPreview("Default …", 0)
         return self._defaults[1 if self._choice in {"epic", "legend"} else 0]
 
+    def _level_views(self, weight: float) -> tuple[UrgencyLevelView, ...]:
+        """Return the levels and what each gives an agent of *weight* now."""
+        if self._urgency_state is None:
+            return ()
+        return urgency_level_views(
+            self._machine_limit, weight=weight, state=self._urgency_state
+        )
+
     def _update_queue_display(self) -> None:
         preview = self._weight_preview()
         self.query_one("#approval-weight-display", Static).update(preview.label)
+        level = preview.urgency if self._urgency is None else self._urgency
+        view = next(
+            (v for v in self._level_views(preview.minimum) if v.level == level), None
+        )
+        for row in ("#approval-urgency-label", "#approval-urgency-display"):
+            self.query_one(row, Static).display = self._urgency_state is not None
+        self.query_one("#approval-urgency-display", Static).update(
+            format_urgency_display(
+                level, view, preview.urgency_source if self._urgency is None else None
+            )
+        )
         self.query_one("#approval-capacity-display", Static).update(
-            format_capacity_display(self._capacity, preview, self._machine_limit)
+            format_capacity_display(self._capacity, preview, self._machine_limit, view)
         )
 
     def _choice_row_markup(self, choice: PlanApprovalChoice) -> str:
@@ -314,6 +373,10 @@ class ApproveOptionsModal(
             event.prevent_default()
             event.stop()
             self.action_edit_weight()
+        elif event.key == "u":
+            event.prevent_default()
+            event.stop()
+            self.action_edit_urgency()
         elif event.key == "c":
             event.prevent_default()
             event.stop()
@@ -419,6 +482,18 @@ class ApproveOptionsModal(
 
         open_wait_spec_editor(self.app, self._wait_spec, on_submit)
 
+    def action_edit_urgency(self) -> None:
+        """Open the editor for the level of everything that the approval starts."""
+        levels = self._level_views(self._weight_preview().minimum)
+        if not levels:
+            return
+
+        def on_submit(level: int | None) -> None:
+            self._urgency = level
+            self._update_queue_display()
+
+        open_urgency_editor(self.app, self._urgency, levels, on_submit)
+
     def action_edit_capacity(self) -> None:
         """Open the capacity editor for the selected approval."""
 
@@ -447,6 +522,7 @@ class ApproveOptionsModal(
                 wait_spec=self._wait_spec,
                 capacity=self._capacity,
                 weight=self._weight,
+                urgency=self._urgency,
             )
         )
 
@@ -460,6 +536,7 @@ class ApproveOptionsModal(
                 wait_spec=self._wait_spec,
                 capacity=self._capacity,
                 weight=self._weight,
+                urgency=self._urgency,
             )
         )
 

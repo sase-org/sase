@@ -37,6 +37,7 @@ class PlanApprovalResult:
     wait_spec: str | None = None
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
     choice: PlanApprovalChoice | None = None
     selected_option_ids: tuple[str, ...] = ()
     option_inputs: Mapping[str, dict[str, Any]] = field(default_factory=dict)
@@ -54,6 +55,7 @@ class PendingApproveState:
     wait_spec: str | None = None
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
     choice: PlanApprovalChoice | None = None
 
 
@@ -88,6 +90,7 @@ def plan_approval_result_for_choice(
     wait_spec: str | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
     commit_plan: bool | None = None,
     run_coder: bool | None = None,
 ) -> PlanApprovalResult:
@@ -110,6 +113,7 @@ def plan_approval_result_for_choice(
         wait_spec=wait_spec,
         capacity=capacity if PLAN_APPROVE_OPTION_ID in selected_option_ids else None,
         weight=weight if PLAN_APPROVE_OPTION_ID in selected_option_ids else None,
+        urgency=urgency if PLAN_APPROVE_OPTION_ID in selected_option_ids else None,
         choice=choice,
         selected_option_ids=selected_option_ids,
     )
@@ -126,6 +130,7 @@ def plan_approval_result_for_selection(
     wait_spec: str | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
     option_inputs: Mapping[str, dict[str, Any]] | None = None,
 ) -> PlanApprovalResult:
     """Build a modal result for the option ids a reviewer actually submitted."""
@@ -156,6 +161,7 @@ def plan_approval_result_for_selection(
         wait_spec=wait_spec,
         capacity=capacity if run_coder else None,
         weight=weight if run_coder else None,
+        urgency=urgency if run_coder else None,
         choice=(
             "legend"
             if legend

@@ -62,6 +62,7 @@ def build_epic_launch_argv(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     cl_name: str | None = None,
     yes_to_all: bool = True,
     expect_prompt_snapshot: bool = True,
@@ -74,7 +75,7 @@ def build_epic_launch_argv(
     argv = [*_EPIC_LAUNCH_COMMAND, str(plan_file), confirmation_flag]
     if artifacts_dir is not None:
         argv.extend(["--artifacts-dir", str(artifacts_dir)])
-    argv.extend(epic_queue_flags(capacity, weight, queue_roles))
+    argv.extend(epic_queue_flags(capacity, weight, queue_roles, urgency))
     if cl_name:
         argv.extend(["--cl-name", cl_name])
     if expect_prompt_snapshot:
@@ -169,6 +170,7 @@ def start_epic_launch_monitor(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     cl_name: str | None = None,
     origin: EpicLaunchOrigin = "api",
     wait_spec: PromptWaitDirective | None = None,
@@ -204,6 +206,7 @@ def start_epic_launch_monitor(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
         cl_name=cl_name,
         wait_spec=wait_spec,
     )
@@ -275,6 +278,7 @@ def start_epic_launch_monitor(
                 capacity=capacity,
                 weight=weight,
                 queue_roles=queue_roles,
+                urgency=urgency,
                 cl_name=cl_name,
                 origin=origin,
                 project=project,
@@ -344,6 +348,7 @@ def _submit_epic_launch_task(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
     cl_name: str | None,
     origin: EpicLaunchOrigin,
     project: str,
@@ -363,6 +368,7 @@ def _submit_epic_launch_task(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
         cl_name=cl_name,
         wait_spec=wait_spec,
     )
@@ -437,6 +443,7 @@ def _epic_launch_command_pair(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
     cl_name: str | None,
     wait_spec: PromptWaitDirective | None = None,
 ) -> tuple[list[str], list[str]]:
@@ -448,6 +455,7 @@ def _epic_launch_command_pair(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
         cl_name=cl_name,
         wait_spec=wait_spec,
     )
@@ -522,6 +530,7 @@ def finish_epic_launch(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
 ) -> None:
     """Best-effort approval metadata and notification handling.
 
@@ -570,6 +579,7 @@ def finish_epic_launch(
             capacity=capacity,
             weight=weight,
             queue_roles=queue_roles,
+            urgency=urgency,
             cl_name=cl_name,
             yes_to_all=False,
             wait_spec=wait_spec,

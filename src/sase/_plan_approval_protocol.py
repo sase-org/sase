@@ -197,6 +197,7 @@ def plan_response_json(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Map a product-level plan choice to the existing runner protocol."""
     try:
@@ -224,7 +225,7 @@ def plan_response_json(
             )
         if record.allow_wait_option:
             _add_optional_wait_fields(response, wait_spec)
-        _add_optional_queue_fields(response, capacity, weight)
+        _add_optional_queue_fields(response, capacity, weight, urgency)
         return response, record.response_message
 
     if choice == "reject":
@@ -256,6 +257,7 @@ def plan_response_json_for_selection(
     wait_spec: PromptWaitDirective | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Derive the runner protocol solely from a v2 selected option set."""
     selected = tuple(selected_option_ids)
@@ -298,7 +300,7 @@ def plan_response_json_for_selection(
         _add_optional_wait_fields(response, wait_spec)
     elif protocol.action in {"epic", "legend"}:
         _add_optional_wait_fields(response, wait_spec)
-    _add_optional_queue_fields(response, capacity, weight)
+    _add_optional_queue_fields(response, capacity, weight, urgency)
     if protocol.action in {"epic", "legend"} and epic_launch_owner == "host":
         response["epic_launch_owner"] = "host"
     return response, message
@@ -336,6 +338,7 @@ def _add_optional_queue_fields(
     response: dict[str, Any],
     capacity: QueueCapacity | None,
     weight: float | None,
+    urgency: int | None,
 ) -> None:
     action = response.get("action")
     if action in {"epic", "legend"} or (
@@ -347,6 +350,8 @@ def _add_optional_queue_fields(
             response["capacity"] = plan_gate_capacity_json(capacity)
         if weight is not None:
             response["weight"] = weight
+        if urgency is not None:
+            response["urgency"] = urgency
 
 
 def persisted_plan_action(response_json: dict[str, Any]) -> str | None:

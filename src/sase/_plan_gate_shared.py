@@ -51,6 +51,11 @@ PLAN_GATE_CAPACITY_SCHEMA: dict[str, object] = {
     # Require a suffix even for whole-number multipliers. Rust checks the value.
     "pattern": r"^[0-9.]+x(?![\s\S])",
 }
+PLAN_GATE_URGENCY_SCHEMA: dict[str, object] = {"type": "integer", "minimum": 0}
+PLAN_GATE_NO_URGENCY_MESSAGE = (
+    "This gate was created before urgency levels were supported. "
+    "Keep the planner's level or create the gate again."
+)
 PLAN_GATE_INTEGER_CAPACITY_MESSAGE = (
     "This gate was created before <N>x capacity was supported. "
     "Use a whole number or create the gate again."
@@ -86,6 +91,11 @@ def read_plan_gate_capacity(value: object) -> QueueCapacity | None:
         except ValueError:
             pass
     return None
+
+
+def read_plan_gate_urgency(value: object) -> int | None:
+    """Recover a stored urgency level; anything else counts as none."""
+    return value if type(value) is int and value >= 0 else None
 
 
 def plan_gate_optional_weight(value: object) -> float | None:

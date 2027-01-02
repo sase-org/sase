@@ -84,9 +84,16 @@ def _fingerprint(
 class TaleChecks:
     """The checks for one plan file. Asking again reads everything again."""
 
-    def __init__(self, plan: Path, *, wait: PromptWaitDirective | None) -> None:
+    def __init__(
+        self,
+        plan: Path,
+        *,
+        wait: PromptWaitDirective | None,
+        urgency: int | None = None,
+    ) -> None:
         self._plan = plan
         self._wait = wait
+        self.urgency = urgency
         self._agents: TaskAgentLookup | None = None
 
     def check(self) -> TaleLaunch | TaleRunning:
@@ -143,6 +150,7 @@ class TaleChecks:
         request = DirectApprovalRequest(
             selector=str(evidence.source),
             wait=self._wait,
+            urgency=self.urgency,
             project=task.project,
             cwd=Path.cwd(),
             bead_work=BeadWorkBinding(

@@ -43,6 +43,7 @@ def resume_linked_epic(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     creator_artifacts_dir: Path | str | None = None,
     creator_via: str | None = None,
 ) -> PlanFileWorkResult:
@@ -67,6 +68,7 @@ def resume_linked_epic(
         capacity=capacity,
         weight=weight,
         queue_roles=queue_roles,
+        urgency=urgency,
         bead_context=bead_context,
         write_and_commit_plan_file=hooks.write_and_commit_plan_file,
         workspace_dir=workspace_dir,

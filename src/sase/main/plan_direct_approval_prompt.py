@@ -14,6 +14,7 @@ def compose_coder_prompt(
     wait: object,
     bead: str | None,
     placement: CoderPlacement,
+    urgency: int | None = None,
 ) -> str:
     """Compose the ``#coder`` prompt used for previews and recovery hints."""
     from sase.macro._directive_edit_model import format_model_directive
@@ -45,6 +46,10 @@ def compose_coder_prompt(
             )
         except Exception:
             pass
+    if urgency is not None:
+        from sase.macro.urgency_directive import set_prompt_urgency
+
+        prompt = set_prompt_urgency(prompt, urgency)
     return prompt
 
 

@@ -64,6 +64,7 @@ from sase.bead.cli_work_task_slots import (
     task_work_slots,
 )
 from sase.bead.launch_refusal import LaunchRefusal
+from sase.bead.work_queue_flags import urgency_summaries
 from sase.bead.model import IssueType
 
 if TYPE_CHECKING:
@@ -150,6 +151,14 @@ def _print_work_summary(issue: Issue, prompt: TaskPrompt, *, task_id: str) -> No
         print_task_work_summary(task_id, display_title, model=prompt.model)
 
 
+def _print_urgency(urgency: int | None) -> None:
+    from sase.bead.work_queue_capacity import read_machine_limit
+
+    if urgency is not None:
+        for line in urgency_summaries(urgency, read_machine_limit()):
+            print(line)
+
+
 def launch_task_bead_work(
     proj: BeadProject,
     task_id: str,
@@ -159,10 +168,14 @@ def launch_task_bead_work(
     no_push: bool,
     yes_to_all: bool = False,
     feedback: str | None = None,
+    urgency: int | None = None,
     timer: LaunchTimingRecorder | None = None,
     bead_context: BeadOperationContext | None = None,
 ) -> TaskWorkResult:
-    """Validate, checkpoint, and launch a task's worker or swarm."""
+    """Validate, checkpoint, and launch a task's worker or swarm.
+
+    *urgency* is the level of every agent, in place of any that the recipe names.
+    """
     if timer is None:
         from sase.agent.launch_timing import LaunchTimingRecorder
 
@@ -181,6 +194,7 @@ def launch_task_bead_work(
                 no_push=no_push,
                 yes_to_all=yes_to_all,
                 feedback=feedback,
+                urgency=urgency,
                 timer=owned_timer,
                 bead_context=bead_context,
             )
@@ -200,6 +214,12 @@ def launch_task_bead_work(
             refusal=not_started("the bead is not a task"),
         )
     if is_run_request(issue):
+        if urgency is not None:
+            raise TaskBeadWorkError(
+                f"--urgency does not apply to {task_id}: a standing task runs its "
+                "job's own recipe",
+                refusal=not_started("the run takes no urgency level"),
+            )
         from sase.bead.cli_work_run import launch_requested_run
 
         return launch_requested_run(issue, dry_run=dry_run, yes=yes or yes_to_all)
@@ -210,6 +230,7 @@ def launch_task_bead_work(
     )
     if dry_run and recipe.swarm is not None:
         preview_result = _preview_task_swarm(issue, recipe.swarm)
+        _print_urgency(urgency)
         print_approved_tale_hint(proj, issue, project=recipe.macro_project)
         return preview_result
     prompt = render_task_recipe(
@@ -217,10 +238,12 @@ def launch_task_bead_work(
         recipe,
         task_id=task_id,
         feedback=feedback,
+        urgency=urgency,
         dry_run=dry_run,
         timer=timer,
     )
     _print_work_summary(issue, prompt, task_id=task_id)
+    _print_urgency(urgency)
     print_approved_tale_hint(proj, issue, project=recipe.macro_project)
     query, research_plan = prompt.query, prompt.research_plan
     if research_plan is not None:
@@ -381,7 +404,10 @@ def launch_task_bead_work(
         is_done=lambda current: _former_still_runs(current) or not current.has_launches,
     )
     notes = SavedWorkNotes(
-        proj, run, no_push=no_push, resume_command=f"sase bead work {task_id}"
+        proj,
+        run,
+        no_push=no_push,
+        resume_command=prompt.resume_command(task_id),
     )
     with notes.kept():
         with timer.stage("force_reuse_cleanup"):

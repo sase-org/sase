@@ -171,6 +171,7 @@ def _coder_prompt(plan: DirectApprovalPlan, plan_ref: str, local_plan: Path) -> 
         model_directive=plan.model_directive,
         plan_argument=plan_ref or str(local_plan),
         extra_prompt=plan.request.coder_prompt,
+        urgency=plan.request.urgency,
         wait=_request_wait(plan),
         bead=plan.bead,
         placement=plan.placement,

@@ -107,15 +107,17 @@ def unknown_outcome_payload(
     deferred: DeferredCompletion,
 ) -> CompletionNotificationPayload:
     from sase.bead.epic_launch import build_epic_launch_argv
-    from sase.bead.work_queue_flags import planner_queue_roles
+    from sase.bead.work_queue_flags import planner_queue_settings
 
     plan_file = deferred.plan_file or "<approved-plan>"
+    queue = planner_queue_settings(deferred.artifacts_dir)
     argv = list(
         deferred.resume_argv
         or build_epic_launch_argv(
             plan_file,
             artifacts_dir=deferred.artifacts_dir,
-            queue_roles=planner_queue_roles(deferred.artifacts_dir),
+            queue_roles=queue.queue_roles,
+            urgency=queue.urgency,
             cl_name=deferred.payload.cl_name,
             yes_to_all=False,
         )

@@ -62,6 +62,7 @@ def register_bead_work_parser(
             "  sase bead work sase-64\n"
             "  sase bead work sase-64 --capacity 20/32 --yes\n"
             "  sase bead work sase-64 --queue '0.5x, priority=20, role=worker' --yes\n"
+            "  sase bead work sase-64 --urgency 2 --yes\n"
             "  sase bead work sase-task --yes\n"
             "  sase bead work sase-64 sase-task --yes\n"
             "  sase bead work plan:202612/my_tale.md --dry-run\n"
@@ -180,6 +181,18 @@ def register_bead_work_parser(
             "is required; use --capacity and --weight for every agent. The phases, "
             "the lander, their coders, and epics that they start follow it. "
             "Repeat for more roles."
+        ),
+    )
+    parser.add_argument(
+        "-u",
+        "--urgency",
+        metavar="LEVEL",
+        type=int,
+        help=(
+            "Urgency level of the work, such as 2, for any kind of target. It "
+            "reaches every agent of an epic or swarm and all that they start, and "
+            "it replaces the planner's level. Your 'urgency:' config sets the "
+            "levels. Omit to keep the planner's level or the default"
         ),
     )
     parser.add_argument(

@@ -27,6 +27,18 @@ def collect_urgency_occurrence(
     return int(level), match_end
 
 
+def format_urgency_directive(level: int) -> str:
+    """Return the directive that gives a prompt *level*."""
+    return f"%urgency:{level}"
+
+
+def set_prompt_urgency(prompt: str, level: int) -> str:
+    """Return *prompt* with *level* in place of any level that it names itself."""
+    from ._directive_edit_core import set_prompt_directive
+
+    return set_prompt_directive(prompt, {"urgency"}, format_urgency_directive(level))
+
+
 def require_urgency_level(level: int | None) -> None:
     """Refuse a level that this machine does not define, and list those it does."""
     if level is None:
@@ -69,6 +81,8 @@ def require_known_prompt_urgency(prompt: str) -> None:
 
 __all__ = [
     "collect_urgency_occurrence",
+    "format_urgency_directive",
     "require_known_prompt_urgency",
     "require_urgency_level",
+    "set_prompt_urgency",
 ]

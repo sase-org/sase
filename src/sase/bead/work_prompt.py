@@ -124,6 +124,7 @@ def render_multi_prompt(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     segment_capacity: Mapping[str, QueueCapacity] | None = None,
     legend_plan: bool = False,
 ) -> str:
@@ -165,7 +166,8 @@ def render_multi_prompt(
 
     Every segment also gets one ``%queue(..., role=...)`` line per entry of
     *queue_roles*. Each turn looks up the line of the role that it was given, so
-    a phase that plans first hands the line on to its coder and its own epics.
+    a phase that plans first hands the line on to its coder and its own epics. An
+    *urgency* level goes into every segment in the same way.
 
     Every phase segment carries the ``%auto`` line for the
     ``autonomy.roles.epic_phase`` profile and the land segment carries the
@@ -183,7 +185,7 @@ def render_multi_prompt(
 
     phase_directive = role_auto_directive(EPIC_PHASE_ROLE)
     land_directive = role_auto_directive(EPIC_LAND_ROLE)
-    role_lines = _queue_role_lines(queue_roles)
+    job_lines = _job_lines(queue_roles, urgency)
 
     segments: list[str] = []
     is_first_phase = True
@@ -224,7 +226,7 @@ def render_multi_prompt(
                     weight=weight,
                 )
             )
-            lines.extend(role_lines)
+            lines.extend(job_lines)
             if assignment.waits_on:
                 # Intra-epic sequencing waits never follow launched epics:
                 # the paired phase-bead wait is the release that matters.
@@ -265,7 +267,7 @@ def render_multi_prompt(
                 weight=weight,
             )
         )
-        land_lines.extend(role_lines)
+        land_lines.extend(job_lines)
         if plan.land_waits_on:
             land_lines.append(f"%w({','.join(plan.land_waits_on)}, for_epic=false)")
         land_lines.extend(f"%w(bead={bead_id})" for bead_id in plan.phase_bead_ids)
@@ -301,12 +303,13 @@ def _queue_capacity_lines(
     return [line] if line else []
 
 
-def _queue_role_lines(queue_roles: QueueRoles | None) -> list[str]:
-    if not queue_roles:
-        return []
+def _job_lines(queue_roles: QueueRoles | None, urgency: int | None) -> list[str]:
+    """Render the lines that cover everything that a segment starts."""
     from sase.core.runner_slots.queue_roles import queue_role_lines
+    from sase.macro.urgency_directive import format_urgency_directive
 
-    return queue_role_lines(queue_roles)
+    level = [] if urgency is None else [format_urgency_directive(urgency)]
+    return [*level, *queue_role_lines(queue_roles or {})]
 
 
 def _extra_wait_lines(extra_waits: PromptWaitDirective | None) -> list[str]:

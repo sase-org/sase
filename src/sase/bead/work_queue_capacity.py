@@ -18,7 +18,9 @@ before the agent starts. An explicit weight applies uniformly. A macro that alre
 sets an overridden field fails preflight before any agent launches.
 
 Role lines (``--queue``) are the same in every segment, so the resolution carries
-them once. See :func:`sase.bead.work_queue_flags.epic_prompt_queue_roles`.
+them once. See :func:`sase.bead.work_queue_flags.epic_prompt_queue_roles`. The
+urgency level (``--urgency``) is the same in every segment too, and it is probed with
+them, so a macro that names another level also fails here.
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ from sase.macro.queue_directive import (
     raise_capacity_to_weight,
 )
 from sase.macro.queue_units import multiplier_capacity_preview, queue_multiplier_units
+from sase.macro.urgency_directive import format_urgency_directive
 from sase.macro.workflow_models import Workflow
 
 if TYPE_CHECKING:
@@ -115,6 +118,7 @@ def _queue_probe_text(
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     include_plan: bool = False,
 ) -> str:
     """Return the queue-relevant probe for one epic segment."""
@@ -123,6 +127,8 @@ def _queue_probe_text(
         formatted = format_queue_directive(capacity=capacity, weight=weight)
         if formatted:
             lines.append(formatted)
+    if urgency is not None:
+        lines.append(format_urgency_directive(urgency))
     lines.extend(queue_role_lines(queue_roles or {}))
     lines.append(f"#{macro_name}:{macro_arg}")
     if include_plan:
@@ -194,6 +200,7 @@ def resolve_epic_queue_capacities(
     *,
     weight: float | None = None,
     queue_roles: QueueRoles | None = None,
+    urgency: int | None = None,
     project: str | None = None,
     extra_macros: Mapping[str, Macro] | None = None,
 ) -> _EpicQueueCapacityResolution:
@@ -203,7 +210,7 @@ def resolve_epic_queue_capacities(
     expand macros. Remaining queue conflicts raise
     :class:`EpicQueueCapacityConflictError` naming the agent and macro.
     """
-    if capacity is None and weight is None and not queue_roles:
+    if capacity is None and weight is None and urgency is None and not queue_roles:
         return _EpicQueueCapacityResolution(
             segment_capacity=MappingProxyType({}),
             raised=(),
@@ -282,6 +289,7 @@ def resolve_epic_queue_capacities(
                 capacity=rendered,
                 weight=weight,
                 queue_roles=role_lines,
+                urgency=urgency,
                 include_plan=include_plan,
             )
             _probe_named(

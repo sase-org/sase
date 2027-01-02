@@ -36,6 +36,7 @@ def execute_neutral_plan_approval_response(
     wait_spec: PromptWaitDirective | None,
     capacity: QueueCapacity | None,
     weight: float | None,
+    urgency: int | None,
     epic_launch_mode: EpicLaunchMode,
     epic_launch_origin: EpicLaunchOrigin,
     option_inputs: Mapping[str, Mapping[str, Any]] | None = None,
@@ -116,6 +117,8 @@ def execute_neutral_plan_approval_response(
         input_data["capacity"] = plan_gate_capacity_json(capacity)
     if "approve" in selected_option_ids and weight is not None:
         input_data["weight"] = weight
+    if "approve" in selected_option_ids and urgency is not None:
+        input_data["urgency"] = urgency
 
     from sase.notification_gates.executor import execute_gate_selection
     from sase.notification_gates.paths import RESPONSE_FILENAME
@@ -256,10 +259,21 @@ def parse_plan_approval_wait(wait: str | None) -> PromptWaitDirective | None:
         raise PlanApprovalActionError("invalid_request", "wait", str(exc)) from exc
 
 
+def _require_urgency(level: int | None) -> None:
+    """Refuse a reviewer's level that this machine lacks, before any mutation."""
+    from sase.macro.directives import DirectiveError
+    from sase.macro.urgency_directive import require_urgency_level
+
+    try:
+        require_urgency_level(level)
+    except DirectiveError as exc:
+        raise PlanApprovalActionError("invalid_request", "urgency", str(exc)) from exc
+
+
 def parse_plan_approval_queue(
-    capacity: QueueCapacity | None, weight: float | None
+    capacity: QueueCapacity | None, weight: float | None, urgency: int | None
 ) -> tuple[QueueCapacity | None, float | None]:
-    """Validate both reviewer queue overrides before any mutation."""
+    """Validate the reviewer's queue overrides before any mutation."""
     from ._plan_gate_shared import (
         plan_gate_optional_capacity,
         plan_gate_optional_weight,
@@ -273,6 +287,7 @@ def parse_plan_approval_queue(
         weight = plan_gate_optional_weight(weight)
     except ValueError as exc:
         raise PlanApprovalActionError("invalid_request", "weight", str(exc)) from exc
+    _require_urgency(urgency)
     return capacity, weight
 
 

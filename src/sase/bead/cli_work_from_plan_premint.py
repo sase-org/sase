@@ -35,6 +35,7 @@ def refresh_store_before_epic_mint(
     capacity: QueueCapacity | None,
     weight: float | None,
     queue_roles: QueueRoles | None,
+    urgency: int | None,
     render: bool,
     parent: str | None,
     timer: LaunchTimingRecorder,
@@ -76,6 +77,7 @@ def refresh_store_before_epic_mint(
                     capacity=capacity,
                     weight=weight,
                     queue_roles=queue_roles,
+                    urgency=urgency,
                 ) from exc
         launch_base = bead_store_head_sha(beads_dir)
         timer.fields["launch_base"] = launch_base

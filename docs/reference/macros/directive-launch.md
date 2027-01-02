@@ -420,7 +420,7 @@ priority but never its weight.
 
 Here the coder gets level 2, and the planner keeps the machine limit.
 
-- Later turns keep the level, unless their own prompt has another `%u`.
+- The level covers [everything the launch starts](../runner-slots.md#urgency-reach).
 - A `%queue` field or a [role line](directive-syntax.md#queue-role) wins over the level
   for the value it sets.
 - Two different levels stop the launch. So does a level that the machine doesn't have.

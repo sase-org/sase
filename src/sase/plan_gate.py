@@ -44,6 +44,7 @@ from ._plan_gate_shared import (
     PLAN_EDIT_OPERATION_ID,
     PLAN_FEEDBACK_OPTION_ID,
     PLAN_GATE_CAPACITY_SCHEMA,
+    PLAN_GATE_URGENCY_SCHEMA,
     PLAN_REJECT_OPTION_ID,
     PLAN_RESOURCE_PATH,
     PlanGateTier,
@@ -445,6 +446,7 @@ def _plan_input_schema(
                 "coder_model": {"type": "string"},
                 "capacity": dict(_TALE_CAPACITY_SCHEMA),
                 "weight": dict(_WEIGHT_SCHEMA),
+                "urgency": dict(PLAN_GATE_URGENCY_SCHEMA),
                 "wait": {"type": "string"},
             }
         )
@@ -457,6 +459,7 @@ def _plan_input_schema(
         properties["wait"] = {"type": "string"}
         properties["capacity"] = dict(PLAN_GATE_CAPACITY_SCHEMA)
         properties["weight"] = dict(_WEIGHT_SCHEMA)
+        properties["urgency"] = dict(PLAN_GATE_URGENCY_SCHEMA)
     if decision_properties and _decision_options_for_input(option_id, tier=tier):
         properties.update(decision_properties)
     return {
@@ -499,6 +502,7 @@ def _plan_result_schema(
         "coder_prompt": {"type": "string"},
         "coder_model": {"type": "string"},
         "weight": dict(_WEIGHT_SCHEMA),
+        "urgency": dict(PLAN_GATE_URGENCY_SCHEMA),
         "capacity": dict(
             _TALE_CAPACITY_SCHEMA if tier == "tale" else PLAN_GATE_CAPACITY_SCHEMA
         ),

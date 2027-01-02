@@ -54,14 +54,10 @@ from sase._plan_approval_protocol import (
 )
 from sase._plan_approval_response import (
     epic_launch_submission_ids as _epic_launch_submission_ids,
-)
-from sase._plan_approval_response import (
     execute_neutral_plan_approval_response as _execute_neutral_plan_approval_response,
 )
 from sase._plan_approval_response import (
     parse_plan_approval_queue as _parse_plan_approval_queue,
-)
-from sase._plan_approval_response import (
     parse_plan_approval_wait as _parse_plan_approval_wait,
 )
 from sase._plan_approval_response import write_json_once as _write_json_once
@@ -110,6 +106,7 @@ def execute_plan_approval_response(
     wait: str | None = None,
     capacity: QueueCapacity | None = None,
     weight: float | None = None,
+    urgency: int | None = None,
     epic_launch_mode: EpicLaunchMode = "launch",
     epic_launch_origin: EpicLaunchOrigin = "api",
     option_inputs: Mapping[str, Mapping[str, Any]] | None = None,
@@ -118,7 +115,7 @@ def execute_plan_approval_response(
 ) -> PlanApprovalActionResult:
     """Resolve a neutral plan gate, with legacy in-flight fallback."""
     wait_spec = _parse_plan_approval_wait(wait)
-    capacity, weight = _parse_plan_approval_queue(capacity, weight)
+    capacity, weight = _parse_plan_approval_queue(capacity, weight, urgency)
     request_kind = notification.host_action_data.get("request_kind")
     action = "EpicApproval" if request_kind == "epic_plan" else "PlanApproval"
     from sase.notification_gates.paths import resolve_action_bundle
@@ -138,6 +135,7 @@ def execute_plan_approval_response(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            urgency=urgency,
             epic_launch_mode=epic_launch_mode,
             epic_launch_origin=epic_launch_origin,
             option_inputs=option_inputs,
@@ -155,6 +153,7 @@ def execute_plan_approval_response(
         wait_spec=wait_spec,
         capacity=capacity,
         weight=weight,
+        urgency=urgency,
         epic_launch_mode=epic_launch_mode,
         epic_launch_origin=epic_launch_origin,
     )
@@ -172,6 +171,7 @@ def _execute_legacy_plan_approval_response(
     wait_spec: PromptWaitDirective | None,
     capacity: QueueCapacity | None,
     weight: float | None,
+    urgency: int | None,
     epic_launch_mode: EpicLaunchMode,
     epic_launch_origin: EpicLaunchOrigin,
 ) -> PlanApprovalActionResult:
@@ -209,6 +209,7 @@ def _execute_legacy_plan_approval_response(
         wait_spec=wait_spec,
         capacity=capacity,
         weight=weight,
+        urgency=urgency,
     )
     if response_json.get("action") == "approve" and response_json.get("run_coder"):
         from sase.sdd.plan_model_validation import preflight_tale_plan_model
@@ -238,6 +239,7 @@ def _execute_legacy_plan_approval_response(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            urgency=urgency,
         )
         if epic_launch_mode != "skip":
             epic_launch_project = _epic_launch_project(notification)
@@ -264,6 +266,7 @@ def _execute_legacy_plan_approval_response(
             wait_spec=wait_spec,
             capacity=capacity,
             weight=weight,
+            urgency=urgency,
         )
         epic_launch_monitor_id, epic_launch_task_id = _epic_launch_submission_ids(
             launch

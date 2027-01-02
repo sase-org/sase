@@ -379,8 +379,8 @@ is the level of jobs, and level 0 applies to everyone:
   least every 20 seconds. An edit of the config, the start of a profile's hours and a
   change of profile all reach it, and none needs the scheduler. Running agents are never
   stopped.
-- **A session keeps its level.** Later turns take it from the turn before, unless their
-  own prompt has a `%u`.
+- **The level follows the work.** One `%u` covers
+  [everything the launch starts](#urgency-reach).
 - **Jobs and standing runs.** An agent that a scheduled job proposes saves
   `urgency.job_level` with `urgency_source: "job"` (a `%u` in the proposal's own prompt
   wins while keeping the `job` source), so every turn of its session — whether it has a
@@ -400,6 +400,23 @@ is the level of jobs, and level 0 applies to everyone:
 of its values came from it. The `queue_capacity` and `wait_priority` there are from the
 last check. sase's TUI, `sase agent list` and `sase agent load` work out the current
 ones.
+
+### What a level reaches {#urgency-reach}
+
+A `%u` in a prompt covers everything that the launch starts:
+
+- every later turn of the session, including after a question, monitor or gate
+- every agent of a [swarm](macros/multi-agent-prompts.md) that comes after the `%u`
+- every phase and lander of an epic that the session plans, and of epics inside it
+- restarts, retries and edited relaunches, unless you take the `%u` out of the prompt
+  you edit
+
+A `%u` in a later prompt replaces the level from there on. To change it at approval, use
+[Custom Approval](tui/agent-workflows.md#custom-approval). For a bead or plan file, use
+[`sase bead work -u`](work-units/bead-work-queue.md#urgency).
+
+The prompt that continues a hijacked agent can't contain a `%u`, because that agent
+already has its session's level.
 
 ## Ask for a role during a turn {#role-request}
 

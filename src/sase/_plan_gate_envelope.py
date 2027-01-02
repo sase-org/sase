@@ -15,6 +15,7 @@ from ._plan_gate_shared import (
     authored_tier_from_payload,
     plan_gate_optional_text,
     plan_gate_optional_weight,
+    read_plan_gate_urgency,
     read_plan_gate_capacity,
 )
 
@@ -138,6 +139,7 @@ def translate_plan_gate_response(
             wait_spec=_wait_spec_from_approve_result(approve_result),
             capacity=read_plan_gate_capacity(approve_result.get("capacity")),
             weight=plan_gate_optional_weight(approve_result.get("weight")),
+            urgency=read_plan_gate_urgency(approve_result.get("urgency")),
         )
     except PlanApprovalActionError as exc:
         raise GateError(exc.code, exc.target, str(exc)) from exc

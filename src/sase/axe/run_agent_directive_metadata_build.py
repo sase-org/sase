@@ -261,11 +261,16 @@ def build_agent_meta(
         own=directives.queue_roles,
         agent_session_attach_plan=agent_session_attach_plan,
     )
-    # A re-exec already recorded the level of the turn before.
-    predecessor_urgency = read_urgency_level(inputs.preserved) or (
-        None
-        if agent_session_attach_plan is None
-        else _predecessor_record(agent_session_attach_plan)
+    # A re-exec already recorded the level that it started with. A new attempt was
+    # handed the one of the attempt before it.
+    predecessor_urgency = (
+        read_urgency_level(inputs.preserved)
+        or inputs.urgency
+        or (
+            None
+            if agent_session_attach_plan is None
+            else _predecessor_record(agent_session_attach_plan)
+        )
     )
     if (
         chop_meta

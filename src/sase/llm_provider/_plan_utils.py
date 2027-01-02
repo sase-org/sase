@@ -48,6 +48,7 @@ class PlanApprovalResult:
     )
     capacity: QueueCapacity | None = None
     weight: float | None = None
+    urgency: int | None = None
 
 
 def add_create_time_frontmatter(
@@ -308,6 +309,7 @@ def plan_approval_result_from_gate_response(
         from sase._plan_gate_shared import (
             plan_gate_optional_weight,
             read_plan_gate_capacity,
+            read_plan_gate_urgency,
         )
 
         return PlanApprovalResult(
@@ -323,6 +325,7 @@ def plan_approval_result_from_gate_response(
             wait_turn_agents=wait_turn_agents,
             capacity=read_plan_gate_capacity(response_data.get("capacity")),
             weight=plan_gate_optional_weight(response_data.get("weight")),
+            urgency=read_plan_gate_urgency(response_data.get("urgency")),
             auto_approved=auto_resolved,
             epic_launch_owner=epic_launch_owner,
             saved_plan_path=saved_plan_path,

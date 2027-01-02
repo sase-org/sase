@@ -13,6 +13,36 @@ if TYPE_CHECKING:
     from sase.bead.epic_launch import EpicLaunchOrigin
 
 
+def _preflight_plan_urgency(
+    option_id: str, data: Mapping[str, Any], envelope: Mapping[str, Any] | None
+) -> None:
+    if data.get("urgency") is None:
+        return
+    from sase._plan_gate_shared import (
+        PLAN_GATE_NO_URGENCY_MESSAGE,
+        read_plan_gate_urgency,
+    )
+    from sase.macro.directives import DirectiveError
+    from sase.macro.urgency_directive import require_urgency_level
+
+    # Both schemas are pinned at creation, so an older gate has no place for it.
+    for option in (envelope or {}).get("options", ()):
+        if option["id"] == option_id and any(
+            "urgency" not in option.get(key, {}).get("properties", {})
+            for key in ("input_schema", "result_schema")
+        ):
+            raise GateError("invalid_request", "urgency", PLAN_GATE_NO_URGENCY_MESSAGE)
+    level = read_plan_gate_urgency(data["urgency"])
+    if level is None:
+        raise GateError(
+            "invalid_request", "urgency", "Urgency must be a level, such as 2."
+        )
+    try:
+        require_urgency_level(level)
+    except DirectiveError as exc:
+        raise GateError("invalid_request", "urgency", str(exc)) from exc
+
+
 def preflight_plan_queue(
     option_id: str,
     data: Mapping[str, Any],
@@ -21,6 +51,7 @@ def preflight_plan_queue(
     envelope: Mapping[str, Any] | None = None,
 ) -> None:
     """Reject invalid queue edits while the reviewer can still change them."""
+    _preflight_plan_urgency(option_id, data, envelope)
     if "capacity" not in data and "weight" not in data:
         return
     from sase._plan_gate_shared import (
@@ -153,6 +184,7 @@ def apply_plan_side_effects(
                 from sase._plan_gate_shared import (
                     plan_gate_optional_weight,
                     read_plan_gate_capacity,
+                    read_plan_gate_urgency,
                 )
                 from sase.wait_spec import wait_spec_from_name_lists
 
@@ -176,6 +208,7 @@ def apply_plan_side_effects(
                     ),
                     capacity=read_plan_gate_capacity(result.get("capacity")),
                     weight=plan_gate_optional_weight(result.get("weight")),
+                    urgency=read_plan_gate_urgency(result.get("urgency")),
                 )
             except PlanApprovalActionError as exc:
                 raise GateError(exc.code, exc.target, str(exc)) from exc

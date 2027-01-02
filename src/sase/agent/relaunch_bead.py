@@ -9,8 +9,8 @@ same reason: a relaunched member only joins its clan, so no prompt names it.
 Its queue weight role goes along too. A prompt does not say that its agent is an
 epic phase, a lander, or a coder, so without the role a relaunched one would run
 at the weight of a planner. The role describes the work and not the swarm, so an
-agent keeps it when it leaves its clan. The queue role lines of its session go with
-the role, because a later turn's own prompt does not repeat them.
+agent keeps it when it leaves its clan. The queue role lines and the urgency level of
+its session go with the role, because a later turn's own prompt does not repeat them.
 
 ``sase run`` asks here for launches that the TUI submits, and a phone retry asks
 for the agent it names. ``sase agent restart``, automatic retries, the hijack

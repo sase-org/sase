@@ -272,6 +272,12 @@ defaults.
   entry waits for that agent's current turn instead of the whole session; the approval
   row shows it as `agent (turn)`. Approve and Tale hold the coder follow-up; Epic and
   Legend hold the launched bead work.
+- **Urgency** — Press `u` to set the
+  [urgency level](../runner-slots.md#urgency) of everything the approval starts. The
+  row starts at the planner's level, or else the default, and shows what it gives now,
+  such as `U3 · Normal work · 24 units (default)`. Capacity shows that limit until you
+  type one. A level you enter also replaces a `%u` in **Additional prompt**. The row is
+  hidden on a machine without levels.
 - **Capacity** — Approve and Tale set the coder's queue budget. Epic and Legend set
   the budget for each agent they launch. Enter a positive whole number of units
   such as `3`, or a multiple of the machine's limit such as `0.6x`. When the limit

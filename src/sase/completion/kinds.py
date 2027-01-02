@@ -542,6 +542,7 @@ HINT_PATH_OVERRIDES: Final[dict[tuple[tuple[str, ...], str], str]] = {
     (("artifact", "link", "adopt-project"), "apply"): "text",
     (("artifact", "link", "adopt-project"), "former_key"): "text",
     (("bead", "work"), "queue"): "text",
+    (("bead", "work"), "urgency"): "int",
     (("macro", "types"), "type_name"): "text",
     (("project", "suggest"), "owner"): "text",
     (("reboot",), "wait"): "duration",

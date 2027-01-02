@@ -1,9 +1,9 @@
 """The queue settings that an automatic epic recovery relaunches with.
 
-A recovery runs ``sase bead work <epic>`` on its own. The capacity, weight and
-role lines of the first launch are in no bead, so they come from the launch command
-saved with the turn that created the epic. Without that command, the role lines
-come from the epic's newest agent.
+A recovery runs ``sase bead work <epic>`` on its own. The capacity, weight, role
+lines and urgency level of the first launch are in no bead, so they come from the
+launch command saved with the turn that created the epic. Without that command, the
+role lines and the level come from the epic's newest agent.
 """
 
 from __future__ import annotations
@@ -11,15 +11,16 @@ from __future__ import annotations
 import logging
 import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sase.bead.work_queue_flags import (
     EpicQueueSettings,
     epic_queue_flags,
-    planner_queue_roles,
+    planner_queue_settings,
     saved_epic_queue,
 )
 from sase.core.runner_slots.queue_roles import QUEUE_ROLES_KEY, launchable_queue_roles
+from sase.core.runner_slots.urgency import URGENCY_LEVEL_KEY, launchable_urgency
 
 if TYPE_CHECKING:
     from sase.bead.model import Issue
@@ -30,7 +31,9 @@ _logger = logging.getLogger(__name__)
 def recovery_work_argv(project: str, epic_id: str) -> list[str]:
     """Return the command that relaunches *epic_id* as it was launched before."""
     settings = _recovery_queue(project, epic_id)
-    flags = epic_queue_flags(settings.capacity, settings.weight, settings.queue_roles)
+    flags = epic_queue_flags(
+        settings.capacity, settings.weight, settings.queue_roles, settings.urgency
+    )
     return ["sase", "bead", "work", epic_id, "--yes-to-all", *flags]
 
 
@@ -46,9 +49,7 @@ def _recovery_queue(project: str, epic_id: str) -> EpicQueueSettings:
         saved = _creator_settings(project, issue)
         if saved is not None:
             return saved
-        return EpicQueueSettings(
-            queue_roles=_newest_agent_roles(project, epic_id, issue)
-        )
+        return _newest_agent_settings(project, epic_id, issue)
     except Exception as exc:  # noqa: BLE001 - the relaunch matters more.
         _logger.warning(
             "could not read the queue settings of epic %s in %s, so its recovery "
@@ -104,8 +105,9 @@ def _creator_settings(project: str, issue: Issue) -> EpicQueueSettings | None:
     return EpicQueueSettings(
         settings.capacity,
         settings.weight,
-        # A role can be gone from the config since then.
+        # A role or a level can be gone from the config since then.
         launchable_queue_roles({QUEUE_ROLES_KEY: settings.queue_roles}, project),
+        launchable_urgency({URGENCY_LEVEL_KEY: settings.urgency}),
     )
 
 
@@ -114,10 +116,10 @@ def _launches_plan(argv: list[str], design: str) -> bool:
     return bool(plan and design) and Path(plan).name == Path(design).name
 
 
-def _newest_agent_roles(
+def _newest_agent_settings(
     project: str, epic_id: str, issue: Issue
-) -> dict[str, dict[str, Any]]:
-    """Return the role lines of the epic's newest agent."""
+) -> EpicQueueSettings:
+    """Return the role lines and the level of the epic's newest agent."""
     from sase.agent.names import find_named_agents
     from sase.axe.agent_meta import read_live_agent_meta
     from sase.bead.epic_rearm import epic_slot_identity
@@ -139,7 +141,7 @@ def _newest_agent_roles(
     if not directories:
         raise LookupError("neither its launch command nor one of its agents was found")
     newest = max(directories, key=lambda path: Path(path).name)
-    return planner_queue_roles(newest, project)
+    return planner_queue_settings(newest, project)
 
 
 __all__ = ["recovery_work_argv", "recovery_work_command"]
